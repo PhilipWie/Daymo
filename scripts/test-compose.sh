@@ -47,6 +47,8 @@ fi
 
 # Set just before the first command that creates something.
 started=false
+# Not when a secret is in the logs.
+dump_logs=true
 
 cleanup() {
   status=$?
@@ -54,7 +56,7 @@ cleanup() {
   if "$started"; then
     if [ "$status" -ne 0 ]; then
       echo "--- logs ---" >&2
-      compose logs --no-color --tail 50 >&2 || true
+      if "$dump_logs"; then compose logs --no-color --tail 50 >&2 || true; fi
     fi
     # Only this project: its containers, networks, volumes and the images it built.
     compose down --volumes --remove-orphans --rmi local >/dev/null 2>&1 ||
@@ -166,7 +168,8 @@ addresses() {
 }
 
 # Logs in like a browser without JavaScript, from inside the app container, and
-# opens the settings. Prints `ok` or `rejected`.
+# opens the settings. Prints `rejected`, or `ok` and the session token, which must
+# not end up in any output.
 login() {
   compose exec -T -e LOGIN_USER="$username" -e LOGIN_PASSWORD="$1" app node - <<'JS'
 const base = "http://127.0.0.1:3000";
@@ -187,9 +190,25 @@ const base = "http://127.0.0.1:3000";
     headers: { cookie: cookie.split(";")[0] },
     redirect: "manual",
   });
-  console.log(settings.status === 200 ? "ok" : `settings answered ${settings.status}`);
+  const token = cookie.split(";")[0].split("=")[1];
+  console.log(settings.status === 200 ? `ok ${token}` : `settings answered ${settings.status}`);
 })();
 JS
+}
+
+# no_secrets_in_logs <secret...>: the logs of all containers, as they are now.
+no_secrets_in_logs() {
+  local logs secret
+  logs=$(compose logs --no-color) || fail "could not read the logs"
+  for secret in "$@"; do
+    [ -n "$secret" ] || fail "an empty secret proves nothing"
+    case $logs in
+      *"$secret"*)
+        dump_logs=false
+        fail "the logs contain a username, password or session token"
+        ;;
+    esac
+  done
 }
 
 step "Compose refuses to start without POSTGRES_PASSWORD"
@@ -260,7 +279,16 @@ step "The development DATABASE_URL does not reach the app"
 check "app DATABASE_URL" "postgres://daymo@db:5432/daymo" compose exec -T app printenv DATABASE_URL
 
 step "The login works, and only migrate has the initial password"
-check "login" ok login "$password"
+result=$(login "$password") || fail "the login did not run"
+expect "login" "${result%% *}" ok
+token=${result#ok }
+# Before anything recreates a container: these logs show the creation of the user.
+logs=$(compose logs --no-color migrate)
+case $logs in
+  *"Initial user created."*) ;;
+  *) fail "the logs do not show that the user was created" ;;
+esac
+no_secrets_in_logs "$username" "$password" "$token"
 check "DAYMO variables in the app" 0 compose exec -T app sh -c 'env | grep -c ^DAYMO_ || true'
 
 step "Changing the initial password later has no effect"
@@ -269,11 +297,27 @@ printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$changed" >>"$env_file"
 compose up --detach
 app_is_healthy
 check "login with the changed password" rejected login "$changed"
-check "login with the first password" ok login "$password"
-logs=$(compose logs --no-color)
-for secret in "$username" "$password" "$changed"; do
-  case $logs in *"$secret"*) fail "the logs contain a username or password" ;; esac
-done
+result=$(login "$password") || fail "the login did not run"
+expect "login with the first password" "${result%% *}" ok
+no_secrets_in_logs "$username" "$password" "$changed" "$token" "${result#ok }"
+
+step "Removing the initial password recreates migrate without it"
+# The value in the environment of the stopped container.
+initial_password() {
+  local values
+  values=$(inspect migrate '{{range .Config.Env}}{{println .}}{{end}}') || return 1
+  printf '%s\n' "$values" | grep '^DAYMO_INITIAL_PASSWORD='
+}
+old=$(container migrate) || fail "there is no migrate container"
+kept=$(initial_password) || fail "could not read the migrate environment"
+[ "$kept" = "DAYMO_INITIAL_PASSWORD=$changed" ] || fail "the migrate container does not have the password"
+printf 'DAYMO_INITIAL_PASSWORD=\n' >>"$env_file"
+compose up --detach
+app_is_healthy
+new=$(container migrate) || fail "there is no migrate container"
+[ "$new" != "$old" ] || fail "migrate was not recreated"
+check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
+check "password in the migrate container" "DAYMO_INITIAL_PASSWORD=" initial_password
 
 step "Data survives down, a rebuild and up"
 compose down
