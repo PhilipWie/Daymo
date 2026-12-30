@@ -28,6 +28,12 @@ describe("error pages", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it("moves the focus to its heading", () => {
+    renderWithMessages(<AppErrorPage retry={vi.fn()} />);
+
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+
   it("applies the chosen theme to the global error page", () => {
     document.cookie = "daymo-theme=dark";
 
