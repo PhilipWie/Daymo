@@ -14,5 +14,11 @@
     "title": "Something went wrong",
     "description": "An error occurred while showing this page. Please try again.",
     "retry": "Try again"
+  },
+  "Common": {
+    "close": "Close",
+    "dismiss": "Dismiss notification",
+    "loading": "Loading …",
+    "pending": "Working …"
   }
 }

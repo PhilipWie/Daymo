@@ -2,17 +2,28 @@
 
 import { useTranslations } from "next-intl";
 
-/** The content of both error pages. */
-export function ErrorView({ retry }: { retry: () => void }) {
+import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
+
+/** The content of the error pages. */
+export function ErrorContent({ retry }: { retry: () => void }) {
   const t = useTranslations("Error");
 
   return (
-    <main className="p-4">
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <p>{t("description")}</p>
-      <button type="button" onClick={retry} className="min-h-11 cursor-pointer underline">
-        {t("retry")}
-      </button>
+    <ErrorState
+      headingLevel={1}
+      title={t("title")}
+      description={t("description")}
+      action={<Button onClick={retry}>{t("retry")}</Button>}
+    />
+  );
+}
+
+/** An error page without the app shell. */
+export function ErrorView({ retry }: { retry: () => void }) {
+  return (
+    <main className="px-4">
+      <ErrorContent retry={retry} />
     </main>
   );
 }

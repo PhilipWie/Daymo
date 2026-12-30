@@ -14,5 +14,11 @@
     "title": "Etwas ist schiefgelaufen",
     "description": "Beim Anzeigen der Seite ist ein Fehler aufgetreten. Versuch es bitte noch einmal.",
     "retry": "Erneut versuchen"
+  },
+  "Common": {
+    "close": "Schließen",
+    "dismiss": "Hinweis schließen",
+    "loading": "Wird geladen …",
+    "pending": "Wird ausgeführt …"
   }
 }
