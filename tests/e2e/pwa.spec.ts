@@ -306,6 +306,69 @@ test("without a cached offline page, the worker keeps waiting", async ({ page, r
   await expect(heading(page)).toHaveText("Slow page");
 });
 
+for (const [name, answer] of [
+  ["answers 503", { status: 503, type: "text/html", body: "unavailable" }],
+  ["redirects", { status: 302, type: "text/html", body: "", location: "/moved" }],
+] as const) {
+  test(`the old worker stays while the offline page ${name}`, async ({ page, request }) => {
+    await open(page, "/login");
+    const before = await cachedResponses(page);
+    const changed = (await (await request.get("/offline")).text()).replaceAll(
+      texts.de.title,
+      "Neue Version",
+    );
+    // Where the redirect leads: a fine page, but not from the address of the offline page.
+    server.answers.set("/moved", { status: 200, type: "text/html", body: changed });
+    server.answers.set("/offline", answer);
+    server.answers.set("/sw.js", {
+      status: 200,
+      type: "text/javascript",
+      body: serviceWorkerScript(changed),
+    });
+
+    // How the installation of the new worker ends.
+    const state = await page.evaluate(async () => {
+      const registration = (await navigator.serviceWorker.getRegistration())!;
+      const ended = new Promise<string>((resolve) => {
+        registration.addEventListener("updatefound", () => {
+          const worker = registration.installing!;
+          worker.addEventListener("statechange", () => {
+            if (["redundant", "activated"].includes(worker.state)) resolve(worker.state);
+          });
+        });
+      });
+      await registration.update();
+      return ended;
+    });
+
+    expect(state).toBe("redundant");
+    expect(await cachedResponses(page)).toEqual(before);
+    await server.stop();
+    await page.reload();
+    await expect(heading(page)).toHaveText(texts.de.title);
+  });
+}
+
+test("without cookies, the offline page follows a dark system", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "/login");
+  await context.clearCookies();
+  await server.stop();
+
+  await page.reload();
+
+  await expect(heading(page)).toHaveText(texts.de.title);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(23, 22, 20)");
+  // The one of the two that applies to this system.
+  const themeColor = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
+      .filter((meta) => matchMedia(meta.media).matches)
+      .map((meta) => meta.content),
+  );
+  expect(themeColor).toEqual(["#171614"]);
+});
+
 test("a server error is not shown as offline", async ({ page }) => {
   await open(page, "/login");
   server.answers.set("*", { status: 503, type: "text/plain", body: "Service unavailable" });
