@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { query } from "./support/database";
-import { submitLogin } from "./support/login";
+import { logIn, submitLogin } from "./support/login";
 import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
@@ -578,6 +578,133 @@ test("a late move to the trash closes an unchanged dialog", async ({ page }) => 
   await expect(notice(page, "„Spät weg“ liegt jetzt im Papierkorb.")).toBeVisible();
 });
 
+for (const existing of [true, false]) {
+  const which = existing ? "an existing" : "a new";
+  test(`input typed before a late save of ${which} task is kept`, async ({ page }) => {
+    if (existing) await seed({ title: "Erste Fassung" });
+    await page.clock.install();
+    await open(page);
+    const held = await holdChanges(page);
+    await (existing ? button(page, "Erste Fassung") : addButton(page)).click();
+    await field(page, "Titel").fill("Gesendet");
+    await save(page).click();
+    const first = await held.next();
+    await page.clock.fastForward(11_000);
+    await expect(failure(page)).toBeVisible();
+    await field(page, "Titel").fill("Danach getippt");
+
+    await first.continue();
+
+    // Saved, so the old message goes, and the newer text stays.
+    await expect(failure(page)).toHaveCount(0);
+    await expect(field(page, "Titel")).toHaveValue("Danach getippt");
+    await held.release();
+    await save(page).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect
+      .poll(() => query("select title from tasks"))
+      .toEqual([{ title: "Danach getippt" }]);
+  });
+}
+
+test("an error goes away when a later change of the task succeeds", async ({ page }) => {
+  await seed({ title: "Zweiter Versuch" }, { title: "Bleibt kaputt" });
+  await open(page);
+  const held = await holdChanges(page);
+  await checkbox(page, "Zweiter Versuch").click();
+  await held.fail();
+  await checkbox(page, "Bleibt kaputt").click();
+  await held.fail();
+  await expect(notice(page, "„Zweiter Versuch“")).toBeVisible();
+
+  await held.release();
+  await checkbox(page, "Zweiter Versuch").click();
+
+  await expect(notice(page, "„Zweiter Versuch“")).toHaveCount(0);
+  await expect(notice(page, "„Bleibt kaputt“")).toBeVisible();
+});
+
+test("older errors do not cover a dialog that comes back", async ({ page }) => {
+  await seed({ title: "Alter Fehler" });
+  await open(page);
+  const held = await holdChanges(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Kommt zurück");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  await checkbox(page, "Alter Fehler").click();
+
+  // The save fails after the other change, which was sent after it.
+  await held.fail();
+  await expect(failure(page)).toContainText("„Kommt zurück“");
+  await held.fail();
+  await expect(notice(page, "„Alter Fehler“")).toBeVisible();
+
+  await button(dialog(page), "Schließen").click();
+  await button(dialog(page), "Verwerfen").click();
+  await addButton(page).click();
+  await field(page, "Titel").fill("Noch einmal");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  await held.fail();
+
+  await expect(field(page, "Titel")).toHaveValue("Noch einmal");
+  await expect(failure(page)).toContainText("„Noch einmal“");
+  await expect(notice(page, "„Alter Fehler“")).toHaveCount(0);
+});
+
+test("input survives an expired session that leads to the login", async ({ page, context }) => {
+  await open(page);
+  const held = await holdChanges(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Überlebt");
+  await context.clearCookies();
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+
+  await nav(page, "Kalender").click();
+
+  await expect(page).toHaveURL(/\/login\?/);
+  await expect(dialog(page)).toBeHidden();
+  expect(await warnsOnClose(page)).toBe(true);
+  await held.release();
+  await submitLogin(page);
+  await expect(field(page, "Titel")).toHaveValue("Überlebt");
+  await save(page).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => query("select title from tasks")).toEqual([{ title: "Überlebt" }]);
+});
+
+test("changes queued at a logout are explained after signing in again", async ({
+  browser,
+  baseURL,
+}) => {
+  await seed({ title: "Erste" }, { title: "Zweite" });
+  // Its own session, which the logout ends.
+  const context = await browser.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  await logIn(page);
+  await open(page);
+  const held = await holdChanges(page);
+  await checkbox(page, "Erste").click();
+  await checkbox(page, "Zweite").click();
+  await nav(page, "Einstellungen").click();
+
+  await button(page, "Abmelden").click();
+
+  await expect(page).toHaveURL("/login");
+  expect(await warnsOnClose(page)).toBe(true);
+  await held.release();
+  await expect.poll(() => warnsOnClose(page)).toBe(false);
+  await submitLogin(page);
+  await expect(notice(page, "„Erste“")).toContainText("„Zweite“");
+  await context.close();
+});
+
 test("several failed changes are explained together", async ({ page }) => {
   await seed(
     { title: "Eins" },
@@ -637,17 +764,21 @@ test("a late completion does not undo what was done since", async ({ page }) => 
   const held = await holdChanges(page);
   await checkbox(page, "Überholt").click();
   const first = await held.next();
+  const given = first.request();
   await completedToggle(page).click();
   await checkbox(page, "Überholt").click();
 
   // The first is given up, and ended before the second is sent.
   await page.clock.fastForward(11_000);
-  await held.pass();
+  const second = await held.next();
+  await expect.poll(() => given.failure()).not.toBeNull();
+  const answered = page.waitForResponse((response) => response.request() === second.request());
+  await second.continue();
+  await answered;
 
   await expect.poll(() => titles(openList(page))).toEqual(["Überholt"]);
-  // The browser has cancelled it, so it cannot arrive anymore.
+  // Cancelled by the browser, so it cannot arrive anymore.
   await first.continue().catch(() => {});
-  await page.waitForLoadState("networkidle");
   expect((await one("Überholt")).status).toBe("open");
 });
 
