@@ -125,6 +125,32 @@ describe("Dialog", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("leaves Escape as a key to its owner too", async () => {
+    const { onClose } = await openDialog();
+
+    const handled = fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await tick();
+
+    // Prevented, so that the browser does not close the dialog by itself.
+    expect(handled).toBe(false);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("opens again if its owner keeps it open", async () => {
+    const onClose = vi.fn();
+    renderWithMessages(
+      <Dialog open title={heading} onClose={onClose}>
+        <p>{body}</p>
+      </Dialog>,
+    );
+
+    screen.getByRole<HTMLDialogElement>("dialog").close();
+    await act(tick);
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog", { name: heading })).toBeDefined();
+  });
+
   it("reports when the browser closes it anyway", async () => {
     const { opener, onClose } = await openDialog();
 
