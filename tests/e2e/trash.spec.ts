@@ -3,7 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { query } from "./support/database";
-import { expect, test, type Locator, type Page } from "./support/test";
+import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
 test.use({ serviceWorkers: "block" });
@@ -102,6 +102,49 @@ const notice = (page: Page, text: string | RegExp) =>
 const announced = (page: Page, text: string | RegExp) =>
   page.getByRole("status").filter({ hasText: text });
 
+const changes = "**/api/trash";
+const isChange = (route: Route) => route.request().method() === "POST";
+
+/** Holds back the changes of the trash, until the test lets them go. */
+async function holdChanges(page: Page) {
+  const held: Route[] = [];
+  let holding = true;
+  await page.route(changes, async (route) => {
+    if (!holding || !isChange(route)) return route.fallback();
+    held.push(route);
+  });
+  return {
+    arrived: () => expect.poll(() => held.length).toBeGreaterThan(0),
+    async release() {
+      holding = false;
+      for (const route of held.splice(0)) await route.continue();
+    },
+  };
+}
+
+/** The server makes the next change, but its answer gets lost. */
+async function loseAnswer(page: Page) {
+  let lost = false;
+  await page.route(changes, async (route) => {
+    if (lost || !isChange(route)) return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+}
+
+/** Keeps the trash as it was loaded, whatever changes on the server. */
+const stopLoading = (page: Page) =>
+  page.route("**/api/trash?*", (route) => route.abort("internetdisconnected"));
+
+const nav = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Hauptmenü" }).getByRole("link", { name });
+const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
+const trashLink = (page: Page) =>
+  page.getByRole("main").getByRole("link", { name: "Papierkorb" });
+const taskRow = (page: Page, title: string) => button(page.getByRole("main"), title);
+const isDeleted = async (title: string) => (await count(`tasks where title = '${title}'`)) === 0;
+
 async function violations(page: Page) {
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -134,6 +177,8 @@ test("the trash is reached from the tasks and lists what was put there", async (
 
   await expect(page).toHaveURL("/trash");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Papierkorb");
+  // It belongs to the tasks.
+  await expect(nav(page, "Aufgaben")).toHaveAttribute("aria-current", "true");
   await expect.poll(() => titles(page)).toEqual(["Haushalt", "Einkaufen"]);
   await expect(entry(page, "Haushalt")).toContainText("Projekt · mit 2 Aufgaben");
   await expect(entry(page, "Einkaufen")).toContainText("Aufgabe · mit 2 Aufgaben");
@@ -309,6 +354,9 @@ test("an entry that changed or is gone is explained", async ({ page }) => {
     { title: "Weg", trashed: 1 },
   );
   await open(page);
+  // Else the list would show what the other device did before the click.
+  await page.waitForLoadState("networkidle");
+  await stopLoading(page);
 
   await query("update tasks set deleted_at = null where title = 'Schon zurück'");
   await restore(page, "Schon zurück").click();
@@ -322,6 +370,8 @@ test("an entry that changed or is gone is explained", async ({ page }) => {
   await query("delete from tasks where title = 'Weg'");
   await restore(page, "Weg").click();
   await expect(notice(page, "„Weg“ gibt es nicht mehr.")).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await open(page);
   await expect.poll(() => titles(page)).toEqual(["Geändert"]);
 });
 
@@ -331,21 +381,23 @@ test("a failure and an ended session are explained and change nothing", async ({
 }) => {
   await seed({ title: "Bleibt", trashed: 1 });
   await open(page);
-  const abort = async () => {
-    await page.route("**/trash", async (route) => {
-      if (!route.request().headers()["next-action"]) return route.fallback();
-      await route.abort("internetdisconnected");
-    });
-  };
-  await abort();
+  await page.route(changes, async (route) => {
+    if (!isChange(route)) return route.fallback();
+    await route.abort("internetdisconnected");
+  });
 
   await restore(page, "Bleibt").click();
-  await expect(notice(page, "„Bleibt“ wurde nicht wiederhergestellt: Daymo hat nicht")).toBeVisible();
+  await expect(
+    notice(page, "„Bleibt“ wurde vielleicht nicht wiederhergestellt: Daymo ist nicht erreichbar."),
+  ).toBeVisible();
   await expect(entry(page, "Bleibt")).toBeVisible();
 
   await remove(page, "Bleibt").click();
   await confirm(page).click();
-  await expect(dialog(page).getByRole("alert")).toContainText("Daymo hat nicht geantwortet.");
+  await expect(dialog(page).getByRole("alert")).toContainText(
+    "Ob „Bleibt“ gelöscht wurde, ist unbekannt",
+  );
+  await expect(entry(page, "Bleibt")).toBeAttached();
   await cancel(page).click();
   await page.unrouteAll({ behavior: "wait" });
 
@@ -381,6 +433,173 @@ test("older entries are loaded in pages", async ({ page }) => {
   await open(page);
   await emptyButton(page).click();
   await expect(dialog(page)).toContainText("0 Projekte und 59 Aufgaben");
+});
+
+test("a restore without an answer blocks nothing and does not look done", async ({ page }) => {
+  await page.clock.install();
+  await seed({ title: "Wartet", trashed: 1 });
+  await open(page);
+  const held = await holdChanges(page);
+
+  await restore(page, "Wartet").click();
+  await expect(entries(page)).toHaveCount(0);
+  await held.arrived();
+  await nav(page, "Heute").click();
+  await expect(heading(page, "Heute")).toBeVisible();
+  await page.clock.fastForward(11_000);
+
+  await expect(
+    notice(page, "„Wartet“ wurde vielleicht nicht wiederhergestellt: Daymo hat nicht rechtzeitig"),
+  ).toBeVisible();
+  await nav(page, "Aufgaben").click();
+  await trashLink(page).click();
+  await expect(entry(page, "Wartet")).toBeVisible();
+
+  // The answer arrives after all.
+  await held.release();
+  await expect(notice(page, "„Wartet“ ist wieder im Eingang.")).toBeVisible();
+  await expect(emptyState(page)).toBeVisible();
+  await back(page).click();
+  await expect(taskRow(page, "Wartet")).toBeVisible();
+});
+
+test("deleting without an answer keeps the entry and blocks nothing", async ({ page }) => {
+  await page.clock.install();
+  await seed({ title: "Zäh", trashed: 1 });
+  await open(page, "/tasks");
+  await trashLink(page).click();
+  const held = await holdChanges(page);
+
+  await remove(page, "Zäh").click();
+  await confirm(page).click();
+  await held.arrived();
+  await page.clock.fastForward(5_000);
+  await expect(confirm(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Zäh")).toBeAttached();
+  await page.clock.fastForward(6_000);
+  await expect(dialog(page).getByRole("alert")).toContainText(
+    "Ob „Zäh“ gelöscht wurde, ist unbekannt: Daymo hat nicht rechtzeitig",
+  );
+  await expect(entry(page, "Zäh")).toBeAttached();
+  await cancel(page).click();
+  await nav(page, "Heute").click();
+  await expect(heading(page, "Heute")).toBeVisible();
+
+  await held.release();
+  await expect(notice(page, "„Zäh“ wurde endgültig gelöscht.")).toBeVisible();
+  expect(await isDeleted("Zäh")).toBe(true);
+});
+
+test("navigation works while a deletion waits, and its outcome is told", async ({ page }) => {
+  await page.clock.install();
+  await seed({ title: "Unterwegs", trashed: 1 });
+  await open(page, "/tasks");
+  await trashLink(page).click();
+  const held = await holdChanges(page);
+
+  await emptyButton(page).click();
+  await confirm(page).click();
+  await held.arrived();
+  // Closes the dialog, then leaves the page.
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(entry(page, "Unterwegs")).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "Aufgaben")).toBeVisible();
+  await page.clock.fastForward(11_000);
+
+  await expect(
+    notice(page, "Ob der Papierkorb geleert wurde, ist unbekannt: Daymo hat nicht rechtzeitig"),
+  ).toBeVisible();
+  await held.release();
+  await expect(notice(page, "Der Papierkorb wurde geleert.")).toBeVisible();
+});
+
+test("a lost answer after a deletion shows what the server has", async ({ page }) => {
+  await seed({ title: "Erste", trashed: 2 }, { title: "Zweite", trashed: 1 });
+  await open(page);
+  await loseAnswer(page);
+
+  await remove(page, "Erste").click();
+  await confirm(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect(notice(page, "„Erste“ ist nicht mehr im Papierkorb.")).toBeVisible();
+  await expect.poll(() => titles(page)).toEqual(["Zweite"]);
+  await expect(restore(page, "Zweite")).toBeFocused();
+
+  await page.unrouteAll({ behavior: "wait" });
+  await loseAnswer(page);
+  await emptyButton(page).click();
+  await confirm(page).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(notice(page, "Der Papierkorb ist jetzt leer.")).toBeVisible();
+  await expect(emptyState(page)).toBeVisible();
+  expect(await count("tasks")).toBe(0);
+});
+
+test("the back button closes a confirmation first", async ({ page }) => {
+  await seed({ title: "Bleibt", trashed: 1 });
+  await open(page, "/tasks");
+  await trashLink(page).click();
+
+  for (const ask of [remove(page, "Bleibt"), emptyButton(page)]) {
+    await ask.click();
+    await expect(dialog(page)).toBeVisible();
+    await page.goBack();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page).toHaveURL("/trash");
+    await expect(ask).toBeFocused();
+  }
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
+  expect(await count("tasks")).toBe(1);
+});
+
+test("the task list and the trash show each other's changes without a reload", async ({
+  page,
+}) => {
+  await seed({ title: "Hin" }, { title: "Her", trashed: 1 });
+  // Both pages are rendered before anything changes.
+  await open(page, "/trash");
+  await back(page).click();
+  await expect(taskRow(page, "Hin")).toBeVisible();
+
+  await taskRow(page, "Hin").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(notice(page, "„Hin“ liegt jetzt im Papierkorb.")).toBeVisible();
+  await trashLink(page).click();
+  await expect(entry(page, "Hin")).toBeVisible();
+
+  await restore(page, "Her").click();
+  await expect(notice(page, "„Her“ ist wieder im Eingang.")).toBeVisible();
+  // One notification for both, so that they cannot cover each other.
+  await expect(notice(page, "liegt jetzt im Papierkorb")).toHaveCount(0);
+  await expect(button(page, "Hinweis schließen")).toHaveCount(1);
+  await page.goBack();
+  await expect(taskRow(page, "Her")).toBeVisible();
+  await expect(taskRow(page, "Hin")).toHaveCount(0);
+  await page.goForward();
+  await expect.poll(() => titles(page)).toEqual(["Hin"]);
+});
+
+test("the route of the trash refuses other sites and missing sessions", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await seed({ title: "Fremd", trashed: 1 });
+  const data = { type: "empty", mark: "0".repeat(64), pages: 1 };
+  const foreign = { Origin: "https://other.example.test" };
+  const own = { Origin: baseURL! };
+
+  expect((await page.request.post("/api/trash", { data, headers: foreign })).status()).toBe(403);
+  expect((await page.request.post("/api/trash", { data: {}, headers: own })).status()).toBe(400);
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  expect((await context.request.get("/api/trash")).status()).toBe(401);
+  expect((await context.request.post("/api/trash", { data, headers: own })).status()).toBe(401);
+  await context.close();
+  expect(await count("tasks")).toBe(1);
 });
 
 test("everything works by keyboard", async ({ page }) => {

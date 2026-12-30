@@ -166,16 +166,33 @@
       "changed": "„{title}“ wurde woanders geändert und nicht wiederhergestellt. Prüfe den Eintrag und versuche es erneut.",
       "gone": "„{title}“ gibt es nicht mehr. Es wurde woanders endgültig gelöscht.",
       "rejected": "„{title}“ konnte nicht wiederhergestellt werden.",
-      "failed": "„{title}“ wurde nicht wiederhergestellt: Daymo hat nicht geantwortet. Prüfe die Verbindung und versuche es erneut.",
-      "signed_out": "„{title}“ wurde nicht wiederhergestellt: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an.",
       "deleted": "„{title}“ wurde endgültig gelöscht.",
       "emptied": "Der Papierkorb wurde geleert.",
       "deleteChanged": "Der Papierkorb hat sich inzwischen geändert. Nichts wurde gelöscht. Prüfe die Liste und versuche es erneut.",
       "deleteRestored": "„{title}“ wurde inzwischen wiederhergestellt. Nichts wurde gelöscht.",
       "deleteGone": "„{title}“ wurde schon woanders gelöscht.",
       "deleteRejected": "Daymo hat das Löschen abgelehnt. Nichts wurde gelöscht. Lade die Seite neu.",
-      "deleteFailed": "Daymo hat nicht geantwortet. Ob gelöscht wurde, zeigt die Liste nach dem Neuladen. Prüfe die Verbindung und versuche es erneut.",
-      "deleteSignedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an."
+      "restore": {
+        "offline": "„{title}“ wurde vielleicht nicht wiederhergestellt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "„{title}“ wurde vielleicht nicht wiederhergestellt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "„{title}“ wurde vielleicht nicht wiederhergestellt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "„{title}“ wurde nicht wiederhergestellt: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an."
+      },
+      "delete": {
+        "offline": "Ob „{title}“ gelöscht wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "Ob „{title}“ gelöscht wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "Ob „{title}“ gelöscht wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an."
+      },
+      "empty": {
+        "offline": "Ob der Papierkorb geleert wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "Ob der Papierkorb geleert wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "Ob der Papierkorb geleert wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an."
+      },
+      "afterUnknown": "Der Papierkorb hat sich geändert, vielleicht durch deinen ersten Versuch. Diesmal wurde nichts gelöscht. Prüfe die Liste.",
+      "notInTrash": "„{title}“ ist nicht mehr im Papierkorb.",
+      "isEmpty": "Der Papierkorb ist jetzt leer."
     }
   },
   "Calendar": {

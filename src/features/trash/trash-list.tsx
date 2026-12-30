@@ -1,76 +1,62 @@
 "use client";
 
-import { CircleAlert, Folder, ListTodo, RotateCcw, Trash2 } from "lucide-react";
+import { Folder, ListTodo, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { startTransition, useEffect, useId, useOptimistic, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
-import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Notification, type NotificationMessage } from "@/components/ui/notification";
+import { useTasks } from "@/features/tasks/tasks-provider";
 
-import * as actions from "./actions";
-import type { DeleteResult, RestoreResult, TrashEntryView } from "./types";
-
-type Total = { projects: number; tasks: number };
-
-/** What the user is asked to confirm, as it was when they asked for it. */
-type Question = { key: number; pending: boolean; failure?: string } & (
-  | { entry: TrashEntryView; total?: never; mark?: never }
-  | { entry?: never; total: Total; mark: string }
-);
+import { useTrash } from "./trash-provider";
+import type { TrashEntryView, TrashSnapshot } from "./types";
 
 /** Which element gets the focus once another one has left the page. */
 type FocusMove = { gone: string; then: string };
 
-type TrashListProps = {
-  entries: TrashEntryView[];
-  total: Total;
-  /** Stands for the whole trash as shown. */
-  mark: string;
-  /** The address that shows older entries too. */
-  more: string | null;
-};
-
 const card = (id: string) => `[data-entry="${id}"]`;
-// The heading of the page, or what is left to do there.
+// The link back to the tasks, which is outside of this list.
 const afterAll = "[data-back]";
 
-export function TrashList({ entries: serverEntries, total, mark, more }: TrashListProps) {
+export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");
-  const [entries, hide] = useOptimistic(serverEntries, (list, id: string) =>
-    list.filter((entry) => entry.id !== id),
-  );
-  const [question, setQuestion] = useState<Question>();
-  const [notice, setNotice] = useState<NotificationMessage & { tone: "info" | "error" }>();
+  const { snapshot, restoring, refresh, restore, ask } = useTrash();
+  // A change of the tasks, such as moving one to the trash, changes this list.
+  const tasksReadAt = useTasks().snapshot?.readAt;
+  const { pages } = rendered;
+  // Also on arriving: going back shows a page as it was rendered before.
+  useEffect(() => refresh(pages), [refresh, pages, tasksReadAt]);
+
+  const newest =
+    snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
+  const { total, mark } = newest;
+  const entries = newest.entries.filter((entry) => !restoring.has(entry.id));
+  const more = newest.hasMore ? `/trash?pages=${pages + 1}` : null;
+
   const container = useRef<HTMLDivElement>(null);
-  const counter = useRef(0);
   const focusMove = useRef<FocusMove>(null);
   // The number of entries before older ones were asked for.
   const shown = useRef<number>(null);
-  // The questions that are no longer on screen.
-  const closed = useRef(new Set<number>());
 
   useEffect(() => {
     const root = container.current;
     if (!root) return;
-    if (shown.current !== null && serverEntries.length > shown.current) {
-      const entry = serverEntries[shown.current]!;
+    if (shown.current !== null && newest.entries.length > shown.current) {
+      const entry = newest.entries[shown.current]!;
       shown.current = null;
       root.querySelector<HTMLElement>(`${card(entry.id)} button`)?.focus();
     }
     const move = focusMove.current;
-    if (!move || question || root.querySelector(move.gone)) return;
+    if (!move || root.querySelector(move.gone) || document.querySelector("dialog[open]")) return;
     focusMove.current = null;
-    // The link back is outside of this list.
+    // Not if the user has moved on meanwhile.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused.tagName !== "MAIN") return;
     const target = root.querySelector(move.then) ?? document.querySelector(afterAll);
     (target as HTMLElement | null)?.focus();
   });
-
-  const notify = (text: string, tone: "info" | "error" = "error") =>
-    setNotice({ id: ++counter.current, text, tone });
 
   /** Where the focus goes when the entry is gone. */
   function moveFocus(entry: TrashEntryView) {
@@ -82,91 +68,6 @@ export function TrashList({ entries: serverEntries, total, mark, more }: TrashLi
     };
   }
 
-  /** Loads the list again if the change may have been made without an answer. */
-  const reloadLater = () =>
-    setTimeout(() => startTransition(() => actions.reloadTrash().catch(() => {})), 2000);
-
-  function where(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
-    const title = entry.title;
-    if (entry.kind === "project") {
-      return t("restored.project", { title, count: entry.tasks });
-    }
-    const { projectId, parentId } = result;
-    if (parentId && parentId === entry.parentId) {
-      return t("restored.subtask", { title, parent: entry.parentTitle ?? "" });
-    }
-    const home = !projectId ? "inbox" : projectId === entry.projectId ? "project" : "elsewhere";
-    const reason =
-      entry.parentId && !parentId
-        ? "withoutParent"
-        : entry.projectId && !projectId
-          ? "withoutProject"
-          : "back";
-    return t(`restored.${reason}`, { title, home, name: entry.projectName ?? "" });
-  }
-
-  function restore(entry: TrashEntryView) {
-    const { id, kind, title, version } = entry;
-    moveFocus(entry);
-    setNotice(undefined);
-    startTransition(async () => {
-      hide(id);
-      const result = await actions
-        .restoreEntry(kind, id, version)
-        .catch(() => ({ status: "failed" as const }));
-      if (result.status === "restored") return notify(where(entry, result), "info");
-      if (result.status === "already") return notify(t("notice.already", { title }), "info");
-      notify(t(`notice.${result.status}`, { title }));
-      if (result.status === "failed") reloadLater();
-    });
-  }
-
-  function ask(next: { entry: TrashEntryView } | { total: Total; mark: string }) {
-    setNotice(undefined);
-    setQuestion({ ...next, key: ++counter.current, pending: false });
-  }
-
-  function close() {
-    if (question) closed.current.add(question.key);
-    setQuestion(undefined);
-  }
-
-  function confirm(asked: Question) {
-    const { entry } = asked;
-    const title = entry?.title ?? "";
-    if (asked.pending) return;
-    setQuestion({ ...asked, pending: true, failure: undefined });
-    startTransition(async () => {
-      const result: DeleteResult | { status: "failed" } = await (
-        entry
-          ? actions.deleteForGood(entry.kind, entry.id, entry.mark)
-          : actions.emptyTrash(asked.mark)
-      ).catch(() => ({ status: "failed" as const }));
-      const open = !closed.current.has(asked.key);
-
-      if (result.status === "failed" || result.status === "signed_out") {
-        const failure = t(`notice.${result.status === "failed" ? "deleteFailed" : "deleteSignedOut"}`);
-        if (result.status === "failed") reloadLater();
-        if (!open) return notify(failure);
-        return setQuestion({ ...asked, pending: false, failure });
-      }
-      if (result.status === "deleted") {
-        if (entry) moveFocus(entry);
-        else focusMove.current = { gone: "[data-entry]", then: afterAll };
-        notify(entry ? t("notice.deleted", { title }) : t("notice.emptied"), "info");
-      } else {
-        const key = {
-          changed: "deleteChanged",
-          restored: "deleteRestored",
-          gone: "deleteGone",
-          rejected: "deleteRejected",
-        } as const;
-        notify(t(`notice.${key[result.status]}`, { title }));
-      }
-      if (open) setQuestion(undefined);
-    });
-  }
-
   return (
     <div ref={container} className="mt-2">
       <p className="text-muted">{t("intro")}</p>
@@ -176,10 +77,12 @@ export function TrashList({ entries: serverEntries, total, mark, more }: TrashLi
       ) : (
         <>
           <Button
-            data-empty
             variant="secondary"
             className="mt-4 text-danger!"
-            onClick={() => ask({ total, mark })}
+            onClick={() => {
+              focusMove.current = { gone: "[data-entry]", then: afterAll };
+              ask({ total, mark });
+            }}
           >
             <Trash2 aria-hidden="true" className="size-5" />
             {t("empty")}
@@ -189,8 +92,14 @@ export function TrashList({ entries: serverEntries, total, mark, more }: TrashLi
               <Entry
                 key={entry.id}
                 entry={entry}
-                onRestore={restore}
-                onDelete={(chosen) => ask({ entry: chosen })}
+                onRestore={(chosen) => {
+                  moveFocus(chosen);
+                  restore(chosen);
+                }}
+                onDelete={(chosen) => {
+                  moveFocus(chosen);
+                  ask({ entry: chosen });
+                }}
               />
             ))}
           </ul>
@@ -200,7 +109,7 @@ export function TrashList({ entries: serverEntries, total, mark, more }: TrashLi
               replace
               scroll={false}
               onClick={() => {
-                shown.current = serverEntries.length;
+                shown.current = newest.entries.length;
               }}
               className={`${buttonClass("secondary")} mt-4`}
             >
@@ -209,13 +118,6 @@ export function TrashList({ entries: serverEntries, total, mark, more }: TrashLi
           )}
         </>
       )}
-
-      <Confirmation question={question} onClose={close} onConfirm={confirm} />
-      <Notification
-        message={notice ?? null}
-        tone={notice?.tone}
-        onDismiss={() => setNotice(undefined)}
-      />
     </div>
   );
 }
@@ -277,56 +179,5 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
         </div>
       </div>
     </li>
-  );
-}
-
-type ConfirmationProps = {
-  question: Question | undefined;
-  onClose: () => void;
-  onConfirm: (question: Question) => void;
-};
-
-function Confirmation({ question, onClose, onConfirm }: ConfirmationProps) {
-  const t = useTranslations("Trash");
-  const cancel = useRef<HTMLButtonElement>(null);
-  const entry = question?.entry;
-
-  return (
-    <Dialog
-      key={question?.key}
-      open={!!question}
-      onClose={onClose}
-      title={t(entry ? `confirm.${entry.kind}Title` : "confirm.emptyTitle")}
-      initialFocus={cancel}
-    >
-      {question && (
-        <div className="flex flex-col gap-3">
-          <p className="break-words">
-            {question.entry
-              ? t(`confirm.${question.entry.kind}`, {
-                  title: question.entry.title,
-                  count: question.entry.tasks,
-                })
-              : t("confirm.empty", question.total)}
-          </p>
-          <p className="font-semibold">{t("confirm.final")}</p>
-          {question.entry && <p className="text-sm text-muted">{t("confirm.rest")}</p>}
-          {question.failure && (
-            <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
-              <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
-              <span className="min-w-0 break-words">{question.failure}</span>
-            </p>
-          )}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button ref={cancel} variant="secondary" onClick={onClose}>
-              {t("confirm.cancel")}
-            </Button>
-            <Button variant="danger" pending={question.pending} onClick={() => onConfirm(question)}>
-              {t("delete")}
-            </Button>
-          </div>
-        </div>
-      )}
-    </Dialog>
   );
 }

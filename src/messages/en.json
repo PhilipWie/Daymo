@@ -166,16 +166,33 @@
       "changed": "“{title}” was changed elsewhere and was not restored. Check the entry and try again.",
       "gone": "“{title}” no longer exists. It was deleted forever elsewhere.",
       "rejected": "“{title}” could not be restored.",
-      "failed": "“{title}” was not restored: Daymo did not answer. Check your connection and try again.",
-      "signed_out": "“{title}” was not restored: your session has ended. Reload the page and log in.",
       "deleted": "“{title}” was deleted forever.",
       "emptied": "The trash was emptied.",
       "deleteChanged": "The trash has changed in the meantime. Nothing was deleted. Check the list and try again.",
       "deleteRestored": "“{title}” has been restored in the meantime. Nothing was deleted.",
       "deleteGone": "“{title}” was already deleted elsewhere.",
       "deleteRejected": "Daymo refused to delete. Nothing was deleted. Reload the page.",
-      "deleteFailed": "Daymo did not answer. The list shows after a reload whether anything was deleted. Check your connection and try again.",
-      "deleteSignedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+      "restore": {
+        "offline": "“{title}” may not have been restored: Daymo cannot be reached. Check your connection.",
+        "timeout": "“{title}” may not have been restored: Daymo did not answer in time.",
+        "serverError": "“{title}” may not have been restored: something went wrong in Daymo.",
+        "signedOut": "“{title}” was not restored: your session has ended. Reload the page and log in."
+      },
+      "delete": {
+        "offline": "It is unknown whether “{title}” was deleted: Daymo cannot be reached. Check your connection.",
+        "timeout": "It is unknown whether “{title}” was deleted: Daymo did not answer in time.",
+        "serverError": "It is unknown whether “{title}” was deleted: something went wrong in Daymo.",
+        "signedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+      },
+      "empty": {
+        "offline": "It is unknown whether the trash was emptied: Daymo cannot be reached. Check your connection.",
+        "timeout": "It is unknown whether the trash was emptied: Daymo did not answer in time.",
+        "serverError": "It is unknown whether the trash was emptied: something went wrong in Daymo.",
+        "signedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+      },
+      "afterUnknown": "The trash has changed, perhaps by your first attempt. Nothing was deleted this time. Check the list.",
+      "notInTrash": "“{title}” is no longer in the trash.",
+      "isEmpty": "The trash is empty now."
     }
   },
   "Calendar": {

@@ -1,5 +1,6 @@
 // What the trash sends to the browser and gets back. Imported by server and
 // client code.
+import type { Snapshot } from "@/features/tasks/types";
 import type { TrashEntry } from "@/server/services/trash";
 
 export type TrashEntryView = Omit<TrashEntry, "deletedAt"> & {
@@ -9,20 +10,52 @@ export type TrashEntryView = Omit<TrashEntry, "deletedAt"> & {
   deletedLabel: string;
 };
 
+export const pageSize = 50;
+export const maxPages = 200;
+
+/** Anything else than a number of pages means the first one. */
+export function parsePages(value: unknown): number {
+  const pages = Number(value);
+  return Number.isInteger(pages) && pages > 1 ? Math.min(pages, maxPages) : 1;
+}
+
+/** The newest `pages` of the trash as the server had them at `readAt`. */
+export type TrashSnapshot = {
+  readAt: number;
+  pages: number;
+  entries: TrashEntryView[];
+  hasMore: boolean;
+  total: { projects: number; tasks: number };
+  /** Stands for the whole trash. */
+  mark: string;
+};
+
+export type Kind = TrashEntryView["kind"];
+
+export type TrashRequest =
+  | { type: "restore"; kind: Kind; id: string; version: number }
+  | { type: "delete"; kind: Kind; id: string; mark: string }
+  | { type: "empty"; mark: string };
+
 export type RestoreResult =
   /** Where a task is now. Both are null for a project and for the Inbox. */
   | { status: "restored"; projectId: string | null; parentId: string | null }
   | { status: "already" }
   | { status: "changed" }
   | { status: "gone" }
-  | { status: "rejected" }
-  | { status: "signed_out" };
+  | { status: "rejected" };
 
 export type DeleteResult =
   | { status: "deleted" }
   /** The trash is not what the user saw, so nothing was deleted. */
   | { status: "changed" }
-  | { status: "restored" }
+  | { status: "not_in_trash" }
   | { status: "gone" }
-  | { status: "rejected" }
-  | { status: "signed_out" };
+  | { status: "rejected" };
+
+/** What the server answers to a change, with what it looks like afterwards. */
+export type TrashReply = {
+  result: RestoreResult | DeleteResult;
+  snapshot?: TrashSnapshot;
+  tasks?: Snapshot;
+};
