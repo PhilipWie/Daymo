@@ -1,5 +1,3 @@
-import { and, ne, sql, type SQLWrapper } from "drizzle-orm";
-
 import {
   assignTagsSchema,
   createTagSchema,
@@ -12,26 +10,15 @@ import { tags } from "../db/schema";
 
 import { changeItem, runChange, type Author } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { isAnyOf, loadItem, type Reader, type Tag, type Task } from "./records";
+import {
+  isAnyOf,
+  loadItem,
+  tagNamed,
+  tagNameKey,
+  type Tag,
+  type Task,
+} from "./records";
 import { invalid, ok, parse, type ReadResult, type WriteResult } from "./results";
-
-// The same expression as the unique index of the table.
-const key = (name: SQLWrapper) =>
-  sql`normalize(casefold(normalize(${name}, NFC) collate "pg_unicode_fast"), NFC)`;
-
-/** The ID of another tag with this name, whatever its case or Unicode form. */
-async function tagNamed(read: Reader, name: string, otherThan?: string) {
-  const [found] = await read
-    .select({ id: tags.id })
-    .from(tags)
-    .where(
-      and(
-        sql`${key(tags.name)} = ${key(sql`${name}::text`)}`,
-        otherThan ? ne(tags.id, otherThan) : undefined,
-      ),
-    );
-  return found?.id;
-}
 
 export async function createTag(
   by: Author,
@@ -113,6 +100,6 @@ export async function assignTags(
 
 export async function listTags(_by: Author, db: Database = getDb()): Promise<ReadResult<Tag[]>> {
   return withoutQueryDetails(async () =>
-    ok(await db.select().from(tags).orderBy(key(tags.name))),
+    ok(await db.select().from(tags).orderBy(tagNameKey(tags.name))),
   );
 }
