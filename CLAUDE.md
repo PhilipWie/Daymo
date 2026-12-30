@@ -11,7 +11,7 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 ## How to work in this repo
 
 - Build one milestone at a time, in the order given under [Milestones](#milestones). Do not start Should or Could items before all Must items are done, unless asked.
-- Follow the [Workflow](#workflow) for every change. No implementation without an approved issue.
+- Follow the [Workflow](#workflow) for every change. No implementation without an approved issue. The only exception is an unpublished vulnerability, see [Hotfixes](#hotfixes).
 - Refer to requirement IDs (e.g. `M-TASK-03`) in issues, commits and pull requests.
 - Write code, comments, commits and documentation in English. Use Conventional Commits.
 - Check current official documentation before using a library API, especially Next.js, the MCP SDK and Tailscale. Do not rely on memory.
@@ -21,9 +21,9 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 
 ## Workflow
 
-Every change goes through these steps in order. "Owner" is the person who owns this repo.
+Every change goes through these steps in order, except [hotfixes](#hotfixes). "Owner" is the person who owns this repo.
 
-**Branches.** `develop` is the default branch and collects finished issues. `main` contains only milestones the owner has accepted. Both change only through PRs.
+**Branches.** `develop` is the default branch and collects finished issues. `main` contains only milestones and hotfixes the owner has accepted. Both change only through PRs.
 
 **Roles.** The main session runs on Opus. It plans, makes the architecture decisions, writes the task for each subagent and checks the result. Pure programming goes to subagents on a smaller model such as Sonnet 5.6. The `code-reviewer` runs on Opus.
 
@@ -65,9 +65,15 @@ It rates each finding as `blocking`, `should fix` or `nit`, with file, line and 
 
 **7. Release to `main`.** When all issues of a milestone are merged, open a PR from `develop` to `main` that summarises the milestone and how to try it. Ask the owner to review it, then wait. Only after the owner accepts it and CI passes, merge it with a merge commit, so that both branches keep a shared history. Never push directly to `main` or `develop`, and never force-push them. Deploying to the VPS is a separate step that the owner starts.
 
-**Hotfixes.** An urgent fix to `main`, such as a security fix, does not wait for the milestone. It needs an approved issue, or a private security advisory for a vulnerability. Branch from `main` as `fix/<issue-number>-<short-name>` and open a PR to `main` with passing CI and an agent review. Merge it only after the owner accepts it, then bring the same fix to `develop` through a PR.
+**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR, secret scanning with push protection, private vulnerability reporting, `README.md` and `SECURITY.md`. Required CI follows with the project setup, and the `LICENSE` has its own issue. Ask the owner to make any repository settings you cannot change. The initial commit containing this file did not go through the workflow.
 
-**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR, secret scanning with push protection, private vulnerability reporting, `README.md` and `SECURITY.md`. Required CI follows with the project setup, and the `LICENSE` once the owner has chosen one. Ask the owner to make any repository settings you cannot change. The initial commit containing this file is the only exception to the workflow.
+### Hotfixes
+
+An urgent fix to `main` does not wait for the milestone. The owner approves it before work starts and accepts it before it is merged.
+
+- Branch from `main` as `fix/<issue-number>-<short-name>` and open a PR to `main`. Agent review and CI apply as in steps 5 and 6. Merge with a merge commit.
+- Then bring the same fix to `develop` through its own PR with a squash merge.
+- For a vulnerability that is not public yet, do not open an issue, branch or PR in this repository. Agree with the owner in the session how to prepare, test and publish the fix.
 
 ## Public repository
 
