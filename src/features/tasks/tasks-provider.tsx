@@ -2,13 +2,16 @@
 
 // Everything about tasks that must survive navigation inside the app: changes
 // on their way, what the server last sent, the dialogs with their input, and
-// messages. It sits in the layout of the app, so every view can use it.
+// messages. It sits in the root layout: an ended session or a logout leads to
+// the login without loading a new document, and after signing in it is all still
+// there. The login shows none of it.
 //
 // The views show the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
 //
 // A view reads with `useTaskState` and changes through `useTasks`. A feature
 // with changes of its own describes each as a `Command` and gives it to `send`.
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -81,7 +84,14 @@ export function useTaskState(rendered: Snapshot, list?: ListKey): State {
 }
 
 /** A failed change without a dialog. `about` is the change, `order` when it failed. */
-type Problem = { about: number; order: number; text: string; signedOut: boolean };
+type Problem = {
+  about: number;
+  order: number;
+  /** The item of the change, whose next success settles this. */
+  item?: string;
+  text: string;
+  signedOut: boolean;
+};
 
 /** More than these are only counted. */
 const SHOWN_PROBLEMS = 3;
@@ -110,6 +120,7 @@ function itemOf(change: Change): string {
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
+  const onLogin = usePathname() === "/login";
   const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
     store: emptyStore,
     pending: [],
@@ -185,6 +196,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       change.type === "create"
         ? change.task.parentId
         : findTask(latest.current.lists, item)?.parent?.id;
+    // A success settles what went wrong with this item up to this change.
+    const settle = ({ status }: Outcome) => {
+      if (status !== "ok") return;
+      setProblems((all) => all.filter((p) => p.item !== item || p.about > key));
+    };
     const touched = () => [...new Set([onScreen.get(), ...lists])].slice(0, 4);
     const attempt = async (): Promise<Answer> => {
       // An earlier change that got no answer must not arrive after this one: of
@@ -219,6 +235,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return answer;
     };
     const arrivedLate = ({ outcome, snapshot }: Answer) => {
+      settle(outcome);
       // Its lists are of the time after the change, whenever that was.
       if (snapshot) receive(snapshot);
       void reload();
@@ -231,6 +248,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           store: snapshot ? merge(data.store, snapshot) : data.store,
           pending: data.pending.filter((other) => other.key !== key),
         }));
+        settle(outcome);
         done(outcome);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
           for (const list of lists) unsure.add(list);
@@ -252,12 +270,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       // It waits behind the errors, so say it now.
       if (problemCount.current > 0) announce(text);
     },
-    report(outcome, title, about = nextKey()) {
-      const problem = { about, order: nextKey(), text: explain(outcome, title) };
+    report(outcome, title, about = nextKey(), item) {
+      const problem = { about, item, order: nextKey(), text: explain(outcome, title) };
       setProblems((all) => [...all, { ...problem, signedOut: outcome.status === "signed_out" }]);
     },
     dismiss: (about) => setProblems((all) => all.filter((problem) => problem.about !== about)),
     explain,
+    hush: () => setQuietUntil(nextKey()),
   };
 
   const subtasks = useSubtaskAdds(core);
@@ -282,7 +301,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       done: (outcome) => {
         if (outcome.status === "ok") return;
         announce("");
-        core.report(outcome, title, key);
+        core.report(outcome, title, key, itemOf(change));
       },
       late: (outcome) => {
         if (outcome.status === "ok") core.dismiss(key);
@@ -328,7 +347,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (outcome.status === "ok") {
           return core.inform(t("notice.trashed", { title: task.title }));
         }
-        core.report(outcome, task.title, key);
+        core.report(outcome, task.title, key, task.id);
       },
       late: (outcome) => {
         if (outcome.status === "ok") core.dismiss(key);
@@ -368,7 +387,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const { editor } = tasks;
   const nameEditor = names.editor;
   const open = !!editor || !!nameEditor;
-  useBackCloses(open, nameEditor ? names.close : tasks.close);
+  useBackCloses(open && !onLogin, nameEditor ? names.close : tasks.close);
 
   const shown = open ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
@@ -421,7 +440,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       {children}
       <TaskDialog
         // One dialog at a time.
-        editor={nameEditor ? undefined : editor}
+        editor={onLogin || nameEditor ? undefined : editor}
         task={tasks.current}
         meta={state.meta}
         onClose={tasks.close}
@@ -432,7 +451,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog
-        editor={nameEditor}
+        editor={onLogin ? undefined : nameEditor}
         meta={state.meta}
         onClose={names.close}
         onChange={names.put}
@@ -445,7 +464,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         {announcement}
       </p>
       <Notification
-        message={errors ?? info ?? null}
+        message={onLogin ? null : (errors ?? info ?? null)}
         tone={errors ? "error" : "info"}
         onDismiss={() =>
           errors

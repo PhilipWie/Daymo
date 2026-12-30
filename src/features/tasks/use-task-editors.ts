@@ -67,6 +67,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
   /** Updates the editor, or shows it again if it was closed while saving. */
   function put(next: Editor) {
+    if (!latest.current.some((other) => other.key === next.key)) core.hush();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
         ? all.map((other) => (other.key === next.key ? next : other))
@@ -257,12 +258,12 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
         if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
-        setEditors((all) =>
-          all.filter(
-            (other) =>
-              other.key !== editor.key || other.saving || isChanged(other.draft, editor.draft),
-          ),
-        );
+        const waiting = latest.current.find((other) => other.key === editor.key);
+        if (waiting && !waiting.saving) {
+          // With newer input it stays, but what it said about the save is over.
+          if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
+          else remove(editor);
+        }
         core.announce(t("announce.saved", { title: (outcome.item as TaskView).title }));
       },
     });

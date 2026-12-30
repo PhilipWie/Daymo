@@ -29,9 +29,11 @@ export type Core = {
   /** A message that goes away by itself. */
   inform: (text: string) => void;
   /** An error that stays until it is dismissed. */
-  report: (outcome: Outcome, title: string, about?: number) => void;
+  report: (outcome: Outcome, title: string, about?: number, item?: string) => void;
   dismiss: (about: number) => void;
   explain: (outcome: Outcome, title: string) => string;
+  /** A dialog that comes back is not covered by older errors. */
+  hush: () => void;
 };
 
 /** The change may have been made, although there is no answer that says so. */

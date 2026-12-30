@@ -61,8 +61,10 @@ export function useNameEditor(core: Core) {
   }
 
   /** Shows the editor again if it was closed while saving. */
-  const put = (next: NameEditor) =>
+  const put = (next: NameEditor) => {
+    if (!latest.current) core.hush();
     setEditor((old) => (!old || old.key === next.key ? next : old));
+  };
   const remove = ({ key }: NameEditor) =>
     setEditor((old) => (old?.key === key ? undefined : old));
 
@@ -137,7 +139,7 @@ export function useNameEditor(core: Core) {
         const waiting = latest.current;
         if (waiting?.key !== sent.key || waiting.saving) return;
         if (!isChanged(sent.values, waiting.values)) remove(sent);
-        else if (intent === "remove") put({ ...waiting, gone: true, failure: undefined });
+        else put({ ...waiting, gone: intent === "remove", failure: undefined });
       },
     });
   }

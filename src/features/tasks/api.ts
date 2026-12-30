@@ -44,6 +44,19 @@ async function request<T>(url: string, init: RequestInit): Promise<T | Failure> 
 }
 
 /**
+ * A signal that ends after `timeout`, or with `cancel`. Built by hand, as
+ * `AbortSignal.timeout` and `any` are missing in older browsers.
+ */
+function endingAfter(timeout: number, cancel?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const end = () => controller.abort();
+  setTimeout(end, timeout);
+  if (cancel?.aborted) end();
+  cancel?.addEventListener("abort", end);
+  return controller.signal;
+}
+
+/**
  * The answer brings the lists with the keys in `lists`. `cancel` ends a request
  * that was given up, so that it does not arrive later.
  */
@@ -56,7 +69,7 @@ export async function sendChange(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...change, lists }),
-    signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
+    signal: endingAfter(ABORT_AFTER, cancel),
   });
   return "status" in reply
     ? { outcome: reply }
@@ -67,6 +80,6 @@ export function loadSnapshot(lists: ListKey[], timeout: number): Promise<Snapsho
   const query = lists.map((key) => `list=${encodeURIComponent(key)}`).join("&");
   return request<Snapshot>(`/api/tasks?${query}`, {
     cache: "no-store",
-    signal: AbortSignal.timeout(timeout),
+    signal: endingAfter(timeout),
   });
 }
