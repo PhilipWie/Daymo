@@ -10,11 +10,12 @@ import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
+import * as trashService from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { projects, tags, tasks };
+const modules = { projects, tags, tasks, trash: trashService };
 // Reads the audited tables. Its functions get read access only.
 const readers = ["records"];
 // The other services. They must not import an audited table: a write of theirs
@@ -29,6 +30,7 @@ const others = [
   "position",
   "query-error",
   "results",
+  "trash-content",
   "user-settings",
 ];
 const auditedImports = ["projects", "tasks", "tags", "taskTags", "auditLog"];
@@ -113,6 +115,10 @@ function the(
 ): Expected {
   return `${item === "new" ? item : item.id} ${entity} ${action}`;
 }
+
+// What the user saw of the trash.
+const listed = async () => value(await trashService.listTrash("ui", {}, db()));
+const markFor = async (id: string) => (await listed()).entries.find((e) => e.id === id)!.mark;
 
 /** Prepares data and returns the call, and the audit rows that it must write. */
 type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
@@ -266,6 +272,52 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
+  "trash.listTrash": [
+    async () => {
+      const { parent } = await family();
+      await trash(parent.id);
+      return [[], () => trashService.listTrash("ui", {}, db())];
+    },
+  ],
+  "trash.deleteTaskForGood": [
+    // With a subtask that was put into the trash earlier, which stays.
+    async () => {
+      const { parent, one, two } = await family();
+      await trash(one.id);
+      await trash(parent.id);
+      const input = { mark: await markFor(parent.id) };
+      return [
+        [the(parent, "task", "delete"), the(two, "task", "delete"), the(one, "task", "move")],
+        () => trashService.deleteTaskForGood("ui", parent.id, input, db()),
+      ];
+    },
+  ],
+  "trash.deleteProjectForGood": [
+    async () => {
+      const { home, parent, one, two } = await family();
+      await projects.trashProject("ui", home.id, {}, db());
+      const input = { mark: await markFor(home.id) };
+      const gone = [parent, one, two].map((item) => the(item, "task", "delete"));
+      return [
+        [the(home, "project", "delete"), ...gone],
+        () => trashService.deleteProjectForGood("ui", home.id, input, db()),
+      ];
+    },
+  ],
+  "trash.emptyTrash": [
+    async () => {
+      const { home, parent, one, two } = await family();
+      await projects.trashProject("ui", home.id, {}, db());
+      const alone = await task();
+      await trash(alone.id);
+      const input = { mark: (await listed()).mark };
+      const gone = [parent, one, two, alone].map((item) => the(item, "task", "delete"));
+      return [
+        [the(home, "project", "delete"), ...gone],
+        () => trashService.emptyTrash("ui", input, db()),
+      ];
+    },
+  ],
 };
 
 const cases = Object.entries(scenarios).flatMap(([name, list]) =>
@@ -381,8 +433,11 @@ describe("audit log", () => {
     expect(written).toHaveLength(changes);
     // One row for each written item, and none for anything else.
     expect(audited).toEqual(written);
+    // Permanent deletion leaves no content, also not in its own rows.
+    const created = (row: AuditRow) => row.before === null && row.action !== "delete";
+    const purged = (row: AuditRow) => !after.has(row.entity_id) && row.action === "delete";
     const described = rows.map(
-      (row) => `${row.before === null ? "new" : row.entity_id} ${row.entity_type} ${row.action}`,
+      (row) => `${created(row) ? "new" : row.entity_id} ${row.entity_type} ${row.action}`,
     );
     expect(described.sort()).toEqual([...expected].sort());
     if (changes === 0) {
@@ -395,7 +450,9 @@ describe("audit log", () => {
       expect(row.change_id).toBe(result.changeId);
       expect(row.actor).toBe("ui");
       expect(row.created_at).toBeInstanceOf(Date);
-      expect(row.before).toEqual(before.get(row.entity_id) ?? null);
+      const tagDeletion = row.entity_type === "tag";
+      const kept = purged(row) && !tagDeletion ? undefined : before.get(row.entity_id);
+      expect(row.before).toEqual(kept ?? null);
       expect(row.after).toEqual(after.get(row.entity_id) ?? null);
     }
   });
