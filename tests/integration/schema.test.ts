@@ -124,10 +124,14 @@ describe("users", () => {
 });
 
 describe("sessions", () => {
-  async function insertSession(userId: string, tokenHash: string) {
+  async function insertSession(
+    userId: string,
+    tokenHash: string,
+    values: Partial<typeof sessions.$inferInsert> = {},
+  ) {
     const [session] = await db
       .insert(sessions)
-      .values({ userId, tokenHash, expiresAt: inAnHour() })
+      .values({ userId, tokenHash, expiresAt: inAnHour(), ...values })
       .returning();
     return session!;
   }
@@ -152,7 +156,8 @@ describe("sessions", () => {
 
   it("moves updated_at forward on update", async () => {
     const user = await insertOwner();
-    const session = await insertSession(user.id, "hash-a");
+    const past = new Date("2000-01-01T00:00:00Z");
+    const session = await insertSession(user.id, "hash-a", { updatedAt: past });
 
     const [updated] = await db
       .update(sessions)
@@ -160,6 +165,6 @@ describe("sessions", () => {
       .where(eq(sessions.id, session.id))
       .returning();
 
-    expect(updated!.updatedAt.getTime()).toBeGreaterThan(session.updatedAt.getTime());
+    expect(updated!.updatedAt.getTime()).toBeGreaterThan(past.getTime());
   });
 });
