@@ -8,6 +8,7 @@ import { safeNextPath } from "@/server/auth/next-path";
 import { getSessionToken, setSessionCookie } from "@/server/auth/session";
 import { setPreferenceCookie } from "@/server/preference-cookie";
 import { login as logIn } from "@/server/services/auth";
+import { logUnusableInput } from "@/server/services/login-log";
 
 // Only bounds the work. The rules for usernames and passwords apply when they are set.
 const credentialsSchema = z.object({
@@ -26,7 +27,10 @@ export type LoginState = {
 export async function login(previous: LoginState, formData: FormData): Promise<LoginState> {
   const attempt = (Number(previous?.attempt) || 0) + 1;
   const credentials = credentialsSchema.safeParse(Object.fromEntries(formData));
-  if (!credentials.success) return { attempt, username: "", error: { kind: "invalid" } };
+  if (!credentials.success) {
+    logUnusableInput("login");
+    return { attempt, username: "", error: { kind: "invalid" } };
+  }
 
   const result = await logIn("ui", {
     ...credentials.data,

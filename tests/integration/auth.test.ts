@@ -490,6 +490,20 @@ describe("log of rejected attempts", () => {
     expect(lines()).toHaveLength(7);
   });
 
+  it("logs a new block after a successful login", async () => {
+    const block = async () => {
+      for (let index = 0; index < 6; index++) await attempt({ password: "not-the-password" });
+    };
+    const limited = () => lines().filter((text) => text.endsWith("limited"));
+
+    await block();
+    await query("delete from login_failures");
+    await signIn();
+    await block();
+
+    expect(limited()).toHaveLength(2);
+  });
+
   it("covers password changes", async () => {
     const session = await sessionFor(await signIn());
     const input = { currentPassword: "not-the-password", newPassword };
