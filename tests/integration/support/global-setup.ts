@@ -9,7 +9,7 @@ export default async function setup() {
     const reason = error instanceof Error ? error.message || error.name : String(error);
     throw new Error(
       `Integration tests cannot reach PostgreSQL at TEST_DATABASE_URL (${reason}). ` +
-        "Start it with `docker compose -f compose.dev.yaml up -d --wait`.",
+        "Start it with `docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait`.",
     );
   }
 }

@@ -1,4 +1,4 @@
-# The Daymo deployment. For the development database, see `compose.dev.yaml`.
+# The Daymo deployment. For the development database, see `docker/compose.dev.yaml`.
 name: daymo
 
 # Built from these values only. A DATABASE_URL in `.env` is for development and

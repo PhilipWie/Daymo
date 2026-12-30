@@ -1,4 +1,5 @@
 # PostgreSQL for development and tests only. The credentials are not secrets.
+# It lies outside the root, so Compose needs `--env-file .env` to read `DEV_DB_PORT`.
 name: daymo-dev
 
 services:
