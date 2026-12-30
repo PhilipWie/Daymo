@@ -1,7 +1,7 @@
 // The service worker. It only answers page visits that fail or hang for lack of a
 // connection, with the offline page. It never stores anything that depends on a
-// login. Keep this file free of
-// path aliases and packages, the browser tests import it too.
+// login. Keep this file free of path aliases and packages, because the browser
+// tests import it too.
 import { createHash } from "node:crypto";
 
 import { offlineContentSecurityPolicy } from "../security-headers";

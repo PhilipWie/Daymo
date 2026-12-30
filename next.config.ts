@@ -30,8 +30,9 @@ const nextConfig: NextConfig = {
   output: process.env.DAYMO_STANDALONE === "1" ? "standalone" : undefined,
   images: { unoptimized: true },
   poweredByHeader: false,
-  // On every response. `proxy.ts` replaces the policy for everything but the
-  // files of the build.
+  // On every response, except the redirects that Next.js sends itself for a
+  // trailing or a doubled slash. `proxy.ts` replaces the policy for everything
+  // but the files of the build.
   headers: async () => [
     {
       source: "/:path*",

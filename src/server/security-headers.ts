@@ -49,8 +49,11 @@ export const emptyContentSecurityPolicy = [
  */
 export function contentSecurityPolicy(nonce: string, development: boolean): string {
   // The development server needs `eval` for the stack traces of React, and adds
-  // style elements for hot reload and its error overlay. A build needs neither,
-  // and has no inline styles: styles come from the CSS files of the app.
+  // style elements for hot reload and its error overlay. A build needs neither:
+  // the styles of the app come from its CSS files, and ESLint forbids `style`
+  // attributes. Only the built-in error page of Next.js has inline styles. It is
+  // served when even the app's own error page cannot be rendered, and the policy
+  // leaves it unstyled.
   const script = `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`;
   return [
     "default-src 'self'",
