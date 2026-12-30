@@ -11,3 +11,7 @@ overrides:
 # the install script is not needed.
 allowBuilds:
   esbuild: false
+  # next-intl uses these to extract messages, which Daymo does not use. Their
+  # binaries come from optional dependencies too.
+  "@parcel/watcher": false
+  "@swc/core": false

@@ -1,0 +1,18 @@
+{
+  "Metadata": {
+    "description": "Aufgaben, Kalender und Fokus an einem Ort."
+  },
+  "LanguageSwitch": {
+    "label": "Sprache"
+  },
+  "NotFound": {
+    "title": "Seite nicht gefunden",
+    "description": "Unter dieser Adresse gibt es nichts. Prüf, ob du dich vertippt hast.",
+    "home": "Zur Startseite"
+  },
+  "Error": {
+    "title": "Etwas ist schiefgelaufen",
+    "description": "Beim Anzeigen der Seite ist ein Fehler aufgetreten. Versuch es bitte noch einmal.",
+    "retry": "Erneut versuchen"
+  }
+}
