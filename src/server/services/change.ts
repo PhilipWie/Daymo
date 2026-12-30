@@ -46,6 +46,8 @@ export type Change = {
    * history. The caller has to leave no reference to them behind.
    */
   purge(ids: { taskIds: string[]; projectIds: string[] }): Promise<void>;
+  /** Marks this action as the undo of another change, in its audit rows. */
+  undoes(changeId: string): void;
 };
 
 type Tracked = {
@@ -61,6 +63,7 @@ function recorder(tx: Transaction, now: SQL) {
   // The first action and state of each item count.
   const tracked = new Map<string, Tracked>();
   const isTracked = (id: string) => tracked.has(id);
+  let undoOf: string | null = null;
 
   function remember(action: AuditAction, entity: AuditedEntity, items: Items[AuditedEntity][]) {
     for (const before of items) {
@@ -86,11 +89,15 @@ function recorder(tx: Transaction, now: SQL) {
     read: tx,
     now,
 
+    undoes(changeId) {
+      undoOf = changeId;
+    },
+
     async insert(entity, values) {
       const table = tables[entity] as typeof tags;
       const [row] = await tx
         .insert(table)
-        .values({ ...(values as typeof tags.$inferInsert), createdAt: now, updatedAt: now })
+        .values({ createdAt: now, ...(values as typeof tags.$inferInsert), updatedAt: now })
         .returning({ id: table.id });
       const { id } = row!;
       tracked.set(id, { entity, id, action: "create", before: null });
@@ -204,6 +211,7 @@ function recorder(tx: Transaction, now: SQL) {
       before,
       after: after.get(id) ?? null,
       createdAt: now,
+      undoOf,
     }));
     for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
       await tx.insert(auditLog).values(rows.slice(start, start + AUDIT_BATCH));
@@ -225,11 +233,11 @@ class Rejected {
  * action reads cannot change before it writes, and they cannot deadlock. One
  * user needs no more.
  */
-export function runChange<T>(
+export function runChange<T, F extends { status: string } = never>(
   by: Author,
   db: Database,
-  run: (change: Change) => Promise<Outcome<T>>,
-): Promise<WriteResult<T>> {
+  run: (change: Change) => Promise<Outcome<T> | NoInfer<F>>,
+): Promise<WriteResult<T> | F> {
   return withoutQueryDetails(async () => {
     try {
       return await db.transaction(async (tx) => {
@@ -239,7 +247,8 @@ export function runChange<T>(
         const { change, writeAudit } = recorder(tx, sql`${clock.rows[0]!.now}::timestamptz`);
         const outcome = await run(change);
         if (outcome.status !== "ok") throw new Rejected(outcome);
-        return { ...outcome, changeId: await writeAudit(by) };
+        const { value } = outcome as { value: T };
+        return { status: "ok" as const, value, changeId: await writeAudit(by) };
       });
     } catch (error) {
       if (error instanceof Rejected) return error.outcome as WriteResult<T>;
