@@ -108,11 +108,16 @@
     },
     "notice": {
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",
-      "failed": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat nicht geantwortet. Prüfe deine Verbindung und versuch es noch einmal.",
       "signedOut": "Die Änderung an „{title}“ wurde nicht gespeichert: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an.",
       "gone": "„{title}“ gibt es nicht mehr. Sie wurde woanders in den Papierkorb gelegt.",
-      "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt."
-    }
+      "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
+      "offline": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo ist nicht erreichbar. Prüfe deine Verbindung.",
+      "timeout": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig geantwortet.",
+      "serverError": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: In Daymo ist ein Fehler aufgetreten."
+    },
+    "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
+    "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
+    "saveAsNew": "Als neue Aufgabe speichern"
   },
   "Calendar": {
     "title": "Kalender",

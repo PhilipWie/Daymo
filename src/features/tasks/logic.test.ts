@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { changedValues, checkDraft, createInput, emptyDraft, rebase, type Draft } from "./draft";
+import {
+  changedValues,
+  checkDraft,
+  createInput,
+  emptyDraft,
+  isOwnChange,
+  rebase,
+  type Draft,
+} from "./draft";
 import { applyChange } from "./list-changes";
 import { ownVersions } from "./own-versions";
 import type { TaskLists, TaskView } from "./types";
@@ -128,6 +136,15 @@ describe("input for the services", () => {
   });
 });
 
+describe("input after an attempt without answer", () => {
+  it("has a field that was changed back since", () => {
+    const from = draft({ notes: "old" });
+    const lost = [{ ...from, notes: "sent" }];
+
+    expect(changedValues(from, from, lost)).toEqual({ notes: "old" });
+  });
+});
+
 describe("rebase", () => {
   const from = draft({ notes: "old", priority: "low" });
 
@@ -142,5 +159,38 @@ describe("rebase", () => {
     const dated = { ...from, dueDate: "2030-01-02" };
 
     expect(rebase(dated, { ...dated, dueTime: "09:00" }, from).dueTime).toBe("");
+  });
+});
+
+describe("isOwnChange", () => {
+  const seen = draft({ notes: "old" });
+  const sent = [draft({ notes: "new" }), draft({ title: "Sent twice", notes: "new" })];
+
+  it.each([
+    ["nothing arrived", seen],
+    ["one attempt arrived", sent[0]!],
+    ["both arrived", sent[1]!],
+  ])("knows that %s", (_, current) => {
+    expect(isOwnChange(seen, sent, current)).toBe(true);
+  });
+
+  it("notices a change from elsewhere", () => {
+    expect(isOwnChange(seen, sent, draft({ notes: "theirs" }))).toBe(false);
+    expect(isOwnChange(seen, sent, { ...sent[0]!, priority: "high" })).toBe(false);
+  });
+
+  it("needs something that was sent", () => {
+    expect(isOwnChange(seen, [], seen)).toBe(false);
+  });
+
+  it("compares a new task with what was sent only", () => {
+    expect(isOwnChange(null, sent, sent[0]!)).toBe(true);
+    expect(isOwnChange(null, sent, seen)).toBe(false);
+  });
+});
+
+describe("a new task that the server has already", () => {
+  it("is not listed twice", () => {
+    expect(applyChange(lists, { type: "create", task: task("a") })).toEqual(lists);
   });
 });
