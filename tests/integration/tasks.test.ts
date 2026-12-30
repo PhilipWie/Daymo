@@ -149,6 +149,21 @@ describe("tasks", () => {
     expect(await move(created.id, { after: created.id })).toMatchObject({ status: "invalid" });
   });
 
+  it("names unknown keys and the fields of a union, but no values", async () => {
+    const unknown = { title: "a", ["k".repeat(80)]: "secret-marker", color: "secret-marker" };
+    expect(await tasks.createTask("ui", unknown, db())).toEqual({
+      status: "invalid",
+      reason: "invalid_input",
+      fields: ["k".repeat(50), "color"],
+    });
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`k${index}`, 1]));
+    const result = await tasks.createTask("ui", { title: "a", ...many }, db());
+    expect((result as { fields: string[] }).fields).toHaveLength(10);
+    expect(await tasks.listTasks("ui", { other: 1 }, db())).toMatchObject({
+      fields: ["projectId", "other", "parentId"],
+    });
+  });
+
   it("keeps content out of errors", async () => {
     const reject = "add constraint test_reject check (false) not valid";
     await database.pool.query(`alter table tasks ${reject}`);
@@ -315,6 +330,35 @@ describe("subtasks", () => {
   });
 });
 
+describe("versions", () => {
+  const stale = { expectedVersion: 9 };
+  const conflict = { status: "conflict", current: { version: expect.any(Number) } };
+
+  it("are checked by every action on an existing item", async () => {
+    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+    const label = value(await tags.createTag("ui", { name: "label" }, db()));
+    const item = await task();
+    const trashed = await task();
+    await trash(trashed.id);
+    const before = await auditCount();
+
+    for (const result of [
+      await tasks.restoreTask("ui", trashed.id, stale, db()),
+      await tags.renameTag("ui", label.id, { name: "other", ...stale }, db()),
+      await tags.deleteTag("ui", label.id, stale, db()),
+      await tags.assignTags("ui", item.id, { tagIds: [label.id], ...stale }, db()),
+      await projects.moveProject("ui", home.id, { after: null, ...stale }, db()),
+      await projects.trashProject("ui", home.id, stale, db()),
+    ]) {
+      expect(result).toMatchObject(conflict);
+    }
+    expect(await auditCount()).toBe(before);
+
+    value(await projects.trashProject("ui", home.id, {}, db()));
+    expect(await projects.restoreProject("ui", home.id, stale, db())).toMatchObject(conflict);
+  });
+});
+
 describe("trash", () => {
   it("is left out of normal queries and actions", async () => {
     const parent = await task();
@@ -333,6 +377,33 @@ describe("trash", () => {
     }
     expect(await tasks.trashTask("ui", parent.id, {}, db())).toMatchObject({ changeId: null });
   });
+
+  it.each(["task first", "project first"])(
+    "restores a task trashed before its project, %s",
+    async (order) => {
+      const home = await project();
+      const parent = await task({ title: "parent", projectId: home.id });
+      await task({ title: "child", parentId: parent.id });
+      await trash(parent.id);
+      value(await projects.trashProject("ui", home.id, {}, db()));
+      const restoreProject = async () =>
+        value(await projects.restoreProject("ui", home.id, {}, db()));
+
+      if (order === "task first") {
+        expect(await restore(parent.id)).toMatchObject({ projectId: null });
+        await restoreProject();
+        expect(await list()).toEqual(["parent"]);
+        expect(await list(home.id)).toEqual([]);
+      } else {
+        await restoreProject();
+        // The project did not take it, so it stays in the trash.
+        expect(await list(home.id)).toEqual([]);
+        expect(await restore(parent.id)).toMatchObject({ projectId: home.id });
+        expect(await list(home.id)).toEqual(["parent"]);
+      }
+      expect(await subtasks(parent.id)).toEqual(["child"]);
+    },
+  );
 
   it("brings back exactly the subtasks that the parent took along", async () => {
     const parent = await task();
@@ -420,8 +491,17 @@ describe("projects", () => {
     value(await projects.unarchiveProject("ui", b.id, {}, db()));
     expect(await names()).toEqual(["c", "a", "b"]);
 
+    for (const after of [unknownId, b.id]) {
+      if (after === b.id) value(await projects.trashProject("ui", b.id, {}, db()));
+      expect(await projects.moveProject("ui", c.id, { after }, db())).toEqual({
+        status: "invalid",
+        reason: "sibling_not_found",
+      });
+    }
+    value(await projects.restoreProject("ui", b.id, {}, db()));
+
     const stale = await projects.updateProject("ui", b.id, { name: "x", expectedVersion: 1 }, db());
-    expect(stale).toMatchObject({ status: "conflict", current: { name: "b", version: 3 } });
+    expect(stale).toMatchObject({ status: "conflict", current: { name: "b", version: 5 } });
   });
 });
 
@@ -430,6 +510,8 @@ describe("tags", () => {
 
   it.each([
     ["Garten", "GARTEN"],
+    // Folding takes this letter apart. The second is its upper case form.
+    ["\u0390", "\u0390".toUpperCase()],
     // Composed and decomposed.
     ["\u00dcbung", "u\u0308bung"],
     ["Stra\u00dfe", "STRASSE"],
