@@ -1,6 +1,10 @@
 # Weekly version updates against `develop`, grouped into few pull requests.
 # Security updates are a repository setting. They go to the default branch, which
 # is `develop` too.
+#
+# No entries for Docker: the image tags only name the major version (`node:24-alpine`,
+# `postgres:18-alpine`), so there is nothing to update but the major, and that is a
+# decision of its own. A new PostgreSQL major needs a data migration.
 version: 2
 
 updates:
@@ -12,13 +16,14 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # A dependency joins the first group that matches it.
     groups:
-      minor-and-patch:
-        update-types: [minor, patch]
       next:
         patterns: [next, eslint-config-next]
       react:
         patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+      minor-and-patch:
+        update-types: [minor, patch]
     ignore:
       # typescript-eslint does not support TypeScript 7 yet.
       - dependency-name: typescript
@@ -43,35 +48,3 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-
-  - package-ecosystem: docker
-    directory: /docker # The Dockerfile.
-    target-branch: develop
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: chore
-      include: scope
-    groups:
-      images:
-        patterns: ["*"]
-    ignore:
-      # A new Node.js major is a decision of its own.
-      - dependency-name: node
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: docker-compose
-    directories: [/, /docker]
-    target-branch: develop
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: chore
-      include: scope
-    groups:
-      images:
-        patterns: ["*"]
-    ignore:
-      # A new PostgreSQL major needs a data migration.
-      - dependency-name: postgres
-        update-types: ["version-update:semver-major"]
