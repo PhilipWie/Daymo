@@ -7,7 +7,7 @@ const html = (page: Page) => page.locator("html");
 const button = (page: Page, name: "Deutsch" | "English") => page.getByRole("button", { name });
 
 test("the first visit is German, even with an English browser", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/settings");
 
   await expect(html(page)).toHaveAttribute("lang", "de");
   await expect(page.getByRole("group", { name: "Sprache" })).toBeVisible();
@@ -20,7 +20,7 @@ test("the first visit is German, even with an English browser", async ({ page })
 });
 
 test("the chosen language stays after a reload", async ({ page, context }) => {
-  await page.goto("/");
+  await page.goto("/settings");
   await button(page, "English").click();
   await expect(html(page)).toHaveAttribute("lang", "en");
 
@@ -34,7 +34,7 @@ test("the chosen language stays after a reload", async ({ page, context }) => {
     "Tasks, calendar and focus in one place.",
   );
 
-  const [cookie] = await context.cookies();
+  const cookie = (await context.cookies()).find(({ name }) => name === "daymo-locale");
   expect(cookie).toMatchObject({
     name: "daymo-locale",
     value: "en",
@@ -48,16 +48,16 @@ test("the chosen language stays after a reload", async ({ page, context }) => {
 test("a tampered cookie falls back to German", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: "daymo-locale", value: "fr", url: baseURL }]);
 
-  await page.goto("/");
+  await page.goto("/settings");
 
   await expect(html(page)).toHaveAttribute("lang", "de");
   await expect(button(page, "Deutsch")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the language can be switched with the keyboard", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/settings");
 
-  await page.keyboard.press("Tab");
+  await button(page, "Deutsch").focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "English")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -75,10 +75,12 @@ test("an unknown address shows a translated page", async ({ page }) => {
   const response = await page.goto("/does-not-exist");
 
   expect(response?.status()).toBe(404);
-  await expect(page).toHaveTitle("Seite nicht gefunden");
+  await expect(page).toHaveTitle("Seite nicht gefunden · Daymo");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Seite nicht gefunden");
 
   await page.getByRole("link", { name: "Zur Startseite" }).click();
+  await expect(page).toHaveURL("/");
+  await page.getByRole("link", { name: "Einstellungen" }).click();
   await button(page, "English").click();
   await expect(html(page)).toHaveAttribute("lang", "en");
   await page.goto("/does-not-exist");
