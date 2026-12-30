@@ -8,7 +8,13 @@ const port = parsePort(process.env.E2E_PORT, 3100);
 const baseURL = `http://127.0.0.1:${port}`;
 
 // These need their own setup, not the shared login.
-const apart = ["startup.spec.ts", "logged-out.spec.ts", "account.spec.ts", "language.spec.ts"];
+const apart = [
+  "startup.spec.ts",
+  "logged-out.spec.ts",
+  "account.spec.ts",
+  "language.spec.ts",
+  "pwa.spec.ts",
+];
 const loggedIn = { dependencies: ["login"], testIgnore: apart };
 
 export default defineConfig({
@@ -29,7 +35,7 @@ export default defineConfig({
     // alone, one after the other, when the others are done.
     {
       name: "account",
-      testMatch: ["account.spec.ts", "language.spec.ts"],
+      testMatch: ["account.spec.ts", "language.spec.ts", "pwa.spec.ts"],
       dependencies: ["desktop", "phone", "logged-out"],
       workers: 1,
       use: { ...devices["Desktop Chrome"] },
