@@ -58,6 +58,10 @@ Rejected logins and password changes show up in `docker compose logs app`, with 
 
 The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
 
+### Trash
+
+Deleted tasks and projects stay in the trash, reachable from the Tasks view, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
+
 ### Install as an app
 
 Open Daymo over HTTPS and choose "Install" in desktop Chrome or Android Chrome, or "Add to Home Screen" in the share menu of Safari on iOS. Without a connection, Daymo only shows a page that says so: nothing about your data is stored on the device for offline use.
