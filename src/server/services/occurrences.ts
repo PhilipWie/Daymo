@@ -1,0 +1,259 @@
+// The next occurrence of a repeating task. Everything here runs inside the action
+// of the caller and writes only through its `Change`, so that it is part of the
+// same transaction and the same entry in the history.
+import { and, asc, desc, eq, gt, inArray, type SQL } from "drizzle-orm";
+
+import { addDays, dateIn, daysBetween, lastDate } from "../../lib/recurrence/dates";
+import { nextDueDate } from "../../lib/recurrence/expand";
+import { defaultTimeZone } from "../../lib/time-zone";
+import { auditLog, tags, tasks, users } from "../db/schema";
+
+import type { Change } from "./change";
+import { positionIn } from "./position";
+import { isAnyOf, loadItem, notTrashed, selectTasks, type Reader, type Task } from "./records";
+
+export type NextOccurrence = {
+  id: string;
+  /**
+   * `created` and `restored`: there is a new open next occurrence. `trashed`:
+   * reopening moved it to the trash. `kept`: it exists and was left as it is.
+   */
+  outcome: "created" | "restored" | "trashed" | "kept";
+};
+
+async function nextOf(read: Reader, id: string): Promise<Task | undefined> {
+  const [next] = await selectTasks(read, eq(tasks.previousId, id));
+  return next;
+}
+
+const subtasksOf = (read: Reader, id: string, where: SQL) =>
+  selectTasks(read, and(eq(tasks.parentId, id), where), asc(tasks.position), asc(tasks.id));
+
+/**
+ * Whether reopening the previous occurrence moved this one into the trash. Its
+ * parent can never be the previous one then, so this differs from a subtask that
+ * went into the trash with its parent.
+ */
+const withdrawn = (next: Task, previousId: string) =>
+  next.trashedWith === previousId && next.parentId === null;
+
+async function today(read: Reader): Promise<string> {
+  const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
+  return dateIn(new Date(), user?.timeZone ?? defaultTimeZone);
+}
+
+/**
+ * Creates the occurrence that follows the completed `task`, or brings back the
+ * one that reopening it had moved to the trash, with the values of `task` as they
+ * are now. There is never a second one.
+ */
+export async function repeatTask(change: Change, task: Task): Promise<NextOccurrence | null> {
+  const next = await nextOf(change.read, task.id);
+  if (next && !next.deletedAt) return { id: next.id, outcome: "kept" };
+  // The user deleted it.
+  if (next && !withdrawn(next, task.id)) return null;
+
+  const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
+  if (!rule || !start || !dueDate) return null;
+  const due = nextDueDate({ rule, start, dueDate, today: await today(change.read) });
+  if (!due) return null;
+
+  const values = {
+    title: task.title,
+    notes: task.notes,
+    priority: task.priority,
+    dueDate: due,
+    dueTime: task.dueTime,
+    estimateMinutes: task.estimateMinutes,
+    projectId: task.projectId,
+    recurrenceRule: rule,
+    recurrenceStart: start,
+    position: task.position,
+  };
+  let id: string;
+  const action = next ? "restore" : "create";
+  if (next) {
+    id = next.id;
+    await change.update(action, "task", [id], {
+      ...values,
+      status: "open",
+      completedAt: null,
+      deletedAt: null,
+      trashedWith: null,
+    });
+  } else {
+    id = await change.insert("task", { ...values, previousId: task.id });
+  }
+  await change.setTaskTags(action, id, task.tagIds);
+  await copySubtasks(change, task, id, daysBetween(dueDate, due));
+  return { id, outcome: next ? "restored" : "created" };
+}
+
+/** Open copies of the subtasks. The copies from last time are used again. */
+async function copySubtasks(change: Change, from: Task, toId: string, days: number) {
+  const sources = await subtasksOf(change.read, from.id, notTrashed(tasks));
+  const copies = await subtasksOf(change.read, toId, eq(tasks.trashedWith, toId));
+  for (const [index, source] of sources.entries()) {
+    const values = {
+      title: source.title,
+      notes: source.notes,
+      priority: source.priority,
+      dueDate: source.dueDate && (addDays(source.dueDate, days) ?? lastDate),
+      dueTime: source.dueTime,
+      estimateMinutes: source.estimateMinutes,
+      projectId: from.projectId,
+      position: source.position,
+    };
+    const copy = copies[index];
+    let id: string;
+    if (copy) {
+      id = copy.id;
+      await change.update("restore", "task", [id], {
+        ...values,
+        status: "open",
+        completedAt: null,
+        deletedAt: null,
+        trashedWith: null,
+      });
+    } else {
+      id = await change.insert("task", { ...values, parentId: toId });
+    }
+    await change.setTaskTags(copy ? "restore" : "create", id, source.tagIds);
+  }
+  // Left over, so it must not come back when the occurrence is restored later.
+  const left = copies.slice(sources.length).map((copy) => copy.id);
+  await change.update("update", "task", left, { trashedWith: null });
+}
+
+// What makes an occurrence changed. Not the position: sorting is not editing.
+const content = [
+  "title",
+  "notes",
+  "status",
+  "priority",
+  "dueDate",
+  "dueTime",
+  "estimateMinutes",
+  "projectId",
+  "parentId",
+  "recurrenceRule",
+  "recurrenceStart",
+] as const;
+
+/**
+ * Whether the open next occurrence and its subtasks are as the completion of
+ * `previousId` wrote them, according to the history. Without that history they
+ * count as changed.
+ */
+async function isUnchanged(read: Reader, previousId: string, next: Task): Promise<boolean> {
+  // It already has a successor of its own, outside the trash.
+  const successor = await nextOf(read, next.id);
+  if (successor && !successor.deletedAt) return false;
+
+  const completions = read
+    .select({ changeId: auditLog.changeId })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, previousId),
+        eq(auditLog.action, "complete"),
+      ),
+    );
+  // The last completion that wrote the next occurrence.
+  const [written] = await read
+    .select({ changeId: auditLog.changeId })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, next.id),
+        inArray(auditLog.changeId, completions),
+      ),
+    )
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  if (!written) return false;
+
+  const rows = await read
+    .select({ after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.changeId, written.changeId), eq(auditLog.entityType, "task")));
+  const then = new Map(
+    rows
+      .map((row) => row.after as unknown as Task)
+      .filter((task) => !task.deletedAt && (task.id === next.id || task.parentId === next.id))
+      .map((task) => [task.id, task]),
+  );
+  const now = [next, ...(await subtasksOf(read, next.id, notTrashed(tasks)))];
+  if (now.length !== then.size) return false;
+
+  // Deleting a tag removes it from all tasks, which is not an edit of this one.
+  const tagIds = [...then.values()].flatMap((task) => task.tagIds);
+  const existing = new Set(
+    (await read.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))).map(
+      (tag) => tag.id,
+    ),
+  );
+  return now.every((task) => {
+    const before = then.get(task.id);
+    return (
+      before !== undefined &&
+      content.every((key) => task[key] === before[key]) &&
+      task.tagIds.join() === before.tagIds.filter((id) => existing.has(id)).join()
+    );
+  });
+}
+
+/**
+ * For a task that was reopened: moves its next occurrence with its subtasks to
+ * the trash if it is unchanged and open. Returns null if there is none.
+ */
+export async function withdrawNext(change: Change, task: Task): Promise<NextOccurrence | null> {
+  const next = await nextOf(change.read, task.id);
+  if (!next || next.deletedAt) return null;
+  if (!(await isUnchanged(change.read, task.id, next))) return { id: next.id, outcome: "kept" };
+
+  const subtasks = await subtasksOf(change.read, next.id, notTrashed(tasks));
+  await change.update("trash", "task", [next.id], {
+    deletedAt: change.now,
+    trashedWith: task.id,
+  });
+  await change.update(
+    "trash",
+    "task",
+    subtasks.map((subtask) => subtask.id),
+    { deletedAt: change.now, trashedWith: next.id },
+  );
+  return { id: next.id, outcome: "trashed" };
+}
+
+/**
+ * A next occurrence shares its position with the previous one, so there is no
+ * room between them. Before something is placed after `anchorId`, this moves the
+ * items that share its position behind it a little further back.
+ */
+export async function separateTies(
+  change: Change,
+  list: SQL | undefined,
+  anchorId: string,
+  movingId: string,
+) {
+  const anchor = await loadItem(change.read, "task", anchorId);
+  if (!anchor) return;
+  const tied = await change.read
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(list, notTrashed(tasks), eq(tasks.position, anchor.position), gt(tasks.id, anchorId)),
+    )
+    .orderBy(asc(tasks.id));
+  let after = anchorId;
+  for (const { id } of tied) {
+    if (id === movingId) continue;
+    const position = await positionIn(change.read, tasks, list, { id, after });
+    if (position === null) return;
+    await change.update("move", "task", [id], { position });
+    after = id;
+  }
+}
