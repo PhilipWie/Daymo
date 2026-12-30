@@ -70,21 +70,42 @@ const hardcodedText = [
   ),
 ];
 
+const textRule = {
+  // One selector list, so that each string is reported once.
+  selector: hardcodedText.join(", "),
+  message: "Hard-coded UI text. Add it to src/messages/ and use next-intl.",
+};
+
+// Writes to these tables must be recorded in the audit log, so only
+// `services/change.ts` may make them. An integration test checks the result.
+const audited = "/^(projects|tasks|tags|taskTags|auditLog)$/";
+const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
+const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?"?(projects|tasks|tags|task_tags|audit_log)\b/i`;
+const unauditedWrite = {
+  selector: [
+    `${writeCall} > Identifier.arguments[name=${audited}]`,
+    `${writeCall} > MemberExpression.arguments[property.name=${audited}]`,
+    `Literal[value=${writeSql}]`,
+    `TemplateElement[value.raw=${writeSql}]`,
+    // sql`update ${table}`
+    String.raw`TaggedTemplateExpression[tag.name='sql'] TemplateElement[value.raw=/\b(insert\s+into|(?<!for )update|delete\s+from)\s*$/i]`,
+  ].join(", "),
+  message: "Write through services/change.ts, so that the change is in the audit log.",
+};
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
   {
     files: ["src/**/*.{js,jsx,ts,tsx}"],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          // One selector list, so that each string is reported once.
-          selector: hardcodedText.join(", "),
-          message: "Hard-coded UI text. Add it to src/messages/ and use next-intl.",
-        },
-      ],
+      "no-restricted-syntax": ["error", textRule, unauditedWrite],
     },
+  },
+  {
+    // Tests can hold such writes as examples.
+    files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", textRule] },
   },
   {
     rules: {
