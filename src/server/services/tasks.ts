@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or } from "drizzle-orm";
 
 import {
   createTaskSchema,
@@ -14,7 +14,15 @@ import { tags, tasks } from "../db/schema";
 import { changeItem, runChange, type Author, type Change } from "./change";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
-import { loadItem, loadItems, notTrashed, type Reader, type Task } from "./records";
+import {
+  isAnyOf,
+  loadItem,
+  loadItems,
+  notTrashed,
+  selectTasks,
+  type Reader,
+  type Task,
+} from "./records";
 import {
   invalid,
   notFound,
@@ -80,7 +88,7 @@ export async function createTask(
       return invalid("project_not_found");
     }
     const found = tagIds.length
-      ? await change.read.select({ id: tags.id }).from(tags).where(inArray(tags.id, tagIds))
+      ? await change.read.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
       : [];
     if (found.length !== tagIds.length) return invalid("tag_not_found");
 
@@ -135,7 +143,7 @@ export async function completeTask(
     );
     await change.update("complete", "task", [task.id, ...open], {
       status: "completed",
-      completedAt: sql`now()`,
+      completedAt: change.now,
     });
   });
 }
@@ -244,9 +252,9 @@ export async function trashTask(
   return changeItem(by, db, target, async (change, task) => {
     if (task.deletedAt) return;
     const subtasks = await ids(change.read, and(eq(tasks.parentId, task.id), notTrashed(tasks)));
-    await change.update("trash", "task", [task.id], { deletedAt: sql`now()` });
+    await change.update("trash", "task", [task.id], { deletedAt: change.now });
     await change.update("trash", "task", subtasks, {
-      deletedAt: sql`now()`,
+      deletedAt: change.now,
       trashedWith: task.id,
     });
   });
@@ -329,19 +337,8 @@ export async function listTasks(
   const { data, failure } = parse(listTasksSchema, filter);
   if (failure) return failure;
   return withoutQueryDetails(async () => {
-    const where =
-      "parentId" in data ? list(data.parentId, null) : list(null, data.projectId);
-    const rows = await db
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(and(where, notTrashed(tasks)))
-      .orderBy(asc(tasks.position), asc(tasks.id));
-    return ok(
-      await loadItems(
-        db,
-        "task",
-        rows.map((row) => row.id),
-      ),
-    );
+    const where = "parentId" in data ? list(data.parentId, null) : list(null, data.projectId);
+    const order = [asc(tasks.position), asc(tasks.id)];
+    return ok(await selectTasks(db, and(where, notTrashed(tasks)), ...order));
   });
 }

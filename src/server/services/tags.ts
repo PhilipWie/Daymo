@@ -1,4 +1,4 @@
-import { and, inArray, ne, sql, type SQLWrapper } from "drizzle-orm";
+import { and, ne, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   assignTagsSchema,
@@ -12,12 +12,12 @@ import { tags } from "../db/schema";
 
 import { changeItem, runChange, type Author } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { loadItem, type Reader, type Tag, type Task } from "./records";
+import { isAnyOf, loadItem, type Reader, type Tag, type Task } from "./records";
 import { invalid, ok, parse, type ReadResult, type WriteResult } from "./results";
 
 // The same expression as the unique index of the table.
 const key = (name: SQLWrapper) =>
-  sql`casefold(normalize(${name}, NFC) collate "pg_unicode_fast")`;
+  sql`normalize(casefold(normalize(${name}, NFC) collate "pg_unicode_fast"), NFC)`;
 
 /** The ID of another tag with this name, whatever its case or Unicode form. */
 async function tagNamed(read: Reader, name: string, otherThan?: string) {
@@ -104,7 +104,7 @@ export async function assignTags(
 
   return changeItem(by, db, target, async (change, task) => {
     const found = tagIds.length
-      ? await change.read.select({ id: tags.id }).from(tags).where(inArray(tags.id, tagIds))
+      ? await change.read.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
       : [];
     if (found.length !== tagIds.length) return invalid("tag_not_found");
     await change.setTaskTags("update", task.id, tagIds);

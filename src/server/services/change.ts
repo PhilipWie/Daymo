@@ -3,7 +3,7 @@
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray, sql, SQL } from "drizzle-orm";
+import { and, eq, sql, SQL } from "drizzle-orm";
 import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
@@ -12,7 +12,7 @@ import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
 import { withoutQueryDetails } from "./query-error";
-import { loadItem, loadItems, type Items, type Reader } from "./records";
+import { isAnyOf, loadItem, loadItems, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 
 /** Who makes a change. MCP also names the token that it used. */
@@ -27,6 +27,8 @@ type Table<E extends AuditedEntity> = (typeof tables)[E];
 
 export type Change = {
   read: Reader;
+  /** The time of this action, taken once it was its turn. */
+  now: SQL;
   /** Returns the ID of the new item. */
   insert<E extends AuditedEntity>(entity: E, values: PgInsertValue<Table<E>>): Promise<string>;
   /** Writes only the items for which a value differs. */
@@ -50,16 +52,22 @@ type Tracked = {
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-function recorder(tx: Transaction) {
+function recorder(tx: Transaction, now: SQL) {
   // The first action and state of each item count.
   const tracked = new Map<string, Tracked>();
   const isTracked = (id: string) => tracked.has(id);
 
+  function remember(action: AuditAction, entity: AuditedEntity, items: Items[AuditedEntity][]) {
+    for (const before of items) {
+      if (!isTracked(before.id)) {
+        tracked.set(before.id, { entity, id: before.id, action, before });
+      }
+    }
+  }
+
   async function track(action: AuditAction, entity: AuditedEntity, ids: string[]) {
     const fresh = ids.filter((id) => !isTracked(id));
-    for (const before of await loadItems(tx, entity, fresh)) {
-      tracked.set(before.id, { entity, id: before.id, action, before });
-    }
+    remember(action, entity, await loadItems(tx, entity, fresh));
   }
 
   // Changes the tags of a task, so it gets a new version.
@@ -67,16 +75,17 @@ function recorder(tx: Transaction) {
     tx
       .update(tasks)
       .set({ updatedAt: sql`now()` })
-      .where(inArray(tasks.id, ids));
+      .where(isAnyOf(tasks.id, ids));
 
   const change: Change = {
     read: tx,
+    now,
 
     async insert(entity, values) {
       const table = tables[entity] as typeof tags;
       const [row] = await tx
         .insert(table)
-        .values(values as typeof tags.$inferInsert)
+        .values({ ...(values as typeof tags.$inferInsert), createdAt: now, updatedAt: now })
         .returning({ id: table.id });
       const { id } = row!;
       tracked.set(id, { entity, id, action: "create", before: null });
@@ -85,22 +94,25 @@ function recorder(tx: Transaction) {
 
     async update(action, entity, ids, values) {
       const wanted = Object.entries(values);
-      const changed = (await loadItems(tx, entity, ids))
-        .filter((item) =>
-          wanted.some(
-            ([key, value]) =>
-              value !== undefined &&
-              (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
-          ),
-        )
-        .map((item) => item.id);
+      const changed = (await loadItems(tx, entity, ids)).filter((item) =>
+        wanted.some(
+          ([key, value]) =>
+            value !== undefined &&
+            (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
+        ),
+      );
       if (changed.length === 0) return;
-      await track(action, entity, changed);
+      remember(action, entity, changed);
       const table = tables[entity] as typeof tags;
       await tx
         .update(table)
         .set(values as PgUpdateSetSource<typeof tags>)
-        .where(inArray(table.id, changed));
+        .where(
+          isAnyOf(
+            table.id,
+            changed.map((item) => item.id),
+          ),
+        );
     },
 
     async setTaskTags(action, taskId, tagIds) {
@@ -112,7 +124,7 @@ function recorder(tx: Transaction) {
       if (removed.length > 0) {
         await tx
           .delete(taskTags)
-          .where(and(eq(taskTags.taskId, taskId), inArray(taskTags.tagId, removed)));
+          .where(and(eq(taskTags.taskId, taskId), isAnyOf(taskTags.tagId, removed)));
       }
       if (added.length > 0) {
         await tx.insert(taskTags).values(added.map((tagId) => ({ taskId, tagId })));
@@ -162,6 +174,7 @@ function recorder(tx: Transaction) {
       entityId: id,
       before,
       after: after.get(id) ?? null,
+      createdAt: now,
     }));
     for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
       await tx.insert(auditLog).values(rows.slice(start, start + AUDIT_BATCH));
@@ -192,7 +205,9 @@ export function runChange<T>(
     try {
       return await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
-        const { change, writeAudit } = recorder(tx);
+        // Not `now()`: that is the start of the transaction, before the wait.
+        const clock = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
+        const { change, writeAudit } = recorder(tx, sql`${clock.rows[0]!.now}::timestamptz`);
         const outcome = await run(change);
         if (outcome.status !== "ok") throw new Rejected(outcome);
         return { ...outcome, changeId: await writeAudit(by) };

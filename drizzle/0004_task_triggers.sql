@@ -1,12 +1,16 @@
--- Also counts `version` up, for the triggers that pass the argument `versioned`.
--- The version tells a service whether an item changed since the caller saw it.
+-- The triggers that pass the argument `versioned` also count `version` up, which
+-- tells a service whether an item changed since the caller saw it. Their
+-- `updated_at` is the time of the write and never moves backwards: `now()` is the
+-- start of the transaction, which can be before an action that ran first.
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  NEW.updated_at := now();
   IF TG_NARGS > 0 THEN
+    NEW.updated_at := greatest(clock_timestamp(), OLD.updated_at);
     NEW.version := OLD.version + 1;
+  ELSE
+    NEW.updated_at := now();
   END IF;
   RETURN NEW;
 END;

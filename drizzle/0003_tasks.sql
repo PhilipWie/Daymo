@@ -1,6 +1,7 @@
 CREATE TYPE "public"."task_priority" AS ENUM('none', 'low', 'medium', 'high');--> statement-breakpoint
 CREATE TABLE "audit_log" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"seq" bigint GENERATED ALWAYS AS IDENTITY (sequence name "audit_log_seq_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"change_id" uuid NOT NULL,
 	"actor" text NOT NULL,
 	"token_id" uuid,
@@ -10,6 +11,7 @@ CREATE TABLE "audit_log" (
 	"before" jsonb,
 	"after" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "audit_log_seq_unique" UNIQUE("seq"),
 	CONSTRAINT "audit_log_actor_check" CHECK ("audit_log"."actor" in ('ui', 'mcp', 'system')),
 	CONSTRAINT "audit_log_action_check" CHECK ("audit_log"."action" in ('create', 'update', 'complete', 'reopen', 'move', 'trash', 'restore', 'archive', 'unarchive', 'delete')),
 	CONSTRAINT "audit_log_entity_type_check" CHECK ("audit_log"."entity_type" in ('task', 'project', 'tag'))
@@ -82,7 +84,7 @@ CREATE INDEX "audit_log_change_id_index" ON "audit_log" USING btree ("change_id"
 CREATE INDEX "audit_log_entity_index" ON "audit_log" USING btree ("entity_type","entity_id");--> statement-breakpoint
 CREATE INDEX "audit_log_created_at_index" ON "audit_log" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "projects_position_index" ON "projects" USING btree ("position");--> statement-breakpoint
-CREATE UNIQUE INDEX "tags_name_unique" ON "tags" USING btree (casefold(normalize(name, NFC) collate "pg_unicode_fast"));--> statement-breakpoint
+CREATE UNIQUE INDEX "tags_name_unique" ON "tags" USING btree (normalize(casefold(normalize(name, NFC) collate "pg_unicode_fast"), NFC));--> statement-breakpoint
 CREATE INDEX "task_tags_tag_id_index" ON "task_tags" USING btree ("tag_id");--> statement-breakpoint
 CREATE INDEX "tasks_project_id_position_index" ON "tasks" USING btree ("project_id","position");--> statement-breakpoint
 CREATE INDEX "tasks_parent_id_position_index" ON "tasks" USING btree ("parent_id","position");--> statement-breakpoint

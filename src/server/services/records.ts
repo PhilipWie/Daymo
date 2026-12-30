@@ -1,10 +1,11 @@
 // Reads projects, tasks and tags. An item as returned here is also what the
 // audit log stores, so it must be complete enough to restore it.
-import { asc, getTableColumns, inArray, isNull } from "drizzle-orm";
+import { getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
-import { projects, tags, tasks, taskTags } from "../db/schema";
+import { projects, tags, tasks } from "../db/schema";
 
 /** Read access to the database or to a transaction. */
 export type Reader = Pick<Database, "select">;
@@ -22,22 +23,31 @@ export type Items = { task: Task; project: Project; tag: Tag };
 /** The one condition that keeps the trash out of normal queries. */
 export const notTrashed = (table: typeof tasks | typeof projects) => isNull(table.deletedAt);
 
-async function loadTasks(read: Reader, ids: string[]): Promise<Task[]> {
-  const rows = await read.select(taskColumns).from(tasks).where(inArray(tasks.id, ids));
-  const links = await read
-    .select({ taskId: taskTags.taskId, tagId: taskTags.tagId })
-    .from(taskTags)
-    .where(inArray(taskTags.taskId, ids))
-    .orderBy(asc(taskTags.tagId));
-  const tagIds = new Map<string, string[]>(rows.map((row) => [row.id, []]));
-  for (const link of links) tagIds.get(link.taskId)!.push(link.tagId);
-  return rows.map((row) => ({ ...row, tagIds: tagIds.get(row.id)! }));
+/**
+ * Whether the column is one of the IDs. They are one array parameter, because a
+ * query takes at most 65,535 parameters.
+ */
+export const isAnyOf = (column: PgColumn, ids: string[]) =>
+  sql`${column} = any(${sql.param(ids)}::uuid[])`;
+
+// In the same query, so that a task and its tags are of the same moment. Spelled
+// out, because Drizzle drops the table names of columns in such a field.
+const tagIds = sql<string[]>`array(
+  select tt.tag_id::text from task_tags tt where tt.task_id = tasks.id order by tt.tag_id)`;
+
+/** The tasks that match, with their tags. */
+export function selectTasks(read: Reader, where: SQL | undefined, ...order: SQL[]): Promise<Task[]> {
+  return read
+    .select({ ...taskColumns, tagIds })
+    .from(tasks)
+    .where(where)
+    .orderBy(...order);
 }
 
 const loaders: { [E in AuditedEntity]: (read: Reader, ids: string[]) => Promise<Items[E][]> } = {
-  task: loadTasks,
-  project: (read, ids) => read.select().from(projects).where(inArray(projects.id, ids)),
-  tag: (read, ids) => read.select().from(tags).where(inArray(tags.id, ids)),
+  task: (read, ids) => selectTasks(read, isAnyOf(tasks.id, ids)),
+  project: (read, ids) => read.select().from(projects).where(isAnyOf(projects.id, ids)),
+  tag: (read, ids) => read.select().from(tags).where(isAnyOf(tags.id, ids)),
 };
 
 /** The items with these IDs in the same order, including trashed ones. */

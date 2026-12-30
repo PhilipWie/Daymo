@@ -1,5 +1,5 @@
 {
-  "id": "581c5d80-563b-4a4e-b44d-8191b1d7c845",
+  "id": "b62e5507-f176-410b-a412-5f2ed5282a5b",
   "prevId": "3b0348ab-3487-4fd4-85f2-5f2c3d2f593f",
   "version": "7",
   "dialect": "postgresql",
@@ -14,6 +14,23 @@
           "primaryKey": true,
           "notNull": true,
           "default": "uuidv7()"
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "audit_log_seq_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
         },
         "change_id": {
           "name": "change_id",
@@ -126,7 +143,15 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "audit_log_seq_unique": {
+          "name": "audit_log_seq_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "seq"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "audit_log_actor_check": {
@@ -439,7 +464,7 @@
           "name": "tags_name_unique",
           "columns": [
             {
-              "expression": "casefold(normalize(name, NFC) collate \"pg_unicode_fast\")",
+              "expression": "normalize(casefold(normalize(name, NFC) collate \"pg_unicode_fast\"), NFC)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

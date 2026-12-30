@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 
 import {
   createProjectSchema,
@@ -74,7 +74,7 @@ export function archiveProject(
 ) {
   return projectAction(by, id, input, db, async (change, project) => {
     if (project.archivedAt) return;
-    await change.update("archive", "project", [project.id], { archivedAt: sql`now()` });
+    await change.update("archive", "project", [project.id], { archivedAt: change.now });
   });
 }
 
@@ -126,12 +126,12 @@ export function trashProject(by: Author, id: string, input: unknown = {}, db: Da
         .select({ id: tasks.id })
         .from(tasks)
         .where(and(eq(tasks.projectId, project.id), notTrashed(tasks)));
-      await change.update("trash", "project", [project.id], { deletedAt: sql`now()` });
+      await change.update("trash", "project", [project.id], { deletedAt: change.now });
       await change.update(
         "trash",
         "task",
         rows.map((row) => row.id),
-        { deletedAt: sql`now()`, trashedWith: project.id },
+        { deletedAt: change.now, trashedWith: project.id },
       );
     },
     true,

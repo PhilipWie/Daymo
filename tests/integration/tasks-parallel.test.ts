@@ -2,6 +2,7 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import type { Database } from "@/server/db/client";
 import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
@@ -112,12 +113,94 @@ describe("parallel actions", () => {
     }
   });
 
+  it("keeps tasks and projects consistent while both are restored", async () => {
+    for (let round = 0; round < rounds.length; round++) {
+      const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+      const parent = await task({ projectId: home.id });
+      const child = await task({ parentId: parent.id });
+      const earlier = await task({ projectId: home.id });
+      value(await tasks.trashTask("ui", earlier.id, {}, db()));
+      value(await projects.trashProject("ui", home.id, {}, db()));
+
+      const results = await Promise.all([
+        tasks.restoreTask("ui", child.id, {}, db()),
+        projects.restoreProject("ui", home.id, {}, db()),
+        tasks.restoreTask("ui", earlier.id, {}, db()),
+        tasks.restoreTask("ui", parent.id, {}, db()),
+      ]);
+
+      expect(statuses(results)).toEqual(["ok", "ok", "ok", "ok"]);
+      expect(await query("select 1 from tasks where deleted_at is not null")).toEqual([]);
+      await expectConsistent();
+    }
+  });
+
   it("creates a tag name once", async () => {
     const results = await Promise.all(
       ["demo", "Demo", "DEMO"].map((name) => tags.createTag("ui", { name }, db())),
     );
 
     expect(statuses(results)).toEqual(["invalid", "invalid", "ok"]);
+  });
+});
+
+// Actions that started first, but had their turn second.
+describe("the times of overlapping actions", () => {
+  /** A database whose transaction starts at once and works only when released. */
+  function held() {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let begun = () => {};
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const slow = {
+      transaction: (run: (tx: unknown) => Promise<unknown>) =>
+        database.db.transaction(async (tx) => {
+          begun();
+          await gate;
+          return run(tx);
+        }),
+    } as unknown as Database;
+    return { slow, started, release };
+  }
+
+  it("follow the order of the turns", async () => {
+    const item = await task();
+    const other = await task();
+    const first = held();
+    const second = held();
+    const third = held();
+    const completing = tasks.completeTask("ui", item.id, {}, first.slow);
+    const trashing = tasks.trashTask("ui", other.id, {}, second.slow);
+    const creating = tasks.createTask("ui", { title: "late" }, third.slow);
+    await Promise.all([first.started, second.started, third.started]);
+
+    const renamed = value(await tasks.updateTask("ui", item.id, { title: "a" }, db()));
+    const edited = value(await tasks.updateTask("ui", other.id, { title: "b" }, db()));
+    first.release();
+    const completed = value(await completing);
+    second.release();
+    const trashed = value(await trashing);
+    third.release();
+    const created = value(await creating);
+
+    const atLeast = (later: Date | null, earlier: Date) =>
+      expect(later!.getTime()).toBeGreaterThanOrEqual(earlier.getTime());
+    atLeast(completed.completedAt, renamed.updatedAt);
+    atLeast(completed.updatedAt, renamed.updatedAt);
+    atLeast(trashed.deletedAt, edited.updatedAt);
+    atLeast(trashed.updatedAt, edited.updatedAt);
+    atLeast(created.createdAt, trashed.deletedAt!);
+    const backwards = await query(`
+      select 1 from (
+        select created_at, lag(created_at) over (order by seq) as previous from audit_log
+      ) as history
+      where created_at < previous`);
+    expect(backwards).toEqual([]);
+    expect(await query("select action from audit_log order by seq desc limit 3")).toEqual([
+      { action: "create" },
+      { action: "trash" },
+      { action: "complete" },
+    ]);
   });
 });
 

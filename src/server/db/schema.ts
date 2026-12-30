@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -202,7 +203,8 @@ export const tags = pgTable(
     // One tag per name, whatever its case or Unicode form. The built-in
     // collation gives the same result on every operating system.
     uniqueIndex("tags_name_unique").on(
-      sql`casefold(normalize(name, NFC) collate "pg_unicode_fast")`,
+      // Folding can take a letter apart, so it is normalised again.
+      sql`normalize(casefold(normalize(name, NFC) collate "pg_unicode_fast"), NFC)`,
     ),
   ],
 );
@@ -230,6 +232,9 @@ export const auditLog = pgTable(
   "audit_log",
   {
     id: id(),
+    // The order of the history. It does not depend on the clock: actions take
+    // turns, and each row gets the next number.
+    seq: bigint({ mode: "number" }).generatedAlwaysAsIdentity().unique("audit_log_seq_unique"),
     // Shared by all rows of one action of a user, so they can be undone together.
     changeId: uuid().notNull(),
     actor: text({ enum: actors }).notNull(),
