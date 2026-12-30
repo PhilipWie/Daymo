@@ -313,18 +313,19 @@ Compose services:
 
 ## Commands
 
-Create these scripts in milestone 1 and keep this list current.
+Keep this list current.
 
 ```bash
-pnpm dev            # development server
+pnpm dev            # development server on 127.0.0.1:3000
 pnpm lint           # linting
 pnpm typecheck      # type checks
-pnpm test           # unit and integration tests
-pnpm test:e2e       # Playwright
-pnpm db:generate    # create a migration from schema changes
-pnpm db:migrate     # apply migrations
+pnpm test           # unit tests (integration tests come with the database)
+pnpm test:e2e       # Playwright against a fresh production build
 pnpm build          # production build
+pnpm start          # serve the production build on 127.0.0.1:3000
 ```
+
+The database issue adds `pnpm db:generate` (create a migration from schema changes) and `pnpm db:migrate` (apply migrations).
 
 ## Testing
 

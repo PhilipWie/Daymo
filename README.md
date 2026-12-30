@@ -19,6 +19,20 @@ Daymo runs with Docker Compose and is meant to be reachable only inside a privat
 
 Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones.
 
+### Setup
+
+You need Node.js 24 (see `.nvmrc`). Corepack, which ships with Node.js 24, provides the pinned pnpm version.
+
+```bash
+corepack enable
+pnpm install
+pnpm dev
+```
+
+The app is then at <http://127.0.0.1:3000>.
+
+Before the first end-to-end run, install the browser with `pnpm exec playwright install chromium`. `pnpm test:e2e` builds the app and serves it on port 3100; set `E2E_PORT` to use another port. The scripts turn Next.js telemetry off.
+
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
