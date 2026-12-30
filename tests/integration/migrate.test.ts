@@ -1,0 +1,188 @@
+import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { promisify } from "node:util";
+
+import { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { verifyPassword } from "@/server/auth/password";
+import { MIGRATION_LOCK_ID, migrateDatabase } from "@/server/db/migrate";
+
+import { createTestDatabase, withClient } from "./support/database";
+import { snapshot } from "./support/snapshot";
+
+const run = promisify(execFile);
+const migrationCount = readdirSync("drizzle").filter((file) => file.endsWith(".sql")).length;
+
+/** The structure, the triggers and the record of applied migrations. */
+async function state(url: string) {
+  const more = await withClient(url, async (client) => {
+    const query = async (text: string) => (await client.query(text)).rows;
+    return {
+      triggers: await query("select tgname from pg_trigger where not tgisinternal order by 1"),
+      applied: await query("select * from drizzle.__drizzle_migrations order by id"),
+    };
+  });
+  return { ...(await snapshot(url)), ...more };
+}
+
+const initialUser = {
+  DAYMO_USERNAME: "test-user",
+  DAYMO_INITIAL_PASSWORD: "initial-password-marker",
+};
+
+function runScript(url: string, user: Record<string, string> = initialUser) {
+  return run(process.execPath, ["scripts/migrate.ts"], {
+    env: { ...process.env, ...user, DATABASE_URL: url },
+    timeout: 20_000,
+  });
+}
+
+describe("migrations", () => {
+  let database: Awaited<ReturnType<typeof createTestDatabase>>;
+
+  beforeEach(async () => {
+    database = await createTestDatabase();
+  });
+  afterEach(async () => {
+    await database.drop();
+  });
+
+  it("creates the schema in an empty database", async () => {
+    await migrateDatabase(database.url);
+
+    const result = await state(database.url);
+    const tables = new Set(result.columns.map((column) => column.table_name));
+    expect([...tables]).toEqual(["login_failures", "sessions", "users"]);
+    expect(result.applied).toHaveLength(migrationCount);
+  });
+
+  it("changes nothing when run again", async () => {
+    await migrateDatabase(database.url);
+    const first = await state(database.url);
+
+    await migrateDatabase(database.url);
+
+    expect(await state(database.url)).toEqual(first);
+  });
+
+  it("applies each migration once when two runs start at once", async () => {
+    await Promise.all([runScript(database.url), runScript(database.url)]);
+
+    expect((await state(database.url)).applied).toHaveLength(migrationCount);
+    const users = await withClient(database.url, (client) => client.query("select 1 from users"));
+    expect(users.rowCount).toBe(1);
+  });
+
+  it("creates the user once and ignores the variables afterwards", async () => {
+    const read = () =>
+      withClient(database.url, async (client) =>
+        (await client.query("select username, password_hash, updated_at from users")).rows,
+      );
+    const first = await runScript(database.url);
+    const created = await read();
+
+    expect(first.stdout).toContain("Initial user created.");
+    expect(created).toHaveLength(1);
+    expect(created[0].password_hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
+    expect(await verifyPassword(initialUser.DAYMO_INITIAL_PASSWORD, created[0].password_hash)).toBe(
+      true,
+    );
+    expect(JSON.stringify(created)).not.toContain(initialUser.DAYMO_INITIAL_PASSWORD);
+    expect(`${first.stdout}${first.stderr}`).not.toContain(initialUser.DAYMO_INITIAL_PASSWORD);
+    expect(`${first.stdout}${first.stderr}`).not.toContain(initialUser.DAYMO_USERNAME);
+
+    for (const user of [
+      { DAYMO_USERNAME: "other", DAYMO_INITIAL_PASSWORD: "another-password-1" },
+      { DAYMO_USERNAME: "", DAYMO_INITIAL_PASSWORD: "" },
+      { DAYMO_USERNAME: "", DAYMO_INITIAL_PASSWORD: "short" },
+    ]) {
+      const again = await runScript(database.url, user);
+      expect(again.stdout).not.toContain("Initial user created.");
+    }
+    expect(await read()).toEqual(created);
+  });
+
+  it.each([
+    ["no password", "test-user", "", "DAYMO_INITIAL_PASSWORD is not set"],
+    ["no username", "", "initial-password-marker", "DAYMO_USERNAME is not set"],
+    ["a short password", "test-user", "short-marke", "must have 12 to 128 characters"],
+    ["a long password", "test-user", "x".repeat(129), "must have 12 to 128 characters"],
+    ["a blank username", "   ", "initial-password-marker", "DAYMO_USERNAME must have"],
+  ])("fails with %s and names no value", async (_, username, password, message) => {
+    const failure = await runScript(database.url, {
+      DAYMO_USERNAME: username,
+      DAYMO_INITIAL_PASSWORD: password,
+    }).then(
+      () => null,
+      (error: { code: number; stdout: string; stderr: string }) => error,
+    );
+
+    expect(failure?.code).toBe(1);
+    expect(failure?.stderr).toContain(message);
+    const output = `${failure?.stdout}${failure?.stderr}`;
+    if (password) expect(output).not.toContain(password);
+    if (username.trim()) expect(output).not.toContain(username);
+    const users = await withClient(database.url, (client) => client.query("select 1 from users"));
+    expect(users.rowCount).toBe(0);
+  });
+
+  it("waits while another run holds the lock", async () => {
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    try {
+      await holder.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_ID]);
+      const pending = migrateDatabase(database.url);
+
+      await expect
+        .poll(async () => {
+          const waiting = await holder.query(
+            "select 1 from pg_locks where locktype = 'advisory' and not granted",
+          );
+          return waiting.rowCount;
+        })
+        .toBe(1);
+      const before = await holder.query("select to_regclass('public.users') as users");
+      expect(before.rows[0].users).toBeNull();
+
+      await holder.query("select pg_advisory_unlock($1)", [MIGRATION_LOCK_ID]);
+      await pending;
+    } finally {
+      await holder.end();
+    }
+    expect((await state(database.url)).applied).toHaveLength(migrationCount);
+  });
+
+  it("closes its connection", async () => {
+    await migrateDatabase(database.url);
+
+    await expect
+      .poll(() =>
+        withClient(database.url, async (client) => {
+          const others = await client.query(
+            `select 1 from pg_stat_activity
+             where datname = current_database() and pid <> pg_backend_pid()`,
+          );
+          return others.rowCount;
+        }),
+      )
+      .toBe(0);
+  });
+
+  it("exits non-zero on failure without printing the connection string", async () => {
+    const url = new URL(database.url);
+    url.password = "wrong-password-marker";
+    url.pathname = "/daymo_no_such_database";
+
+    const failure = await runScript(url.href).then(
+      () => null,
+      (error: { code: number; stdout: string; stderr: string }) => error,
+    );
+
+    expect(failure?.code).toBe(1);
+    expect(failure?.stderr).toContain("Migration failed.");
+    const output = `${failure?.stdout}${failure?.stderr}`;
+    expect(output).not.toContain("wrong-password-marker");
+    expect(output).not.toContain(url.host);
+  });
+});

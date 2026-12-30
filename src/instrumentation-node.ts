@@ -1,0 +1,9 @@
+import { parseEnv } from "@/server/env";
+
+try {
+  parseEnv();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  // A thrown error alone does not reliably end the server.
+  process.exit(1);
+}

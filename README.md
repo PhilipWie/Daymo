@@ -1,2 +1,96 @@
 # Daymo
-Vibe Coded Productivity App for personal use. 
+
+A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
+
+**Status:** early development. There is no usable version yet.
+
+![The Today view in light mode](docs/screenshots/today-light-desktop.png)
+
+## Planned for version 1
+
+- Tasks with projects, tags, recurrence and quick add in German and English
+- A calendar in which tasks can be planned as time blocks
+- A focus timer that shows the same state on every device
+- A Today view that brings all of this together
+- An MCP endpoint for AI agents
+- Trash, audit log and undo
+
+Daymo runs with Docker Compose and is meant to be reachable only inside a private Tailscale network.
+
+## Deployment
+
+A full guide with updates, backups and Tailscale follows in milestone 6.
+
+Daymo needs Docker Engine 28.0 or later and Docker Compose 2.24 or later. Engine 28 keeps the database closed to the host and loopback ports closed to the local network. Engines before 27 ignore the database isolation without any message.
+
+To start it:
+
+```bash
+cp .env.example .env
+# Set POSTGRES_PASSWORD in .env, for example to the output of `openssl rand -hex 32`,
+# and DAYMO_INITIAL_PASSWORD to the password for your login (12 to 128 characters).
+docker compose up -d
+```
+
+This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
+
+After updating the code, build the images first and then replace the containers:
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run both commands again.
+
+### Login
+
+On the first start, the migration step creates the only user from `DAYMO_USERNAME` and `DAYMO_INITIAL_PASSWORD`. Without them it fails and the app does not start. Afterwards, remove the password from `.env` and run `docker compose up -d` again. Until then, the stopped `migrate` container still holds the value, visible with `docker inspect`. Both variables are ignored once the user exists. Change the password in the settings. There is no way to reset a forgotten password yet.
+
+The session cookie is `Secure`. Use Daymo over HTTPS, which `tailscale serve` provides. On `http://127.0.0.1`, Safari may not accept the cookie, so the login seems to do nothing.
+
+After 5 failed attempts within 15 minutes, further attempts are rejected until the time shown. The limit counts for everybody who can reach the app.
+
+The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
+
+### Install as an app
+
+Open Daymo over HTTPS and choose "Install" in desktop Chrome or Android Chrome, or "Add to Home Screen" in the share menu of Safari on iOS. Without a connection, Daymo only shows a page that says so: nothing about your data is stored on the device for offline use.
+
+## Development
+
+Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
+
+### Setup
+
+You need Node.js 24 (see `.nvmrc`) and Docker with Compose. Corepack, which ships with Node.js 24, provides the pinned pnpm version.
+
+```bash
+corepack enable
+pnpm install
+cp .env.example .env
+# For development only: set DAYMO_INITIAL_PASSWORD=daymo-dev-password in .env.
+docker compose -f compose.dev.yaml up -d --wait
+pnpm db:migrate
+pnpm dev
+```
+
+The app is then at <http://127.0.0.1:3000>. It does not start without a valid `DATABASE_URL`. `pnpm db:migrate` also creates the user, `daymo` with the password above. In development the session cookie is not `Secure`, so plain HTTP works.
+
+`compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
+
+`bash scripts/test-compose.sh` builds and checks the deployment stack as a separate throwaway project.
+
+`pnpm test` includes integration tests. They need the database to be running, and they create and drop their own temporary databases on the server in `TEST_DATABASE_URL`.
+
+After changing `src/server/db/schema.ts`, run `pnpm db:generate` and commit the new files in `drizzle/`.
+
+Before the first end-to-end run, install the browser with `pnpm exec playwright install chromium`. `pnpm test:e2e` builds the app, creates a temporary database on the server in `TEST_DATABASE_URL` and serves the app on port 3100; set `E2E_PORT` to use another port. The scripts turn Next.js telemetry off.
+
+The icons come from `public/icons/icon.svg`. After changing it, run `node scripts/generate-icons.mjs`.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

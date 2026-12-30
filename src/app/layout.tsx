@@ -1,0 +1,51 @@
+import type { Metadata, Viewport } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
+
+import { PwaSetup } from "@/components/pwa-setup";
+import { appName } from "@/lib/app";
+import { themeColors } from "@/lib/theme";
+import { getUserTheme } from "@/theme/theme";
+
+import "./globals.css";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("Metadata");
+  return {
+    title: { default: appName, template: `%s · ${appName}` },
+    description: t("description"),
+    icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
+    // The default status bar, so that nothing lies behind it.
+    appleWebApp: { capable: true, title: appName, statusBarStyle: "default" },
+  };
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await getUserTheme();
+
+  return {
+    // Needed for the safe area insets.
+    viewportFit: "cover",
+    colorScheme: theme === "system" ? "light dark" : theme,
+    themeColor:
+      theme === "system"
+        ? [
+            { media: "(prefers-color-scheme: light)", color: themeColors.light },
+            { media: "(prefers-color-scheme: dark)", color: themeColors.dark },
+          ]
+        : themeColors[theme],
+  };
+}
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang={await getLocale()} data-theme={await getUserTheme()}>
+      <body>
+        <NextIntlClientProvider>
+          {children}
+          <PwaSetup />
+        </NextIntlClientProvider>
+      </body>
+    </html>
+  );
+}

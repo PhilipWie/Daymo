@@ -1,0 +1,117 @@
+"use client";
+
+import { CircleAlert, X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+
+import { Button } from "./button";
+import { subscribeToDialogs, topLayer } from "./open-dialogs";
+import { useAnnouncement } from "./use-announcement";
+
+/** A new `id` is a new message, even with the same text. */
+export type NotificationMessage = { id: string | number; text: string };
+
+type NotificationProps = {
+  /** `null` hides the notification. Keep the component mounted, so that changes are announced. */
+  message: NotificationMessage | null;
+  onDismiss: () => void;
+  tone?: "info" | "error";
+  /** Milliseconds until it disappears. Errors stay until dismissed, unless this is set. */
+  duration?: number;
+};
+
+/** Shown at the edge of the page, or inside the open dialog. It never takes the focus. */
+export function Notification({
+  message,
+  tone = "info",
+  duration = tone === "info" ? 6000 : undefined,
+  onDismiss,
+}: NotificationProps) {
+  const t = useTranslations("Common");
+  const target = useSyncExternalStore(subscribeToDialogs, topLayer, () => null);
+  const announcement = useAnnouncement(message?.text ?? "", message?.id, target);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const clock = useRef<{ id: NotificationMessage["id"]; left: number }>(null);
+  const previousFocus = useRef<HTMLElement>(null);
+  const expire = useEffectEvent(onDismiss);
+  const paused = hovered || focused;
+  const id = message?.id;
+
+  // A box that disappears or moves gets no event when the pointer or the focus leave it.
+  const place = message ? target : null;
+  const [lastPlace, setLastPlace] = useState(place);
+  if (place !== lastPlace) {
+    setLastPlace(place);
+    setHovered(false);
+    setFocused(false);
+  }
+
+  useEffect(() => {
+    if (id === undefined || duration === undefined) {
+      clock.current = null;
+      return;
+    }
+    if (clock.current?.id !== id) clock.current = { id, left: duration };
+    if (paused) return;
+
+    const current = clock.current;
+    const started = Date.now();
+    const timer = setTimeout(() => expire(), current.left);
+
+    return () => {
+      clearTimeout(timer);
+      current.left -= Date.now() - started;
+    };
+  }, [id, duration, paused]);
+
+  if (!target) return null;
+
+  return createPortal(
+    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {message && (
+        <div
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onFocus={(event) => {
+            setFocused(true);
+            const from = event.relatedTarget;
+            if (from instanceof HTMLElement && !event.currentTarget.contains(from)) {
+              previousFocus.current = from;
+            }
+          }}
+          onBlur={(event) => {
+            // When the whole window loses the focus, it stays on this element.
+            const box = event.currentTarget;
+            if (!box.contains(event.relatedTarget) && !box.contains(document.activeElement)) {
+              setFocused(false);
+            }
+          }}
+          className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border bg-surface py-1 pr-1 pl-4 ${tone === "error" ? "border-danger" : "border-control"}`}
+        >
+          {tone === "error" && (
+            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+          )}
+          <p className="min-w-0 flex-1 py-2 break-words">{message.text}</p>
+          <Button
+            variant="quiet"
+            aria-label={t("dismiss")}
+            onClick={() => {
+              // Give the focus back, so that it does not end up at the top of the page.
+              if (focused) previousFocus.current?.focus();
+              onDismiss();
+            }}
+            className="px-0!"
+          >
+            <X aria-hidden="true" className="size-5" />
+          </Button>
+        </div>
+      )}
+    </div>,
+    target,
+  );
+}

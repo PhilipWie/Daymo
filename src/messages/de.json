@@ -1,0 +1,93 @@
+{
+  "Metadata": {
+    "description": "Aufgaben, Kalender und Fokus an einem Ort."
+  },
+  "LanguageSwitch": {
+    "label": "Sprache"
+  },
+  "NotFound": {
+    "title": "Seite nicht gefunden",
+    "description": "Unter dieser Adresse gibt es nichts. Prüf, ob du dich vertippt hast.",
+    "home": "Zur Startseite"
+  },
+  "Error": {
+    "title": "Etwas ist schiefgelaufen",
+    "description": "Beim Anzeigen der Seite ist ein Fehler aufgetreten. Versuch es bitte noch einmal.",
+    "retry": "Erneut versuchen"
+  },
+  "Shell": {
+    "skip": "Zum Inhalt springen",
+    "navigation": "Hauptmenü",
+    "today": "Heute",
+    "tasks": "Aufgaben",
+    "calendar": "Kalender",
+    "focus": "Fokus",
+    "settings": "Einstellungen"
+  },
+  "Common": {
+    "close": "Schließen",
+    "dismiss": "Hinweis schließen",
+    "loading": "Wird geladen …",
+    "pending": "Wird ausgeführt …"
+  },
+  "Today": {
+    "title": "Heute",
+    "emptyTitle": "Dein Tag ist noch leer",
+    "emptyDescription": "Bald siehst du hier Termine, fällige Aufgaben und deine Fokuszeit. Noch ist das nicht gebaut."
+  },
+  "Tasks": {
+    "title": "Aufgaben",
+    "emptyTitle": "Aufgaben kommen noch",
+    "emptyDescription": "Hier sammelst und planst du bald, was du zu tun hast. Anlegen kannst du noch nichts."
+  },
+  "Calendar": {
+    "title": "Kalender",
+    "emptyTitle": "Der Kalender kommt noch",
+    "emptyDescription": "Hier siehst du bald deine Termine und geplanten Zeitblöcke. Noch ist das nicht gebaut."
+  },
+  "Focus": {
+    "title": "Fokus",
+    "emptyTitle": "Der Timer kommt noch",
+    "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
+  },
+  "Settings": {
+    "title": "Einstellungen"
+  },
+  "ThemeSwitch": {
+    "label": "Darstellung",
+    "hint": "„System“ folgt den Einstellungen deines Geräts.",
+    "light": "Hell",
+    "dark": "Dunkel",
+    "system": "System"
+  },
+  "Login": {
+    "title": "Anmelden",
+    "username": "Benutzername",
+    "password": "Passwort",
+    "submit": "Anmelden",
+    "invalid": "Benutzername oder Passwort ist falsch.",
+    "limited": "Zu viele Fehlversuche. Versuch es in {minutes, plural, one {# Minute} other {# Minuten}} noch einmal."
+  },
+  "Account": {
+    "changePassword": "Passwort ändern",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "repeatPassword": "Neues Passwort wiederholen",
+    "passwordHint": "{min} bis {max} Zeichen",
+    "invalidPassword": "Verwende {min} bis {max} Zeichen.",
+    "mismatch": "Die neuen Passwörter stimmen nicht überein.",
+    "wrongPassword": "Das aktuelle Passwort ist falsch.",
+    "limited": "Zu viele Fehlversuche. Versuch es in {minutes, plural, one {# Minute} other {# Minuten}} noch einmal.",
+    "passwordChanged": "Passwort geändert. Andere Geräte wurden abgemeldet.",
+    "sessions": "Angemeldete Geräte",
+    "logoutOthers": "Andere Geräte abmelden",
+    "logout": "Abmelden",
+    "logoutOthersHint": "Bei „Andere Geräte abmelden“ bleibst du hier angemeldet.",
+    "loggedOutOthers": "Alle anderen Geräte wurden abgemeldet."
+  },
+  "Offline": {
+    "title": "Keine Verbindung",
+    "description": "Daymo ist gerade nicht erreichbar. Prüf, ob dein Gerät online und mit deinem Tailscale-Netz verbunden ist.",
+    "retry": "Erneut versuchen"
+  }
+}

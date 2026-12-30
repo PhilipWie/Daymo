@@ -1,0 +1,93 @@
+{
+  "Metadata": {
+    "description": "Tasks, calendar and focus in one place."
+  },
+  "LanguageSwitch": {
+    "label": "Language"
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "description": "There is nothing at this address. Check it for typos.",
+    "home": "Go to the home page"
+  },
+  "Error": {
+    "title": "Something went wrong",
+    "description": "An error occurred while showing this page. Please try again.",
+    "retry": "Try again"
+  },
+  "Shell": {
+    "skip": "Skip to content",
+    "navigation": "Main menu",
+    "today": "Today",
+    "tasks": "Tasks",
+    "calendar": "Calendar",
+    "focus": "Focus",
+    "settings": "Settings"
+  },
+  "Common": {
+    "close": "Close",
+    "dismiss": "Dismiss notification",
+    "loading": "Loading …",
+    "pending": "Working …"
+  },
+  "Today": {
+    "title": "Today",
+    "emptyTitle": "Your day is still empty",
+    "emptyDescription": "Your events, due tasks and focus time will show up here. This is not built yet."
+  },
+  "Tasks": {
+    "title": "Tasks",
+    "emptyTitle": "Tasks are on the way",
+    "emptyDescription": "You will collect and plan your to-dos here. There is nothing to add yet."
+  },
+  "Calendar": {
+    "title": "Calendar",
+    "emptyTitle": "The calendar is on the way",
+    "emptyDescription": "Your events and planned time blocks will show up here. This is not built yet."
+  },
+  "Focus": {
+    "title": "Focus",
+    "emptyTitle": "The timer is on the way",
+    "emptyDescription": "You will work on your tasks in focus sessions here. This is not built yet."
+  },
+  "Settings": {
+    "title": "Settings"
+  },
+  "ThemeSwitch": {
+    "label": "Appearance",
+    "hint": "“System” follows the settings of your device.",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "Login": {
+    "title": "Log in",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Log in",
+    "invalid": "Wrong username or password.",
+    "limited": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}."
+  },
+  "Account": {
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat new password",
+    "passwordHint": "{min} to {max} characters",
+    "invalidPassword": "Use {min} to {max} characters.",
+    "mismatch": "The new passwords are not the same.",
+    "wrongPassword": "The current password is wrong.",
+    "limited": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "passwordChanged": "Password changed. Other devices were logged out.",
+    "sessions": "Logged-in devices",
+    "logoutOthers": "Log out other devices",
+    "logout": "Log out",
+    "logoutOthersHint": "“Log out other devices” keeps you logged in here.",
+    "loggedOutOthers": "All other devices were logged out."
+  },
+  "Offline": {
+    "title": "No connection",
+    "description": "Daymo cannot be reached right now. Check that your device is online and connected to your Tailscale network.",
+    "retry": "Try again"
+  }
+}

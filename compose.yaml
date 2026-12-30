@@ -1,0 +1,104 @@
+# The Daymo deployment. For the development database, see `compose.dev.yaml`.
+name: daymo
+
+# Built from these values only. A DATABASE_URL in `.env` is for development and
+# is never passed to a container. The password goes in PGPASSWORD instead of the
+# URL, so that no character in it can break the URL.
+x-database-environment: &database-environment
+  DATABASE_URL: postgres://daymo@db:5432/daymo
+  PGPASSWORD: &password ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env, for example to the output of openssl rand -hex 32}
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: daymo
+      # Only used when the volume is empty. Changing it later does not change
+      # the password of an existing database.
+      POSTGRES_PASSWORD: *password
+      POSTGRES_DB: daymo
+    volumes:
+      # PostgreSQL 18 keeps its data in a version directory below this path.
+      - db-data:/var/lib/postgresql
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      # TCP, so that the temporary server during first initialisation is not healthy.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=daymo", "--dbname=daymo"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      start_interval: 2s
+
+  migrate:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: migrate
+    # Node.js as PID 1 would ignore SIGTERM.
+    init: true
+    environment:
+      <<: *database-environment
+      # For the first start only, and only for this service.
+      DAYMO_USERNAME: ${DAYMO_USERNAME:-}
+      DAYMO_INITIAL_PASSWORD: ${DAYMO_INITIAL_PASSWORD:-}
+    networks: [backend]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: app
+    restart: unless-stopped
+    environment: *database-environment
+    ports:
+      # Loopback only. Published ports can bypass the host firewall.
+      - "127.0.0.1:${DAYMO_PORT:-3000}:3000"
+    networks: [backend, frontend]
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - 'fetch("http://127.0.0.1:3000/api/health").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+networks:
+  # Carries the database traffic. `internal` alone only cuts off the way out: the
+  # Docker host still has an address on the bridge and reaches the containers.
+  # `isolated` gives the host no address there. It needs Docker Engine 28; engines
+  # before 27 ignore the option without any message.
+  backend:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # Needed to publish the app's port.
+  frontend:
+
+volumes:
+  db-data:

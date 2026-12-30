@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+/* Only the semantic tokens below exist, so components cannot use other colours or shadows. */
+@theme {
+  --color-*: initial;
+  --shadow-*: initial;
+  --radius-*: initial;
+  --radius-md: 0.5rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-control: var(--border-control);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-focus-ring: var(--focus-ring);
+  --color-backdrop: var(--backdrop);
+}
+
+/* Contrast ratios are checked in `src/lib/theme.test.ts`. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#faf9f7, #171614);
+  --surface: light-dark(#f3f1ed, #201f1c);
+  --text: light-dark(#211f1c, #ebe8e2);
+  --text-muted: light-dark(#5f5a52, #aca69c);
+  --border: light-dark(#e3dfd8, #34322d);
+  --border-control: light-dark(#827c72, #7f796f);
+  --accent: light-dark(#1f5a43, #8fc8ab);
+  --accent-text: light-dark(#ffffff, #0f261c);
+  --accent-soft: light-dark(#e2ebe5, #24332b);
+  --danger: light-dark(#a8261d, #f2978e);
+  --danger-text: light-dark(#ffffff, #38100c);
+  --focus-ring: light-dark(#1f5a43, #8fc8ab);
+  --backdrop: rgb(0 0 0 / 0.5);
+  /* Height of the bar on phones, without the safe area. */
+  --bottom-bar-height: 3.5rem;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    /* Keeps focused elements above the bottom bar. */
+    scroll-padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom) + 1rem);
+  }
+
+  @variant md {
+    html {
+      scroll-padding-bottom: 1rem;
+    }
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--text);
+  }
+
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after,
+    ::backdrop {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
