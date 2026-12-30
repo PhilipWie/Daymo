@@ -80,6 +80,15 @@ export const moveTaskSchema = z.strictObject({
   expectedVersion,
 });
 
+/**
+ * The top level of a project or of the Inbox (`null`), open and completed apart.
+ * `completedLimit` is the number of completed tasks to return, newest first.
+ */
+export const listTasksByStatusSchema = z.strictObject({
+  projectId: id.nullable(),
+  completedLimit: z.int().min(1).max(200).default(50),
+});
+
 /** The top level of a project or of the Inbox (`null`), or the subtasks of a task. */
 export const listTasksSchema = z.union([
   z.strictObject({ projectId: id.nullable() }),

@@ -36,7 +36,7 @@ const tagIds = sql<string[]>`array(
   select tt.tag_id::text from task_tags tt where tt.task_id = tasks.id order by tt.tag_id)`;
 
 /** The tasks that match, with their tags. */
-export function selectTasks(read: Reader, where: SQL | undefined, ...order: SQL[]): Promise<Task[]> {
+export function selectTasks(read: Reader, where: SQL | undefined, ...order: SQL[]) {
   return read
     .select({ ...taskColumns, tagIds })
     .from(tasks)

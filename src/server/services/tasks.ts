@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, or } from "drizzle-orm";
 
 import {
   createTaskSchema,
   itemIdSchema,
+  listTasksByStatusSchema,
   listTasksSchema,
   moveTaskSchema,
   updateTaskSchema,
@@ -341,4 +342,46 @@ export async function listTasks(
     const order = [asc(tasks.position), asc(tasks.id)];
     return ok(await selectTasks(db, and(where, notTrashed(tasks)), ...order));
   });
+}
+
+export type TasksByStatus = {
+  /** In their stored order. */
+  open: Task[];
+  /** The most recently completed ones, newest first. */
+  completed: Task[];
+  /** All completed tasks, also those that the limit leaves out. */
+  completedTotal: number;
+};
+
+/** The top level of a project or of the Inbox, open and completed apart. */
+export async function listTasksByStatus(
+  _by: Author,
+  filter: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<TasksByStatus>> {
+  const { data, failure } = parse(listTasksByStatusSchema, filter);
+  if (failure) return failure;
+  const inList = and(list(null, data.projectId), notTrashed(tasks));
+  const open = and(inList, eq(tasks.status, "open"));
+  const completed = and(inList, eq(tasks.status, "completed"));
+
+  return withoutQueryDetails(() =>
+    // One snapshot, so that no task is missing or listed twice.
+    db.transaction(
+      async (tx) => {
+        const [total] = await tx.select({ value: count() }).from(tasks).where(completed);
+        return ok({
+          open: await selectTasks(tx, open, asc(tasks.position), asc(tasks.id)),
+          completed: await selectTasks(
+            tx,
+            completed,
+            desc(tasks.completedAt),
+            desc(tasks.id),
+          ).limit(data.completedLimit),
+          completedTotal: total!.value,
+        });
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
+  );
 }

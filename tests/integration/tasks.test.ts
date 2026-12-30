@@ -554,3 +554,62 @@ describe("tags", () => {
     expect(value(await tags.listTags("ui", db())).map((tag) => tag.name)).toEqual(["one"]);
   });
 });
+
+describe("tasks by status", () => {
+  const byStatus = async (input: object = {}) =>
+    value(await tasks.listTasksByStatus("ui", { projectId: null, ...input }, db()));
+  const titles = (list: { title: string }[]) => list.map((item) => item.title);
+
+  it("returns open tasks in their order and completed ones newest first", async () => {
+    const [first, second, third, fourth] = [
+      await task({ title: "first" }),
+      await task({ title: "second" }),
+      await task({ title: "third" }),
+      await task({ title: "fourth" }),
+    ];
+    await move(fourth.id, { after: null });
+    await complete(third.id);
+    await complete(first.id);
+
+    const lists = await byStatus();
+
+    expect(titles(lists.open)).toEqual(["fourth", second.title]);
+    expect(titles(lists.completed)).toEqual(["first", "third"]);
+    expect(lists.completedTotal).toBe(2);
+  });
+
+  it("limits the completed tasks, but counts all of them", async () => {
+    for (const title of ["a", "b", "c"]) await complete((await task({ title })).id);
+
+    const lists = await byStatus({ completedLimit: 2 });
+
+    expect(titles(lists.completed)).toEqual(["c", "b"]);
+    expect(lists.completedTotal).toBe(3);
+  });
+
+  it("leaves out the trash, subtasks and other lists", async () => {
+    const parent = await task({ title: "parent" });
+    await task({ title: "subtask", parentId: parent.id });
+    const other = await project();
+    await task({ title: "elsewhere", projectId: other.id });
+    const gone = await task({ title: "gone" });
+    await complete(gone.id);
+    await trash(gone.id);
+
+    const lists = await byStatus();
+
+    expect(titles(lists.open)).toEqual(["parent"]);
+    expect(lists.completed).toEqual([]);
+    expect(lists.completedTotal).toBe(0);
+    expect(titles((await byStatus({ projectId: other.id })).open)).toEqual(["elsewhere"]);
+  });
+
+  it("rejects unusable input", async () => {
+    for (const input of [{}, { projectId: null, completedLimit: 0 }, { projectId: "x" }]) {
+      expect(await tasks.listTasksByStatus("ui", input, db())).toMatchObject({
+        status: "invalid",
+        reason: "invalid_input",
+      });
+    }
+  });
+});
