@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { PwaSetup } from "@/components/pwa-setup";
 import { appName } from "@/lib/app";
 import { themeColors } from "@/lib/theme";
 import { getUserTheme } from "@/theme/theme";
@@ -40,7 +41,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang={await getLocale()} data-theme={await getUserTheme()}>
       <body>
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider>
+          {children}
+          <PwaSetup />
+        </NextIntlClientProvider>
       </body>
     </html>
   );

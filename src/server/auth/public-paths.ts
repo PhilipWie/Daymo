@@ -3,9 +3,11 @@
 export const publicPaths: readonly string[] = [
   "/login",
   "/api/health",
-  // For installing the app. Browsers fetch these without
+  // For installing the app and for the offline page. Browsers fetch these without
   // a session, and they contain nothing about the user.
   "/manifest.webmanifest",
+  "/sw.js",
+  "/offline",
   "/icons/icon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

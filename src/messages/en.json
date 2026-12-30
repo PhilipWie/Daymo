@@ -84,5 +84,10 @@
     "logout": "Log out",
     "logoutOthersHint": "“Log out other devices” keeps you logged in here.",
     "loggedOutOthers": "All other devices were logged out."
+  },
+  "Offline": {
+    "title": "No connection",
+    "description": "Daymo cannot be reached right now. Check that your device is online and connected to your Tailscale network.",
+    "retry": "Try again"
   }
 }

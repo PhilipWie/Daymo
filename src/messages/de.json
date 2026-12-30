@@ -84,5 +84,10 @@
     "logout": "Abmelden",
     "logoutOthersHint": "Bei „Andere Geräte abmelden“ bleibst du hier angemeldet.",
     "loggedOutOthers": "Alle anderen Geräte wurden abgemeldet."
+  },
+  "Offline": {
+    "title": "Keine Verbindung",
+    "description": "Daymo ist gerade nicht erreichbar. Prüf, ob dein Gerät online und mit deinem Tailscale-Netz verbunden ist.",
+    "retry": "Erneut versuchen"
   }
 }

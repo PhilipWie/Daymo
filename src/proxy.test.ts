@@ -18,6 +18,8 @@ describe("proxy", () => {
     "/login?next=/tasks",
     "/api/health",
     "/manifest.webmanifest",
+    "/sw.js",
+    "/offline",
     "/icons/icon-192.png",
   ])("lets everybody reach %s", (path) => {
     expect(passes(call(path))).toBe(true);
@@ -31,6 +33,8 @@ describe("proxy", () => {
     "/login/x",
     "/loginx",
     "/favicon.ico",
+    "/offline/x",
+    "/sw.js.map",
     "/icons",
     "/icons/other.png",
   ])(

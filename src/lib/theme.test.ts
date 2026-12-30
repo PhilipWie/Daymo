@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { offlineColors } from "@/server/pwa/offline-page";
+
 import { parseTheme, themeColors, parseThemeCookie } from "./theme";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
@@ -45,6 +47,12 @@ describe("theme", () => {
 
   it("gives the browser the background colour of the page", () => {
     expect(tokens.get("background")).toEqual(themeColors);
+  });
+
+  it("gives the offline page the same colours", () => {
+    for (const [name, colors] of Object.entries(offlineColors)) {
+      expect(tokens.get(name), name).toEqual(colors);
+    }
   });
 });
 

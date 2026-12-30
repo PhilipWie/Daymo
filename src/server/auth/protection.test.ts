@@ -207,6 +207,7 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
     expect(files).toContain("app/(app)/settings/page.tsx");
     expect(files).toContain("app/(app)/settings/actions.ts");
     expect(files).toContain("app/api/health/route.ts");
+    expect(files).toContain("app/sw.js/route.ts");
 
     expect(files.flatMap((file) => problems(file, readFileSync(join(source, file), "utf8")))).toEqual(
       [],
