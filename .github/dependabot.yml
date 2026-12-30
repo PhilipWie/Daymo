@@ -1,0 +1,77 @@
+# Weekly version updates against `develop`, grouped into few pull requests.
+# Security updates are a repository setting. They go to the default branch, which
+# is `develop` too.
+version: 2
+
+updates:
+  - package-ecosystem: npm # Also covers pnpm.
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      next:
+        patterns: [next, eslint-config-next]
+      react:
+        patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Plugins of eslint-config-next do not declare ESLint 10 yet, see
+      # `pnpm-workspace.yaml`.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      # Follows the Node.js version of the project.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    # `/` only covers the workflows, not the actions of this repository.
+    directories: [/, /.github/actions/setup]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /docker # The Dockerfile.
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # A new Node.js major is a decision of its own.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directories: [/, /docker]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # A new PostgreSQL major needs a data migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
