@@ -7,6 +7,9 @@ import type { Locale } from "./locale";
 /** A calendar date without time or time zone, such as a due date: `YYYY-MM-DD`. */
 export type PlainDate = string;
 
+// British English, for a 24-hour clock and the day before the month.
+const formatLocales: Record<Locale, string> = { de: "de-DE", en: "en-GB" };
+
 type DateTimeOptions = Omit<Intl.DateTimeFormatOptions, "timeZone">;
 
 type InstantSettings = { locale: Locale; timeZone: string; options?: DateTimeOptions };
@@ -16,7 +19,7 @@ function formatInstant(
   { locale, timeZone, options }: InstantSettings,
   defaults: DateTimeOptions,
 ): string {
-  return new Intl.DateTimeFormat(locale, { ...(options ?? defaults), timeZone }).format(instant);
+  return new Intl.DateTimeFormat(formatLocales[locale], { ...(options ?? defaults), timeZone }).format(instant);
 }
 
 /** The date on which a point in time falls in the given time zone. */
@@ -39,7 +42,7 @@ export function formatPlainDate(
 ): string {
   // A plain date parses as midnight UTC, so it has to be formatted in UTC too.
   const midnight = new Date(z.iso.date().parse(date));
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(formatLocales[locale], {
     ...(options ?? { dateStyle: "medium" }),
     timeZone: "UTC",
   }).format(midnight);
@@ -49,5 +52,5 @@ export function formatNumber(
   value: number,
   { locale, options }: { locale: Locale; options?: Intl.NumberFormatOptions },
 ): string {
-  return new Intl.NumberFormat(locale, options).format(value);
+  return new Intl.NumberFormat(formatLocales[locale], options).format(value);
 }

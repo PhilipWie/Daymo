@@ -36,7 +36,8 @@ describe("points in time", () => {
   it("follows the locale", () => {
     const instant = new Date("2026-07-04T12:00:00Z");
 
-    expect(formatDate(instant, { ...berlin, locale: "en" })).toBe("Jul 4, 2026");
+    expect(formatDate(instant, { ...berlin, locale: "en" })).toBe("4 Jul 2026");
+    expect(formatTime(instant, { ...berlin, locale: "en" })).toBe("14:00");
   });
 
   it("applies own options in the given time zone", () => {
@@ -60,7 +61,7 @@ describe("formatPlainDate", () => {
 
     expect(formatPlainDate("2026-03-29", { locale: "de" })).toBe("29.03.2026");
     expect(formatPlainDate("2026-10-25", { locale: "de" })).toBe("25.10.2026");
-    expect(formatPlainDate("2026-01-01", { locale: "en" })).toBe("Jan 1, 2026");
+    expect(formatPlainDate("2026-01-01", { locale: "en" })).toBe("1 Jan 2026");
   });
 
   it("applies own options", () => {
