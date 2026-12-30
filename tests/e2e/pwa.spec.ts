@@ -1,7 +1,13 @@
 // Installing the app, the offline page and the service worker. Changes the
 // language of the user, so it runs on its own.
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, expect, test, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 
 import { serviceWorkerScript } from "../../src/server/pwa/service-worker";
 
@@ -245,6 +251,59 @@ test("the page loads again when the connection is back", async ({ page, context 
   await context.setOffline(false);
 
   await expect(heading(page)).toHaveText("Anmelden");
+});
+
+/** Long enough for a local page, and short enough for a test. */
+const shortLimit = 2000;
+const slow = { status: 200, type: "text/html", body: "<h1>Slow page</h1>" };
+
+/** Installs a worker that gives up on a page after `shortLimit`. */
+async function openImpatient(page: Page, request: APIRequestContext) {
+  const offline = await (await request.get("/offline")).text();
+  server.answers.set("/sw.js", {
+    status: 200,
+    type: "text/javascript",
+    body: serviceWorkerScript(offline, shortLimit),
+  });
+  await open(page, "/login");
+}
+
+test("a server that never answers leads to the offline page", async ({ page, request }) => {
+  await openImpatient(page, request);
+  server.answers.set("*", "hang");
+  const before = Date.now();
+
+  await page.goto(`${server.url}/login`);
+
+  await expect(heading(page)).toHaveText(texts.de.title);
+  expect(Date.now() - before).toBeGreaterThanOrEqual(shortLimit);
+});
+
+for (const [name, timing] of [
+  ["that starts within the limit", { delay: shortLimit / 2 }],
+  ["whose body comes after the limit", { bodyDelay: shortLimit * 1.5 }],
+] as const) {
+  test(`a slow page ${name} is shown`, async ({ page, request }) => {
+    await openImpatient(page, request);
+    server.answers.set("*", { ...slow, ...timing });
+
+    const response = await page.goto(`${server.url}/login`);
+
+    expect(response!.fromServiceWorker()).toBe(true);
+    await expect(heading(page)).toHaveText("Slow page");
+  });
+}
+
+test("without a cached offline page, the worker keeps waiting", async ({ page, request }) => {
+  await openImpatient(page, request);
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+  server.answers.set("*", { ...slow, delay: shortLimit * 1.5 });
+
+  await page.goto(`${server.url}/login`);
+
+  await expect(heading(page)).toHaveText("Slow page");
 });
 
 test("a server error is not shown as offline", async ({ page }) => {

@@ -11,8 +11,13 @@ describe("service worker version", () => {
     expect(serviceWorkerScript("a")).toBe(serviceWorkerScript("a"));
   });
 
-  it("changes with the offline page", () => {
+  it("changes with the offline page and the time limit", () => {
     expect(version(serviceWorkerScript("b"))).not.toBe(version(serviceWorkerScript("a")));
+    expect(version(serviceWorkerScript("a", 1))).not.toBe(version(serviceWorkerScript("a")));
+  });
+
+  it("waits 10 seconds for a page", () => {
+    expect(serviceWorkerScript("a")).toContain("const navigationTimeout = 10000;");
   });
 });
 
