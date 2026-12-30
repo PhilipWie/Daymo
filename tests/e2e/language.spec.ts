@@ -39,7 +39,7 @@ test("the chosen language stays after a reload", async ({ page, context }) => {
     name: "daymo-locale",
     value: "en",
     sameSite: "Lax",
-    secure: true,
+    secure: false,
   });
   const days = (cookie!.expires - Date.now() / 1000) / 86_400;
   expect(Math.round(days)).toBe(365);

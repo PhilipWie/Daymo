@@ -14,8 +14,7 @@ export async function setLocale(formData: FormData): Promise<void> {
     sameSite: "lax",
     // Readable by scripts, because the global error page has no server to ask.
     httpOnly: false,
-    // Chromium and Firefox also accept this on http://127.0.0.1. Safari may not,
-    // so a production build needs HTTPS there, as `tailscale serve` provides.
-    secure: process.env.NODE_ENV === "production",
+    // Not `secure`: the value is not sensitive, and Safari may drop such a cookie
+    // on http://127.0.0.1.
   });
 }
