@@ -45,7 +45,11 @@ services:
       target: migrate
     # Node.js as PID 1 would ignore SIGTERM.
     init: true
-    environment: *database-environment
+    environment:
+      <<: *database-environment
+      # For the first start only, and only for this service.
+      DAYMO_USERNAME: ${DAYMO_USERNAME:-}
+      DAYMO_INITIAL_PASSWORD: ${DAYMO_INITIAL_PASSWORD:-}
     networks: [backend]
     depends_on:
       db:

@@ -28,8 +28,11 @@ ENV NODE_ENV=production
 COPY --from=migrate-modules /migrate/node_modules ./node_modules
 COPY package.json ./
 COPY scripts/migrate.ts scripts/
+COPY src/lib/credentials.ts src/lib/
 COPY src/server/env.ts src/server/
+COPY src/server/auth/password.ts src/server/auth/
 COPY src/server/db/migrate.ts src/server/db/
+COPY src/server/services/initial-user.ts src/server/services/
 COPY drizzle ./drizzle
 USER node
 CMD ["node", "scripts/migrate.ts"]

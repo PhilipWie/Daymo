@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseEnv } from "./env";
+import { parseEnv, parseInitialUserEnv } from "./env";
 
 describe("parseEnv", () => {
   it.each([
@@ -35,4 +35,27 @@ describe("parseEnv", () => {
     expect(message).toContain("DATABASE_URL must be a postgres:// or postgresql:// URL");
     expect(message).not.toContain("secret-marker");
   });
+});
+
+describe("parseInitialUserEnv", () => {
+  const user = { DAYMO_USERNAME: " owner ", DAYMO_INITIAL_PASSWORD: "x".repeat(12) };
+
+  it("accepts 12 to 128 characters and trims the username", () => {
+    expect(parseInitialUserEnv(user)).toEqual({ ...user, DAYMO_USERNAME: "owner" });
+    expect(() =>
+      parseInitialUserEnv({ ...user, DAYMO_INITIAL_PASSWORD: "🔒".repeat(128) }),
+    ).not.toThrow();
+  });
+
+  it.each(["", "x".repeat(11), "x".repeat(129), "🔒".repeat(11)])(
+    "rejects a password without naming it",
+    (password) => {
+      const run = () => parseInitialUserEnv({ ...user, DAYMO_INITIAL_PASSWORD: password });
+
+      expect(run).toThrow(
+        password ? "DAYMO_INITIAL_PASSWORD must have 12 to 128 characters" : "is not set",
+      );
+      if (password) expect(run).not.toThrow(password);
+    },
+  );
 });
