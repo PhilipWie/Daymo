@@ -83,7 +83,7 @@ export function login(
     if (!attempt.allowed) return { status: "limited", retryInMinutes: attempt.retryInMinutes };
 
     const [user] = await db.select().from(users);
-    const known = user?.username === input.username.trim();
+    const known = user?.username.normalize("NFC") === input.username.trim().normalize("NFC");
     // Always one hash, so that a wrong username takes as long as a wrong password.
     const matches = await verifyPassword(input.password, known ? user.passwordHash : dummyHash);
     if (!user || !known || !matches) return { status: "invalid" };
