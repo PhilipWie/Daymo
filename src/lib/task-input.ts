@@ -18,7 +18,7 @@ const title = name(maxLength.title);
 const notes = text().max(maxLength.notes);
 const priority = z.enum(taskPriorities);
 /** A real calendar date as `YYYY-MM-DD`. PostgreSQL has no year 0. */
-const dueDate = z.iso.date().refine((value) => !value.startsWith("0000"), "Invalid date");
+export const dueDateSchema = z.iso.date().refine((value) => !value.startsWith("0000"), "Invalid date");
 /** `HH:MM`, returned with seconds, as the database does. */
 const dueTime = z.iso.time({ precision: -1 }).transform((value) => `${value}:00`);
 const estimateMinutes = z.int().min(1).max(maxEstimateMinutes);
@@ -49,7 +49,7 @@ export const createTaskSchema = z.strictObject({
   title,
   notes: notes.default(""),
   priority: priority.default("none"),
-  dueDate: dueDate.nullable().default(null),
+  dueDate: dueDateSchema.nullable().default(null),
   dueTime: dueTime.nullable().default(null),
   estimateMinutes: estimateMinutes.nullable().default(null),
   projectId: id.nullable().optional(),
@@ -62,7 +62,7 @@ export const updateTaskSchema = z.strictObject({
   title: title.optional(),
   notes: notes.optional(),
   priority: priority.optional(),
-  dueDate: dueDate.nullable().optional(),
+  dueDate: dueDateSchema.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
   estimateMinutes: estimateMinutes.nullable().optional(),
   expectedVersion,
