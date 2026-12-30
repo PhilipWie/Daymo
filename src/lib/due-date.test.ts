@@ -73,3 +73,11 @@ describe("isOverdue", () => {
     expect(isOverdue(task, at("2030-10-27T01:10:00Z"), berlin)).toBe(true);
   });
 });
+
+describe("an unknown time zone", () => {
+  it("marks nothing and does not throw", () => {
+    const due = { dueDate: "2001-01-01", dueTime: "09:00" };
+
+    expect(isOverdue(due, at("2030-01-01T00:00:00Z"), "Mars/Olympus")).toBe(false);
+  });
+});

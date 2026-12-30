@@ -153,7 +153,8 @@
       "Indian": "Indian Ocean",
       "Pacific": "Pacific",
       "Other": "Other"
-    }
+    },
+    "rejected": "Daymo does not know this time zone. Choose another one."
   },
   "Login": {
     "title": "Log in",

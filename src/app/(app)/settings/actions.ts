@@ -71,11 +71,13 @@ export const logout = protectedAction(async (session): Promise<void> => {
   redirect("/login");
 });
 
+export type TimeZoneState = { attempt: number; saved?: boolean };
+
 export const setTimeZone = protectedAction(
-  async (session, saved: number, formData: FormData): Promise<number> => {
-    if (!(await setUserTimeZone(session, formData.get("timeZone")))) return 0;
-    refresh();
-    // A new number for each run, so that the confirmation appears again.
-    return (Number(saved) || 0) + 1;
+  async (session, previous: TimeZoneState, formData: FormData): Promise<TimeZoneState> => {
+    const saved = await setUserTimeZone(session, formData.get("timeZone"));
+    if (saved) refresh();
+    // A new number for each run, so that the message appears again.
+    return { attempt: (Number(previous?.attempt) || 0) + 1, saved };
   },
 );

@@ -27,6 +27,16 @@ function wallClock(instant: number, timeZone: string): number {
   );
 }
 
+/** Whether this browser or server knows the time zone. */
+export function isKnownTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The date on which the instant falls in the time zone. */
 export function today(instant: Date, timeZone: string): PlainDate {
   return new Date(wallClock(instant.getTime(), timeZone)).toISOString().slice(0, 10);
@@ -53,14 +63,15 @@ export function instantOf(date: PlainDate, time: string, timeZone: string): Date
 
 /**
  * A task with a due time is overdue once that time has passed, one with only a
- * date from the next day on.
+ * date from the next day on. In an unknown time zone nothing is marked, rather
+ * than by the wrong day.
  */
 export function isOverdue(
   due: { dueDate: PlainDate | null; dueTime: string | null },
   now: Date,
   timeZone: string,
 ): boolean {
-  if (!due.dueDate) return false;
+  if (!due.dueDate || !isKnownTimeZone(timeZone)) return false;
   if (!due.dueTime) return due.dueDate < today(now, timeZone);
   return instantOf(due.dueDate, due.dueTime, timeZone).getTime() < now.getTime();
 }

@@ -17,9 +17,11 @@ function subscribe(changed: () => void) {
 }
 
 // The same value for a minute, so that the list renders only then.
-const minute = () => Math.floor(Date.now() / MINUTE) * MINUTE;
+const toMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE;
+const minute = () => toMinute(Date.now());
 
 /** The current time, also in a tab that stays open. The server's until it is in the browser. */
 export function useNow(serverNow: number): Date {
-  return new Date(useSyncExternalStore(subscribe, minute, () => serverNow));
+  // Rounded like the browser's, so that nothing changes when that takes over.
+  return new Date(useSyncExternalStore(subscribe, minute, () => toMinute(serverNow)));
 }
