@@ -53,6 +53,26 @@ describe("updated_at triggers", () => {
     expect(await uncovered()).toEqual([]);
   });
 
+  it("count up the version on every table that has one", async () => {
+    const tables = await withClient(database.url, async (client) => {
+      // `tgargs` holds the arguments of the trigger, each ended by a null byte.
+      const result = await client.query(
+        `select c.relname as table, exists (
+           select 1 from pg_trigger t
+           where t.tgrelid = c.oid and t.tgargs = 'versioned\\000'::bytea
+         ) as counted
+         from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'version'
+         where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+         order by 1`,
+      );
+      return result.rows;
+    });
+
+    expect(tables).toEqual(
+      ["projects", "tags", "tasks"].map((table) => ({ table, counted: true })),
+    );
+  });
+
   it("are reported as missing for a table without one", async () => {
     await withClient(database.url, (client) =>
       client.query("create table without_trigger (updated_at timestamptz)"),

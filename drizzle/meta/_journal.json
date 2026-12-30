@@ -22,6 +22,20 @@
       "when": 1798655999668,
       "tag": "0002_login_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798661978984,
+      "tag": "0003_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798661979232,
+      "tag": "0004_task_triggers",
+      "breakpoints": true
     }
   ]
 }
