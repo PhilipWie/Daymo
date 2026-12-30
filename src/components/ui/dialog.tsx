@@ -2,9 +2,10 @@
 
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
 
 import { Button } from "./button";
+import { addOpenDialog } from "./open-dialogs";
 
 type DialogProps = {
   open: boolean;
@@ -12,13 +13,25 @@ type DialogProps = {
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
+  /** What gets the focus on opening. Without it, the close button does. */
+  initialFocus?: RefObject<HTMLElement | null>;
 };
 
-/** A modal dialog. The browser keeps the focus inside it. */
-export function Dialog({ open, onClose, title, children }: DialogProps) {
+/** Back to where the dialog was opened from, or to the content if that is gone. */
+function restoreFocus(opener: Element | null) {
+  if (opener instanceof HTMLElement && opener !== document.body) {
+    opener.focus();
+    if (document.activeElement === opener) return;
+  }
+  document.querySelector("main")?.focus({ preventScroll: true });
+}
+
+/** A modal dialog. The browser keeps the page behind it out of reach. */
+export function Dialog({ open, onClose, title, children, initialFocus }: DialogProps) {
   const t = useTranslations("Common");
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const focusInitial = useEffectEvent(() => initialFocus?.current?.focus());
 
   useEffect(() => {
     const dialog = ref.current;
@@ -26,10 +39,13 @@ export function Dialog({ open, onClose, title, children }: DialogProps) {
 
     const opener = document.activeElement;
     dialog.showModal();
+    focusInitial();
+    const remove = addOpenDialog(dialog);
 
     return () => {
+      remove();
       dialog.close();
-      if (opener instanceof HTMLElement) opener.focus();
+      restoreFocus(opener);
     };
   }, [open]);
 
@@ -37,14 +53,21 @@ export function Dialog({ open, onClose, title, children }: DialogProps) {
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      // The event arrives late, so the dialog may be open again.
+      // Escape. Closing is left to `open`, so that the state never lags behind the dialog.
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      // For when the browser closes it anyway. The event arrives late, so the dialog may
+      // be open again.
       onClose={(event) => {
         if (open && !event.currentTarget.open) onClose();
       }}
       className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-md border border-border bg-background p-4 text-text backdrop:bg-backdrop"
     >
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 id={titleId} className="text-lg font-semibold">
+        <h2 id={titleId} className="min-w-0 text-lg font-semibold break-words">
           {title}
         </h2>
         <Button variant="quiet" aria-label={t("close")} onClick={onClose} className="px-0!">

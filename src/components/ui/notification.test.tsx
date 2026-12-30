@@ -6,8 +6,9 @@ import { renderWithMessages } from "@/test/render";
 
 import { Notification } from "./notification";
 
-const saved = "Gespeichert";
-const other = "Gelöscht";
+const text = "Gespeichert";
+const saved = { id: 1, text };
+const again = { id: 2, text };
 const dismiss = "Hinweis schließen";
 
 beforeEach(() => vi.useFakeTimers());
@@ -15,8 +16,11 @@ afterEach(() => vi.useRealTimers());
 
 const wait = (milliseconds: number) => act(() => vi.advanceTimersByTime(milliseconds));
 
+/** The message on screen, not the copy for screen readers. */
+const visible = () => screen.getByText(text, { selector: ":not([role])" });
+
 /** The box around the message, which pauses the timer. */
-const box = () => screen.getByText(saved).parentElement!;
+const box = () => visible().parentElement!;
 
 describe("Notification", () => {
   it("has a live region before there is a message, and leaves the focus alone", () => {
@@ -27,7 +31,9 @@ describe("Notification", () => {
     rerender(<Notification message={saved} onDismiss={onDismiss} />);
 
     expect(screen.getByRole("status")).toBe(region);
-    expect(region.textContent).toContain(saved);
+    expect(region.textContent).toBe("");
+    wait(100);
+    expect(region.textContent).toBe(text);
     expect(document.activeElement).toBe(document.body);
   });
 
@@ -81,6 +87,65 @@ describe("Notification", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
+  it("announces the same text again and restarts the timer", () => {
+    const onDismiss = vi.fn();
+    const { rerender } = renderWithMessages(
+      <Notification message={saved} onDismiss={onDismiss} duration={1000} />,
+    );
+    wait(900);
+
+    rerender(<Notification message={again} onDismiss={onDismiss} duration={1000} />);
+
+    expect(screen.getByRole("status").textContent).toBe("");
+    wait(100);
+    expect(screen.getByRole("status").textContent).toBe(text);
+    wait(899);
+    expect(onDismiss).not.toHaveBeenCalled();
+    wait(1);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the focused button when a new message arrives", () => {
+    const { rerender } = renderWithMessages(<Notification message={saved} onDismiss={vi.fn()} />);
+    const button = screen.getByRole("button", { name: dismiss });
+    act(() => button.focus());
+
+    rerender(<Notification message={again} onDismiss={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: dismiss })).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("stays paused when the window loses the focus", () => {
+    const onDismiss = vi.fn();
+    renderWithMessages(<Notification message={saved} onDismiss={onDismiss} duration={1000} />);
+    const button = screen.getByRole("button", { name: dismiss });
+    act(() => button.focus());
+
+    // The window blurs: the event fires, but the element stays the active one.
+    fireEvent.focusOut(button);
+    wait(5000);
+
+    expect(document.activeElement).toBe(button);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("remembers where the focus came from after the window had it", () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    renderWithMessages(<Notification message={saved} onDismiss={vi.fn()} />);
+    const button = screen.getByRole("button", { name: dismiss });
+    act(() => button.focus());
+
+    // Coming back to the window focuses the button again, from nowhere.
+    fireEvent.focusOut(button);
+    fireEvent.focusIn(button);
+    fireEvent.click(button);
+
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
   it("does not stay paused for the next message", () => {
     const onDismiss = vi.fn();
     const { rerender } = renderWithMessages(
@@ -88,7 +153,8 @@ describe("Notification", () => {
     );
     fireEvent.mouseEnter(box());
 
-    rerender(<Notification message={other} onDismiss={onDismiss} duration={1000} />);
+    rerender(<Notification message={null} onDismiss={onDismiss} />);
+    rerender(<Notification message={again} onDismiss={onDismiss} duration={1000} />);
     wait(1000);
 
     expect(onDismiss).toHaveBeenCalledOnce();
