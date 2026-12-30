@@ -84,9 +84,15 @@ services:
       start_interval: 2s
 
 networks:
-  # No route to the host or the internet. Only this network reaches the database.
+  # Carries the database traffic. `internal` alone only cuts off the way out: the
+  # Docker host still has an address on the bridge and reaches the containers.
+  # `isolated` gives the host no address there. It needs Docker Engine 28; engines
+  # before 27 ignore the option without any message.
   backend:
     internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   # Needed to publish the app's port.
   frontend:
 

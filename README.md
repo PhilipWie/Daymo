@@ -21,13 +21,15 @@ Daymo runs with Docker Compose and is meant to be reachable only inside a privat
 
 A full guide with updates, backups and Tailscale follows in milestone 6. The stack already starts with Docker Compose:
 
+It needs Docker Engine 28.0 or later and Docker Compose 2.24 or later. Engine 28 keeps the database closed to the host and loopback ports closed to the local network. Engines before 27 ignore the database isolation without any message.
+
 ```bash
 cp .env.example .env
 # Set POSTGRES_PASSWORD in .env, for example to the output of `openssl rand -hex 32`.
 docker compose up -d
 ```
 
-This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port. After updating the code, run `docker compose up -d --build`; without `--build` the old images keep running.
+This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port. After updating the code, run `docker compose up -d --build`; without `--build` the old images keep running. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run the command again.
 
 The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
 
