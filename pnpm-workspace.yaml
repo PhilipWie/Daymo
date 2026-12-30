@@ -1,0 +1,8 @@
+# eslint-config-next 16.5.3 depends on plugins that do not declare ESLint 10 yet.
+# The rules it enables work with ESLint 10. Some opt-in stylistic rules of
+# eslint-plugin-react crash, so do not enable those. Remove once the plugins
+# declare support.
+overrides:
+  "eslint-plugin-import>eslint:peer": "^10.0.0"
+  "eslint-plugin-jsx-a11y>eslint:peer": "^10.0.0"
+  "eslint-plugin-react>eslint:peer": "^10.0.0"
