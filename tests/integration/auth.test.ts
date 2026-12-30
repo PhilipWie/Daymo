@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { argon2, createHash } from "node:crypto";
 
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { argon2Parameters, hashPassword } from "@/server/auth/password";
 import type { Database } from "@/server/db/client";
 import { migrateDatabase } from "@/server/db/migrate";
 import * as schema from "@/server/db/schema";
@@ -18,6 +19,12 @@ import { createInitialUser } from "@/server/services/initial-user";
 import { setUserLocale } from "@/server/services/user-settings";
 
 import { createTestDatabase, withClient } from "./support/database";
+
+// Counts the hashes. It still computes them.
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, argon2: vi.fn(actual.argon2) };
+});
 
 const username = "test-user-marker";
 const password = "test-password-marker";
@@ -125,24 +132,22 @@ describe("login", () => {
     expect(await count("sessions")).toBe(0);
   });
 
-  it("spends a comparable effort on an unknown username", async () => {
-    const time = async (input: Parameters<typeof attempt>[0]) => {
-      await query("delete from login_failures");
-      const start = performance.now();
-      await attempt(input);
-      return performance.now() - start;
-    };
-    const unknown: number[] = [];
-    const known: number[] = [];
-    for (let round = 0; round < 3; round++) {
-      unknown.push(await time({ username: "nobody" }));
-      known.push(await time({ password: "not-the-password" }));
-    }
-    const median = (values: number[]) => values.sort((a, b) => a - b)[1]!;
+  // Instead of measuring the time, which depends on the load of the machine.
+  it.each([
+    ["an unknown username", { username: "nobody" }],
+    ["a wrong password", { password: "not-the-password" }],
+  ])("computes exactly one hash with the same parameters for %s", async (_, input) => {
+    vi.mocked(argon2).mockClear();
 
-    // Without the dummy hash, an unknown name would take a few percent of the time.
-    expect(median(unknown)).toBeGreaterThan(median(known) * 0.5);
-    expect(median(unknown)).toBeLessThan(median(known) * 2);
+    await attempt(input);
+
+    expect(argon2).toHaveBeenCalledOnce();
+    const [algorithm, { memory, passes, parallelism, tagLength }] = vi.mocked(argon2).mock.calls[0]!;
+    expect({ algorithm, memory, passes, parallelism, tagLength }).toEqual({
+      algorithm: "argon2id",
+      ...argon2Parameters,
+      tagLength: 32,
+    });
   });
 
   it("gives a new token each time and replaces the one that came along", async () => {
@@ -342,15 +347,108 @@ describe("password change", () => {
     expect(result).toEqual({ status: "ended" });
     expect((await attempt()).status).toBe("ok");
   });
+});
 
-  it("leaves no session with the old password when a login runs at once", async () => {
+/**
+ * Holds the row of the user locked while `run` starts, until `waiters` of its
+ * queries wait for a lock. So they have checked the password but not written yet.
+ * Then runs `meanwhile` in the locking transaction and commits.
+ */
+async function whileUserIsLocked<T>(
+  waiters: number,
+  run: () => Promise<T>,
+  meanwhile: (client: Client) => Promise<unknown> = async () => {},
+): Promise<T> {
+  return withClient(database.url, async (holder) => {
+    await holder.query("begin");
+    await holder.query("select 1 from users for update");
+    const pending = run();
+    // A failure is reported by the `await` below.
+    pending.catch(() => {});
+    await expect
+      .poll(async () => {
+        const [waiting] = await query(`select count(*) from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`);
+        return Number(waiting.count);
+      })
+      .toBe(waiters);
+    await meanwhile(holder);
+    await holder.query("commit");
+    return pending;
+  });
+}
+
+describe("races with a password change", () => {
+  const otherHash = () => hashPassword("changed-meanwhile-marker");
+  const changeTo = (hash: string) => (client: Client) =>
+    client.query("update users set password_hash = $1", [hash]);
+  const storedHash = async () => (await query("select password_hash from users"))[0].password_hash;
+
+  it("creates no session when the password changes after a login checked it", async () => {
+    const hash = await otherHash();
+
+    const result = await whileUserIsLocked(1, () => attempt(), changeTo(hash));
+
+    expect(result).toEqual({ status: "invalid" });
+    expect(await count("sessions")).toBe(0);
+  });
+
+  it("does not overwrite a password that changed after a change checked it", async () => {
     const token = await signIn();
+    const session = await sessionFor(token);
+    const hash = await otherHash();
 
-    const [result, other] = await Promise.all([change(token), attempt()]);
+    const result = await whileUserIsLocked(
+      1,
+      () => changePassword(session, { currentPassword: password, newPassword }, db),
+      changeTo(hash),
+    );
 
-    if (result.status !== "ok") throw new Error(result.status);
-    if (other.status === "ok") expect(await findSession("ui", other.token, db)).toBeNull();
+    expect(result).toEqual({ status: "invalid" });
+    expect(await storedHash()).toBe(hash);
+    expect(await findSession("ui", token, db)).not.toBeNull();
+  });
+
+  it("lets only one of two parallel changes through", async () => {
+    const passwords = [newPassword, "third-password-marker"];
+    const devices = [await sessionFor(await signIn()), await sessionFor(await signIn())];
+
+    const results = await whileUserIsLocked(2, () =>
+      Promise.all(
+        devices.map((session, index) =>
+          changePassword(session, { currentPassword: password, newPassword: passwords[index]! }, db),
+        ),
+      ),
+    );
+
+    expect(results.map(({ status }) => status).sort()).toEqual(["invalid", "ok"]);
+    const winner = results.findIndex(({ status }) => status === "ok");
     expect(await count("sessions")).toBe(1);
+    expect((await attempt({ password: passwords[winner] })).status).toBe("ok");
+  });
+});
+
+describe("a successful check", () => {
+  it("removes the failures in the same transaction as its change", async () => {
+    const token = await signIn();
+    const session = await sessionFor(token);
+    const [before] = await query("select password_hash from users");
+    await query(`create function refuse() returns trigger language plpgsql
+      as $$ begin raise exception 'refused'; end $$`);
+    await query(`create trigger refuse before delete on login_failures
+      for each row execute function refuse()`);
+    try {
+      await expect(attempt()).rejects.toThrow("Database query failed");
+      await expect(
+        changePassword(session, { currentPassword: password, newPassword }, db),
+      ).rejects.toThrow("Database query failed");
+    } finally {
+      await query("drop function refuse() cascade");
+    }
+
+    expect(await count("sessions")).toBe(1);
+    expect(await query("select password_hash from users")).toEqual([before]);
+    expect(await findSession("ui", token, db)).not.toBeNull();
   });
 });
 

@@ -114,11 +114,11 @@ export function login(
           expiresAt: sql`now() + make_interval(days => ${SESSION_MAX_DAYS})`,
         })
         .returning({ expiresAt: sessions.expiresAt });
+      await clearFailures(tx);
       return created!.expiresAt;
     });
     if (!expiresAt) return { status: "invalid" };
 
-    await clearFailures(db);
     return { status: "ok", token, expiresAt, locale: user.locale };
   });
 }
@@ -166,7 +166,7 @@ export function changePassword(
     const passwordHash = await hashPassword(input.newPassword);
     const token = newToken();
 
-    const result = await db.transaction<ChangePasswordResult>(async (tx) => {
+    return db.transaction<ChangePasswordResult>(async (tx) => {
       const [current] = await tx
         .select({ passwordHash: users.passwordHash })
         .from(users)
@@ -186,9 +186,8 @@ export function changePassword(
       await tx
         .delete(sessions)
         .where(and(eq(sessions.userId, user.id), ne(sessions.id, session.sessionId)));
+      await clearFailures(tx);
       return { status: "ok", token, expiresAt: renewed.expiresAt };
     });
-    if (result.status === "ok") await clearFailures(db);
-    return result;
   });
 }

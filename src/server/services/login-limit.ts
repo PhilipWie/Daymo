@@ -8,6 +8,11 @@ export const WINDOW_MINUTES = 15;
 // Arbitrary, but it must stay the same across releases.
 const LOCK_ID = 3_270_002;
 
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+// Parallel attempts take turns, so none of them can get past the limit.
+const lockFailures = (tx: Transaction) => tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
+
 export type Reservation = { allowed: true } | { allowed: false; retryInMinutes: number };
 
 /**
@@ -18,8 +23,7 @@ export type Reservation = { allowed: true } | { allowed: false; retryInMinutes: 
  */
 export function reserveAttempt(db: Database): Promise<Reservation> {
   return db.transaction(async (tx) => {
-    // Parallel attempts take turns, so none of them can get past the limit.
-    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
+    await lockFailures(tx);
     const windowStart = sql`now() - make_interval(mins => ${WINDOW_MINUTES})`;
     await tx.delete(loginFailures).where(lt(loginFailures.createdAt, windowStart));
 
@@ -40,6 +44,13 @@ export function reserveAttempt(db: Database): Promise<Reservation> {
   });
 }
 
-export async function clearFailures(db: Database): Promise<void> {
-  await db.delete(loginFailures);
+/**
+ * Removes the failures, as part of the transaction that the successful check
+ * allows. Lock order: the row of the user first, then this lock. `reserveAttempt`
+ * takes only this lock, so the two cannot deadlock. Without it, their deletes
+ * of old rows could.
+ */
+export async function clearFailures(tx: Transaction): Promise<void> {
+  await lockFailures(tx);
+  await tx.delete(loginFailures);
 }
