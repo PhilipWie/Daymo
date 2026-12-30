@@ -1,8 +1,11 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { z } from "zod";
 
-import { localeCookieName, localeSchema } from "@/lib/locale";
+import { localeCookieName, locales } from "@/lib/locale";
+
+const localeSchema = z.enum(locales);
 
 export async function setLocale(formData: FormData): Promise<void> {
   const locale = localeSchema.safeParse(formData.get("locale"));
