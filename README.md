@@ -4,6 +4,8 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 
 **Status:** early development. There is no usable version yet.
 
+![The Today view in light mode](docs/screenshots/today-light-desktop.png)
+
 ## Planned for version 1
 
 - Tasks with projects, tags, recurrence and quick add in German and English

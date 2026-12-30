@@ -93,6 +93,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build
+      # The pages for the browser tests must not be part of the app.
+      - run: node scripts/check-fixtures.ts
 
   e2e:
     runs-on: ubuntu-24.04

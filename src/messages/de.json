@@ -14,5 +14,50 @@
     "title": "Etwas ist schiefgelaufen",
     "description": "Beim Anzeigen der Seite ist ein Fehler aufgetreten. Versuch es bitte noch einmal.",
     "retry": "Erneut versuchen"
+  },
+  "Shell": {
+    "skip": "Zum Inhalt springen",
+    "navigation": "Hauptmenü",
+    "today": "Heute",
+    "tasks": "Aufgaben",
+    "calendar": "Kalender",
+    "focus": "Fokus",
+    "settings": "Einstellungen"
+  },
+  "Common": {
+    "close": "Schließen",
+    "dismiss": "Hinweis schließen",
+    "loading": "Wird geladen …",
+    "pending": "Wird ausgeführt …"
+  },
+  "Today": {
+    "title": "Heute",
+    "emptyTitle": "Dein Tag ist noch leer",
+    "emptyDescription": "Bald siehst du hier Termine, fällige Aufgaben und deine Fokuszeit. Noch ist das nicht gebaut."
+  },
+  "Tasks": {
+    "title": "Aufgaben",
+    "emptyTitle": "Aufgaben kommen noch",
+    "emptyDescription": "Hier sammelst und planst du bald, was du zu tun hast. Anlegen kannst du noch nichts."
+  },
+  "Calendar": {
+    "title": "Kalender",
+    "emptyTitle": "Der Kalender kommt noch",
+    "emptyDescription": "Hier siehst du bald deine Termine und geplanten Zeitblöcke. Noch ist das nicht gebaut."
+  },
+  "Focus": {
+    "title": "Fokus",
+    "emptyTitle": "Der Timer kommt noch",
+    "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
+  },
+  "Settings": {
+    "title": "Einstellungen"
+  },
+  "ThemeSwitch": {
+    "label": "Darstellung",
+    "hint": "„System“ folgt den Einstellungen deines Geräts.",
+    "light": "Hell",
+    "dark": "Dunkel",
+    "system": "System"
   }
 }

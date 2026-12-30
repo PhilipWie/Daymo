@@ -20,7 +20,8 @@ export default defineConfig({
   webServer: {
     // Build first, so the tests never run against a stale build.
     command: "pnpm build && pnpm start",
-    env: { PORT: String(port) },
+    // The fixtures are pages with the shared components, for this build only.
+    env: { PORT: String(port), DAYMO_E2E_FIXTURES: "1" },
     url: baseURL,
     reuseExistingServer: false,
     timeout: 180_000,

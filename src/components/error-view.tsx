@@ -1,18 +1,35 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useEffect, useRef } from "react";
 
-/** The content of both error pages. */
-export function ErrorView({ retry }: { retry: () => void }) {
+import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
+
+/** The content of the error pages. */
+export function ErrorContent({ retry }: { retry: () => void }) {
   const t = useTranslations("Error");
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The page that had the focus is gone.
+  useEffect(() => heading.current?.focus(), []);
 
   return (
-    <main className="p-4">
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <p>{t("description")}</p>
-      <button type="button" onClick={retry} className="min-h-11 cursor-pointer underline">
-        {t("retry")}
-      </button>
+    <ErrorState
+      headingLevel={1}
+      headingRef={heading}
+      title={t("title")}
+      description={t("description")}
+      action={<Button onClick={retry}>{t("retry")}</Button>}
+    />
+  );
+}
+
+/** An error page without the app shell. */
+export function ErrorView({ retry }: { retry: () => void }) {
+  return (
+    <main className="pr-[calc(1rem+env(safe-area-inset-right))] pl-[calc(1rem+env(safe-area-inset-left))]">
+      <ErrorContent retry={retry} />
     </main>
   );
 }
