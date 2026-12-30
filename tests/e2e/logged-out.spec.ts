@@ -1,9 +1,9 @@
 // Without a session. Nothing here may log in or fail to, because that would
 // change what the other tests see.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 
 import { paths } from "./support/pages";
+import { expect, test } from "./support/test";
 
 // German has to be the default, whatever the browser asks for.
 test.use({ locale: "en-US" });

@@ -76,6 +76,15 @@ const textRule = {
   message: "Hard-coded UI text. Add it to src/messages/ and use next-intl.",
 };
 
+const styleRule = {
+  // Development allows inline styles, so this would only break in production.
+  selector: "JSXAttribute[name.name='style']",
+  message:
+    "The content security policy blocks style attributes that the server renders. " +
+    "Use Tailwind classes, or for computed values set them in an effect with " +
+    "element.style.setProperty().",
+};
+
 // Writes to these tables must be recorded in the audit log, so only
 // `services/change.ts` may make them. An integration test checks the result.
 // What this does not see: a table that is kept in another variable first
@@ -105,33 +114,49 @@ const unauditedWrite = {
   message: "Write through services/change.ts, so that the change is in the audit log.",
 };
 
+const formatterImports = [
+  ["next-intl", ["useFormatter", "createFormatter"]],
+  ["next-intl/server", ["getFormatter"]],
+].map(([name, importNames]) => ({
+  name,
+  importNames,
+  message: "Format with @/lib/format, so that there is only one way.",
+}));
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
   {
     files: ["src/**/*.{js,jsx,ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", textRule, unauditedWrite],
+      "no-restricted-syntax": ["error", textRule, styleRule, unauditedWrite],
     },
   },
   {
     // Tests can hold such writes as examples.
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
-    rules: { "no-restricted-syntax": ["error", textRule] },
+    rules: { "no-restricted-syntax": ["error", textRule, styleRule] },
   },
   {
+    rules: {
+      "no-restricted-imports": ["error", { paths: formatterImports }],
+    },
+  },
+  {
+    files: ["tests/e2e/**/*.{spec,setup}.ts"],
+    // Starts a server without a browser, so there is nothing to watch.
+    ignores: ["tests/e2e/startup.spec.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
-            ["next-intl", ["useFormatter", "createFormatter"]],
-            ["next-intl/server", ["getFormatter"]],
-          ].map(([name, importNames]) => ({
-            name,
-            importNames,
-            message: "Format with @/lib/format, so that there is only one way.",
-          })),
+            ...formatterImports,
+            {
+              name: "@playwright/test",
+              message: "Use ./support/test, which fails on policy violations.",
+            },
+          ],
         },
       ],
     },

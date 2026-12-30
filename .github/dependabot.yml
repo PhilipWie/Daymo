@@ -1,0 +1,50 @@
+# Weekly version updates against `develop`, grouped into few pull requests.
+# Security updates are a repository setting. They go to the default branch, which
+# is `develop` too.
+#
+# No entries for Docker: the image tags only name the major version (`node:24-alpine`,
+# `postgres:18-alpine`), so there is nothing to update but the major, and that is a
+# decision of its own. A new PostgreSQL major needs a data migration.
+version: 2
+
+updates:
+  - package-ecosystem: npm # Also covers pnpm.
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    # A dependency joins the first group that matches it.
+    groups:
+      next:
+        patterns: [next, eslint-config-next]
+      react:
+        patterns: [react, react-dom, "@types/react", "@types/react-dom"]
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Plugins of eslint-config-next do not declare ESLint 10 yet, see
+      # `pnpm-workspace.yaml`.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      # Follows the Node.js version of the project.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    # `/` only covers the workflows, not the actions of this repository.
+    directories: [/, /.github/actions/setup]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,4 +1,4 @@
-// Checks the rule against hard-coded UI text in `eslint.config.mjs`.
+// Checks the project's own rules in `eslint.config.mjs`.
 import { ESLint } from "eslint";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -105,6 +105,20 @@ describe("known limits of the rule", () => {
     'const title = "Seite"; export const metadata = { title };',
   ])("does not follow variables in %s", async (code) => {
     expect(await reportedInModule(code)).toBe(0);
+  });
+});
+
+describe("rule against style attributes", () => {
+  it.each([
+    "<div style={{ top: 1 }} />",
+    '<div style="top: 1px" />',
+    "<Block style={t} />",
+  ])("reports %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(1);
+  });
+
+  it.each(['<div className="top-1" />', "<ThemeStyle styles={t} />"])("accepts %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(0);
   });
 });
 

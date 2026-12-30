@@ -5,6 +5,8 @@ import { once } from "node:events";
 import { createServer, request, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { madeUpHeader } from "./test";
+
 type Answer =
   /** Takes the request and never answers. */
   | "hang"
@@ -29,6 +31,7 @@ export async function serverInFront(target: string) {
       response.writeHead(status, {
         "Content-Type": type,
         "Cache-Control": "no-store",
+        [madeUpHeader]: "1",
         ...(location && { Location: location }),
       });
       response.flushHeaders();

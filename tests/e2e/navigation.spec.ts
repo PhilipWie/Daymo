@@ -1,6 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
 import { destinations } from "./support/pages";
+import { expect, test, type Page } from "./support/test";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Hauptmenü" });
 
