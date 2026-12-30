@@ -60,6 +60,27 @@
     "dark": "Dunkel",
     "system": "System"
   },
+  "TimeZone": {
+    "label": "Zeitzone",
+    "hint": "Danach richtet sich, was heute und was überfällig ist.",
+    "save": "Zeitzone speichern",
+    "saved": "Zeitzone gespeichert.",
+    "suggestion": "Dein Browser verwendet {zone}.",
+    "useSuggestion": "{zone} verwenden",
+    "region": {
+      "Africa": "Afrika",
+      "America": "Amerika",
+      "Antarctica": "Antarktis",
+      "Arctic": "Arktis",
+      "Asia": "Asien",
+      "Atlantic": "Atlantik",
+      "Australia": "Australien",
+      "Europe": "Europa",
+      "Indian": "Indischer Ozean",
+      "Pacific": "Pazifik",
+      "Other": "Sonstige"
+    }
+  },
   "Login": {
     "title": "Anmelden",
     "username": "Benutzername",

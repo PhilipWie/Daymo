@@ -16,7 +16,11 @@ import {
   logoutOtherDevices,
 } from "@/server/services/auth";
 import { createInitialUser } from "@/server/services/initial-user";
-import { setUserLocale } from "@/server/services/user-settings";
+import {
+  getUserTimeZone,
+  setUserLocale,
+  setUserTimeZone,
+} from "@/server/services/user-settings";
 
 import { createTestDatabase, withClient } from "./support/database";
 
@@ -459,6 +463,18 @@ describe("settings", () => {
     await setUserLocale(await sessionFor(token), "en", db);
 
     expect((await sessionFor(token)).locale).toBe("en");
+  });
+
+  it("stores only a known time zone with the user", async () => {
+    const session = await sessionFor(await signIn());
+    expect(await getUserTimeZone(session, db)).toBe("Europe/Berlin");
+
+    expect(await setUserTimeZone(session, "pacific/auckland", db)).toBe(true);
+    for (const value of ["+01:00", "Mars/Olympus", "", null]) {
+      expect(await setUserTimeZone(session, value, db)).toBe(false);
+    }
+
+    expect(await getUserTimeZone(session, db)).toBe("Pacific/Auckland");
   });
 });
 

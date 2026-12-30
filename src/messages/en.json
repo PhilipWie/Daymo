@@ -60,6 +60,27 @@
     "dark": "Dark",
     "system": "System"
   },
+  "TimeZone": {
+    "label": "Time zone",
+    "hint": "It decides what is today and what is overdue.",
+    "save": "Save time zone",
+    "saved": "Time zone saved.",
+    "suggestion": "Your browser uses {zone}.",
+    "useSuggestion": "Use {zone}",
+    "region": {
+      "Africa": "Africa",
+      "America": "America",
+      "Antarctica": "Antarctica",
+      "Arctic": "Arctic",
+      "Asia": "Asia",
+      "Atlantic": "Atlantic",
+      "Australia": "Australia",
+      "Europe": "Europe",
+      "Indian": "Indian Ocean",
+      "Pacific": "Pacific",
+      "Other": "Other"
+    }
+  },
   "Login": {
     "title": "Log in",
     "username": "Username",
