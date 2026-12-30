@@ -3,6 +3,18 @@
 // recognised together. When in doubt it recognises too little.
 //
 // Rules that decide in doubt:
+// - A deadline word belongs to the date or time: "bis Freitag", "by 5pm".
+// - A date after "für", "for", "über", "about", "vom", "from" and the like says
+//   what the task is about, so it is not recognised.
+// - Ranges and lists of times or dates ("14 bis 16 Uhr", "um 8 und 20 Uhr") are
+//   too much for one task, so nothing in them is recognised.
+// - "nächste Woche" is the Monday of next week, "next month" the first of it.
+// - "8 Uhr abends" is 20:00. Words that contradict the number leave it as written.
+// - A day with a part of the day gets a time: morning 09:00, noon 12:00,
+//   afternoon 15:00, evening 19:00. An explicit time wins. The default time is a
+//   part of its own, with an empty range if one word says both ("Freitagabend",
+//   "tonight"). Removing it keeps the day. Removing the day removes it too.
+// - "jeden 1. im Monat" is BYMONTHDAY, which skips months that lack the day.
 // - One date, time, repetition, project and priority count. If there are several,
 //   the last one does and the others stay in the title. Every tag counts.
 // - A date without a year is the next one that is not in the past.
@@ -16,7 +28,8 @@
 // - "in 1 month" on 31 January is the last day of February.
 // - Dates with slashes are not recognised: 3/4 is March in one country, April in
 //   another and three quarters in a recipe.
-// - A bare number is never a time or a date, and weekdays are not abbreviated.
+// - A bare number is never a date, and a time only after "um" or "at" or before
+//   "in the evening". Weekdays are not abbreviated.
 // - A repetition starts on the given date, or today, on the first day that its
 //   rule allows. A weekly "Monday" rule can start today.
 //
@@ -31,8 +44,11 @@
 import { maxLength, maxTagsPerTask } from "../task-input";
 import type { TaskPriority } from "../task-values";
 import { formatDay, wallClock, type WallClock } from "./calendar";
-import { phraseAt, type Match } from "./phrases";
+import { after, type Match, type TimeValue } from "./matches";
+import { defaultHours, type PeriodName } from "./periods";
+import { phraseAt } from "./phrases";
 import { firstOccurrence, toRule, type Repetition } from "./recurrence";
+import { repeatAt } from "./repeats";
 import { tokenize, type Token } from "./tokens";
 
 export type QuickAddKind = Match["kind"];
@@ -46,7 +62,10 @@ export type QuickAddRemoval = {
 };
 
 export type QuickAddPart = {
-  /** The range in the original text, as `text.slice(start, end)` takes it. */
+  /**
+   * The range in the original text, as `text.slice(start, end)` takes it. Empty
+   * for a default time that has no words of its own.
+   */
   start: number;
   end: number;
   text: string;
@@ -86,30 +105,39 @@ export type QuickAddResult = {
   parts: QuickAddPart[];
 };
 
-type Candidate = Match & { start: number; removal: QuickAddRemoval };
+type Candidate = Match & {
+  start: number;
+  removal: QuickAddRemoval;
+  /** For a default time: the day that it belongs to. */
+  owner?: Candidate;
+};
 
 function findCandidates(tokens: Token[]): Candidate[] {
   const candidates: Candidate[] = [];
   const seen = new Map<string, number>();
+  const removalFor = (kind: QuickAddKind, from: number, to: number): QuickAddRemoval => {
+    const phrase = tokens
+      .slice(from, to)
+      .map((token) => token.word)
+      .join(" ");
+    const key = `${kind} ${phrase}`;
+    const occurrence = seen.get(key) ?? 0;
+    seen.set(key, occurrence + 1);
+    return { kind, phrase, occurrence };
+  };
+  const repeats = tokens.some((_, index) => repeatAt(tokens, index) !== null);
+
   for (let index = 0; index < tokens.length;) {
-    const found = phraseAt(tokens, index);
+    const found = phraseAt(tokens, index, repeats);
     if (!found) {
       index += 1;
       continue;
     }
-    const phrase = tokens
-      .slice(found.from, found.to)
-      .map((token) => token.word)
-      .join(" ");
-    const key = `${found.kind} ${phrase}`;
-    const occurrence = seen.get(key) ?? 0;
-    seen.set(key, occurrence + 1);
-    candidates.push({
-      ...found,
-      start: tokens[index]!.start,
-      removal: { kind: found.kind, phrase, occurrence },
-    });
-    index = found.to;
+    if (found.kind !== "skip") {
+      const removal = removalFor(found.kind, found.from, found.to);
+      candidates.push({ ...found, start: tokens[index]!.start, removal });
+    }
+    index = after(found);
   }
   return candidates;
 }
@@ -126,6 +154,77 @@ function select(candidates: Candidate[]): Candidate[] {
     tags.add(name);
     return true;
   });
+}
+
+/** The hour that the number means in this part of the day. */
+function hourIn(period: PeriodName, hour: number): number {
+  if (period === "noon") return hour >= 1 && hour <= 3 ? hour + 12 : hour;
+  if (period === "afternoon") return hour >= 1 && hour <= 8 ? hour + 12 : hour;
+  if (period === "evening") return hour >= 4 && hour <= 11 ? hour + 12 : hour;
+  if (period === "night") return hour === 12 ? 0 : hour >= 8 && hour <= 11 ? hour + 12 : hour;
+  return hour;
+}
+
+/** Minutes since midnight. `day` is the part of the day that was said with the date. */
+function minutesOf({ hour, offset, exact, spoken, period }: TimeValue, day?: PeriodName): number {
+  const part = period ?? day;
+  let full = hour;
+  if (!exact && part) full = hourIn(part, hour);
+  else if (spoken && hour >= 1 && hour <= 6) full = hour + 12;
+  return (((full * 60 + offset) % 1440) + 1440) % 1440;
+}
+
+const todayPhrases = new Set(["heute", "today", "tonight"]);
+
+/**
+ * Applies the part of the day that was said with a date or a repetition: to the
+ * explicit time, or else as a default time of its own.
+ */
+function applyPeriod(tokens: Token[], selected: Candidate[]): Candidate[] {
+  const owner = selected.findLast((candidate) => candidate.period);
+  if (!owner?.period) return selected;
+  const { name, own } = owner.period;
+  const hours = defaultHours[name];
+  const time = selected.find((candidate) => candidate.kind === "time");
+  if (time?.kind === "time") {
+    const minutes = minutesOf(time.value, name);
+    // "heute Nacht um 2" and "tonight at 1" are after midnight.
+    const lateNight =
+      minutes < 6 * 60 &&
+      (name === "night" || name === "evening") &&
+      todayPhrases.has(owner.removal.phrase);
+    return selected.map((candidate) => {
+      if (candidate === time) {
+        return { ...time, value: { ...time.value, hour: 0, offset: minutes, exact: true } };
+      }
+      if (candidate !== owner) return candidate;
+      // The words of the part of the day go with the date.
+      const extended = own ? { ...owner, end: own.end } : owner;
+      if (!lateNight || extended.kind !== "date") return extended;
+      return { ...extended, value: (today: number) => today + 1 };
+    });
+  }
+  if (hours === null) return selected;
+  const words = own ?? { from: owner.from, to: owner.to, end: owner.end };
+  const fallback: Candidate = {
+    kind: "time",
+    value: { hour: hours, offset: 0, exact: true, spoken: false },
+    from: words.from,
+    to: words.to,
+    start: own ? tokens[own.from]!.start : owner.end,
+    end: words.end,
+    removal: {
+      kind: "time",
+      phrase: tokens
+        .slice(words.from, words.to)
+        .map((token) => token.word)
+        .join(" "),
+      occurrence: owner.removal.occurrence,
+    },
+    owner,
+  };
+  const at = selected.indexOf(owner) + 1;
+  return [...selected.slice(0, at), fallback, ...selected.slice(at)];
 }
 
 const sameRemoval = (a: QuickAddRemoval, b: QuickAddRemoval) =>
@@ -172,7 +271,7 @@ function resolveDue(active: Candidate[], clock: WallClock): Due {
   let repetition: Repetition | null = null;
   for (const candidate of active) {
     if (candidate.kind === "date") day = candidate.value(clock.today);
-    if (candidate.kind === "time") time = candidate.value;
+    if (candidate.kind === "time") time = minutesOf(candidate.value);
     if (candidate.kind === "repeat") repetition = candidate.value;
   }
   if (day === null && (time !== null || repetition)) {
@@ -186,8 +285,13 @@ function resolveDue(active: Candidate[], clock: WallClock): Due {
 export function parseQuickAdd(input: QuickAddInput): QuickAddResult {
   const { text, now, timeZone, removed = [] } = input;
   const clock = wallClock(now, timeZone);
-  const active = select(findCandidates(tokenize(text))).filter(
-    (candidate) => !removed.some((removal) => sameRemoval(removal, candidate.removal)),
+  const tokens = tokenize(text);
+  // Everything is decided before the removals, so that they change nothing else.
+  const all = applyPeriod(tokens, select(findCandidates(tokens)));
+  const isRemoved = (candidate: Candidate) =>
+    removed.some((removal) => sameRemoval(removal, candidate.removal));
+  const active = all.filter(
+    (candidate) => !isRemoved(candidate) && !(candidate.owner && isRemoved(candidate.owner)),
   );
   const { day, time, repetition } = resolveDue(active, clock);
   const dueDate = day === null ? null : formatDay(day);
@@ -217,7 +321,7 @@ export function parseQuickAdd(input: QuickAddInput): QuickAddResult {
         break;
       }
       case "time":
-        result.parts.push({ ...base, kind: "time", value: formatTime(candidate.value) });
+        result.parts.push({ ...base, kind: "time", value: formatTime(minutesOf(candidate.value)) });
         break;
       case "repeat":
         result.parts.push({ ...base, kind: "repeat", value: toRule(candidate.value) });
