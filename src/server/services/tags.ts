@@ -1,4 +1,4 @@
-import { and, ne, sql, type SQLWrapper } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 
 import {
   assignTagsSchema,
@@ -12,26 +12,15 @@ import { tags } from "../db/schema";
 
 import { changeItem, runChange, type Author } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { isAnyOf, loadItem, type Reader, type Tag, type Task } from "./records";
+import {
+  isAnyOf,
+  loadItem,
+  tagNamed,
+  tagNameKey,
+  type Tag,
+  type Task,
+} from "./records";
 import { invalid, ok, parse, type ReadResult, type WriteResult } from "./results";
-
-// The same expression as the unique index of the table.
-const key = (name: SQLWrapper) =>
-  sql`normalize(casefold(normalize(${name}, NFC) collate "pg_unicode_fast"), NFC)`;
-
-/** The ID of another tag with this name, whatever its case or Unicode form. */
-async function tagNamed(read: Reader, name: string, otherThan?: string) {
-  const [found] = await read
-    .select({ id: tags.id })
-    .from(tags)
-    .where(
-      and(
-        sql`${key(tags.name)} = ${key(sql`${name}::text`)}`,
-        otherThan ? ne(tags.id, otherThan) : undefined,
-      ),
-    );
-  return found?.id;
-}
 
 export async function createTag(
   by: Author,
@@ -113,6 +102,29 @@ export async function assignTags(
 
 export async function listTags(_by: Author, db: Database = getDb()): Promise<ReadResult<Tag[]>> {
   return withoutQueryDetails(async () =>
-    ok(await db.select().from(tags).orderBy(key(tags.name))),
+    ok(await db.select().from(tags).orderBy(tagNameKey(tags.name))),
+  );
+}
+
+export type TagWithCount = Tag & {
+  /** Tasks outside the trash that have this tag. */
+  taskCount: number;
+};
+
+export async function listTagsWithCounts(
+  _by: Author,
+  db: Database = getDb(),
+): Promise<ReadResult<TagWithCount[]>> {
+  // Spelled out, because Drizzle drops the table names of columns in such a field.
+  const taskCount = sql<number>`(
+    select count(*)::int from task_tags tt join tasks t on t.id = tt.task_id
+    where tt.tag_id = tags.id and t.deleted_at is null)`;
+  return withoutQueryDetails(async () =>
+    ok(
+      await db
+        .select({ ...getTableColumns(tags), taskCount })
+        .from(tags)
+        .orderBy(tagNameKey(tags.name)),
+    ),
   );
 }

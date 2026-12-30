@@ -1,6 +1,6 @@
 // Reads projects, tasks and tags. An item as returned here is also what the
 // audit log stores, so it must be complete enough to restore it.
-import { getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
+import { and, getTableColumns, isNull, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { AuditedEntity } from "../../lib/task-values";
@@ -68,4 +68,22 @@ export async function loadItem<E extends AuditedEntity>(
   id: string,
 ): Promise<Items[E] | undefined> {
   return (await loadItems(read, entity, [id]))[0];
+}
+
+// The same expression as the unique index of the tags.
+export const tagNameKey = (name: SQLWrapper) =>
+  sql`normalize(casefold(normalize(${name}, NFC) collate "pg_unicode_fast"), NFC)`;
+
+/** The ID of another tag with this name, whatever its case or Unicode form. */
+export async function tagNamed(read: Reader, name: string, otherThan?: string) {
+  const [found] = await read
+    .select({ id: tags.id })
+    .from(tags)
+    .where(
+      and(
+        sql`${tagNameKey(tags.name)} = ${tagNameKey(sql`${name}::text`)}`,
+        otherThan ? ne(tags.id, otherThan) : undefined,
+      ),
+    );
+  return found?.id;
 }
