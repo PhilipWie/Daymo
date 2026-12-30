@@ -18,7 +18,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate --config=src/server/db/drizzle.config.ts",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
     "db:check": "bash scripts/check-migrations.sh"
   },

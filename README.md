@@ -63,21 +63,21 @@ Requirements, architecture, workflow and milestones are described in [CLAUDE.md]
 
 ### Setup
 
-You need Node.js 24 (see `.nvmrc`) and Docker with Compose. Corepack, which ships with Node.js 24, provides the pinned pnpm version.
+You need Node.js 24 (24.19 or later) and Docker with Compose. Corepack, which ships with Node.js 24, provides the pinned pnpm version.
 
 ```bash
 corepack enable
 pnpm install
 cp .env.example .env
 # For development only: set DAYMO_INITIAL_PASSWORD=daymo-dev-password in .env.
-docker compose -f compose.dev.yaml up -d --wait
+docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait
 pnpm db:migrate
 pnpm dev
 ```
 
 The app is then at <http://127.0.0.1:3000>. It does not start without a valid `DATABASE_URL`. `pnpm db:migrate` also creates the user, `daymo` with the password above. In development the session cookie is not `Secure`, so plain HTTP works.
 
-`compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
+`docker/compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
 
 `bash scripts/test-compose.sh` builds and checks the deployment stack as a separate throwaway project.
 
@@ -89,7 +89,7 @@ Before the first end-to-end run, install the browser with `pnpm exec playwright 
 
 The icons come from `public/icons/icon.svg`. After changing it, run `node scripts/generate-icons.mjs`.
 
-To report a vulnerability, see [SECURITY.md](SECURITY.md).
+To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
 
 ## License
 

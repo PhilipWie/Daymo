@@ -65,7 +65,7 @@ It rates each finding as `blocking`, `should fix` or `nit`, with file, line and 
 
 **7. Release to `main`.** When all issues of a milestone are merged, open a PR from `develop` to `main` that summarises the milestone and how to try it. Ask the owner to review it, then wait. Only after the owner accepts it and CI passes, merge it with a merge commit, so that both branches keep a shared history. Never push directly to `main` or `develop`, and never force-push them. Deploying to the VPS is a separate step that the owner starts.
 
-**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR, secret scanning with push protection, private vulnerability reporting, `README.md` and `SECURITY.md`. Required CI follows with the project setup, and the `LICENSE` has its own issue. Ask the owner to make any repository settings you cannot change. The initial commit containing this file did not go through the workflow.
+**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR, secret scanning with push protection, private vulnerability reporting, `README.md` and `.github/SECURITY.md`. Required CI follows with the project setup, and the `LICENSE` has its own issue. Ask the owner to make any repository settings you cannot change. The initial commit containing this file did not go through the workflow.
 
 ### Hotfixes
 
@@ -336,7 +336,7 @@ pnpm start          # serve the production build on 127.0.0.1:3000
 pnpm db:generate    # create a migration from schema changes
 pnpm db:migrate     # apply migrations to DATABASE_URL and create the first user
 pnpm db:check       # fail if the schema and the committed migrations differ
-docker compose -f compose.dev.yaml up -d --wait   # PostgreSQL for development and tests
+docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait   # PostgreSQL for development and tests
 docker compose build && docker compose up -d   # build and start the deployment stack
 bash scripts/test-compose.sh   # check the deployment stack as a throwaway project
 ```
