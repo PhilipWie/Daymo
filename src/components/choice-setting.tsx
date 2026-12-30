@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 
-import { buttonClass } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
 
 type Option = { value: string; label: string; lang?: string };
 

@@ -31,13 +31,41 @@ describe("Button", () => {
       </form>,
     );
 
-    const button = screen.getByRole("button", { name: /^Speichern.*Wird ausgeführt/ });
+    const button = screen.getByRole("button", { name: save });
     button.focus();
     fireEvent.click(button);
 
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.hasAttribute("disabled")).toBe(false);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("announces that it is pending", () => {
+    const { rerender } = renderWithMessages(<Button pending={false}>{save}</Button>);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+
+    rerender(<Button pending>{save}</Button>);
+
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Wird ausgeführt …");
+  });
+
+  it("ignores clicks and does not submit when it is aria-disabled", () => {
+    const onClick = vi.fn();
+    const onSubmit = vi.fn((event) => event.preventDefault());
+    renderWithMessages(
+      <form onSubmit={onSubmit}>
+        <Button type="submit" aria-disabled="true" onClick={onClick}>
+          {save}
+        </Button>
+      </form>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: save }));
+
     expect(onClick).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
   });

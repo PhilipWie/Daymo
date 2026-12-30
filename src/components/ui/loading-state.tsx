@@ -1,14 +1,21 @@
+"use client";
+
 import { useTranslations } from "next-intl";
 
 import { Spinner } from "./spinner";
+import { useAnnouncement } from "./use-announcement";
 
 export function LoadingState() {
   const t = useTranslations("Common");
+  const announcement = useAnnouncement(t("loading"), null);
 
   return (
-    <div role="status" className="flex items-center justify-center gap-3 py-16 text-muted">
+    <div className="flex items-center justify-center gap-3 py-16 text-muted">
       <Spinner />
-      <p>{t("loading")}</p>
+      <p aria-hidden="true">{t("loading")}</p>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { Inbox } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
@@ -30,10 +30,12 @@ describe("states", () => {
     expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("announces loading", () => {
+  it("fills the live region of the loading state after it is there", async () => {
     renderWithMessages(<LoadingState />);
+    const region = screen.getByRole("status");
 
-    expect(screen.getByRole("status").textContent).toBe("Wird geladen …");
+    expect(region.textContent).toBe("");
+    await waitFor(() => expect(region.textContent).toBe("Wird geladen …"));
   });
 
   it("shows an error with the heading level of its place", () => {

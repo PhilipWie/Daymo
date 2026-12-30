@@ -1,55 +1,57 @@
+"use client";
+
 import { useTranslations } from "next-intl";
 import type { ComponentProps, MouseEvent } from "react";
 
+import { buttonClass, type ButtonVariant } from "./button-class";
 import { Spinner } from "./spinner";
 
-const variants = {
-  primary: "bg-accent text-accent-text hover:bg-accent/90",
-  secondary: "border border-control hover:bg-accent-soft",
-  quiet: "text-accent hover:bg-accent-soft",
-  danger: "bg-danger text-danger-text hover:bg-danger/90",
-};
-
-export type ButtonVariant = keyof typeof variants;
-
-/** The look of a button, also for links. */
-export function buttonClass(variant: ButtonVariant = "primary"): string {
-  return `inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md px-4 font-medium ${variants[variant]}`;
-}
-
 function block(event: MouseEvent) {
+  // Also stops the submission of a form, with the Enter key as well.
   event.preventDefault();
+  event.stopPropagation();
 }
 
 type ButtonProps = ComponentProps<"button"> & {
   variant?: ButtonVariant;
-  /** Shows a spinner and ignores clicks, but keeps the focus. Only for client components. */
+  /**
+   * Shows a spinner and ignores clicks, but keeps the focus. Pass `false` while idle,
+   * so that the change is announced.
+   */
   pending?: boolean;
 };
 
 export function Button({
   variant,
-  pending = false,
+  pending,
   type = "button",
   className = "",
   onClick,
   children,
+  "aria-disabled": ariaDisabled,
   ...props
 }: ButtonProps) {
   const t = useTranslations("Common");
+  const disabled = ariaDisabled === true || ariaDisabled === "true";
 
   return (
-    <button
-      {...props}
-      type={type}
-      // Not `disabled`, which would move the focus away.
-      aria-disabled={pending || props["aria-disabled"]}
-      onClick={pending ? block : onClick}
-      className={`${buttonClass(variant)} aria-disabled:cursor-default ${className}`}
-    >
-      {pending && <Spinner className="size-4" />}
-      {children}
-      {pending && <span className="sr-only">{t("pending")}</span>}
-    </button>
+    <>
+      <button
+        {...props}
+        type={type}
+        // Not `disabled`, which would move the focus away.
+        aria-disabled={pending || disabled || undefined}
+        onClick={pending || disabled ? block : onClick}
+        className={`${buttonClass(variant)} aria-disabled:cursor-default ${disabled ? "opacity-60" : ""} ${className}`}
+      >
+        {pending && <Spinner className="size-4" />}
+        {children}
+      </button>
+      {pending !== undefined && (
+        <span role="status" className="sr-only">
+          {pending ? t("pending") : ""}
+        </span>
+      )}
+    </>
   );
 }
