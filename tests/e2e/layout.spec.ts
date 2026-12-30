@@ -10,25 +10,23 @@ for (const viewport of [
   { width: 768, height: 600 },
   { width: 2560, height: 1440 },
 ]) {
-  test(`nothing scrolls sideways at ${viewport.width} px`, async ({ page, context, baseURL }) => {
+  // In German. `language.spec.ts` checks English.
+  test(`nothing scrolls sideways at ${viewport.width} px`, async ({ page }) => {
     await page.setViewportSize(viewport);
 
-    for (const locale of ["de", "en"]) {
-      await context.addCookies([{ name: "daymo-locale", value: locale, url: baseURL }]);
-      for (const path of paths) {
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-        const overflow = await page.evaluate(() => {
-          const root = document.documentElement;
-          // Also catches labels that are cut off or run into each other.
-          const cramped = [...document.querySelectorAll("nav a, button")].filter(
-            (element) => element.scrollWidth > element.clientWidth,
-          );
-          return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
-        });
-        expect(overflow, `${locale} ${path}`).toEqual({ page: 0, cramped: 0 });
-      }
+      const overflow = await page.evaluate(() => {
+        const root = document.documentElement;
+        // Also catches labels that are cut off or run into each other.
+        const cramped = [...document.querySelectorAll("nav a, button")].filter(
+          (element) => element.scrollWidth > element.clientWidth,
+        );
+        return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
+      });
+      expect(overflow, path).toEqual({ page: 0, cramped: 0 });
     }
   });
 }
