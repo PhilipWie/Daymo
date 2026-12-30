@@ -38,7 +38,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm typecheck
 
-  test:
+  unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -46,7 +46,43 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm test
+      - run: pnpm test:unit
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: daymo
+          # Throwaway database that only this job can reach.
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --username=daymo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://daymo:ci-throwaway@127.0.0.1:5432/daymo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test:integration
+
+  migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm db:check
 
   build:
     runs-on: ubuntu-24.04
@@ -61,6 +97,9 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # Startup validates the format. No page connects to a database yet.
+      DATABASE_URL: postgres://daymo:unused@127.0.0.1:5432/daymo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,7 +112,7 @@ jobs:
   # skipped, because GitHub treats a skipped required check as passing.
   ci:
     if: always()
-    needs: [lint, typecheck, test, build, e2e]
+    needs: [lint, typecheck, unit, integration, migrations, build, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
