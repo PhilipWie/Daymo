@@ -1,0 +1,53 @@
+// Every function takes the locale and, for points in time, the IANA time zone.
+// Nothing here may fall back to the time zone or language of the server or browser.
+import { z } from "zod";
+
+import type { Locale } from "./locale";
+
+/** A calendar date without time or time zone, such as a due date: `YYYY-MM-DD`. */
+export type PlainDate = string;
+
+type DateTimeOptions = Omit<Intl.DateTimeFormatOptions, "timeZone">;
+
+type InstantSettings = { locale: Locale; timeZone: string; options?: DateTimeOptions };
+
+function formatInstant(
+  instant: Date,
+  { locale, timeZone, options }: InstantSettings,
+  defaults: DateTimeOptions,
+): string {
+  return new Intl.DateTimeFormat(locale, { ...(options ?? defaults), timeZone }).format(instant);
+}
+
+/** The date on which a point in time falls in the given time zone. */
+export function formatDate(instant: Date, settings: InstantSettings): string {
+  return formatInstant(instant, settings, { dateStyle: "medium" });
+}
+
+export function formatTime(instant: Date, settings: InstantSettings): string {
+  return formatInstant(instant, settings, { timeStyle: "short" });
+}
+
+export function formatDateTime(instant: Date, settings: InstantSettings): string {
+  return formatInstant(instant, settings, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Formats a plain date. It takes no time zone, because the day must never shift. */
+export function formatPlainDate(
+  date: PlainDate,
+  { locale, options }: { locale: Locale; options?: DateTimeOptions },
+): string {
+  // A plain date parses as midnight UTC, so it has to be formatted in UTC too.
+  const midnight = new Date(z.iso.date().parse(date));
+  return new Intl.DateTimeFormat(locale, {
+    ...(options ?? { dateStyle: "medium" }),
+    timeZone: "UTC",
+  }).format(midnight);
+}
+
+export function formatNumber(
+  value: number,
+  { locale, options }: { locale: Locale; options?: Intl.NumberFormatOptions },
+): string {
+  return new Intl.NumberFormat(locale, options).format(value);
+}
