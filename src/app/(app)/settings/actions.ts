@@ -7,6 +7,7 @@ import { newPasswordSchema } from "@/lib/credentials";
 import { protectedAction } from "@/server/auth/protected";
 import { deleteSessionCookie, setSessionCookie } from "@/server/auth/session";
 import * as auth from "@/server/services/auth";
+import { logUnusableInput } from "@/server/services/login-log";
 
 const passwordSchema = z.object({
   currentPassword: z.string().max(1000),
@@ -27,7 +28,12 @@ export const changePassword = protectedAction(
     const state = (result: PasswordState["result"]) => ({ attempt, result });
 
     const input = passwordSchema.safeParse(Object.fromEntries(formData));
-    if (!input.success || !newPasswordSchema.safeParse(input.data.newPassword).success) {
+    if (!input.success) {
+      logUnusableInput("password change");
+      return state({ kind: "invalidPassword" });
+    }
+    // A new password that breaks the rules is no failed attempt: nothing was checked.
+    if (!newPasswordSchema.safeParse(input.data.newPassword).success) {
       return state({ kind: "invalidPassword" });
     }
     const { currentPassword, newPassword, repeatedPassword } = input.data;

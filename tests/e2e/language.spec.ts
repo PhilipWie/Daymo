@@ -1,8 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-
 import { query } from "./support/database";
 import { logIn } from "./support/login";
 import { paths } from "./support/pages";
+import { expect, test, type Page } from "./support/test";
 
 // German has to be the default, whatever the browser asks for.
 test.use({ locale: "en-US" });

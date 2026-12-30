@@ -70,6 +70,15 @@ const hardcodedText = [
   ),
 ];
 
+const formatterImports = [
+  ["next-intl", ["useFormatter", "createFormatter"]],
+  ["next-intl/server", ["getFormatter"]],
+].map(([name, importNames]) => ({
+  name,
+  importNames,
+  message: "Format with @/lib/format, so that there is only one way.",
+}));
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
@@ -83,22 +92,37 @@ export default defineConfig([
           selector: hardcodedText.join(", "),
           message: "Hard-coded UI text. Add it to src/messages/ and use next-intl.",
         },
+        {
+          // Development allows inline styles, so this would only break in production.
+          selector: "JSXAttribute[name.name='style']",
+          message:
+            "The content security policy blocks style attributes that the server renders. " +
+            "Use Tailwind classes, or for computed values set them in an effect with " +
+            "element.style.setProperty().",
+        },
       ],
     },
   },
   {
     rules: {
+      "no-restricted-imports": ["error", { paths: formatterImports }],
+    },
+  },
+  {
+    files: ["tests/e2e/**/*.{spec,setup}.ts"],
+    // Starts a server without a browser, so there is nothing to watch.
+    ignores: ["tests/e2e/startup.spec.ts"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
-            ["next-intl", ["useFormatter", "createFormatter"]],
-            ["next-intl/server", ["getFormatter"]],
-          ].map(([name, importNames]) => ({
-            name,
-            importNames,
-            message: "Format with @/lib/format, so that there is only one way.",
-          })),
+            ...formatterImports,
+            {
+              name: "@playwright/test",
+              message: "Use ./support/test, which fails on policy violations.",
+            },
+          ],
         },
       ],
     },

@@ -1,6 +1,7 @@
 // The shared components in a real browser, on a page that only the test build has.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+
+import { expect, test, type Page } from "./support/test";
 
 const path = "/fixtures/components";
 

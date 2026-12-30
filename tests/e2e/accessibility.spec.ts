@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 
 import { paths } from "./support/pages";
+import { expect, test } from "./support/test";
 
 // The `desktop` and `phone` projects run this on both sizes.
 for (const theme of ["light", "dark"]) {
