@@ -6,3 +6,8 @@ overrides:
   "eslint-plugin-import>eslint:peer": "^10.0.0"
   "eslint-plugin-jsx-a11y>eslint:peer": "^10.0.0"
   "eslint-plugin-react>eslint:peer": "^10.0.0"
+
+# drizzle-kit pulls in esbuild. Its binary comes from an optional dependency, so
+# the install script is not needed.
+allowBuilds:
+  esbuild: false

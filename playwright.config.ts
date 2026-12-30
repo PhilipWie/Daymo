@@ -12,8 +12,10 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "phone", use: { ...devices["Pixel 7"] } },
+    { name: "desktop", testIgnore: "startup.spec.ts", use: { ...devices["Desktop Chrome"] } },
+    { name: "phone", testIgnore: "startup.spec.ts", use: { ...devices["Pixel 7"] } },
+    // Starts its own server without a browser, so once is enough.
+    { name: "startup", testMatch: "startup.spec.ts" },
   ],
   webServer: {
     // Build first, so the tests never run against a stale build.
