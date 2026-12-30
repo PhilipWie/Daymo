@@ -87,10 +87,38 @@ export function checkDraft(draft: Draft): DraftErrors {
 
 export const createInput = (draft: Draft) => values(draft);
 
-/** Only what differs, as the input of an update and as the new values in the list. */
-export function changedValues(from: Draft, draft: Draft) {
+/** The draft as the server stores it, to compare it with what comes back. */
+export const sentDraft = (draft: Draft): Draft => ({
+  ...draft,
+  title: draft.title.trim(),
+  dueTime: draft.dueDate ? draft.dueTime : "",
+});
+
+/**
+ * Whether the task differs from what the user saw only by what this page sent
+ * without getting an answer: each field has the old value or one that was sent.
+ * A new task has no old values.
+ */
+export function isOwnChange(from: Draft | null, sent: Draft[], current: Draft): boolean {
+  return (
+    sent.length > 0 &&
+    fields.every(
+      (field) =>
+        current[field] === from?.[field] || sent.some((draft) => draft[field] === current[field]),
+    )
+  );
+}
+
+/**
+ * Only what differs, as the input of an update and as the new values in the
+ * list. A field that was sent with another value and got no answer counts too:
+ * the server may have it, even if the user has changed it back since.
+ */
+export function changedValues(from: Draft, draft: Draft, lost: Draft[] = []) {
   const all = values(draft);
-  const changed = fields.filter((field) => from[field] !== draft[field]);
+  const changed = fields.filter((field) =>
+    [draft, ...lost].some((other) => other[field] !== from[field]),
+  );
   return Object.fromEntries(changed.map((field) => [field, all[field]])) as Partial<
     ReturnType<typeof values>
   >;

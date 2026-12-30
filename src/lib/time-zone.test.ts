@@ -31,3 +31,12 @@ describe("timeZoneNames", () => {
     }
   });
 });
+
+describe("every zone that can be chosen", () => {
+  it("passes the check of the setting", () => {
+    const names = timeZoneNames(defaultTimeZone);
+
+    expect(names.length).toBeGreaterThan(300);
+    expect(names.filter((name) => parseTimeZone(name) !== name)).toEqual([]);
+  });
+});

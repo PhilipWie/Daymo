@@ -16,6 +16,8 @@ import type { TaskView } from "./types";
 
 export type Editor = {
   key: number;
+  /** The ID that a new task gets, so that sending it again creates no second one. */
+  newId: string;
   /** The task as the user last saw it, or `null` for a new one. */
   base: TaskView | null;
   draft: Draft;
@@ -23,6 +25,10 @@ export type Editor = {
   saving: boolean;
   /** Asking whether to discard the input. */
   confirming: boolean;
+  /** What was sent without getting an answer, and may have been saved. */
+  lost: Draft[];
+  /** The task was moved to the trash elsewhere. */
+  gone?: boolean;
   /** Why the last attempt to save failed. */
   failure?: string;
   /** The task was changed elsewhere, and this is what the user wanted to do. */
@@ -34,33 +40,27 @@ export const isUnsaved = (editor: Editor) =>
 
 type TaskDialogProps = {
   editor: Editor | undefined;
+  onClose: () => void;
   onChange: (editor: Editor) => void;
   onSubmit: (editor: Editor) => void;
   onTrash: (editor: Editor) => void;
   onDiscard: (editor: Editor) => void;
+  onSaveAsNew: (editor: Editor) => void;
 };
 
 const inputClass =
   "w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger";
 
-export function TaskDialog({ editor, ...actions }: TaskDialogProps) {
+export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
   const t = useTranslations("Tasks");
   const titleField = useRef<HTMLInputElement>(null);
-
-  function close() {
-    if (!editor) return;
-    // While saving, the input is kept until the server has it.
-    if (editor.saving || !isUnsaved(editor)) return actions.onDiscard(editor);
-    // Never discards: a second Escape goes back to the form.
-    actions.onChange({ ...editor, confirming: !editor.confirming });
-  }
 
   return (
     <Dialog
       // A new dialog for each task, which gets the focus again.
       key={editor?.key}
       open={!!editor}
-      onClose={close}
+      onClose={onClose}
       title={editor?.base ? t("editTask") : t("newTask")}
       initialFocus={editor && !editor.base ? titleField : undefined}
     >
@@ -69,12 +69,13 @@ export function TaskDialog({ editor, ...actions }: TaskDialogProps) {
   );
 }
 
-type TaskFormProps = Omit<TaskDialogProps, "editor"> & {
+type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
   editor: Editor;
   titleField: React.RefObject<HTMLInputElement | null>;
 };
 
-function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }: TaskFormProps) {
+function TaskForm(props: TaskFormProps) {
+  const { editor, titleField, onChange, onSubmit, onTrash, onDiscard, onSaveAsNew } = props;
   const t = useTranslations("Tasks");
   const notesId = useId();
   const priorityId = useId();
@@ -83,7 +84,7 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
   const keepButton = useRef<HTMLButtonElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const { draft, errors, saving, confirming, conflict, failure } = editor;
+  const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
 
   const asked = useRef(false);
 
@@ -93,7 +94,11 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
   // The button that answered a question goes away with it, and had the focus.
   useEffect(() => {
     const asking = confirming || !!conflict;
-    if (asked.current && !asking && !document.activeElement?.matches("button, input, select, textarea")) {
+    if (
+      asked.current &&
+      !asking &&
+      !document.activeElement?.matches("button, input, select, textarea")
+    ) {
       titleField.current?.focus();
     }
     asked.current = asking;
@@ -106,18 +111,25 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
     if (!saving) onChange({ ...editor, draft: { ...draft, ...values }, errors: {} });
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    // Saving on top of a change elsewhere takes the button that says so.
-    if (saving || conflict) return;
+  /** Checks the input, for every way of saving it. Shows what is wrong. */
+  function isValid() {
     const found = checkDraft(draft);
     // A half filled date field has no value, which would remove the date.
     if (dateField.current?.validity.badInput) found.dueDate = "invalidDate";
     if (timeField.current?.validity.badInput) found.dueTime = "invalidTime";
-    if (Object.keys(found).length === 0) return onSubmit(editor);
-    onChange({ ...editor, errors: found, confirming: false });
+    if (Object.keys(found).length === 0) return true;
+    onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
     form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+    return false;
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    // Saving on top of a change elsewhere takes the button that says so.
+    if (saving || conflict || !isValid()) return;
+    if (gone) return onSaveAsNew(editor);
+    onSubmit(editor);
   }
 
   const message = (field: keyof Draft) => {
@@ -144,9 +156,7 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
           }
           onOverwrite={() => {
             if (conflict.intent === "trash") return onTrash(editor);
-            const found = checkDraft(draft);
-            if (Object.keys(found).length === 0) return onSubmit(editor);
-            onChange({ ...editor, errors: found, conflict: undefined });
+            if (isValid()) onSubmit(editor);
           }}
         />
       )}
@@ -243,6 +253,12 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
         </Button>
       )}
 
+      {gone && (
+        <p role="alert" className="rounded-md border border-danger bg-surface p-3">
+          {t("gone")}
+        </p>
+      )}
+
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
       {failure && !saving && (
         <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
@@ -272,7 +288,7 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
       ) : (
         !conflict && (
           <div className="flex flex-wrap justify-between gap-2">
-            {editor.base ? (
+            {editor.base && !gone ? (
               <Button
                 variant="quiet"
                 className="text-danger! px-2!"
@@ -285,7 +301,7 @@ function TaskForm({ editor, titleField, onChange, onSubmit, onTrash, onDiscard }
               <span />
             )}
             <Button type="submit" pending={saving}>
-              {t("save")}
+              {t(gone ? "saveAsNew" : "save")}
             </Button>
           </div>
         )
@@ -314,9 +330,10 @@ function Conflict({ ref, conflict, saving, onTakeOver, onOverwrite }: ConflictPr
     : current.dueTime
       ? t("dueAt", { date, time: formatPlainTime(current.dueTime, { locale }) })
       : t("dueOn", { date });
+  const notesLabel = t("field.notes");
   const rows = [
     [t("field.title"), current.title],
-    [t("field.notes"), current.notes || t("conflict.noNotes")],
+    [notesLabel, current.notes || t("conflict.noNotes")],
     [t("field.priority"), t(`priority.${current.priority}`)],
     [t("field.dueDate"), due],
     [t("conflict.status"), t(`status.${current.status}`)],
@@ -340,7 +357,11 @@ function Conflict({ ref, conflict, saving, onTakeOver, onOverwrite }: ConflictPr
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-muted">{label}</dt>
-            <dd className="max-h-24 min-w-0 overflow-y-auto break-words whitespace-pre-wrap">
+            <dd
+              // Long notes scroll, also with the keyboard.
+              {...(label === notesLabel && { tabIndex: 0, "aria-label": notesLabel })}
+              className="max-h-24 min-w-0 overflow-y-auto rounded-md break-words whitespace-pre-wrap"
+            >
               {value}
             </dd>
           </div>

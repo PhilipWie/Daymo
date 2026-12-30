@@ -57,6 +57,11 @@ async function reopenParent(change: Change, id: string) {
   await change.update("reopen", "task", [task.parentId], { status: "open", completedAt: null });
 }
 
+/**
+ * With the `id` of a task that exists, this returns that task as it is and
+ * writes nothing: it is the same request again. If that task is in the trash, it
+ * is not found, like for every other action on it. Creating never restores.
+ */
 export async function createTask(
   by: Author,
   input: unknown,
@@ -64,10 +69,14 @@ export async function createTask(
 ): Promise<WriteResult<Task>> {
   const { data, failure } = parse(createTaskSchema, input);
   if (failure) return failure;
-  const { tagIds, parentId, ...values } = data;
+  const { id: givenId, tagIds, parentId, ...values } = data;
   if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
 
   return runChange(by, db, async (change) => {
+    if (givenId) {
+      const existing = await loadItem(change.read, "task", givenId);
+      if (existing) return existing.deletedAt ? notFound : ok(existing);
+    }
     let projectId = values.projectId ?? null;
     if (parentId) {
       const parent = await parentFor(change.read, parentId);
@@ -86,7 +95,14 @@ export async function createTask(
     if (found.length !== tagIds.length) return invalid("tag_not_found");
 
     const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
-    const id = await change.insert("task", { ...values, projectId, parentId, position });
+    const given = givenId ? { id: givenId } : {};
+    const id = await change.insert("task", {
+      ...values,
+      ...given,
+      projectId,
+      parentId,
+      position,
+    });
     await change.setTaskTags("create", id, tagIds);
     await reopenParent(change, id);
     return ok((await loadItem(change.read, "task", id))!);
@@ -240,10 +256,15 @@ export async function trashTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !!task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (task.deletedAt) return;
     const subtasks = await ids(change.read, and(eq(tasks.parentId, task.id), notTrashed(tasks)));
     await change.update("trash", "task", [task.id], { deletedAt: change.now });
     await change.update("trash", "task", subtasks, {
@@ -267,10 +288,15 @@ export async function restoreTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (!task.deletedAt) return;
     const { read } = change;
     const parent = task.parentId ? await loadItem(read, "task", task.parentId) : undefined;
     const parentId = parent && !parent.deletedAt ? parent.id : null;

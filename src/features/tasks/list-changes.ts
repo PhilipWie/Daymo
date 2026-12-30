@@ -9,7 +9,11 @@ export type ListChange =
   | { type: "trash"; id: string };
 
 export function applyChange(lists: TaskLists, change: ListChange): TaskLists {
-  if (change.type === "create") return { ...lists, open: [...lists.open, change.task] };
+  if (change.type === "create") {
+    // The server may have it already, with the same ID.
+    const has = [...lists.open, ...lists.completed].some((task) => task.id === change.task.id);
+    return has ? lists : { ...lists, open: [...lists.open, change.task] };
+  }
 
   const { open, completed, completedTotal } = lists;
   const task = [...open, ...completed].find((found) => found.id === change.id);

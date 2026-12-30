@@ -251,18 +251,26 @@ export function runChange<T>(
 /**
  * An action on one existing item: finds it, checks the expected version and
  * returns the item as it is afterwards. Items in the trash are not found, unless
- * `withTrashed` is set.
+ * `withTrashed` is set. An item that is `done`, already as the action would
+ * leave it, is returned without a version check: there is nothing to overwrite.
  */
 export function changeItem<E extends AuditedEntity>(
   by: Author,
   db: Database,
-  target: { entity: E; id: string; expectedVersion?: number; withTrashed?: boolean },
+  target: {
+    entity: E;
+    id: string;
+    expectedVersion?: number;
+    withTrashed?: boolean;
+    done?: (item: Items[E]) => boolean;
+  },
   run: (change: Change, item: Items[E]) => Promise<Outcome<Items[E]> | void>,
 ): Promise<WriteResult<Items[E]>> {
-  const { entity, id, expectedVersion, withTrashed } = target;
+  const { entity, id, expectedVersion, withTrashed, done } = target;
   return runChange<Items[E]>(by, db, async (change) => {
     const item = await loadItem(change.read, entity, id);
     if (!item || (!withTrashed && "deletedAt" in item && item.deletedAt)) return notFound;
+    if (done?.(item)) return ok(item);
     if (expectedVersion !== undefined && item.version !== expectedVersion) {
       return { status: "conflict", current: item };
     }

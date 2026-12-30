@@ -613,3 +613,78 @@ describe("tasks by status", () => {
     }
   });
 });
+
+describe("creating with an ID of the caller", () => {
+  const id = "0198a000-0000-7000-8000-000000000001";
+  const create = (input: object = {}) => tasks.createTask("ui", { id, title: "Once", ...input }, db());
+
+  it("creates the task once, however often it is sent", async () => {
+    expect(value(await create()).id).toBe(id);
+    const before = await auditCount();
+
+    const again = await create({ title: "Edited since", notes: "not written" });
+
+    expect(again).toMatchObject({ status: "ok", changeId: null, value: { title: "Once" } });
+    expect(await auditCount()).toBe(before);
+    expect(await list()).toEqual(["Once"]);
+  });
+
+  it("does not find the task, or restore it, once it is in the trash", async () => {
+    value(await create());
+    await trash(id);
+    const before = await auditCount();
+
+    expect(await create()).toEqual({ status: "not_found" });
+    expect(await auditCount()).toBe(before);
+    expect(await list()).toEqual([]);
+  });
+
+  it("creates one task when the same request runs twice at once", async () => {
+    const results = await Promise.all([create(), create()]);
+
+    expect(results.map((result) => result.status)).toEqual(["ok", "ok"]);
+    expect(await list()).toEqual(["Once"]);
+  });
+});
+
+describe("the trash, when there is nothing to do", () => {
+  const stale = { expectedVersion: 1 };
+
+  it("counts a task that is already there, or already out, as done", async () => {
+    const { id } = await task();
+    await trash(id);
+    const before = await auditCount();
+
+    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await auditCount()).toBe(before);
+
+    await restore(id);
+    expect(await tasks.restoreTask("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    // With something to do, the version still counts.
+    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({ status: "conflict" });
+  });
+
+  it("does the same for projects", async () => {
+    const { id } = await project();
+    value(await projects.trashProject("ui", id, {}, db()));
+
+    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    value(await projects.restoreProject("ui", id, {}, db()));
+    expect(await projects.restoreProject("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+      status: "conflict",
+    });
+  });
+});

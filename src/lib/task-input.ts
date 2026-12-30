@@ -46,6 +46,11 @@ export const itemIdSchema = id;
 export const versionSchema = z.strictObject({ expectedVersion });
 
 export const createTaskSchema = z.strictObject({
+  /**
+   * The ID of the new task, chosen by the caller, so that sending it again
+   * creates no second task. See `createTask`.
+   */
+  id: id.optional(),
   title,
   notes: notes.default(""),
   priority: priority.default("none"),

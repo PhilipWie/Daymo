@@ -25,13 +25,18 @@ export type TaskLists = {
   completedTotal: number;
 };
 
+/** The lists as the server had them at `readAt`. A newer one replaces an older one. */
+export type Snapshot = TaskLists & { readAt: number };
+
+/** What the server answers to a change. */
+export type TaskReply = { result: TaskResult; snapshot?: Snapshot };
+
 export type TaskResult =
   /** `changed` is false if the task already was as asked for. */
   | { status: "ok"; task: TaskView; changed: boolean }
   | { status: "conflict"; current: TaskView }
   | { status: "not_found" }
-  | { status: "invalid" }
-  | { status: "signed_out" };
+  | { status: "invalid" };
 
 export function toTaskView(task: Task): TaskView {
   return {

@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { useAnnouncement } from "@/components/ui/use-announcement";
 import { parseTimeZone } from "@/lib/time-zone";
 
+type State = { attempt: number; saved?: boolean };
+
 type TimeZoneSettingProps = {
   current: string;
   /** All zones to choose from, in order. */
   zones: string[];
   /** A server action. */
-  action: (saved: number, formData: FormData) => Promise<number>;
+  action: (state: State, formData: FormData) => Promise<State>;
 };
 
 // The first part of a zone name that has a translation.
@@ -37,8 +39,8 @@ const browserZone = () => parseTimeZone(Intl.DateTimeFormat().resolvedOptions().
 export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps) {
   const t = useTranslations("TimeZone");
   const id = useId();
-  const [saved, submit, pending] = useActionState(action, 0);
-  const announcement = useAnnouncement(saved ? t("saved") : "", saved);
+  const [state, submit, pending] = useActionState(action, { attempt: 0 });
+  const announcement = useAnnouncement(state.saved ? t("saved") : "", state.attempt);
   // Unknown on the server.
   const suggestion = useSyncExternalStore(never, browserZone, () => null);
 
@@ -80,6 +82,11 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
             {t("save")}
           </Button>
         </div>
+        {state.saved === false && !pending && (
+          <p role="alert" className="mt-2 text-danger">
+            {t("rejected")}
+          </p>
+        )}
         <p id={`${id}-hint`} className="mt-2 text-sm text-muted">
           {t("hint")}
         </p>
