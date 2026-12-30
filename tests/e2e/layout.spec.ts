@@ -71,7 +71,7 @@ test("the content stays clear of the safe areas", async ({ page, context, isMobi
   );
   const cdp = await context.newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", {
-    insets: { left: 47, right: 47, bottom: 21 },
+    insets: { top: 47, left: 47, right: 47, bottom: 21 },
   });
 
   for (const path of paths) {
@@ -79,6 +79,7 @@ test("the content stays clear of the safe areas", async ({ page, context, isMobi
     const { width } = page.viewportSize()!;
     const heading = page.getByRole("heading", { level: 1 });
     const box = (await heading.boundingBox())!;
+    expect(box.y, path).toBeGreaterThanOrEqual(47);
     expect(box.x, path).toBeGreaterThanOrEqual(47);
     expect(box.x + box.width, path).toBeLessThanOrEqual(width - 47);
 
