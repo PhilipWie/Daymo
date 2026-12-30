@@ -108,8 +108,15 @@ remember_images() {
   done
 }
 
-# Like `docker compose up`, with images built from the copy of the context.
-update_up() { compose --file "$update/override.yaml" up --detach --build; }
+# Builds as a separate step, like the README: after `up --build`, Compose 2.37.1 to
+# 2.38.2 keep the old containers. Takes extra options for Compose.
+rebuild() {
+  remember_images
+  compose "$@" build
+  remember_images
+}
+# Compose with the images built from the copy of the context.
+new_version=(--file "$update/override.yaml")
 marker() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/update-marker.txt" || true; }
 
 # check <description> <expected> <command...>
@@ -197,8 +204,9 @@ done
 for address in $db_addresses; do
   check "database at its container address $address" closed probe "$address" 5432
 done
-# No IPv6 address besides loopback, not even a link-local one.
-ipv6=$(compose exec -T db sh -c 'grep -v " lo$" /proc/net/if_inet6 || [ $? = 1 ]')
+# No IPv6 address besides loopback, not even a link-local one. Without IPv6 in the
+# kernel, the file does not exist.
+ipv6=$(compose exec -T db sh -c '[ ! -e /proc/net/if_inet6 ] || grep -v " lo$" /proc/net/if_inet6 || [ $? = 1 ]')
 expect "database IPv6 addresses" "$ipv6" ""
 
 step "App and migrate do not run as root"
@@ -211,7 +219,8 @@ check "app DATABASE_URL" "postgres://daymo@db:5432/daymo" compose exec -T app pr
 step "Data survives down, a rebuild and up"
 psql "insert into users (username, password_hash) values ('smoke-test', 'not-a-hash')" >/dev/null
 compose down
-compose up --detach --build
+rebuild
+compose up --detach
 app_is_healthy
 check "stored user" smoke-test psql 'select username from users'
 
@@ -237,9 +246,8 @@ printf "services:\n  migrate:\n    build:\n      context: '%s'\n  app:\n    buil
   "$update/context" "$update/context" >"$update/override.yaml"
 
 check "new file before the update" 404 marker
-remember_images
-if update_up; then fail "up succeeded although the migration cannot"; fi
-remember_images
+rebuild "${new_version[@]}"
+if compose "${new_version[@]}" up --detach; then fail "up succeeded although the migration cannot"; fi
 check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
 # Compose has already removed the old app container at this point.
 check "app state" created inspect app '{{.State.Status}}'
@@ -248,12 +256,13 @@ check "stored user" smoke-test psql 'select username from users'
 check "table of the failed migration" "" psql "select to_regclass('public.smoke_update')"
 
 step "The previous version and then a repaired update start again"
-compose up --detach --build
+rebuild
+compose up --detach
 app_is_healthy
 check "new file in the previous version" 404 marker
 echo 'create table smoke_update (id integer);' >"$update/context/drizzle/9999_smoke.sql"
-update_up
-remember_images
+rebuild "${new_version[@]}"
+compose "${new_version[@]}" up --detach
 app_is_healthy
 check "new file after the update" 200 marker
 check "stored user" smoke-test psql 'select username from users'
