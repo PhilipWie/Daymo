@@ -25,6 +25,7 @@ const others = [
   "health",
   "initial-user",
   "login-limit",
+  "login-log",
   "position",
   "query-error",
   "results",
