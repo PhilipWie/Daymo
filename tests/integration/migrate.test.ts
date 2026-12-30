@@ -53,7 +53,16 @@ describe("migrations", () => {
 
     const result = await state(database.url);
     const tables = new Set(result.columns.map((column) => column.table_name));
-    expect([...tables]).toEqual(["login_failures", "sessions", "users"]);
+    expect([...tables]).toEqual([
+      "audit_log",
+      "login_failures",
+      "projects",
+      "sessions",
+      "tags",
+      "task_tags",
+      "tasks",
+      "users",
+    ]);
     expect(result.applied).toHaveLength(migrationCount);
   });
 

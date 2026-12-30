@@ -1,0 +1,105 @@
+// The input of the task, project and tag services. The UI and MCP use the same
+// schemas, so that both accept exactly the same values.
+import { z } from "zod";
+
+import { taskPriorities } from "./task-values";
+
+export const maxLength = { title: 500, notes: 20_000, projectName: 100, tagName: 50 };
+export const maxEstimateMinutes = 10_000;
+export const maxTagsPerTask = 50;
+export const defaultProjectColor = "#64748b";
+
+// PostgreSQL cannot store the null character.
+const text = () => z.string().refine((value) => !value.includes("\0"), "Invalid character");
+const name = (max: number) => text().trim().min(1).max(max);
+
+const id = z.uuid().transform((value) => value.toLowerCase());
+const title = name(maxLength.title);
+const notes = text().max(maxLength.notes);
+const priority = z.enum(taskPriorities);
+/** A real calendar date as `YYYY-MM-DD`. PostgreSQL has no year 0. */
+const dueDate = z.iso.date().refine((value) => !value.startsWith("0000"), "Invalid date");
+/** `HH:MM`, returned with seconds, as the database does. */
+const dueTime = z.iso.time({ precision: -1 }).transform((value) => `${value}:00`);
+const estimateMinutes = z.int().min(1).max(maxEstimateMinutes);
+const tagIds = z
+  .array(id)
+  .max(maxTagsPerTask)
+  .transform((ids) => [...new Set(ids)].sort());
+const color = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/)
+  .transform((value) => value.toLowerCase());
+const tagName = text()
+  .transform((value) => value.normalize("NFC").trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(1).max(maxLength.tagName));
+
+/** The version that the caller last saw. A newer one is a conflict. */
+const expectedVersion = z.int().min(1).optional();
+/**
+ * The sibling to place an item after, or `null` for the first place. Without it,
+ * an item that changes its list goes to the end and any other stays.
+ */
+const after = id.nullable().optional();
+
+export const itemIdSchema = id;
+export const versionSchema = z.strictObject({ expectedVersion });
+
+export const createTaskSchema = z.strictObject({
+  title,
+  notes: notes.default(""),
+  priority: priority.default("none"),
+  dueDate: dueDate.nullable().default(null),
+  dueTime: dueTime.nullable().default(null),
+  estimateMinutes: estimateMinutes.nullable().default(null),
+  projectId: id.nullable().optional(),
+  parentId: id.nullable().default(null),
+  tagIds: tagIds.default([]),
+});
+
+/** Only the given fields change. Removing the date also removes the time. */
+export const updateTaskSchema = z.strictObject({
+  title: title.optional(),
+  notes: notes.optional(),
+  priority: priority.optional(),
+  dueDate: dueDate.nullable().optional(),
+  dueTime: dueTime.nullable().optional(),
+  estimateMinutes: estimateMinutes.nullable().optional(),
+  expectedVersion,
+});
+
+/**
+ * `parentId` makes a task a subtask, or a normal task again with `null`.
+ * `projectId` moves it into a project or, with `null`, into the Inbox, and makes
+ * a subtask a normal task.
+ */
+export const moveTaskSchema = z.strictObject({
+  projectId: id.nullable().optional(),
+  parentId: id.nullable().optional(),
+  after,
+  expectedVersion,
+});
+
+/** The top level of a project or of the Inbox (`null`), or the subtasks of a task. */
+export const listTasksSchema = z.union([
+  z.strictObject({ projectId: id.nullable() }),
+  z.strictObject({ parentId: id }),
+]);
+
+export const createProjectSchema = z.strictObject({
+  name: name(maxLength.projectName),
+  color: color.default(defaultProjectColor),
+});
+export const updateProjectSchema = z.strictObject({
+  name: name(maxLength.projectName).optional(),
+  color: color.optional(),
+  expectedVersion,
+});
+export const moveProjectSchema = z.strictObject({ after, expectedVersion });
+export const listProjectsSchema = z.strictObject({
+  includeArchived: z.boolean().default(false),
+});
+
+export const createTagSchema = z.strictObject({ name: tagName });
+export const renameTagSchema = z.strictObject({ name: tagName, expectedVersion });
+export const assignTagsSchema = z.strictObject({ tagIds, expectedVersion });

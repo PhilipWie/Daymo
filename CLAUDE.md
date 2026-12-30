@@ -228,15 +228,15 @@ This is a starting point. Adjust it where the implementation calls for it.
 |---|---|
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
 | `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
-| `projects` | `name`, `color`, `position`, `archived_at` |
-| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `estimate_minutes`, `position`, `completed_at` |
-| `tags`, `task_tags` | Tags and their assignment |
+| `projects` | `name`, `color`, `position`, `archived_at`, `version` |
+| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `version` |
+| `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
 | `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
-| `audit_log` | `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+| `audit_log` | `seq`, `change_id`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
 **Conventions**
 
