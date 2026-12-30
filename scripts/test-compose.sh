@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+# Builds and starts the Compose stack as its own throwaway project and checks it.
+# It never reads `.env` and never touches the project `daymo`.
+# Needs Docker Engine 28 or later with Compose, curl and openssl. Set DAYMO_TEST_PORT to choose the port.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if docker compose version >/dev/null 2>&1; then
+  compose_command=(docker compose)
+else
+  compose_command=(docker-compose)
+fi
+
+# Variables from the shell take precedence over an env file, so drop them.
+unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
+
+docker info >/dev/null 2>&1 || {
+  echo "Docker is not reachable." >&2
+  exit 1
+}
+
+project="daymo-test-$(openssl rand -hex 4)"
+env_file=$(mktemp)
+# A copy of the build context, for a change that must not touch the working tree.
+update=$(mktemp -d)
+# Images of this run. A rebuild leaves the replaced ones without a tag.
+images=""
+
+compose() {
+  "${compose_command[@]}" --project-name "$project" --file compose.yaml --env-file "$env_file" "$@"
+}
+
+port_in_use() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+port=${DAYMO_TEST_PORT:-}
+if [ -z "$port" ]; then
+  port=$((20000 + RANDOM % 10000))
+  while port_in_use "$port"; do port=$((port + 1)); done
+elif port_in_use "$port"; then
+  echo "Port $port is in use." >&2
+  exit 1
+fi
+
+# Set just before the first command that creates something.
+started=false
+
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+  if "$started"; then
+    if [ "$status" -ne 0 ]; then
+      echo "--- logs ---" >&2
+      compose logs --no-color --tail 50 >&2 || true
+    fi
+    # Only this project: its containers, networks, volumes and the images it built.
+    compose down --volumes --remove-orphans --rmi local >/dev/null 2>&1 ||
+      echo "Cleanup failed. Remove the Compose project $project by hand." >&2
+    for image in $images; do
+      # Never one that has a tag: an identical image can belong to another project.
+      if [ "$(docker image inspect --format '{{len .RepoTags}}' "$image" 2>/dev/null)" = 0 ]; then
+        docker rmi "$image" >/dev/null 2>&1 || true
+      fi
+    done
+  fi
+  rm -rf "$env_file" "$update"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+step() { echo "==> $1"; }
+fail() {
+  echo "FAILED: $1" >&2
+  exit 1
+}
+expect() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
+
+# The helpers return a failure instead of an empty result. Their callers must
+# assign the output to a variable first, or use `check`: a failed command
+# substitution in an argument or a test goes unnoticed.
+container() {
+  local id
+  id=$(compose ps --all --quiet "$1") || return 1
+  [ -n "$id" ] || return 1
+  printf '%s\n' "$id"
+}
+inspect() {
+  local id
+  id=$(container "$1") || return 1
+  docker inspect --format "$2" "$id"
+}
+bindings() {
+  inspect "$1" '{{range .NetworkSettings.Ports}}{{range .}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}'
+}
+health() { curl --silent --max-time 10 --write-out ' %{http_code}' "http://127.0.0.1:$port/api/health" || true; }
+psql() { compose exec -T db psql --username=daymo --dbname=daymo --set=ON_ERROR_STOP=1 --tuples-only --no-align --command="$1"; }
+
+remember_images() {
+  local service id
+  for service in app migrate; do
+    id=$(docker image inspect --format '{{.Id}}' "$project-$service") || return 1
+    images="$images $id"
+  done
+}
+
+# Builds as a separate step, like the README: after `up --build`, Compose 2.37.1 to
+# 2.38.2 keep the old containers. Takes extra options for Compose.
+rebuild() {
+  remember_images
+  compose "$@" build
+  remember_images
+}
+# Compose with the images built from the copy of the context.
+new_version=(--file "$update/override.yaml")
+marker() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/update-marker.txt" || true; }
+
+# check <description> <expected> <command...>
+check() {
+  local description=$1 expected=$2 actual
+  shift 2
+  actual=$("$@") || fail "$description: could not run '$*'"
+  expect "$description" "$actual" "$expected"
+}
+
+# wait_for <description> <expected> <command...>
+wait_for() {
+  local description=$1 expected=$2 actual=""
+  shift 2
+  for _ in $(seq 1 90); do
+    actual=$("$@") || actual="(command failed)"
+    [ "$actual" = "$expected" ] && return 0
+    sleep 1
+  done
+  fail "$description: expected '$expected', still '$actual'"
+}
+
+app_is_healthy() {
+  wait_for "app health" healthy inspect app '{{.State.Health.Status}}'
+  check "health response" '{"status":"ok"} 200' health
+  port_in_use "$port" || fail "the port check does not see the running app"
+}
+
+# Opens a TCP connection from the network namespace of the Docker host. With
+# Colima or Docker Desktop that is the virtual machine, not this computer.
+# Prints `open` or `closed`, and fails if the probe itself could not run.
+probe() {
+  local result
+  result=$(docker run --rm --pull never --network host --entrypoint bash "$probe_image" -c \
+    'if timeout 3 bash -c "exec 3<>/dev/tcp/$0/$1" 2>/dev/null; then echo open; else echo closed; fi' \
+    "$1" "$2") || return 1
+  case $result in
+    open | closed) printf '%s\n' "$result" ;;
+    *) return 1 ;;
+  esac
+}
+
+addresses() {
+  inspect "$1" '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}} {{end}}'
+}
+
+step "Compose refuses to start without POSTGRES_PASSWORD"
+printf 'POSTGRES_PASSWORD=\n' >"$env_file"
+if output=$(compose config --quiet 2>&1); then fail "an empty password was accepted"; fi
+case $output in
+  *"Set POSTGRES_PASSWORD"*) ;;
+  *) fail "unclear message: $output" ;;
+esac
+
+# Characters that would break a database URL, and a development DATABASE_URL that
+# must not reach the containers.
+{
+  printf "POSTGRES_PASSWORD='%s@:/?#%%&\$x'\n" "$(openssl rand -hex 24)"
+  printf 'DAYMO_PORT=%s\n' "$port"
+  printf 'DATABASE_URL=postgres://leak:leak@leak.invalid:5432/leak\n'
+} >"$env_file"
+
+step "Start from nothing ($project, port $port)"
+started=true
+compose up --detach
+app_is_healthy
+check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
+
+step "Only the app is published, and only on 127.0.0.1"
+check "app port bindings" "127.0.0.1:$port " bindings app
+check "db port bindings" "" bindings db
+
+step "The database cannot be reached from the Docker host"
+probe_image=$(inspect db '{{.Config.Image}}')
+app_addresses=$(addresses app)
+db_addresses=$(addresses db)
+[ -n "${app_addresses// /}" ] && [ -n "${db_addresses// /}" ] || fail "a container has no address"
+# The control: the same probe does reach the app's container address.
+reached=false
+for address in $app_addresses; do
+  result=$(probe "$address" 3000) || fail "the probe did not run"
+  if [ "$result" = open ]; then reached=true; fi
+done
+"$reached" || fail "the probe cannot reach the app either, so it proves nothing"
+for address in $db_addresses; do
+  check "database at its container address $address" closed probe "$address" 5432
+done
+# No IPv6 address besides loopback, not even a link-local one. Without IPv6 in the
+# kernel, the file does not exist.
+ipv6=$(compose exec -T db sh -c '[ ! -e /proc/net/if_inet6 ] || grep -v " lo$" /proc/net/if_inet6 || [ $? = 1 ]')
+expect "database IPv6 addresses" "$ipv6" ""
+
+step "App and migrate do not run as root"
+check "app server user" 1000 compose exec -T app stat -c %u /proc/1
+check "migrate user" 1000 compose run --rm --no-deps -T migrate id -u
+
+step "The development DATABASE_URL does not reach the app"
+check "app DATABASE_URL" "postgres://daymo@db:5432/daymo" compose exec -T app printenv DATABASE_URL
+
+step "Data survives down, a rebuild and up"
+psql "insert into users (username, password_hash) values ('smoke-test', 'not-a-hash')" >/dev/null
+compose down
+rebuild
+compose up --detach
+app_is_healthy
+check "stored user" smoke-test psql 'select username from users'
+
+step "Health reports a stopped database and recovers"
+compose stop db
+wait_for "health without database" '{"status":"error"} 503' health
+compose start db
+wait_for "health after restart" '{"status":"ok"} 200' health
+
+step "An update with a broken migration does not start the new version"
+# The new version: one more migration, and a file that only its app serves.
+mkdir "$update/context"
+tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude='.env*' . |
+  tar -xf - -C "$update/context"
+mkdir -p "$update/context/public"
+echo new >"$update/context/public/update-marker.txt"
+awk '/^  \]$/ { print "  ,{\"idx\":9999,\"version\":\"7\",\"when\":9999999999999,\"tag\":\"9999_smoke\",\"breakpoints\":true}" } { print }' \
+  drizzle/meta/_journal.json >"$update/context/drizzle/meta/_journal.json"
+grep -q 9999_smoke "$update/context/drizzle/meta/_journal.json" || fail "the journal was not extended"
+printf 'create table smoke_update (id integer);\n--> statement-breakpoint\nselect daymo_no_such_function();\n' \
+  >"$update/context/drizzle/9999_smoke.sql"
+printf "services:\n  migrate:\n    build:\n      context: '%s'\n  app:\n    build:\n      context: '%s'\n" \
+  "$update/context" "$update/context" >"$update/override.yaml"
+
+check "new file before the update" 404 marker
+rebuild "${new_version[@]}"
+if compose "${new_version[@]}" up --detach; then fail "up succeeded although the migration cannot"; fi
+check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
+# Compose has already removed the old app container at this point.
+check "app state" created inspect app '{{.State.Status}}'
+if port_in_use "$port"; then fail "something listens on the app port"; fi
+check "stored user" smoke-test psql 'select username from users'
+check "table of the failed migration" "" psql "select to_regclass('public.smoke_update')"
+
+step "The previous version and then a repaired update start again"
+rebuild
+compose up --detach
+app_is_healthy
+check "new file in the previous version" 404 marker
+echo 'create table smoke_update (id integer);' >"$update/context/drizzle/9999_smoke.sql"
+rebuild "${new_version[@]}"
+compose "${new_version[@]}" up --detach
+app_is_healthy
+check "new file after the update" 200 marker
+check "stored user" smoke-test psql 'select username from users'
+check "table of the repaired migration" smoke_update psql "select to_regclass('public.smoke_update')"
+
+step "The app stops on SIGTERM"
+compose stop app
+# 143 is SIGTERM. A process that ignores it is killed and exits with 137.
+check "app exit code" 143 inspect app '{{.State.ExitCode}}'
+
+step "A failing migration keeps the app from starting"
+compose down
+compose up --detach --wait db
+# Without their records, the migrations run again and fail on the existing tables.
+psql "delete from drizzle.__drizzle_migrations" >/dev/null
+if compose up --detach; then fail "up succeeded although the migration cannot"; fi
+check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
+check "app state" created inspect app '{{.State.Status}}'
+if port_in_use "$port"; then fail "something listens on the app port"; fi
+
+echo "All Compose checks passed."
