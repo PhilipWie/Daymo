@@ -253,6 +253,15 @@ for path in /manifest.webmanifest /sw.js /offline /icons/icon-192.png; do
   check "$path without a login" 200 served "$path"
 done
 
+step "The image sends the security headers"
+headers=$(curl --silent --show-error --max-time 10 --dump-header - --output /dev/null \
+  "http://127.0.0.1:$port/login") || fail "could not read the headers"
+for header in "content-security-policy: default-src 'self'; script-src 'self' 'nonce-" \
+  "x-content-type-options: nosniff" "x-frame-options: DENY"; do
+  grep -qiF "$header" <<<"$headers" || fail "missing header: $header"
+done
+if grep -qi '^x-powered-by:' <<<"$headers"; then fail "X-Powered-By is sent"; fi
+
 step "Only the app is published, and only on 127.0.0.1"
 check "app port bindings" "127.0.0.1:$port " bindings app
 check "db port bindings" "" bindings db
@@ -303,6 +312,9 @@ printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$changed" >>"$env_file"
 compose up --detach
 app_is_healthy
 check "login with the changed password" rejected login "$changed"
+logs=$(compose logs --no-color app) || fail "could not read the logs"
+grep -qE '[0-9]{4}-[0-9-]{5}T[0-9:.]{12}Z Rejected login: invalid$' <<<"$logs" ||
+  fail "the rejected login is not in the log"
 result=$(login "$password") || fail "the login did not run"
 expect "login with the first password" "${result%% *}" ok
 no_secrets_in_logs "$username" "$password" "$changed" "$token" "${result#ok }"
