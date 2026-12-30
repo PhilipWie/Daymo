@@ -1,9 +1,11 @@
-// The security headers and what the content security policy blocks. Without a session.
-import { paths } from "./support/pages";
+// The security headers and what the content security policy blocks. Without a
+// session, except where noted.
+import { storageState } from "./support/login";
+import { destinations } from "./support/pages";
 import { expect, test } from "./support/test";
 
 // The worker would answer the page visits instead of `page.route`.
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", storageState: { cookies: [], origins: [] } });
 
 const nonceOf = (policy: string) => /'nonce-([\w+/=]+)'/.exec(policy)?.[1];
 
@@ -50,7 +52,7 @@ test("the policy of a page is strict and has a new nonce each time", async ({ re
     expect(nonce).toHaveLength(24);
     // Next.js puts the same nonce on its scripts.
     const html = await response.text();
-    const scripts = html.match(/<script\b[^>]*>/g)!;
+    const scripts = html.match(/<script\b[^>]*>/gi)!;
     expect(scripts.filter((tag) => !tag.includes(`nonce="${nonce}"`))).toEqual([]);
     policies.push(policy);
   }
@@ -63,11 +65,24 @@ test("the policy of a page is strict and has a new nonce each time", async ({ re
   );
 });
 
-test("unknown addresses and the offline page work within their policies", async ({ page }) => {
-  for (const path of [...paths, "/offline"]) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  }
+test.describe("logged in", () => {
+  test.use({ storageState });
+
+  test("every page works within its policy and has no style attribute", async ({ page }) => {
+    const pages = [
+      ...destinations.map(({ path, name }) => ({ path, heading: name, status: 200 })),
+      { path: "/does-not-exist", heading: "Seite nicht gefunden", status: 404 },
+      { path: "/offline", heading: "Keine Verbindung", status: 200 },
+    ];
+    for (const { path, heading, status } of pages) {
+      const response = await page.goto(path);
+      expect(response!.status(), path).toBe(status);
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+      // As the server rendered it. Scripts may set styles later.
+      expect(await response!.text(), path).not.toMatch(/<[a-z][^<>]*\sstyle=/i);
+    }
+  });
 });
 
 for (const path of ["/login", "/offline"]) {
