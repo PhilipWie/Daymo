@@ -1,0 +1,31 @@
+# Secrets. Never send them to the Docker daemon.
+**/.env*
+
+# Repository, tools and editors
+.git
+.github
+.claude
+.idea
+.vscode
+**/.DS_Store
+
+# Dependencies and build output
+**/node_modules
+.next
+out
+dist
+next-env.d.ts
+*.tsbuildinfo
+
+# Tests and logs
+tests
+coverage
+playwright-report
+test-results
+**/*.log
+
+# Database dumps
+backups
+**/*.dump
+*.sql
+**/*.sql.gz
