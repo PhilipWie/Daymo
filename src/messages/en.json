@@ -253,7 +253,6 @@
     "doneOrdering": "Done ordering",
     "openTasks": ", {count, plural, one {# open task} other {# open tasks}}",
     "tasks": "{count, plural, =0 {No tasks} one {# task} other {# tasks}}",
-    "usedBy": "{count, plural, =0 {No tasks} one {# task} other {# tasks}}",
     "name": "Name",
     "colorLabel": "Colour",
     "color": {

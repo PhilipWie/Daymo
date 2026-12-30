@@ -113,7 +113,7 @@ function NameForm(props: NameFormProps) {
       {project && (
         <fieldset>
           <legend className="mb-1 font-medium">{t("colorLabel")}</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2">
             {projectColors.map((color) => {
               const checked = colorName(values.color) === color.name;
               return (
@@ -203,11 +203,6 @@ function NameForm(props: NameFormProps) {
             {gone ? t("saveAsNew") : conflict ? tasks("conflict.overwrite") : tasks("save")}
           </Button>
         </div>
-      )}
-      {base && !gone && (
-        <p className="text-sm text-muted">
-          {t("usedBy", { count })}
-        </p>
       )}
     </form>
   );
