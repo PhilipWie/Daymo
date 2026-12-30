@@ -17,7 +17,7 @@ Daymo runs with Docker Compose and is meant to be reachable only inside a privat
 
 ## Development
 
-Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones.
+Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
 
 ### Setup
 
@@ -37,4 +37,4 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-No license has been chosen yet.
+[MIT](LICENSE)
