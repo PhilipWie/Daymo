@@ -74,7 +74,7 @@ test("the bottom bar never hides the focused element", async ({ page, isMobile }
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const bar = (await nav(page).boundingBox())!;
 
-  const controls = await page.getByRole("main").locator("button, input:visible").all();
+  const controls = await page.getByRole("main").locator("button, input:visible, select").all();
   await controls[0]!.focus();
   for (const control of controls) {
     await expect(control).toBeFocused();

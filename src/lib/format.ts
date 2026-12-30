@@ -38,6 +38,12 @@ export function formatDateTime(instant: Date, settings: InstantSettings): string
   return formatInstant(instant, settings, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** Formats a time of day without a date, such as a due time: `HH:MM`. */
+export function formatPlainTime(time: string, { locale }: { locale: Locale }): string {
+  const instant = new Date(`1970-01-01T${time.slice(0, 5)}:00Z`);
+  return formatTime(instant, { locale, timeZone: "UTC" });
+}
+
 /** Formats a plain date. It takes no time zone, because the day must never shift. */
 export function formatPlainDate(
   date: PlainDate,

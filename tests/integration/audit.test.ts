@@ -189,6 +189,9 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => tasks.getTask("ui", one.id, db())];
     },
   ],
+  "tasks.listTasksByStatus": [
+    async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
+  ],
   "tasks.listTasks": [
     async () => {
       await task();

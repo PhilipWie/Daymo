@@ -46,6 +46,11 @@ export const itemIdSchema = id;
 export const versionSchema = z.strictObject({ expectedVersion });
 
 export const createTaskSchema = z.strictObject({
+  /**
+   * The ID of the new task, chosen by the caller, so that sending it again
+   * creates no second task. See `createTask`.
+   */
+  id: id.optional(),
   title,
   notes: notes.default(""),
   priority: priority.default("none"),
@@ -78,6 +83,15 @@ export const moveTaskSchema = z.strictObject({
   parentId: id.nullable().optional(),
   after,
   expectedVersion,
+});
+
+/**
+ * The top level of a project or of the Inbox (`null`), open and completed apart.
+ * `completedLimit` is the number of completed tasks to return, newest first.
+ */
+export const listTasksByStatusSchema = z.strictObject({
+  projectId: id.nullable(),
+  completedLimit: z.int().min(1).max(200).default(50),
 });
 
 /** The top level of a project or of the Inbox (`null`), or the subtasks of a task. */

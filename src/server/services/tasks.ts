@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, or } from "drizzle-orm";
 
 import {
   createTaskSchema,
   itemIdSchema,
+  listTasksByStatusSchema,
   listTasksSchema,
   moveTaskSchema,
   updateTaskSchema,
@@ -64,6 +65,11 @@ async function reopenParent(change: Change, id: string) {
   await change.update("reopen", "task", [task.parentId], { status: "open", completedAt: null });
 }
 
+/**
+ * With the `id` of a task that exists, this returns that task as it is and
+ * writes nothing: it is the same request again. If that task is in the trash, it
+ * is not found, like for every other action on it. Creating never restores.
+ */
 export async function createTask(
   by: Author,
   input: unknown,
@@ -71,10 +77,14 @@ export async function createTask(
 ): Promise<WriteResult<Task>> {
   const { data, failure } = parse(createTaskSchema, input);
   if (failure) return failure;
-  const { tagIds, parentId, ...values } = data;
+  const { id: givenId, tagIds, parentId, ...values } = data;
   if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
 
   return runChange(by, db, async (change) => {
+    if (givenId) {
+      const existing = await loadItem(change.read, "task", givenId);
+      if (existing) return existing.deletedAt ? notFound : ok(existing);
+    }
     let projectId = values.projectId ?? null;
     if (parentId) {
       const parent = await parentFor(change.read, parentId);
@@ -93,7 +103,14 @@ export async function createTask(
     if (found.length !== tagIds.length) return invalid("tag_not_found");
 
     const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
-    const id = await change.insert("task", { ...values, projectId, parentId, position });
+    const given = givenId ? { id: givenId } : {};
+    const id = await change.insert("task", {
+      ...values,
+      ...given,
+      projectId,
+      parentId,
+      position,
+    });
     await change.setTaskTags("create", id, tagIds);
     await reopenParent(change, id);
     return ok((await loadItem(change.read, "task", id))!);
@@ -135,8 +152,14 @@ export async function completeTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "completed") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "completed",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     const open = await ids(
       change.read,
       and(eq(tasks.parentId, task.id), eq(tasks.status, "open"), notTrashed(tasks)),
@@ -160,8 +183,14 @@ export async function reopenTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "open") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "open",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     await change.update("reopen", "task", [task.id], { status: "open", completedAt: null });
     await reopenParent(change, task.id);
   });
@@ -206,8 +235,7 @@ export async function moveTask(
     let position = task.position;
     if (after === task.id) return invalid("sibling_not_found");
     const keep =
-      stays &&
-      (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
+      stays && (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
     if (!keep) {
       const computed = await positionIn(read, tasks, target, { id: task.id, after });
       if (computed === null) return invalid("sibling_not_found");
@@ -215,11 +243,7 @@ export async function moveTask(
     }
 
     if (parentId && !task.parentId) {
-      const subtasks = await loadItems(
-        read,
-        "task",
-        await ids(read, eq(tasks.parentId, task.id)),
-      );
+      const subtasks = await loadItems(read, "task", await ids(read, eq(tasks.parentId, task.id)));
       if (subtasks.some((subtask) => !subtask.deletedAt)) return invalid("has_subtasks");
       // Subtasks in the trash would be a second level. They become normal tasks.
       for (const subtask of subtasks) {
@@ -247,10 +271,15 @@ export async function trashTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !!task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (task.deletedAt) return;
     const subtasks = await ids(change.read, and(eq(tasks.parentId, task.id), notTrashed(tasks)));
     await change.update("trash", "task", [task.id], { deletedAt: change.now });
     await change.update("trash", "task", subtasks, {
@@ -274,10 +303,15 @@ export async function restoreTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (!task.deletedAt) return;
     const { read } = change;
     const parent = task.parentId ? await loadItem(read, "task", task.parentId) : undefined;
     const parentId = parent && !parent.deletedAt ? parent.id : null;
@@ -341,4 +375,46 @@ export async function listTasks(
     const order = [asc(tasks.position), asc(tasks.id)];
     return ok(await selectTasks(db, and(where, notTrashed(tasks)), ...order));
   });
+}
+
+export type TasksByStatus = {
+  /** In their stored order. */
+  open: Task[];
+  /** The most recently completed ones, newest first. */
+  completed: Task[];
+  /** All completed tasks, also those that the limit leaves out. */
+  completedTotal: number;
+};
+
+/** The top level of a project or of the Inbox, open and completed apart. */
+export async function listTasksByStatus(
+  _by: Author,
+  filter: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<TasksByStatus>> {
+  const { data, failure } = parse(listTasksByStatusSchema, filter);
+  if (failure) return failure;
+  const inList = and(list(null, data.projectId), notTrashed(tasks));
+  const open = and(inList, eq(tasks.status, "open"));
+  const completed = and(inList, eq(tasks.status, "completed"));
+
+  return withoutQueryDetails(() =>
+    // One snapshot, so that no task is missing or listed twice.
+    db.transaction(
+      async (tx) => {
+        const [total] = await tx.select({ value: count() }).from(tasks).where(completed);
+        return ok({
+          open: await selectTasks(tx, open, asc(tasks.position), asc(tasks.id)),
+          completed: await selectTasks(
+            tx,
+            completed,
+            desc(tasks.completedAt),
+            desc(tasks.id),
+          ).limit(data.completedLimit),
+          completedTotal: total!.value,
+        });
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
+  );
 }

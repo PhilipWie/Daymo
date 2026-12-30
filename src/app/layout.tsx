@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { PwaSetup } from "@/components/pwa-setup";
+import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { appName } from "@/lib/app";
 import { themeColors } from "@/lib/theme";
 import { getUserTheme } from "@/theme/theme";
@@ -42,7 +43,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang={await getLocale()} data-theme={await getUserTheme()}>
       <body>
         <NextIntlClientProvider>
-          {children}
+          {/* Also around the login, so that input survives an ended session. */}
+          <TasksProvider>{children}</TasksProvider>
           <PwaSetup />
         </NextIntlClientProvider>
       </body>

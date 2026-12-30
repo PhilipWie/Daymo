@@ -37,8 +37,90 @@
   },
   "Tasks": {
     "title": "Aufgaben",
-    "emptyTitle": "Aufgaben kommen noch",
-    "emptyDescription": "Hier sammelst und planst du bald, was du zu tun hast. Anlegen kannst du noch nichts."
+    "add": "Neue Aufgabe",
+    "openList": "Offene Aufgaben",
+    "completedList": "Erledigte Aufgaben",
+    "emptyTitle": "Noch keine Aufgaben",
+    "emptyDescription": "Leg mit „Neue Aufgabe“ deine erste Aufgabe an.",
+    "allDone": "Alles erledigt.",
+    "completed": "Erledigt ({count})",
+    "completedLimit": "Nur die {count} zuletzt erledigten Aufgaben werden angezeigt.",
+    "done": "Erledigt: {title}",
+    "dueOn": "Fällig am {date}",
+    "dueAt": "Fällig am {date} um {time}",
+    "overdueOn": "Überfällig seit {date}",
+    "overdueAt": "Überfällig seit {date}, {time}",
+    "priorityLabel": {
+      "low": "Niedrige Priorität",
+      "medium": "Mittlere Priorität",
+      "high": "Hohe Priorität"
+    },
+    "priority": {
+      "none": "Keine",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch"
+    },
+    "status": {
+      "open": "Offen",
+      "completed": "Erledigt"
+    },
+    "newTask": "Neue Aufgabe",
+    "editTask": "Aufgabe bearbeiten",
+    "field": {
+      "title": "Titel",
+      "notes": "Notizen",
+      "priority": "Priorität",
+      "dueDate": "Fällig am",
+      "dueTime": "Uhrzeit"
+    },
+    "removeDate": "Datum entfernen",
+    "save": "Speichern",
+    "trash": "In den Papierkorb",
+    "error": {
+      "titleRequired": "Gib einen Titel ein.",
+      "titleTooLong": "Der Titel ist zu lang (höchstens {max} Zeichen).",
+      "notesTooLong": "Die Notizen sind zu lang (höchstens {max} Zeichen).",
+      "invalidText": "Der Text enthält ein ungültiges Zeichen.",
+      "invalidDate": "Gib ein vollständiges, gültiges Datum ein.",
+      "invalidTime": "Gib eine vollständige Uhrzeit ein.",
+      "timeWithoutDate": "Für eine Uhrzeit braucht es ein Datum."
+    },
+    "discardQuestion": "Deine Eingaben verwerfen?",
+    "keepEditing": "Weiter bearbeiten",
+    "discard": "Verwerfen",
+    "conflict": {
+      "title": "Diese Aufgabe wurde woanders geändert",
+      "save": "Deine Änderung ist noch nicht gespeichert. So sieht die Aufgabe jetzt aus:",
+      "trash": "Die Aufgabe ist noch nicht im Papierkorb. So sieht sie jetzt aus:",
+      "status": "Status",
+      "noNotes": "Keine Notizen",
+      "noDue": "Kein Datum",
+      "takeOver": "Neue Version übernehmen",
+      "overwrite": "Meine trotzdem speichern",
+      "trashAnyway": "Trotzdem in den Papierkorb"
+    },
+    "announce": {
+      "added": "Aufgabe „{title}“ angelegt",
+      "saved": "Aufgabe „{title}“ gespeichert",
+      "completed": "Aufgabe „{title}“ erledigt",
+      "reopened": "Aufgabe „{title}“ wieder geöffnet"
+    },
+    "notice": {
+      "trashed": "„{title}“ liegt jetzt im Papierkorb.",
+      "signedOut": "Die Änderung an „{title}“ wurde nicht gespeichert: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
+      "gone": "„{title}“ gibt es nicht mehr. Sie wurde woanders in den Papierkorb gelegt.",
+      "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
+      "offline": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo ist nicht erreichbar. Prüfe deine Verbindung.",
+      "timeout": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig geantwortet.",
+      "serverError": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: In Daymo ist ein Fehler aufgetreten.",
+      "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Die Aufgabe wurde woanders geändert. Versuch es noch einmal.",
+      "more": "und {count} weitere"
+    },
+    "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
+    "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
+    "saveAsNew": "Als neue Aufgabe speichern",
+    "loginAgain": "In neuem Tab anmelden"
   },
   "Calendar": {
     "title": "Kalender",
@@ -59,6 +141,28 @@
     "light": "Hell",
     "dark": "Dunkel",
     "system": "System"
+  },
+  "TimeZone": {
+    "label": "Zeitzone",
+    "hint": "Danach richtet sich, was heute und was überfällig ist.",
+    "save": "Zeitzone speichern",
+    "saved": "Zeitzone gespeichert.",
+    "suggestion": "Dein Browser verwendet {zone}.",
+    "useSuggestion": "{zone} verwenden",
+    "region": {
+      "Africa": "Afrika",
+      "America": "Amerika",
+      "Antarctica": "Antarktis",
+      "Arctic": "Arktis",
+      "Asia": "Asien",
+      "Atlantic": "Atlantik",
+      "Australia": "Australien",
+      "Europe": "Europa",
+      "Indian": "Indischer Ozean",
+      "Pacific": "Pazifik",
+      "Other": "Sonstige"
+    },
+    "rejected": "Diese Zeitzone kennt Daymo nicht. Wähle eine andere."
   },
   "Login": {
     "title": "Anmelden",
