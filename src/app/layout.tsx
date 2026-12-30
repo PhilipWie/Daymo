@@ -13,6 +13,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: { default: appName, template: `%s · ${appName}` },
     description: t("description"),
+    icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
+    // The default status bar, so that nothing lies behind it.
+    appleWebApp: { capable: true, title: appName, statusBarStyle: "default" },
   };
 }
 
