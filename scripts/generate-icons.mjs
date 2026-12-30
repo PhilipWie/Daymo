@@ -1,6 +1,7 @@
 // Makes the PNG icons from `public/icons/icon.svg` with the Chromium of the
 // browser tests. Run `node scripts/generate-icons.mjs` after changing the SVG.
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 import { chromium } from "@playwright/test";
 
@@ -23,6 +24,6 @@ const page = await browser.newPage();
 for (const [name, size, source] of icons) {
   await page.setViewportSize({ width: size, height: size });
   await page.setContent(`<style>body{margin:0}svg{display:block;width:100vw}</style>${source}`);
-  await page.screenshot({ path: new URL(name, folder).pathname, omitBackground: true });
+  await page.screenshot({ path: fileURLToPath(new URL(name, folder)), omitBackground: true });
 }
 await browser.close();
