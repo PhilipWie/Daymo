@@ -27,6 +27,22 @@ type NotificationProps = {
   duration?: number;
 };
 
+/**
+ * Adds room below the page for as long as the message is shown, so that
+ * everything it covers can be scrolled out from under it.
+ */
+function makeRoom(box: HTMLDivElement | null) {
+  if (!box || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() => {
+    document.body.style.paddingBottom = box.offsetHeight ? `${box.offsetHeight + 16}px` : "";
+  });
+  observer.observe(box);
+  return () => {
+    observer.disconnect();
+    document.body.style.paddingBottom = "";
+  };
+}
+
 /** Shown at the edge of the page, or inside the open dialog. It never takes the focus. */
 export function Notification({
   message,
@@ -81,6 +97,7 @@ export function Notification({
       </p>
       {message && (
         <div
+          ref={makeRoom}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onFocus={(event) => {
