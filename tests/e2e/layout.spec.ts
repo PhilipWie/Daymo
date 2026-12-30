@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-
 import { paths } from "./support/pages";
+import { expect, test } from "./support/test";
 
 // 320 px is what WCAG 1.4.10 asks for, 360 px a narrow phone. 640 × 360 is a 1280 × 720 window zoomed to 200 %.
 for (const viewport of [

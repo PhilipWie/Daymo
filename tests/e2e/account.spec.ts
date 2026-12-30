@@ -1,8 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
 
 import { query } from "./support/database";
 import { logIn, submitLogin, user } from "./support/login";
+import { expect, test, type Browser, type Page, type Request } from "./support/test";
 
 const cookieName = "__Host-daymo-session";
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });

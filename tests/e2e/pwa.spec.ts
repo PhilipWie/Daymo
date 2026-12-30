@@ -1,13 +1,6 @@
 // Installing the app, the offline page and the service worker. Changes the
 // language of the user, so it runs on its own.
 import AxeBuilder from "@axe-core/playwright";
-import {
-  chromium,
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
 
 import { serviceWorkerScript } from "../../src/server/pwa/service-worker";
 
@@ -15,6 +8,13 @@ import { query } from "./support/database";
 import { submitLogin, user } from "./support/login";
 import { destinations, paths } from "./support/pages";
 import { serverInFront } from "./support/server-in-front";
+import {
+  chromium,
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "./support/test";
 
 let server: Awaited<ReturnType<typeof serverInFront>>;
 
@@ -91,10 +91,11 @@ test("everything for installing works without a login", async ({ page, request }
   );
 });
 
-test("Chrome finds nothing that keeps the app from being installed", async () => {
+test("Chrome finds nothing that keeps the app from being installed", async ({ watch }) => {
   // The full Chromium in a normal profile: the default headless shell reports
   // nothing at all, and a private window never offers to install.
   const context = await chromium.launchPersistentContext("", { channel: "chromium" });
+  watch(context);
   try {
     const page = await context.newPage();
     await open(page, "/login");
@@ -145,6 +146,20 @@ test("the caches hold the offline page and nothing about the user", async ({ pag
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page).toHaveURL(`${server.url}/login`);
   expect(await cachedResponses(page)).toEqual(cached);
+});
+
+test("the policy also holds in the worker, and the check sees it", async ({
+  page,
+  context,
+  violations,
+}) => {
+  await open(page, "/login");
+  const [worker] = context.serviceWorkers();
+
+  await worker!.evaluate(() => fetch("http://other.invalid/").catch(() => {}));
+
+  await expect.poll(() => violations.join()).toContain("connect-src");
+  violations.length = 0;
 });
 
 test("login, redirects and server actions work with the worker", async ({ page, context }) => {

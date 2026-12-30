@@ -70,6 +70,15 @@ const hardcodedText = [
   ),
 ];
 
+const formatterImports = [
+  ["next-intl", ["useFormatter", "createFormatter"]],
+  ["next-intl/server", ["getFormatter"]],
+].map(([name, importNames]) => ({
+  name,
+  importNames,
+  message: "Format with @/lib/format, so that there is only one way.",
+}));
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
@@ -88,17 +97,24 @@ export default defineConfig([
   },
   {
     rules: {
+      "no-restricted-imports": ["error", { paths: formatterImports }],
+    },
+  },
+  {
+    files: ["tests/e2e/**/*.{spec,setup}.ts"],
+    // Starts a server without a browser, so there is nothing to watch.
+    ignores: ["tests/e2e/startup.spec.ts"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
           paths: [
-            ["next-intl", ["useFormatter", "createFormatter"]],
-            ["next-intl/server", ["getFormatter"]],
-          ].map(([name, importNames]) => ({
-            name,
-            importNames,
-            message: "Format with @/lib/format, so that there is only one way.",
-          })),
+            ...formatterImports,
+            {
+              name: "@playwright/test",
+              message: "Use ./support/test, which fails on policy violations.",
+            },
+          ],
         },
       ],
     },

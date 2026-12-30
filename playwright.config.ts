@@ -11,6 +11,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 const apart = [
   "startup.spec.ts",
   "logged-out.spec.ts",
+  "security.spec.ts",
   "account.spec.ts",
   "language.spec.ts",
   "pwa.spec.ts",
@@ -30,7 +31,11 @@ export default defineConfig({
     { name: "login", testMatch: "login.setup.ts", use: { ...devices["Desktop Chrome"] } },
     { name: "desktop", ...loggedIn, use: { ...devices["Desktop Chrome"], storageState } },
     { name: "phone", ...loggedIn, use: { ...devices["Pixel 7"], storageState } },
-    { name: "logged-out", testMatch: "logged-out.spec.ts", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "logged-out",
+      testMatch: ["logged-out.spec.ts", "security.spec.ts"],
+      use: { ...devices["Desktop Chrome"] },
+    },
     // These change the user, end sessions and use up the login limit, so they run
     // alone, one after the other, when the others are done.
     {
