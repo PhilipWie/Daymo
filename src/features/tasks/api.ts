@@ -1,5 +1,5 @@
 // The requests of the browser to `/api/tasks`. They never throw.
-import type { Snapshot, TaskReply, TaskResult } from "./types";
+import type { ListKey, Snapshot, TaskReply, TaskResult } from "./types";
 
 /** No usable answer. Except after `signed_out`, the change may have been made. */
 export type Failure = { status: "offline" | "timeout" | "server_error" | "signed_out" };
@@ -7,8 +7,23 @@ export type Outcome = TaskResult | Failure;
 export type Answer = { outcome: Outcome; snapshot?: Snapshot };
 
 export type TaskRequest =
-  | { type: "create"; input: unknown }
-  | { type: "update" | "trash" | "complete" | "reopen"; id: string; input: unknown };
+  | { type: "create" | "project-create" | "tag-create"; input: unknown }
+  | {
+      type:
+        | "update"
+        | "move"
+        | "trash"
+        | "complete"
+        | "reopen"
+        | "project-update"
+        | "project-move"
+        | "project-trash"
+        | "tag-rename"
+        | "tag-delete";
+      id: string;
+      input: unknown;
+    }
+  | { type: "project-archive" | "project-unarchive"; id: string };
 
 /**
  * A late answer is still wanted, so the queue stops waiting long before this ends
@@ -16,9 +31,9 @@ export type TaskRequest =
  */
 const ABORT_AFTER = 120_000;
 
-async function request<T>(init: RequestInit): Promise<T | Failure> {
+async function request<T>(url: string, init: RequestInit): Promise<T | Failure> {
   try {
-    const response = await fetch("/api/tasks", { ...init, redirect: "manual" });
+    const response = await fetch(url, { ...init, redirect: "manual" });
     if (response.status === 401) return { status: "signed_out" };
     if (!response.ok) return { status: "server_error" };
     return (await response.json()) as T;
@@ -28,12 +43,19 @@ async function request<T>(init: RequestInit): Promise<T | Failure> {
   }
 }
 
-/** `cancel` ends a request that was given up, so that it does not arrive later. */
-export async function sendChange(change: TaskRequest, cancel: AbortSignal): Promise<Answer> {
-  const reply = await request<TaskReply>({
+/**
+ * The answer brings the lists with the keys in `lists`. `cancel` ends a request
+ * that was given up, so that it does not arrive later.
+ */
+export async function sendChange(
+  change: TaskRequest,
+  lists: ListKey[],
+  cancel: AbortSignal,
+): Promise<Answer> {
+  const reply = await request<TaskReply>("/api/tasks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(change),
+    body: JSON.stringify({ ...change, lists }),
     signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
   });
   return "status" in reply
@@ -41,6 +63,10 @@ export async function sendChange(change: TaskRequest, cancel: AbortSignal): Prom
     : { outcome: reply.result, snapshot: reply.snapshot };
 }
 
-export function loadSnapshot(timeout: number): Promise<Snapshot | Failure> {
-  return request<Snapshot>({ cache: "no-store", signal: AbortSignal.timeout(timeout) });
+export function loadSnapshot(lists: ListKey[], timeout: number): Promise<Snapshot | Failure> {
+  const query = lists.map((key) => `list=${encodeURIComponent(key)}`).join("&");
+  return request<Snapshot>(`/api/tasks?${query}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeout),
+  });
 }

@@ -1,21 +1,53 @@
 // The task lists as the browser gets them, only on the server.
-import { listTasksByStatus } from "@/server/services/tasks";
+import { listProjectsWithCounts } from "@/server/services/projects";
+import { listTagsWithCounts } from "@/server/services/tags";
+import { countInbox, listTasksByStatus } from "@/server/services/tasks";
 
-import { toTaskView, type Snapshot } from "./types";
+import {
+  inbox,
+  toProjectView,
+  toTagView,
+  toTaskView,
+  type ListKey,
+  type Snapshot,
+  type TaskLists,
+} from "./types";
 
-/** The Inbox. Projects follow with their own issue. */
-export async function readSnapshot(): Promise<Snapshot> {
+function value<T>(result: { status: "ok"; value: T } | { status: string }): T {
+  if (result.status !== "ok") throw new Error(`Tasks could not be listed: ${result.status}`);
+  return (result as { value: T }).value;
+}
+
+async function readList(key: ListKey): Promise<TaskLists> {
+  const projectId = key === inbox ? null : key;
+  const { open, completed, completedTotal, subtasks } = value(
+    await listTasksByStatus("ui", { projectId }),
+  );
+  const views = (tasks: typeof open) =>
+    tasks.map((task) =>
+      toTaskView(
+        task,
+        subtasks.filter((subtask) => subtask.parentId === task.id),
+      ),
+    );
+  return { open: views(open), completed: views(completed), completedTotal };
+}
+
+/** The projects, tags and counts, and the lists with these keys. */
+export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {
   // Taken before the read: the lists have everything that was saved before this
   // time, and maybe more. So of two reads that overlap, the one with the later
   // time can have the older data, until the next read.
   const readAt = Date.now();
-  const result = await listTasksByStatus("ui", { projectId: null });
-  if (result.status !== "ok") throw new Error(`Tasks could not be listed: ${result.status}`);
-  const { open, completed, completedTotal } = result.value;
+  const lists: Snapshot["lists"] = {};
+  for (const key of new Set(keys)) lists[key] = await readList(key);
   return {
     readAt,
-    open: open.map(toTaskView),
-    completed: completed.map(toTaskView),
-    completedTotal,
+    lists,
+    meta: {
+      projects: value(await listProjectsWithCounts("ui")).map(toProjectView),
+      tags: value(await listTagsWithCounts("ui")).map(toTagView),
+      inboxOpen: value(await countInbox("ui")),
+    },
   };
 }

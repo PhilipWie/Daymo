@@ -1,48 +1,58 @@
 "use client";
 
 // Everything about tasks that must survive navigation inside the app: changes
-// on their way, what the server last sent, the dialog with its input, and
+// on their way, what the server last sent, the dialogs with their input, and
 // messages. It sits in the layout of the app, so every view can use it.
 //
-// The list shows the server's lists with the pending changes applied on top. No
+// The views show the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
+//
+// A view reads with `useTaskState` and changes through `useTasks`. A feature
+// with changes of its own describes each as a `Command` and gives it to `send`.
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
 
-import { loadSnapshot, sendChange, type Answer, type Outcome, type TaskRequest } from "./api";
-import {
-  changedValues,
-  createInput,
-  emptyDraft,
-  isChanged,
-  isOwnChange,
-  rebase,
-  sentDraft,
-  toDraft,
-  type Draft,
-} from "./draft";
-import { applyChange, type ListChange } from "./list-changes";
+import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
+import { isUnknown, type Command, type Core } from "./core";
+import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
 import { retryUntilDone, SEND_TIMEOUT, sendQueue } from "./send-queue";
-import { isUnsaved, TaskDialog, type Editor } from "./task-dialog";
-import type { Snapshot, TaskLists, TaskView } from "./types";
+import { emptyStore, findTask, merge, view, type Change, type Store } from "./state";
+import { TaskDialog } from "./task-dialog";
+import { inbox, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
 import { useBackCloses } from "./use-back-closes";
+import { useNameEditor } from "./use-name-editor";
+import { useSubtaskAdds } from "./use-subtask-adds";
+import { useTaskEditors } from "./use-task-editors";
 
-type Pending = { key: number; change: ListChange };
+type Pending = { key: number; change: Change };
 
 type Tasks = {
-  /** The newest lists that the server sent. */
-  snapshot: Snapshot | null;
+  store: Store;
   /** Changes that the server has not answered yet. */
   pending: Pending[];
-  /** For a page that was rendered with lists. */
+  /** For a page that was rendered with a snapshot. */
   receive: (snapshot: Snapshot) => void;
+  /** Says which list is on screen, so that answers bring it. */
+  show: (list: ListKey) => void;
+  send: Core["send"];
+  announce: (text: string) => void;
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
-  openNew: () => void;
+  /** A new task in this project, or in the Inbox. */
+  openNew: (projectId?: string | null, input?: { title: string }) => void;
+  /** Moves a task or subtask behind `after`, or to the first place with `null`. */
+  reorder: (task: TaskView, after: string | null) => void;
+  /** Moves a task to the trash, without the dialog. */
+  trash: (task: TaskView) => void;
+  subtasks: ReturnType<typeof useSubtaskAdds>;
+  openProject: (id: string | null) => void;
+  openTag: (id: string) => void;
+  archive: (id: string, archived: boolean) => void;
+  reorderProject: (id: string, after: string | null) => void;
 };
 
 const Context = createContext<Tasks | null>(null);
@@ -53,16 +63,22 @@ export function useTasks(): Tasks {
   return tasks;
 }
 
-/** The lists to show: the newest of the server, with the pending changes. */
-export function useTaskLists(rendered: Snapshot): TaskLists {
-  const { snapshot, pending, receive } = useTasks();
+/**
+ * The state to show: the newest of the server, from the page or from an answer,
+ * with the pending changes. `list` is the one on screen.
+ */
+export function useTaskState(rendered: Snapshot, list?: ListKey): State {
+  const { store, pending, receive, show } = useTasks();
   useEffect(() => receive(rendered), [rendered, receive]);
-  const newest = snapshot && snapshot.readAt > rendered.readAt ? snapshot : rendered;
-  return pending.reduce<TaskLists>((lists, { change }) => applyChange(lists, change), newest);
+  useEffect(() => {
+    if (list) show(list);
+  }, [list, show]);
+  return view(
+    store,
+    rendered,
+    pending.map(({ change }) => change),
+  );
 }
-
-const newer = (current: Snapshot | null, next: Snapshot | undefined) =>
-  next && (!current || next.readAt >= current.readAt) ? next : current;
 
 /** A failed change without a dialog. `about` is the change, `order` when it failed. */
 type Problem = { about: number; order: number; text: string; signedOut: boolean };
@@ -82,18 +98,22 @@ const reasons = {
   ok: "rejected",
 } as const;
 
-/** The change may have been made, although there is no answer that says so. */
-const isUnknown = ({ status }: Outcome) =>
-  status === "offline" || status === "timeout" || status === "server_error";
+type Sent = { item: string; parent?: string | null; controller: AbortController };
+
+/** The item that a change is about. */
+function itemOf(change: Change): string {
+  if ("task" in change) return change.task.id;
+  if ("project" in change) return change.project.id;
+  if ("tag" in change) return change.tag.id;
+  return change.id;
+}
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
-  const [store, setStore] = useState<{ snapshot: Snapshot | null; pending: Pending[] }>({
-    snapshot: null,
+  const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
+    store: emptyStore,
     pending: [],
   });
-  // The first one is shown. Others wait, for example after a failed save.
-  const [editors, setEditors] = useState<Editor[]>([]);
   // Errors stay until they are dismissed, and nothing replaces them.
   const [problems, setProblems] = useState<Problem[]>([]);
   const [info, setInfo] = useState<NotificationMessage>();
@@ -109,25 +129,38 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
   const [enqueue] = useState(() => sendQueue());
-  // The unanswered request of each task, to end it before the next one.
-  const [requests] = useState(() => new Map<string, AbortController>());
-  // For answers that arrive late, when the dialogs may have changed.
-  const latestEditors = useRef(editors);
+  // The unanswered requests, to end those of an item before its next one.
+  const [requests] = useState(() => new Set<Sent>());
+  const state = view(
+    store,
+    null,
+    pending.map(({ change }) => change),
+  );
+  const latest = useRef(state);
   useEffect(() => {
-    latestEditors.current = editors;
-  }, [editors]);
+    latest.current = state;
+  });
 
   const [receive] = useState(() => (snapshot: Snapshot) => {
-    setStore((s) => {
-      const next = newer(s.snapshot, snapshot);
-      return next === s.snapshot ? s : { ...s, snapshot: next };
+    setData((data) => {
+      const next = merge(data.store, snapshot);
+      return next === data.store ? data : { ...data, store: next };
     });
   });
+  // Not state: only requests read it.
+  const [onScreen] = useState(() => {
+    let list: ListKey = inbox;
+    return { get: () => list, set: (next: ListKey) => void (list = next) };
+  });
+  // Lists of changes with an unknown outcome.
+  const [unsure] = useState(() => new Set<ListKey>());
   /** Loads the lists until the server answers, after a change with an unknown outcome. */
   const [reload] = useState(() =>
     retryUntilDone(async () => {
-      const loaded = await loadSnapshot(SEND_TIMEOUT);
+      const lists = [...new Set([onScreen.get(), ...unsure])].slice(0, 4);
+      const loaded = await loadSnapshot(lists, SEND_TIMEOUT);
       if ("status" in loaded) return loaded.status === "signed_out";
+      for (const list of lists) unsure.delete(list);
       receive(loaded);
       return true;
     }),
@@ -139,50 +172,34 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("online", online);
   }, [reload]);
 
-  // Closing the tab would lose input and changes that are still on their way.
-  const unsaved = store.pending.length > 0 || editors.some((e) => e.saving || isUnsaved(e));
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
-
   const announce = (text: string) => setSaid({ id: nextKey(), text });
-  function report(outcome: Outcome, title: string, about = nextKey()) {
-    const problem = { about, order: nextKey(), text: explain(outcome, title) };
-    setProblems((all) => [...all, { ...problem, signedOut: outcome.status === "signed_out" }]);
-  }
-  function inform(text: string) {
-    setInfo({ id: nextKey(), text });
-    // It waits behind the errors, so say it now.
-    if (problemCount.current > 0) announce(text);
-  }
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
 
-  /**
-   * Shows the change at once and sends it in its turn. `request` is built then,
-   * so that it expects the versions that this page made before it.
-   */
-  function run(
-    key: number,
-    change: ListChange,
-    request: () => TaskRequest,
-    done: (outcome: Outcome) => void,
-    late?: (outcome: Outcome) => void,
-  ) {
-    setStore((s) => ({ ...s, pending: [...s.pending, { key, change }] }));
-    const taskId = change.type === "create" ? change.task.id : change.id;
-    const send = async (): Promise<Answer> => {
-      // An earlier change of this task that got no answer must not arrive after
-      // this one.
-      requests.get(taskId)?.abort();
+  /** Shows the change at once and sends it in its turn. */
+  function send({ change, request, lists = [], done, late }: Command) {
+    const key = nextKey();
+    setData((data) => ({ ...data, pending: [...data.pending, { key, change }] }));
+    const item = itemOf(change);
+    const parent =
+      change.type === "create"
+        ? change.task.parentId
+        : findTask(latest.current.lists, item)?.parent?.id;
+    const touched = () => [...new Set([onScreen.get(), ...lists])].slice(0, 4);
+    const attempt = async (): Promise<Answer> => {
+      // An earlier change that got no answer must not arrive after this one: of
+      // this item, or of its parent or subtasks, which change each other.
+      for (const other of requests) {
+        if (other.item === item || other.item === parent || other.parent === item) {
+          other.controller.abort();
+        }
+      }
       const controller = new AbortController();
-      requests.set(taskId, controller);
+      const mine = { item, parent, controller };
+      requests.add(mine);
       const started = Date.now();
       const sent = request();
-      let answer = await sendChange(sent, controller.signal);
+      let answer = await sendChange(sent, touched(), controller.signal);
       // Completing and reopening state an intention, which also holds for a task
       // that was edited elsewhere. Not once the queue has given up on it: then
       // the user may have decided otherwise.
@@ -192,12 +209,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         Date.now() - started < SEND_TIMEOUT
       ) {
         const input = { expectedVersion: answer.outcome.current.version };
-        answer = await sendChange({ ...sent, input }, controller.signal);
+        answer = await sendChange({ ...sent, input }, touched(), controller.signal);
       }
-      if (requests.get(taskId) === controller) requests.delete(taskId);
+      requests.delete(mine);
       const { outcome } = answer;
-      if (outcome.status === "ok" && outcome.changed) {
-        versions.record(outcome.task.id, outcome.task.version);
+      if (outcome.status === "ok") {
+        for (const { id, from, to } of outcome.versions) versions.record(id, from, to);
       }
       return answer;
     };
@@ -207,228 +224,153 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       void reload();
       late?.(outcome);
     };
-    void enqueue(send, { outcome: { status: "timeout" } }, arrivedLate).then(
+    void enqueue(attempt, { outcome: { status: "timeout" } }, arrivedLate).then(
       ({ outcome, snapshot }) => {
         // In one step, so that the list never shows the state in between.
-        setStore((s) => ({
-          snapshot: newer(s.snapshot, snapshot),
-          pending: s.pending.filter((other) => other.key !== key),
+        setData((data) => ({
+          store: snapshot ? merge(data.store, snapshot) : data.store,
+          pending: data.pending.filter((other) => other.key !== key),
         }));
         done(outcome);
-        if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) void reload();
+        if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
+          for (const list of lists) unsure.add(list);
+          void reload();
+        }
       },
     );
+    return key;
   }
 
-  /** Updates the editor, or shows it again if it was closed while saving. */
-  function put(next: Editor) {
-    setEditors((all) =>
-      all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? next : other))
-        : [...all, next],
-    );
-  }
-  const remove = ({ key }: Editor) => setEditors((all) => all.filter((other) => other.key !== key));
+  const core: Core = {
+    send,
+    nextKey,
+    latestVersion: versions.latest,
+    state: () => latest.current,
+    announce,
+    inform(text) {
+      setInfo({ id: nextKey(), text });
+      // It waits behind the errors, so say it now.
+      if (problemCount.current > 0) announce(text);
+    },
+    report(outcome, title, about = nextKey()) {
+      const problem = { about, order: nextKey(), text: explain(outcome, title) };
+      setProblems((all) => [...all, { ...problem, signedOut: outcome.status === "signed_out" }]);
+    },
+    dismiss: (about) => setProblems((all) => all.filter((problem) => problem.about !== about)),
+    explain,
+  };
 
-  function editorFor(base: TaskView | null, draft: Draft): Editor {
-    return {
-      key: nextKey(),
-      newId: crypto.randomUUID(),
-      base,
-      draft,
-      errors: {},
-      saving: false,
-      confirming: false,
-      lost: [],
-    };
-  }
+  const subtasks = useSubtaskAdds(core);
+  const tasks = useTaskEditors(core, subtasks);
+  const names = useNameEditor(core);
 
-  function open(base: TaskView | null) {
-    // They would move into the dialog and cover its buttons.
-    setQuietUntil(nextKey());
-    setInfo(undefined);
-    // Before any that still wait, which are kept.
-    const editor = editorFor(base, base ? toDraft(base) : emptyDraft);
-    setEditors((all) => [editor, ...all]);
-  }
+  // Closing the tab would lose input and changes that are still on their way.
+  const unsaved = pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
-  function succeeded(editor: Editor, intent: "save" | "trash") {
-    remove(editor);
-    const title = editor.draft.title.trim();
-    if (intent === "trash") {
-      return inform(t("notice.trashed", { title: editor.base!.title }));
-    }
-    announce(t(editor.base ? "announce.saved" : "announce.added", { title }));
-  }
-
-  /** What an answer means for the editor. `editor` is as it was when it was sent. */
-  function finish(editor: Editor, intent: "save" | "trash", outcome: Outcome) {
-    const { base, lost } = editor;
-    const kept = { ...editor, saving: false, confirming: false, failure: undefined };
-    const title = base?.title ?? editor.draft.title.trim();
-
-    switch (outcome.status) {
-      case "ok": {
-        // A new task that the server already had, from an attempt without answer.
-        if (!base && !outcome.changed && intent === "save") {
-          return resend(kept, outcome.task, intent);
-        }
-        return succeeded(editor, intent);
-      }
-      case "conflict":
-        return resend(kept, outcome.current, intent);
-      case "not_found": {
-        // Nothing left to lose: the user wanted it gone, or had not typed anything.
-        if (intent === "trash" || !isUnsaved(editor)) {
-          remove(editor);
-          return report(outcome, title);
-        }
-        return put({ ...kept, conflict: undefined, gone: true });
-      }
-      default: {
-        const unknown = isUnknown(outcome) && intent === "save";
-        return put({
-          ...kept,
-          lost: unknown ? [...lost, sentDraft(editor.draft)] : lost,
-          failure: explain(outcome, title),
-          signedOut: outcome.status === "signed_out",
-        });
-      }
-    }
-  }
-
-  /**
-   * The task is not as the dialog expected. If only this page's own lost
-   * attempts changed it, carry on, else ask the user.
-   */
-  function resend(editor: Editor, current: TaskView, intent: "save" | "trash") {
-    const { base, lost } = editor;
-    const from = base && toDraft(base);
-    const now = toDraft(current);
-    const next = { ...editor, base: current, lost: [] };
-    // The draft is what the user wants, all of it.
-    if (isOwnChange(from, lost, now)) return intent === "trash" ? trash(next) : save(next);
-    // What the user changed, on top of what the task has now.
-    const draft = rebase(from ?? lost[0] ?? editor.draft, editor.draft, now);
-    put({ ...next, draft, conflict: { current, intent } });
-  }
-
-  function save(editor: Editor) {
-    const { base, draft, newId } = editor;
-    const sent: Editor = { ...editor, saving: true, confirming: false, failure: undefined };
-    const key = nextKey();
-    let change: ListChange;
-    let request: () => TaskRequest;
-
-    if (!base) {
-      const input = { ...createInput(draft), id: newId };
-      change = {
-        type: "create",
-        task: {
-          ...createInput(draft),
-          id: newId,
-          title: draft.title.trim(),
-          status: "open",
-          position: Number.MAX_SAFE_INTEGER,
-          version: 1,
-          pending: true,
-        },
-      };
-      request = () => ({ type: "create", input });
-    } else {
-      const values = changedValues(toDraft(base), draft, editor.lost);
-      if (Object.keys(values).length === 0) return succeeded(editor, "save");
-      change = { type: "update", id: base.id, values };
-      request = () => ({
-        type: "update",
-        id: base.id,
-        input: { ...values, expectedVersion: versions.latest(base.id, base.version) },
-      });
-    }
-
-    put(sent);
-    run(
-      key,
+  /** A change without a dialog: a failure is undone and explained in a message. */
+  function act(change: Change, request: Command["request"], title: string, lists: ListKey[] = []) {
+    const key: number = send({
       change,
       request,
-      (outcome) => finish(editor, "save", outcome),
-      // The dialog waits with the input. Close it if nothing was typed since.
-      (outcome) => {
-        if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
-        setEditors((all) =>
-          all.filter(
-            (other) =>
-              other.key !== editor.key || other.saving || isChanged(other.draft, editor.draft),
-          ),
-        );
-        announce(t("announce.saved", { title: outcome.task.title }));
+      lists,
+      done: (outcome) => {
+        if (outcome.status === "ok") return;
+        announce("");
+        core.report(outcome, title, key);
       },
-    );
-  }
-
-  function trash(editor: Editor) {
-    const base = editor.base!;
-    put({ ...editor, saving: true, confirming: false, failure: undefined });
-    run(
-      nextKey(),
-      { type: "trash", id: base.id },
-      () => ({
-        type: "trash",
-        id: base.id,
-        input: { expectedVersion: versions.latest(base.id, base.version) },
-      }),
-      (outcome) => finish(editor, "trash", outcome),
-      (outcome) => {
-        if (outcome.status !== "ok") return;
-        const waiting = latestEditors.current.find((other) => other.key === editor.key);
-        // Another attempt is on its way, which gets its own answer.
-        if (waiting?.saving) return;
-        // What the user typed since would be lost with the dialog.
-        if (waiting && isChanged(editor.draft, waiting.draft)) {
-          return put({ ...waiting, gone: true, failure: undefined, conflict: undefined });
-        }
-        succeeded(editor, "trash");
+      late: (outcome) => {
+        if (outcome.status === "ok") core.dismiss(key);
       },
-    );
+    });
   }
 
   function toggle(task: TaskView) {
     const completing = task.status === "open";
     const type = completing ? "complete" : "reopen";
-    const key = nextKey();
     announce(t(completing ? "announce.completed" : "announce.reopened", { title: task.title }));
-    run(
-      key,
+    act(
       { type, id: task.id },
       () => ({
         type,
         id: task.id,
         input: { expectedVersion: versions.latest(task.id, task.version) },
       }),
-      (outcome) => {
-        if (outcome.status === "ok") return;
-        announce("");
-        report(outcome, task.title, key);
-      },
-      (outcome) => {
-        if (outcome.status === "ok") setProblems((all) => all.filter((p) => p.about !== key));
-      },
+      task.title,
+      [listKey(task.projectId)],
     );
   }
 
-  const editor = editors[0];
-
-  /** Closes the dialog, unless that would lose input. Then it asks. */
-  function close() {
-    if (!editor) return;
-    // While saving, the input is kept until the server has it.
-    if (editor.saving || !isUnsaved(editor)) return remove(editor);
-    // Never discards: a second Escape goes back to the form.
-    put({ ...editor, confirming: !editor.confirming });
+  function reorder(task: TaskView, after: string | null) {
+    act(
+      { type: "reorder", id: task.id, after },
+      () => ({ type: "move", id: task.id, input: { after } }),
+      task.title,
+      [listKey(task.projectId)],
+    );
   }
-  useBackCloses(!!editor, close);
 
-  const shown = editor ? problems.filter((problem) => problem.order > quietUntil) : problems;
+  function trash(task: TaskView) {
+    const key: number = send({
+      change: { type: "trash", id: task.id },
+      request: () => ({
+        type: "trash",
+        id: task.id,
+        input: { expectedVersion: versions.latest(task.id, task.version) },
+      }),
+      lists: [listKey(task.projectId)],
+      done: (outcome) => {
+        if (outcome.status === "ok") {
+          return core.inform(t("notice.trashed", { title: task.title }));
+        }
+        core.report(outcome, task.title, key);
+      },
+      late: (outcome) => {
+        if (outcome.status === "ok") core.dismiss(key);
+      },
+    });
+  }
+
+  const projectById = (id: string) => latest.current.meta.projects.find((p) => p.id === id);
+
+  function archive(id: string, archived: boolean) {
+    const project = projectById(id);
+    if (!project) return;
+    announce(t(archived ? "announce.archived" : "announce.unarchived", { title: project.name }));
+    act(
+      { type: "project-update", id, values: { archived } },
+      () => ({ type: archived ? "project-archive" : "project-unarchive", id }),
+      project.name,
+    );
+  }
+
+  function reorderProject(id: string, after: string | null) {
+    const project = projectById(id);
+    if (!project) return;
+    act(
+      { type: "project-reorder", id, after },
+      () => ({ type: "project-move", id, input: { after } }),
+      project.name,
+    );
+  }
+
+  /** A dialog covers the messages of before. */
+  function quiet() {
+    setQuietUntil(nextKey());
+    setInfo(undefined);
+  }
+
+  const { editor } = tasks;
+  const nameEditor = names.editor;
+  const open = !!editor || !!nameEditor;
+  useBackCloses(open, nameEditor ? names.close : tasks.close);
+
+  const shown = open ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
   if (shown.length > SHOWN_PROBLEMS) {
     lines.push(t("notice.more", { count: shown.length - SHOWN_PROBLEMS }));
@@ -444,33 +386,60 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     : null;
 
   const value: Tasks = {
-    snapshot: store.snapshot,
-    pending: store.pending,
+    store,
+    pending,
     receive,
+    show: onScreen.set,
+    send,
+    announce,
     toggle,
-    openTask: open,
-    openNew: () => open(null),
+    openTask: (task) => {
+      quiet();
+      tasks.openTask(task);
+    },
+    openNew: (projectId, input) => {
+      quiet();
+      tasks.openNew(projectId, input);
+    },
+    reorder,
+    trash,
+    subtasks,
+    openProject: (id) => {
+      quiet();
+      names.open("project", (id && projectById(id)) || null);
+    },
+    openTag: (id) => {
+      quiet();
+      names.open("tag", latest.current.meta.tags.find((tag) => tag.id === id) ?? null);
+    },
+    archive,
+    reorderProject,
   };
 
   return (
     <Context value={value}>
       {children}
       <TaskDialog
-        editor={editor}
-        onClose={close}
-        onChange={put}
-        onSubmit={save}
-        onTrash={trash}
-        onDiscard={remove}
-        onSaveAsNew={(gone) =>
-          save({
-            ...gone,
-            base: null,
-            newId: crypto.randomUUID(),
-            gone: false,
-            lost: [],
-          })
-        }
+        // One dialog at a time.
+        editor={nameEditor ? undefined : editor}
+        task={tasks.current}
+        meta={state.meta}
+        onClose={tasks.close}
+        onChange={tasks.put}
+        onSubmit={tasks.save}
+        onTrash={tasks.trash}
+        onDiscard={tasks.remove}
+        onSaveAsNew={tasks.saveAsNew}
+      />
+      <NameDialog
+        editor={nameEditor}
+        meta={state.meta}
+        onClose={names.close}
+        onChange={names.put}
+        onSubmit={names.save}
+        onRemove={names.trash}
+        onDiscard={names.remove}
+        onSaveAsNew={names.saveAsNew}
       />
       <p role="status" className="sr-only">
         {announcement}

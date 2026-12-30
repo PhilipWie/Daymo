@@ -7,9 +7,9 @@
 export function ownVersions() {
   const next = new Map<string, number>();
   return {
-    /** After a change of this page: every change counts the version up by one. */
-    record(id: string, version: number) {
-      next.set(`${id} ${version - 1}`, version);
+    /** After a change of this page, which counted an item from one version to another. */
+    record(id: string, from: number, to: number) {
+      if (to > from) next.set(`${id} ${from}`, to);
     },
     latest(id: string, seen: number): number {
       let version = seen;

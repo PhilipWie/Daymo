@@ -12,11 +12,11 @@ import { expect, test, type Locator, type Page, type Route } from "./support/tes
 test.use({ serviceWorkers: "block" });
 
 test.beforeEach(async () => {
-  await query("truncate tasks, task_tags, audit_log");
+  await query("truncate projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 });
 test.afterAll(async () => {
-  await query("truncate tasks, task_tags, audit_log");
+  await query("truncate projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 });
 
@@ -1153,7 +1153,8 @@ test("everything works by keyboard", async ({ page }) => {
   await tabTo(button(page, "Per Tastatur"));
   await press("Enter");
   await tabTo(field(page, "Titel"));
-  await press("End");
+  // Tab selects the text. `End` would scroll the long dialog on macOS.
+  await press("ArrowRight");
   await page.keyboard.type(" geändert");
   await press("Enter");
   await expect(dialog(page)).toBeHidden();
