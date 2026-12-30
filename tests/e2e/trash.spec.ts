@@ -3,6 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { query } from "./support/database";
+import { submitLogin } from "./support/login";
 import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
@@ -736,3 +737,91 @@ for (const theme of ["light", "dark"]) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+/** The requests to the routes of the app that the page sends while on the login. */
+function requestsOnLogin(page: Page) {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/") && new URL(page.url()).pathname === "/login") {
+      sent.push(pathname);
+    }
+  });
+  return sent;
+}
+
+test("a restore on its way survives the login, and nothing is sent or shown there", async ({
+  page,
+  context,
+}) => {
+  await seed({ title: "Erste", trashed: 2 }, { title: "Zweite", trashed: 1 });
+  await open(page);
+  const held = await holdChanges(page);
+  await restore(page, "Erste").click();
+  await restore(page, "Zweite").click();
+  await held.arrived();
+  await context.clearCookies();
+  await nav(page, "Kalender").click();
+  await expect(page).toHaveURL(/\/login\?/);
+  const sent = requestsOnLogin(page);
+
+  await held.release();
+  // The queued restore is not sent, and coming back online loads nothing.
+  await expect
+    .poll(() =>
+      page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+    )
+    .toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForLoadState("networkidle");
+  expect(sent).toEqual([]);
+  await expect(notice(page, "„Erste“")).toHaveCount(0);
+
+  await submitLogin(page);
+  await expect(notice(page, "„Erste“ wurde nicht wiederhergestellt")).toContainText("„Zweite“");
+  expect(await count("tasks where deleted_at is not null")).toBe(2);
+});
+
+test("a confirmation is hidden on the login and there again afterwards", async ({
+  page,
+  context,
+}) => {
+  await seed({ title: "Gefragt", trashed: 1 });
+  await open(page);
+  await remove(page, "Gefragt").click();
+  await expect(dialog(page)).toBeVisible();
+  await context.clearCookies();
+
+  // A dialog is modal, so the app has to lead to the login by itself.
+  await page.evaluate(() =>
+    (window as unknown as { next: { router: { push(path: string): void } } }).next.router.push(
+      "/calendar",
+    ),
+  );
+  await expect(page).toHaveURL(/\/login/);
+  await expect(dialog(page)).toBeHidden();
+
+  await submitLogin(page);
+  await expect(dialog(page)).toContainText("„Gefragt“");
+  await confirm(page).click();
+  await expect(notice(page, "„Gefragt“ wurde endgültig gelöscht.")).toBeVisible();
+  expect(await isDeleted("Gefragt")).toBe(true);
+});
+
+test("an error about an entry goes away when a later change of it succeeds", async ({ page }) => {
+  await seed({ title: "Nochmal", trashed: 2 }, { title: "Kaputt", trashed: 1 });
+  await open(page);
+  await page.route(changes, async (route) => {
+    if (!isChange(route)) return route.fallback();
+    await route.abort("internetdisconnected");
+  });
+  await restore(page, "Nochmal").click();
+  await restore(page, "Kaputt").click();
+  await expect(notice(page, "„Kaputt“")).toContainText("„Nochmal“");
+  await page.unrouteAll({ behavior: "wait" });
+
+  await restore(page, "Nochmal").click();
+
+  await expect(notice(page, "„Nochmal“")).toHaveCount(0);
+  await expect(notice(page, "„Kaputt“")).toBeVisible();
+});
