@@ -45,7 +45,7 @@ Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the
 
 ### Login
 
-On the first start, the migration step creates the only user from `DAYMO_USERNAME` and `DAYMO_INITIAL_PASSWORD`. Without them it fails and the app does not start. Afterwards, remove the password from `.env`: both variables are ignored once the user exists. Change the password in the settings. There is no way to reset a forgotten password yet.
+On the first start, the migration step creates the only user from `DAYMO_USERNAME` and `DAYMO_INITIAL_PASSWORD`. Without them it fails and the app does not start. Afterwards, remove the password from `.env` and run `docker compose up -d` again. Until then, the stopped `migrate` container still holds the value, visible with `docker inspect`. Both variables are ignored once the user exists. Change the password in the settings. There is no way to reset a forgotten password yet.
 
 The session cookie is `Secure`. Use Daymo over HTTPS, which `tailscale serve` provides. On `http://127.0.0.1`, Safari may not accept the cookie, so the login seems to do nothing.
 
