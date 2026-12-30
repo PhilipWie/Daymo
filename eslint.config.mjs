@@ -78,9 +78,20 @@ const textRule = {
 
 // Writes to these tables must be recorded in the audit log, so only
 // `services/change.ts` may make them. An integration test checks the result.
-const audited = "/^(projects|tasks|tags|taskTags|auditLog)$/";
+// What this does not see: a table that is kept in another variable first
+// (`const t = tasks`, `const { tasks: t } = schema`), a call like
+// `db["update"](tasks)`, and SQL that is put together from parts. An integration
+// test checks the services, see `tests/integration/audit.test.ts`.
+const auditedNames = ["projects", "tasks", "tags", "taskTags", "auditLog"];
+const audited = `/^(${auditedNames.join("|")})$/`;
 const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
-const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?"?(projects|tasks|tags|task_tags|audit_log)\b/i`;
+// With or without a schema, such as `public.tasks` or `"public"."tasks"`.
+const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|audit_log)\b/i`;
+// Renamed, the selectors above would not know the table.
+const renamedImports = auditedNames.map(
+  (name) =>
+    `ImportDeclaration[source.value=/db.schema/] > ImportSpecifier[imported.name='${name}']:not([local.name='${name}'])`,
+);
 const unauditedWrite = {
   selector: [
     `${writeCall} > Identifier.arguments[name=${audited}]`,
@@ -88,7 +99,8 @@ const unauditedWrite = {
     `Literal[value=${writeSql}]`,
     `TemplateElement[value.raw=${writeSql}]`,
     // sql`update ${table}`
-    String.raw`TaggedTemplateExpression[tag.name='sql'] TemplateElement[value.raw=/\b(insert\s+into|(?<!for )update|delete\s+from)\s*$/i]`,
+    String.raw`TaggedTemplateExpression[tag.name='sql'] TemplateElement[value.raw=/\b(insert\s+into|(?<!for )update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?\s*$/i]`,
+    ...renamedImports,
   ].join(", "),
   message: "Write through services/change.ts, so that the change is in the audit log.",
 };

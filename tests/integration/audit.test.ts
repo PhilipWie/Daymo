@@ -1,10 +1,11 @@
 // Every written row must have its audit row. Triggers that only exist here record
 // what each service function really writes.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "@/server/db/schema";
+import type { AuditAction, AuditedEntity } from "@/lib/task-values";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
@@ -14,20 +15,37 @@ import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
 const modules = { projects, tags, tasks };
-// The other services. None of them touches an audited table.
+// Reads the audited tables. Its functions get read access only.
+const readers = ["records"];
+// The other services. They must not import an audited table: a write of theirs
+// would not be seen here.
 const others = [
   "actor",
   "auth",
-  "change",
   "health",
   "initial-user",
   "login-limit",
   "position",
   "query-error",
-  "records",
   "results",
   "user-settings",
 ];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "auditLog"];
+
+/** The audited tables that this source can reach at run time. */
+function auditedTablesImported(source: string): string[] {
+  const imports = /\b(?:import|export)\s+(type\s+)?([^;"']*?)\s*from\s+["']([^"']+)["']/g;
+  return [...source.matchAll(imports)]
+    .filter(([, type, , from]) => !type && from!.endsWith("db/schema"))
+    .flatMap(([, , names]) => {
+      // `* as schema` reaches all of them.
+      if (names!.includes("*")) return auditedImports;
+      const imported = names!.replace(/[{}]/g, "").split(",");
+      return imported
+        .map((name) => name.trim().split(/\s+/)[0]!)
+        .filter((name) => auditedImports.includes(name));
+    });
+}
 const auditedTables = ["projects", "tasks", "tags", "task_tags"];
 const unauditedTables = ["users", "sessions", "login_failures"];
 
@@ -85,51 +103,61 @@ async function family() {
   return { home, label, parent, one, two };
 }
 
-/** Prepares data and returns the call, and how many items it must change. */
-type Scenario = () => Promise<[changes: number, run: () => Promise<{ status: string }>]>;
+/** An audit row: the changed item, or "new" for a created one, its kind and the action. */
+type Expected = `${string} ${AuditedEntity} ${AuditAction}`;
+function the(
+  item: { id: string } | "new",
+  entity: AuditedEntity,
+  action: AuditAction,
+): Expected {
+  return `${item === "new" ? item : item.id} ${entity} ${action}`;
+}
+
+/** Prepares data and returns the call, and the audit rows that it must write. */
+type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
 
 const scenarios: Record<string, Scenario[]> = {
   "tasks.createTask": [
-    async () => [1, () => tasks.createTask("ui", { title: "New" }, db())],
+    async () => [[the("new", "task", "create")], () => tasks.createTask("ui", { title: "New" }, db())],
     // A tagged subtask of a completed task, which reopens it.
     async () => {
       const parent = await task();
       await done(parent.id);
       const label = await tag("new");
       const input = { title: "New", parentId: parent.id, tagIds: [label.id] };
-      return [2, () => tasks.createTask("ui", input, db())];
+      return [[the("new", "task", "create"), the(parent, "task", "reopen")], () => tasks.createTask("ui", input, db())];
     },
   ],
   "tasks.updateTask": [
     async () => {
       const one = await task({ dueDate: "2027-03-01", dueTime: "09:00" });
-      return [1, () => tasks.updateTask("ui", one.id, { dueDate: null }, db())];
+      return [[the(one, "task", "update")], () => tasks.updateTask("ui", one.id, { dueDate: null }, db())];
     },
     async () => {
       const one = await task();
-      return [0, () => tasks.updateTask("ui", one.id, { title: one.title }, db())];
+      return [[], () => tasks.updateTask("ui", one.id, { title: one.title }, db())];
     },
   ],
   "tasks.completeTask": [
     async () => {
-      const { parent } = await family();
-      return [3, () => tasks.completeTask("ui", parent.id, {}, db())];
+      const { parent, one, two } = await family();
+      return [[parent, one, two].map((item) => the(item, "task", "complete")), () => tasks.completeTask("ui", parent.id, {}, db())];
     },
   ],
   "tasks.reopenTask": [
     async () => {
       const { parent, one } = await family();
       await done(parent.id);
-      return [2, () => tasks.reopenTask("ui", one.id, {}, db())];
+      return [[the(one, "task", "reopen"), the(parent, "task", "reopen")], () => tasks.reopenTask("ui", one.id, {}, db())];
     },
   ],
   "tasks.moveTask": [
     // Into another project, with the subtasks, one of them in the trash.
     async () => {
-      const { parent, one } = await family();
+      const { parent, one, two } = await family();
       await trash(one.id);
       const other = await project();
-      return [3, () => tasks.moveTask("ui", parent.id, { projectId: other.id }, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "move")), () => tasks.moveTask("ui", parent.id, { projectId: other.id }, db())];
     },
     // Under a completed task. The trashed subtask becomes a normal task.
     async () => {
@@ -138,90 +166,90 @@ const scenarios: Record<string, Scenario[]> = {
       await trash(trashed.id);
       const target = await task();
       await done(target.id);
-      return [3, () => tasks.moveTask("ui", child.id, { parentId: target.id }, db())];
+      return [[the(child, "task", "move"), the(trashed, "task", "move"), the(target, "task", "reopen")], () => tasks.moveTask("ui", child.id, { parentId: target.id }, db())];
     },
   ],
   "tasks.trashTask": [
     async () => {
-      const { parent } = await family();
-      return [3, () => tasks.trashTask("ui", parent.id, {}, db())];
+      const { parent, one, two } = await family();
+      return [[parent, one, two].map((item) => the(item, "task", "trash")), () => tasks.trashTask("ui", parent.id, {}, db())];
     },
   ],
   "tasks.restoreTask": [
     async () => {
-      const { parent } = await family();
+      const { parent, one, two } = await family();
       await trash(parent.id);
-      return [3, () => tasks.restoreTask("ui", parent.id, {}, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "restore")), () => tasks.restoreTask("ui", parent.id, {}, db())];
     },
   ],
   "tasks.getTask": [
     async () => {
       const one = await task();
-      return [0, () => tasks.getTask("ui", one.id, db())];
+      return [[], () => tasks.getTask("ui", one.id, db())];
     },
   ],
   "tasks.listTasks": [
     async () => {
       await task();
-      return [0, () => tasks.listTasks("ui", { projectId: null }, db())];
+      return [[], () => tasks.listTasks("ui", { projectId: null }, db())];
     },
   ],
   "projects.createProject": [
-    async () => [1, () => projects.createProject("ui", { name: "New" }, db())],
+    async () => [[the("new", "project", "create")], () => projects.createProject("ui", { name: "New" }, db())],
   ],
   "projects.updateProject": [
     async () => {
       const home = await project();
-      return [1, () => projects.updateProject("ui", home.id, { name: "Renamed" }, db())];
+      return [[the(home, "project", "update")], () => projects.updateProject("ui", home.id, { name: "Renamed" }, db())];
     },
   ],
   "projects.archiveProject": [
     async () => {
       const home = await project();
-      return [1, () => projects.archiveProject("ui", home.id, {}, db())];
+      return [[the(home, "project", "archive")], () => projects.archiveProject("ui", home.id, {}, db())];
     },
   ],
   "projects.unarchiveProject": [
     async () => {
       const home = await project();
       await projects.archiveProject("ui", home.id, {}, db());
-      return [1, () => projects.unarchiveProject("ui", home.id, {}, db())];
+      return [[the(home, "project", "unarchive")], () => projects.unarchiveProject("ui", home.id, {}, db())];
     },
   ],
   "projects.moveProject": [
     async () => {
       await project();
       const second = await project();
-      return [1, () => projects.moveProject("ui", second.id, { after: null }, db())];
+      return [[the(second, "project", "move")], () => projects.moveProject("ui", second.id, { after: null }, db())];
     },
   ],
   "projects.trashProject": [
     async () => {
-      const { home } = await family();
-      return [4, () => projects.trashProject("ui", home.id, {}, db())];
+      const { home, parent, one, two } = await family();
+      return [[the(home, "project", "trash"), ...[parent, one, two].map((item) => the(item, "task", "trash"))], () => projects.trashProject("ui", home.id, {}, db())];
     },
   ],
   "projects.restoreProject": [
     async () => {
-      const { home } = await family();
+      const { home, parent, one, two } = await family();
       await projects.trashProject("ui", home.id, {}, db());
-      return [4, () => projects.restoreProject("ui", home.id, {}, db())];
+      return [[the(home, "project", "restore"), ...[parent, one, two].map((item) => the(item, "task", "restore"))], () => projects.restoreProject("ui", home.id, {}, db())];
     },
   ],
-  "projects.listProjects": [async () => [0, () => projects.listProjects("ui", {}, db())]],
-  "tags.createTag": [async () => [1, () => tags.createTag("ui", { name: "new" }, db())]],
+  "projects.listProjects": [async () => [[], () => projects.listProjects("ui", {}, db())]],
+  "tags.createTag": [async () => [[the("new", "tag", "create")], () => tags.createTag("ui", { name: "new" }, db())]],
   "tags.renameTag": [
     async () => {
       const label = await tag("old");
-      return [1, () => tags.renameTag("ui", label.id, { name: "new" }, db())];
+      return [[the(label, "tag", "update")], () => tags.renameTag("ui", label.id, { name: "new" }, db())];
     },
   ],
   "tags.deleteTag": [
     // Also from a task in the trash.
     async () => {
-      const { label, one } = await family();
+      const { label, parent, one } = await family();
       await trash(one.id);
-      return [3, () => tags.deleteTag("ui", label.id, {}, db())];
+      return [[the(label, "tag", "delete"), the(parent, "task", "update"), the(one, "task", "update")], () => tags.deleteTag("ui", label.id, {}, db())];
     },
   ],
   "tags.assignTags": [
@@ -230,10 +258,10 @@ const scenarios: Record<string, Scenario[]> = {
       const other = await tag("other");
       const input = { tagIds: [other.id] };
       expect(parent.tagIds).toEqual([label.id]);
-      return [1, () => tags.assignTags("ui", parent.id, input, db())];
+      return [[the(parent, "task", "update")], () => tags.assignTags("ui", parent.id, input, db())];
     },
   ],
-  "tags.listTags": [async () => [0, () => tags.listTags("ui", db())]],
+  "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
 };
 
 const cases = Object.entries(scenarios).flatMap(([name, list]) =>
@@ -257,7 +285,9 @@ async function state() {
 }
 
 type AuditRow = {
+  entity_type: string;
   entity_id: string;
+  action: string;
   change_id: string;
   actor: string;
   before: unknown;
@@ -275,7 +305,7 @@ async function recorded() {
   const writes = await query<{ table_name: string; item_id: string; txid: string }>(
     "select table_name, item_id, txid::text from test_writes",
   );
-  const rows = await query<AuditRow>("select * from audit_log order by id");
+  const rows = await query<AuditRow>("select * from audit_log order by seq");
   const unique = (ids: string[]) => [...new Set(ids)].sort();
   return {
     written: unique(writes.filter((w) => w.table_name !== "audit_log").map((w) => w.item_id)),
@@ -297,8 +327,11 @@ describe("audit log", () => {
   });
 
   it("knows every service module and table", async () => {
-    const files = readdirSync("src/server/services").map((file) => file.replace(/\.ts$/, ""));
-    expect(files.sort()).toEqual([...others, ...Object.keys(modules)].sort());
+    const files = readdirSync("src/server/services")
+      .filter((file) => !file.endsWith(".test.ts"))
+      .map((file) => file.replace(/\.ts$/, ""));
+    const known = ["change", ...readers, ...others, ...Object.keys(modules)];
+    expect(files.sort()).toEqual(known.sort());
 
     const tables = await query<{ tablename: string }>(
       "select tablename from pg_tables where schemaname = 'public' and tablename <> 'test_writes'",
@@ -309,8 +342,31 @@ describe("audit log", () => {
     expect(Object.keys(schema)).toContain("auditLog");
   });
 
+  const source = (name: string) => readFileSync(`src/server/services/${name}.ts`, "utf8");
+
+  it("lets no other service reach the audited tables", () => {
+    for (const name of others) {
+      expect(auditedTablesImported(source(name)), name).toEqual([]);
+    }
+    for (const name of readers) {
+      expect(source(name)).not.toMatch(/\.(insert|update|delete|execute)\(/);
+    }
+  });
+
+  it.each([
+    ['import { tasks } from "../db/schema";', ["tasks"]],
+    ['import {\n  users,\n  tags as other,\n} from "../db/schema";', ["tags"]],
+    ['import * as schema from "../db/schema";', auditedImports],
+    ['export { auditLog } from "../db/schema";', ["auditLog"]],
+    ['import { users } from "../db/schema";', []],
+    ['import type { tasks } from "../db/schema";', []],
+  ])("finds the audited tables in %j", (code, found) => {
+    expect(auditedTablesImported(code)).toEqual(found);
+  });
+
   it.each(cases)("records exactly what %s writes", async (_, scenario) => {
-    const [changes, run] = await scenario();
+    const [expected, run] = await scenario();
+    const changes = expected.length;
     await forget();
     const before = await state();
     const result = (await run()) as { status: string; changeId?: string | null };
@@ -321,6 +377,10 @@ describe("audit log", () => {
     expect(written).toHaveLength(changes);
     // One row for each written item, and none for anything else.
     expect(audited).toEqual(written);
+    const described = rows.map(
+      (row) => `${row.before === null ? "new" : row.entity_id} ${row.entity_type} ${row.action}`,
+    );
+    expect(described.sort()).toEqual([...expected].sort());
     if (changes === 0) {
       expect(result.changeId ?? null).toBeNull();
       expect(after).toEqual(before);
@@ -374,11 +434,11 @@ describe("audit log", () => {
     };
 
     it.each(cases)("rolls %s back", async (_, scenario) => {
-      const [changes, run] = await scenario();
+      const [expected, run] = await scenario();
       const before = await state();
       await failAudit(true);
       try {
-        if (changes === 0) return;
+        if (expected.length === 0) return;
         await expect(run()).rejects.toThrow(/^Database query failed \(P0001\)\.$/);
         expect(await state()).toEqual(before);
       } finally {
@@ -392,7 +452,7 @@ describe("audit log", () => {
     value(await tasks.createTask({ actor: "mcp", tokenId }, { title: "From an agent" }, db()));
     value(await tasks.createTask("system", { title: "From the system" }, db()));
 
-    expect(await query("select actor, token_id, action from audit_log order by id")).toEqual([
+    expect(await query("select actor, token_id, action from audit_log order by seq")).toEqual([
       { actor: "mcp", token_id: tokenId, action: "create" },
       { actor: "system", token_id: null, action: "create" },
     ]);
