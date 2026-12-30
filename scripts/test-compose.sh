@@ -332,6 +332,19 @@ compose up --detach
 app_is_healthy
 check "stored user" "$username" psql 'select username from users'
 
+step "The database log holds no content of a rejected row"
+# Built by the database, so that the logged statement does not hold it either.
+marker=rejected-row-marker
+rejected="insert into tasks (title, position, status)
+  values (reverse('$(rev <<<"$marker")'), 1, 'invalid')"
+if psql "$rejected" >/dev/null 2>&1; then fail "the invalid row was accepted"; fi
+logs=$(compose logs --no-color db) || fail "could not read the database logs"
+grep -q tasks_status_check <<<"$logs" || fail "the rejected row left no log entry"
+if grep -q "$marker" <<<"$logs"; then
+  dump_logs=false
+  fail "the database log holds the content of a row"
+fi
+
 step "Health reports a stopped database and recovers"
 compose stop db
 wait_for "health without database" '{"status":"error"} 503' health

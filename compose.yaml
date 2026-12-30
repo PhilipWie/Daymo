@@ -17,6 +17,8 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Without the details of errors, which can hold whole rows with their content.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: daymo
       # Only used when the volume is empty. Changing it later does not change
