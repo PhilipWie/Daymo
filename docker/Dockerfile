@@ -16,7 +16,7 @@ RUN pnpm install --frozen-lockfile
 FROM deps AS build
 COPY . .
 # `public/` is optional in Next.js, but the copy below needs the directory.
-RUN pnpm build && mkdir -p public
+RUN DAYMO_STANDALONE=1 pnpm build && mkdir -p public
 
 # Only the packages that the migration script imports, and their dependencies.
 FROM deps AS migrate-modules

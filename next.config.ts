@@ -23,8 +23,9 @@ const nextConfig: NextConfig = {
     "js",
     ...(process.env.DAYMO_E2E_FIXTURES === "1" ? ["fixture.tsx"] : []),
   ],
-  // A self-contained server in `.next/standalone`, used by the Docker image.
-  output: "standalone",
+  // A self-contained server in `.next/standalone`. Only the Docker build sets this,
+  // because `next start` does not support it.
+  output: process.env.DAYMO_STANDALONE === "1" ? "standalone" : undefined,
   images: { unoptimized: true },
   outputFileTracingExcludes: {
     "/*": unusedImageLibraries,
