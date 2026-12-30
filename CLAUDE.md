@@ -338,7 +338,7 @@ pnpm db:generate    # create a migration from schema changes
 pnpm db:migrate     # apply migrations to DATABASE_URL and create the first user
 pnpm db:check       # fail if the schema and the committed migrations differ
 docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait   # PostgreSQL for development and tests
-docker compose build && docker compose up -d   # build and start the deployment stack
+docker compose pull db && docker compose build --pull && docker compose up -d   # build, update and start the deployment stack
 bash scripts/test-compose.sh   # check the deployment stack as a throwaway project
 ```
 
