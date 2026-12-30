@@ -256,7 +256,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
             <time dateTime={entry.deletedAt}>{t("deleted", { date: entry.deletedLabel })}</time>
             {from && <> · {from}</>}
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2 flex flex-wrap gap-x-1 gap-y-2">
             <Button
               variant="secondary"
               aria-label={t("restoreLabel", { title })}
@@ -267,7 +267,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
             </Button>
             <Button
               variant="quiet"
-              className="text-danger!"
+              className="px-2! text-danger!"
               aria-label={t("deleteLabel", { title })}
               onClick={() => onDelete(entry)}
             >
