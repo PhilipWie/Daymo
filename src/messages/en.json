@@ -37,8 +37,82 @@
   },
   "Tasks": {
     "title": "Tasks",
-    "emptyTitle": "Tasks are on the way",
-    "emptyDescription": "You will collect and plan your to-dos here. There is nothing to add yet."
+    "add": "New task",
+    "openList": "Open tasks",
+    "completedList": "Completed tasks",
+    "emptyTitle": "No tasks yet",
+    "emptyDescription": "Add your first task with “New task”.",
+    "allDone": "All done.",
+    "completed": "Completed ({count})",
+    "completedLimit": "Only the {count} most recently completed tasks are shown.",
+    "done": "Done: {title}",
+    "dueOn": "Due {date}",
+    "dueAt": "Due {date} at {time}",
+    "overdueOn": "Overdue since {date}",
+    "overdueAt": "Overdue since {date}, {time}",
+    "priorityLabel": {
+      "low": "Low priority",
+      "medium": "Medium priority",
+      "high": "High priority"
+    },
+    "priority": {
+      "none": "None",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "status": {
+      "open": "Open",
+      "completed": "Completed"
+    },
+    "newTask": "New task",
+    "editTask": "Edit task",
+    "field": {
+      "title": "Title",
+      "notes": "Notes",
+      "priority": "Priority",
+      "dueDate": "Due date",
+      "dueTime": "Time"
+    },
+    "removeDate": "Remove date",
+    "save": "Save",
+    "trash": "Move to trash",
+    "error": {
+      "titleRequired": "Enter a title.",
+      "titleTooLong": "The title is too long (at most {max} characters).",
+      "notesTooLong": "The notes are too long (at most {max} characters).",
+      "invalidText": "The text contains an invalid character.",
+      "invalidDate": "Enter a complete, valid date.",
+      "invalidTime": "Enter a complete time.",
+      "timeWithoutDate": "A time needs a date."
+    },
+    "discardQuestion": "Discard what you entered?",
+    "keepEditing": "Keep editing",
+    "discard": "Discard",
+    "conflict": {
+      "title": "This task was changed elsewhere",
+      "save": "Your change is not saved yet. This is the task now:",
+      "trash": "The task is not in the trash yet. This is the task now:",
+      "status": "Status",
+      "noNotes": "No notes",
+      "noDue": "No date",
+      "takeOver": "Use the new version",
+      "overwrite": "Save mine anyway",
+      "trashAnyway": "Move to trash anyway"
+    },
+    "announce": {
+      "added": "Task “{title}” added",
+      "saved": "Task “{title}” saved",
+      "completed": "Task “{title}” completed",
+      "reopened": "Task “{title}” reopened"
+    },
+    "notice": {
+      "trashed": "“{title}” is now in the trash.",
+      "failed": "Your change to “{title}” was not saved: Daymo did not answer. Check your connection and try again.",
+      "signedOut": "Your change to “{title}” was not saved: your session has ended. Reload the page and log in.",
+      "gone": "“{title}” no longer exists. It was moved to the trash elsewhere.",
+      "rejected": "Your change to “{title}” was not saved: Daymo rejected the input."
+    }
   },
   "Calendar": {
     "title": "Calendar",

@@ -82,7 +82,7 @@ test("the content stays clear of the safe areas", async ({ page, context, isMobi
     expect(box.x, path).toBeGreaterThanOrEqual(47);
     expect(box.x + box.width, path).toBeLessThanOrEqual(width - 47);
 
-    for (const element of await page.locator("nav a, main button, main a").all()) {
+    for (const element of await page.locator("nav a, main button:visible, main a").all()) {
       const target = (await element.boundingBox())!;
       expect(target.x, path).toBeGreaterThanOrEqual(47);
       expect(target.x + target.width, path).toBeLessThanOrEqual(width - 47);
