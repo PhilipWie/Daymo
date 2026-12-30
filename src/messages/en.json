@@ -59,5 +59,30 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System"
+  },
+  "Login": {
+    "title": "Log in",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Log in",
+    "invalid": "Wrong username or password.",
+    "limited": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}."
+  },
+  "Account": {
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat new password",
+    "passwordHint": "{min} to {max} characters",
+    "invalidPassword": "Use {min} to {max} characters.",
+    "mismatch": "The new passwords are not the same.",
+    "wrongPassword": "The current password is wrong.",
+    "limited": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "passwordChanged": "Password changed. Other devices were logged out.",
+    "sessions": "Logged-in devices",
+    "logoutOthers": "Log out other devices",
+    "logout": "Log out",
+    "logoutOthersHint": "“Log out other devices” keeps you logged in here.",
+    "loggedOutOthers": "All other devices were logged out."
   }
 }

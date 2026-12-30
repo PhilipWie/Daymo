@@ -59,5 +59,30 @@
     "light": "Hell",
     "dark": "Dunkel",
     "system": "System"
+  },
+  "Login": {
+    "title": "Anmelden",
+    "username": "Benutzername",
+    "password": "Passwort",
+    "submit": "Anmelden",
+    "invalid": "Benutzername oder Passwort ist falsch.",
+    "limited": "Zu viele Fehlversuche. Versuch es in {minutes, plural, one {# Minute} other {# Minuten}} noch einmal."
+  },
+  "Account": {
+    "changePassword": "Passwort ändern",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "repeatPassword": "Neues Passwort wiederholen",
+    "passwordHint": "{min} bis {max} Zeichen",
+    "invalidPassword": "Verwende {min} bis {max} Zeichen.",
+    "mismatch": "Die neuen Passwörter stimmen nicht überein.",
+    "wrongPassword": "Das aktuelle Passwort ist falsch.",
+    "limited": "Zu viele Fehlversuche. Versuch es in {minutes, plural, one {# Minute} other {# Minuten}} noch einmal.",
+    "passwordChanged": "Passwort geändert. Andere Geräte wurden abgemeldet.",
+    "sessions": "Angemeldete Geräte",
+    "logoutOthers": "Andere Geräte abmelden",
+    "logout": "Abmelden",
+    "logoutOthersHint": "Bei „Andere Geräte abmelden“ bleibst du hier angemeldet.",
+    "loggedOutOthers": "Alle anderen Geräte wurden abgemeldet."
   }
 }
