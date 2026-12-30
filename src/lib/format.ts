@@ -1,5 +1,8 @@
 // Every function takes the locale and, for points in time, the IANA time zone.
 // Nothing here may fall back to the time zone or language of the server or browser.
+// This is the only way to format: lint forbids the next-intl formatter, and the
+// message test forbids ICU date, time and number arguments, which would format
+// English the US way.
 import { z } from "zod";
 
 import type { Locale } from "./locale";

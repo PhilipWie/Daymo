@@ -57,6 +57,23 @@ export default defineConfig([
       ],
     },
   },
+  {
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            ["next-intl", ["useFormatter", "createFormatter"]],
+            ["next-intl/server", ["getFormatter"]],
+          ].map(([name, importNames]) => ({
+            name,
+            importNames,
+            message: "Format with @/lib/format, so that there is only one way.",
+          })),
+        },
+      ],
+    },
+  },
   // `.claude/` can hold worktrees with their own copy of the project.
   globalIgnores([".claude/**", "playwright-report/**", "test-results/**"]),
 ]);

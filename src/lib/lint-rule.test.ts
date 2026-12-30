@@ -48,3 +48,16 @@ describe("rule against hard-coded UI text", () => {
     expect(await reported(jsx)).toBe(0);
   });
 });
+
+describe("rule against a second way to format", () => {
+  it.each([
+    'import { useFormatter } from "next-intl";',
+    'import { createFormatter } from "next-intl";',
+    'import { getFormatter } from "next-intl/server";',
+  ])("reports %s", async (code) => {
+    const [result] = await eslint.lintText(code, { filePath: "src/lib/sample.ts" });
+    const rules = result!.messages.map((message) => message.ruleId);
+
+    expect(rules).toContain("no-restricted-imports");
+  });
+});
