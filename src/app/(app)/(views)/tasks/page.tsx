@@ -1,23 +1,24 @@
-import { Calendar } from "lucide-react";
+import { ListTodo } from "lucide-react";
 import type { Metadata } from "next";
-import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 
 import { PageTitle } from "@/components/page-title";
 import { EmptyState } from "@/components/ui/empty-state";
+import { requireSession } from "@/server/auth/session";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("Calendar");
+  const t = await getTranslations("Tasks");
   return { title: t("title") };
 }
 
-export default function CalendarPage() {
-  const t = useTranslations("Calendar");
+export default async function TasksPage() {
+  await requireSession();
+  const t = await getTranslations("Tasks");
 
   return (
     <>
       <PageTitle>{t("title")}</PageTitle>
-      <EmptyState icon={Calendar} title={t("emptyTitle")} description={t("emptyDescription")} />
+      <EmptyState icon={ListTodo} title={t("emptyTitle")} description={t("emptyDescription")} />
     </>
   );
 }

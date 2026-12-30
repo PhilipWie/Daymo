@@ -66,3 +66,14 @@ export const sessions = pgTable(
     index("sessions_expires_at_index").on(table.expiresAt),
   ],
 );
+
+// Failed logins and password checks of the last minutes, for the rate limit.
+// Rows are never updated.
+export const loginFailures = pgTable(
+  "login_failures",
+  {
+    id: id(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [index("login_failures_created_at_index").on(table.createdAt)],
+);

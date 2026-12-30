@@ -15,6 +15,13 @@
       "when": 1798654105453,
       "tag": "0001_updated_at_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798655999668,
+      "tag": "0002_login_failures",
+      "breakpoints": true
     }
   ]
 }

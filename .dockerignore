@@ -17,8 +17,9 @@ dist
 next-env.d.ts
 *.tsbuildinfo
 
-# Tests and logs
+# Tests and logs. The Playwright config imports from `tests`.
 tests
+playwright.config.ts
 coverage
 playwright-report
 test-results

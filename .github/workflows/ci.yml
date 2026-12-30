@@ -99,9 +99,23 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: daymo
+          # Throwaway database that only this job can reach.
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --username=daymo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     env:
-      # Startup validates the format. No page connects to a database yet.
-      DATABASE_URL: postgres://daymo:unused@127.0.0.1:5432/daymo
+      # The run creates a temporary database on this server.
+      TEST_DATABASE_URL: postgres://daymo:ci-throwaway@127.0.0.1:5432/daymo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

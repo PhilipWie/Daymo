@@ -13,7 +13,7 @@ else
 fi
 
 # Variables from the shell take precedence over an env file, so drop them.
-unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL
+unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL DAYMO_USERNAME DAYMO_INITIAL_PASSWORD
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 docker info >/dev/null 2>&1 || {
@@ -47,6 +47,8 @@ fi
 
 # Set just before the first command that creates something.
 started=false
+# Not when a secret is in the logs.
+dump_logs=true
 
 cleanup() {
   status=$?
@@ -54,7 +56,7 @@ cleanup() {
   if "$started"; then
     if [ "$status" -ne 0 ]; then
       echo "--- logs ---" >&2
-      compose logs --no-color --tail 50 >&2 || true
+      if "$dump_logs"; then compose logs --no-color --tail 50 >&2 || true; fi
     fi
     # Only this project: its containers, networks, volumes and the images it built.
     compose down --volumes --remove-orphans --rmi local >/dev/null 2>&1 ||
@@ -117,7 +119,9 @@ rebuild() {
 }
 # Compose with the images built from the copy of the context.
 new_version=(--file "$update/override.yaml")
-marker() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/update-marker.txt" || true; }
+# Which version the running app is. Asked inside the container: without a login,
+# the app serves no file.
+marker() { compose exec -T app sh -c 'if [ -e public/update-marker.txt ]; then echo new; else echo old; fi'; }
 
 # check <description> <expected> <command...>
 check() {
@@ -163,6 +167,50 @@ addresses() {
   inspect "$1" '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}} {{end}}'
 }
 
+# Logs in like a browser without JavaScript, from inside the app container, and
+# opens the settings. Prints `rejected`, or `ok` and the session token, which must
+# not end up in any output.
+login() {
+  compose exec -T -e LOGIN_USER="$username" -e LOGIN_PASSWORD="$1" app node - <<'JS'
+const base = "http://127.0.0.1:3000";
+(async () => {
+  const page = await (await fetch(`${base}/login`)).text();
+  const form = new FormData();
+  for (const [input] of page.matchAll(/<input type="hidden"[^>]*>/g)) {
+    const value = /value="([^"]*)"/.exec(input)?.[1] ?? "";
+    form.set(/name="([^"]*)"/.exec(input)[1], value.replaceAll("&quot;", '"'));
+  }
+  form.set("username", process.env.LOGIN_USER);
+  form.set("password", process.env.LOGIN_PASSWORD);
+  const options = { method: "POST", body: form, headers: { origin: base }, redirect: "manual" };
+  const response = await fetch(`${base}/login`, options);
+  const cookie = response.headers.getSetCookie().find((c) => c.startsWith("__Host-daymo-session="));
+  if (!cookie) return console.log("rejected");
+  const settings = await fetch(`${base}/settings`, {
+    headers: { cookie: cookie.split(";")[0] },
+    redirect: "manual",
+  });
+  const token = cookie.split(";")[0].split("=")[1];
+  console.log(settings.status === 200 ? `ok ${token}` : `settings answered ${settings.status}`);
+})();
+JS
+}
+
+# no_secrets_in_logs <secret...>: the logs of all containers, as they are now.
+no_secrets_in_logs() {
+  local logs secret
+  logs=$(compose logs --no-color) || fail "could not read the logs"
+  for secret in "$@"; do
+    [ -n "$secret" ] || fail "an empty secret proves nothing"
+    case $logs in
+      *"$secret"*)
+        dump_logs=false
+        fail "the logs contain a username, password or session token"
+        ;;
+    esac
+  done
+}
+
 step "Compose refuses to start without POSTGRES_PASSWORD"
 printf 'POSTGRES_PASSWORD=\n' >"$env_file"
 if output=$(compose config --quiet 2>&1); then fail "an empty password was accepted"; fi
@@ -179,8 +227,22 @@ esac
   printf 'DATABASE_URL=postgres://leak:leak@leak.invalid:5432/leak\n'
 } >"$env_file"
 
-step "Start from nothing ($project, port $port)"
+step "The app does not start without an initial password"
 started=true
+if compose up --detach; then fail "up succeeded without a password for the first user"; fi
+check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
+check "app state" created inspect app '{{.State.Status}}'
+logs=$(compose logs --no-color migrate)
+case $logs in
+  *"DAYMO_INITIAL_PASSWORD is not set"*) ;;
+  *) fail "unclear message: $logs" ;;
+esac
+
+username=smoke-login-user
+password=$(openssl rand -hex 16)
+printf 'DAYMO_USERNAME=%s\nDAYMO_INITIAL_PASSWORD=%s\n' "$username" "$password" >>"$env_file"
+
+step "Start from nothing ($project, port $port)"
 compose up --detach
 app_is_healthy
 check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
@@ -216,13 +278,53 @@ check "migrate user" 1000 compose run --rm --no-deps -T migrate id -u
 step "The development DATABASE_URL does not reach the app"
 check "app DATABASE_URL" "postgres://daymo@db:5432/daymo" compose exec -T app printenv DATABASE_URL
 
+step "The login works, and only migrate has the initial password"
+result=$(login "$password") || fail "the login did not run"
+expect "login" "${result%% *}" ok
+token=${result#ok }
+# Before anything recreates a container: these logs show the creation of the user.
+logs=$(compose logs --no-color migrate)
+case $logs in
+  *"Initial user created."*) ;;
+  *) fail "the logs do not show that the user was created" ;;
+esac
+no_secrets_in_logs "$username" "$password" "$token"
+check "DAYMO variables in the app" 0 compose exec -T app sh -c 'env | grep -c ^DAYMO_ || true'
+
+step "Changing the initial password later has no effect"
+changed=$(openssl rand -hex 16)
+printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$changed" >>"$env_file"
+compose up --detach
+app_is_healthy
+check "login with the changed password" rejected login "$changed"
+result=$(login "$password") || fail "the login did not run"
+expect "login with the first password" "${result%% *}" ok
+no_secrets_in_logs "$username" "$password" "$changed" "$token" "${result#ok }"
+
+step "Removing the initial password recreates migrate without it"
+# The value in the environment of the stopped container.
+initial_password() {
+  local values
+  values=$(inspect migrate '{{range .Config.Env}}{{println .}}{{end}}') || return 1
+  printf '%s\n' "$values" | grep '^DAYMO_INITIAL_PASSWORD='
+}
+old=$(container migrate) || fail "there is no migrate container"
+kept=$(initial_password) || fail "could not read the migrate environment"
+[ "$kept" = "DAYMO_INITIAL_PASSWORD=$changed" ] || fail "the migrate container does not have the password"
+printf 'DAYMO_INITIAL_PASSWORD=\n' >>"$env_file"
+compose up --detach
+app_is_healthy
+new=$(container migrate) || fail "there is no migrate container"
+[ "$new" != "$old" ] || fail "migrate was not recreated"
+check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
+check "password in the migrate container" "DAYMO_INITIAL_PASSWORD=" initial_password
+
 step "Data survives down, a rebuild and up"
-psql "insert into users (username, password_hash) values ('smoke-test', 'not-a-hash')" >/dev/null
 compose down
 rebuild
 compose up --detach
 app_is_healthy
-check "stored user" smoke-test psql 'select username from users'
+check "stored user" "$username" psql 'select username from users'
 
 step "Health reports a stopped database and recovers"
 compose stop db
@@ -245,27 +347,27 @@ printf 'create table smoke_update (id integer);\n--> statement-breakpoint\nselec
 printf "services:\n  migrate:\n    build:\n      context: '%s'\n  app:\n    build:\n      context: '%s'\n" \
   "$update/context" "$update/context" >"$update/override.yaml"
 
-check "new file before the update" 404 marker
+check "version before the update" old marker
 rebuild "${new_version[@]}"
 if compose "${new_version[@]}" up --detach; then fail "up succeeded although the migration cannot"; fi
 check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
 # Compose has already removed the old app container at this point.
 check "app state" created inspect app '{{.State.Status}}'
 if port_in_use "$port"; then fail "something listens on the app port"; fi
-check "stored user" smoke-test psql 'select username from users'
+check "stored user" "$username" psql 'select username from users'
 check "table of the failed migration" "" psql "select to_regclass('public.smoke_update')"
 
 step "The previous version and then a repaired update start again"
 rebuild
 compose up --detach
 app_is_healthy
-check "new file in the previous version" 404 marker
+check "previous version" old marker
 echo 'create table smoke_update (id integer);' >"$update/context/drizzle/9999_smoke.sql"
 rebuild "${new_version[@]}"
 compose "${new_version[@]}" up --detach
 app_is_healthy
-check "new file after the update" 200 marker
-check "stored user" smoke-test psql 'select username from users'
+check "version after the update" new marker
+check "stored user" "$username" psql 'select username from users'
 check "table of the repaired migration" smoke_update psql "select to_regclass('public.smoke_update')"
 
 step "The app stops on SIGTERM"

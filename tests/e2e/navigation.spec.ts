@@ -72,13 +72,14 @@ test("the bottom bar never hides the focused element", async ({ page, isMobile }
   // Low enough that the settings have to scroll.
   await page.setViewportSize({ width: 390, height: 300 });
   await page.goto("/settings");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const bar = (await nav(page).boundingBox())!;
 
-  const buttons = await page.getByRole("main").getByRole("button").all();
-  await buttons[0]!.focus();
-  for (const button of buttons) {
-    await expect(button).toBeFocused();
-    const box = (await button.boundingBox())!;
+  const controls = await page.getByRole("main").locator("button, input:visible").all();
+  await controls[0]!.focus();
+  for (const control of controls) {
+    await expect(control).toBeFocused();
+    const box = (await control.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
     await page.keyboard.press("Tab");
   }

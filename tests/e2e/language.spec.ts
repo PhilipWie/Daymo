@@ -1,7 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { query } from "./support/database";
+import { logIn } from "./support/login";
+import { paths } from "./support/pages";
+
 // German has to be the default, whatever the browser asks for.
 test.use({ locale: "en-US" });
+
+test.beforeEach(async ({ page }) => {
+  await query("update users set locale = 'de'");
+  await logIn(page);
+});
+test.afterAll(async () => {
+  await query("update users set locale = 'de'");
+});
 
 const html = (page: Page) => page.locator("html");
 const button = (page: Page, name: "Deutsch" | "English") => page.getByRole("button", { name });
@@ -45,13 +57,48 @@ test("the chosen language stays after a reload", async ({ page, context }) => {
   expect(Math.round(days)).toBe(365);
 });
 
-test("a tampered cookie falls back to German", async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: "daymo-locale", value: "fr", url: baseURL }]);
-
+test("the chosen language is the user's, on every device", async ({ page, context, browser }) => {
   await page.goto("/settings");
+  await button(page, "English").click();
+  await expect(html(page)).toHaveAttribute("lang", "en");
+  expect((await query("select locale from users"))[0].locale).toBe("en");
 
-  await expect(html(page)).toHaveAttribute("lang", "de");
-  await expect(button(page, "Deutsch")).toHaveAttribute("aria-pressed", "true");
+  // The cookie does not count while somebody is logged in.
+  await context.clearCookies({ name: "daymo-locale" });
+  await page.reload();
+  await expect(html(page)).toHaveAttribute("lang", "en");
+
+  const other = await (await browser.newContext()).newPage();
+  await other.goto("/login");
+  await expect(html(other)).toHaveAttribute("lang", "de");
+  await logIn(other);
+  await expect(html(other)).toHaveAttribute("lang", "en");
+
+  // After the logout, the cookie serves the login page.
+  await other.goto("/settings");
+  await other.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText("Log in");
+});
+
+test("nothing scrolls sideways in English", async ({ page }) => {
+  await query("update users set locale = 'en'");
+
+  for (const width of [320, 768]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+      const overflow = await page.evaluate(() => {
+        const root = document.documentElement;
+        const cramped = [...document.querySelectorAll("nav a, button")].filter(
+          (element) => element.scrollWidth > element.clientWidth,
+        );
+        return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
+      });
+      expect(overflow, path).toEqual({ page: 0, cramped: 0 });
+    }
+  }
 });
 
 test("the language can be switched with the keyboard", async ({ page }) => {

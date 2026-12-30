@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
   // because `next start` does not support it.
   output: process.env.DAYMO_STANDALONE === "1" ? "standalone" : undefined,
   images: { unoptimized: true },
+  // The development server would print the arguments of each server action,
+  // here usernames.
+  logging: { serverFunctions: false },
   outputFileTracingExcludes: {
     "/*": unusedImageLibraries,
     "next-server": unusedImageLibraries,
