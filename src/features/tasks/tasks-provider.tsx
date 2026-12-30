@@ -11,6 +11,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { isUnknown, newer } from "@/lib/request";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome, type TaskRequest } from "./api";
 import {
@@ -26,10 +27,11 @@ import {
 } from "./draft";
 import { applyChange, type ListChange } from "./list-changes";
 import { ownVersions } from "./own-versions";
-import { retryUntilDone, SEND_TIMEOUT, sendQueue } from "./send-queue";
+import { SEND_TIMEOUT, sharedQueue as enqueue } from "./send-queue";
 import { isUnsaved, TaskDialog, type Editor } from "./task-dialog";
 import type { Snapshot, TaskLists, TaskView } from "./types";
 import { useBackCloses } from "./use-back-closes";
+import { useReload } from "./use-reload";
 
 type Pending = { key: number; change: ListChange };
 
@@ -45,6 +47,12 @@ type Tasks = {
   openNew: () => void;
   /** Creates a task without the dialog. It only opens if that fails. */
   add: (draft: Draft) => void;
+  /** Loads the lists until the server answers. */
+  reload: () => Promise<void>;
+  /** The one notification of the app. `about` is for taking it back. */
+  notify: (text: string, tone?: Notice["tone"], about?: Notice["about"]) => void;
+  unnotify: (about: NonNullable<Notice["about"]>) => void;
+  clearNotice: () => void;
 };
 
 const Context = createContext<Tasks | null>(null);
@@ -63,10 +71,7 @@ export function useTaskLists(rendered: Snapshot): TaskLists {
   return pending.reduce<TaskLists>((lists, { change }) => applyChange(lists, change), newest);
 }
 
-const newer = (current: Snapshot | null, next: Snapshot | undefined) =>
-  next && (!current || next.readAt >= current.readAt) ? next : current;
-
-type Notice = NotificationMessage & { tone: "info" | "error"; about?: number };
+type Notice = NotificationMessage & { tone: "info" | "error"; about?: number | string };
 
 /** Why a change did not work, as a message key. */
 const reasons = {
@@ -79,10 +84,6 @@ const reasons = {
   conflict: "rejected",
   ok: "rejected",
 } as const;
-
-/** The change may have been made, although there is no answer that says so. */
-const isUnknown = ({ status }: Outcome) =>
-  status === "offline" || status === "timeout" || status === "server_error";
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
@@ -98,7 +99,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
-  const [enqueue] = useState(() => sendQueue());
 
   const [receive] = useState(() => (snapshot: Snapshot) => {
     setStore((s) => {
@@ -106,21 +106,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return next === s.snapshot ? s : { ...s, snapshot: next };
     });
   });
-  /** Loads the lists until the server answers, after a change with an unknown outcome. */
-  const [reload] = useState(() =>
-    retryUntilDone(async () => {
-      const loaded = await loadSnapshot(SEND_TIMEOUT);
-      if ("status" in loaded) return loaded.status === "signed_out";
-      receive(loaded);
-      return true;
-    }),
-  );
-  // Ends a pause between two attempts.
-  useEffect(() => {
-    const online = () => void reload();
-    window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
-  }, [reload]);
+  // After a change with an unknown outcome.
+  const reload = useReload(async () => {
+    const loaded = await loadSnapshot(SEND_TIMEOUT);
+    if ("status" in loaded) return loaded.status === "signed_out";
+    receive(loaded);
+    return true;
+  });
 
   // Closing the tab would lose input and changes that are still on their way.
   const unsaved = store.pending.length > 0 || editors.some((e) => e.saving || isUnsaved(e));
@@ -132,8 +124,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [unsaved]);
 
   const announce = (text: string) => setSaid({ id: nextKey(), text });
-  const notify = (text: string, tone: Notice["tone"] = "error", about?: number) =>
+  const notify = (text: string, tone: Notice["tone"] = "error", about?: Notice["about"]) =>
     setNotice({ id: nextKey(), text, tone, about });
+  const unnotify = (about: NonNullable<Notice["about"]>) =>
+    setNotice((n) => (n?.about === about ? undefined : n));
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
 
@@ -352,7 +346,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         notify(explain(outcome, task.title), "error", key);
       },
       (outcome) => {
-        if (outcome.status === "ok") setNotice((n) => (n?.about === key ? undefined : n));
+        if (outcome.status === "ok") unnotify(key);
       },
     );
   }
@@ -381,6 +375,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     openTask: open,
     openNew: () => open(null),
     add,
+    reload,
+    notify,
+    unnotify,
+    clearNotice: () => setNotice(undefined),
   };
 
   return (
