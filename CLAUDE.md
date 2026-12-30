@@ -23,15 +23,19 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 
 Every change goes through these steps in order. "Owner" is the person who owns this repo.
 
+**Branches.** `develop` is the default branch and collects finished issues. `main` contains only milestones the owner has accepted. Both change only through PRs.
+
+**Roles.** The main session runs on Opus. It plans, makes the architecture decisions, writes the task for each subagent and checks the result. Pure programming goes to subagents on a smaller model such as Sonnet 5.6. The `code-reviewer` runs on Opus.
+
 | Step | Who | Result |
 |---|---|---|
 | 1. Issue | Claude Code | GitHub issue with explanation |
-| 2. Approve | **Owner** | Label `approved` |
-| 3. Implement | Claude Code | Commits on a separate branch |
+| 2. Approve | **Owner** | All issues of the milestone approved |
+| 3. Implement | Programming subagent, checked by Claude Code | Commits on a separate branch |
 | 4. Pull request | Claude Code | One PR for this issue |
 | 5. Agent review | Code review agent | Findings as a PR comment |
-| 6. Branch review | Claude Code, then **owner** | Findings resolved, branch accepted |
-| 7. Push to `main` | Claude Code | Squash merge, issue closed |
+| 6. Merge to `develop` | Claude Code | Findings resolved, squash merge, issue closed |
+| 7. Release to `main` | **Owner**, then Claude Code | Milestone accepted and merged |
 
 **1. Issue.** At the start of a milestone, split it into small issues that can each be reviewed on their own. Each issue contains:
 
@@ -42,11 +46,11 @@ Every change goes through these steps in order. "Owner" is the person who owns t
 - **Acceptance criteria:** a checklist that can be tested
 - **Out of scope:** what is deliberately left out
 
-**2. Approve.** Stop and wait. Approval is the `approved` label set by the owner, or a clear yes from the owner in the session. Never set the label yourself. If the approach changes significantly later, update the issue and ask again.
+**2. Approve.** Stop and wait. The owner approves the issues of a milestone together, with the `approved` label or a clear yes in the session. Never set the label yourself. If the approach changes significantly later, update the issue and ask again.
 
-**3. Implement.** Branch from the latest `main` as `<type>/<issue-number>-<short-name>`, e.g. `feat/12-quick-add`. Stay within the issue. Open a new issue for anything else you find.
+**3. Implement.** Branch from the latest `develop` as `<type>/<issue-number>-<short-name>`, e.g. `feat/12-quick-add`. Stay within the issue. Open a new issue for anything else you find.
 
-**4. Pull request.** Run all checks locally, push the branch and open one PR per issue. The description contains `Closes #<number>`, a summary, how it was tested, and screenshots for UI changes.
+**4. Pull request.** Run all checks locally, push the branch and open one PR per issue against `develop`. The description contains `Closes #<number>`, a summary, how it was tested, and screenshots for UI changes.
 
 **5. Agent review.** Start the `code-reviewer` subagent with a fresh context. Give it only the issue, the diff and this file, not your own reasoning. It does not change code. It checks:
 
@@ -57,11 +61,11 @@ Every change goes through these steps in order. "Owner" is the person who owns t
 
 It rates each finding as `blocking`, `should fix` or `nit`, with file, line and a concrete failure case. Post the result as a PR comment, because GitHub does not let an account approve its own PR.
 
-**6. Branch review.** Fix findings in the same branch, or explain in the PR why one does not apply. Run the agent again after fixing a `blocking` finding. When CI passes and no `blocking` finding is open, ask the owner to review the branch, then wait.
+**6. Merge to `develop`.** Fix findings in the same branch, or explain in the PR why one does not apply. Run the agent again after fixing a `blocking` finding. When CI passes and no `blocking` finding is open, squash-merge the PR, delete the branch and confirm that the issue is closed. This step does not need the owner.
 
-**7. Push to `main`.** Only after the owner accepts the branch, squash-merge the PR, delete the branch and confirm that the issue is closed. Never push directly to `main` and never force-push it. Deploying to the VPS is a separate step that the owner starts.
+**7. Release to `main`.** When all issues of a milestone are merged, open a PR from `develop` to `main` that summarises the milestone and how to try it. Ask the owner to review it, then wait. Only after the owner accepts it, merge it with a merge commit, so that both branches keep a shared history. Never push directly to `main` or `develop`, and never force-push them. Deploying to the VPS is a separate step that the owner starts.
 
-**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` that requires a PR and passing CI, secret scanning with push protection, private vulnerability reporting, `README.md`, `SECURITY.md`, and the `LICENSE` chosen by the owner. Ask the owner to make any repository settings you cannot change. The initial commit containing this file is the only exception to the workflow.
+**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR and passing CI, secret scanning with push protection, private vulnerability reporting, `README.md`, `SECURITY.md`, and the `LICENSE` chosen by the owner. Ask the owner to make any repository settings you cannot change. The initial commit containing this file is the only exception to the workflow.
 
 ## Public repository
 
@@ -344,7 +348,7 @@ After version 1, work through the Should items in order.
 ## Definition of done
 
 - The acceptance criteria of the issue are met.
-- The agent review has no open `blocking` finding, and the owner has accepted the branch.
+- The agent review has no open `blocking` finding, and the branch is merged to `develop`. A milestone is done when the owner has accepted it and it is on `main`.
 - The requirement works as described, on phone and desktop.
 - Lint, type checks, tests and the production build pass.
 - New behaviour is covered by tests.
