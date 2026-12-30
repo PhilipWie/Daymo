@@ -89,5 +89,16 @@
     "title": "No connection",
     "description": "Daymo cannot be reached right now. Check that your device is online and connected to your Tailscale network.",
     "retry": "Try again"
+  },
+  "Recurrence": {
+    "daily": "{interval, plural, one {Daily} other {Every # days}}",
+    "weekly": "{interval, plural, one {Weekly} other {Every # weeks}}",
+    "weeklyOn": "{interval, plural, one {Weekly on {days}} other {Every # weeks on {days}}}",
+    "monthly": "{interval, plural, one {Monthly} other {Every # months}}",
+    "monthlyOn": "{interval, plural, one {Monthly on day {day}} other {Every # months on day {day}}}",
+    "yearly": "{interval, plural, one {Yearly} other {Every # years}}",
+    "yearlyOn": "{interval, plural, one {Yearly on {date}} other {Every # years on {date}}}",
+    "until": "{rule}, until {date}",
+    "count": "{rule}, {count, plural, one {# time} other {# times}} in total"
   }
 }

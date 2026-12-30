@@ -89,5 +89,16 @@
     "title": "Keine Verbindung",
     "description": "Daymo ist gerade nicht erreichbar. Prüf, ob dein Gerät online und mit deinem Tailscale-Netz verbunden ist.",
     "retry": "Erneut versuchen"
+  },
+  "Recurrence": {
+    "daily": "{interval, plural, one {Täglich} other {Alle # Tage}}",
+    "weekly": "{interval, plural, one {Wöchentlich} other {Alle # Wochen}}",
+    "weeklyOn": "{interval, plural, one {Wöchentlich am {days}} other {Alle # Wochen am {days}}}",
+    "monthly": "{interval, plural, one {Monatlich} other {Alle # Monate}}",
+    "monthlyOn": "{interval, plural, one {Monatlich am {day}.} other {Alle # Monate am {day}.}}",
+    "yearly": "{interval, plural, one {Jährlich} other {Alle # Jahre}}",
+    "yearlyOn": "{interval, plural, one {Jährlich am {date}} other {Alle # Jahre am {date}}}",
+    "until": "{rule}, bis {date}",
+    "count": "{rule}, insgesamt {count, plural, one {# Mal} other {# Mal}}"
   }
 }
