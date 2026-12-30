@@ -10,7 +10,22 @@ export type Failure = { status: "offline" | "timeout" | "server_error" | "signed
  */
 export const ABORT_AFTER = 120_000;
 
+/**
+ * A signal that ends after `timeout`, or with `cancel`. Built by hand, as
+ * `AbortSignal.timeout` and `any` are missing in older browsers.
+ */
+export function endingAfter(timeout: number, cancel?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const end = () => controller.abort();
+  setTimeout(end, timeout);
+  if (cancel?.aborted) end();
+  cancel?.addEventListener("abort", end);
+  return controller.signal;
+}
+
 export async function request<T>(url: string, init: RequestInit): Promise<T | Failure> {
+  // Nobody is signed in there, so nothing is sent.
+  if (globalThis.location?.pathname === "/login") return { status: "signed_out" };
   try {
     const response = await fetch(url, { ...init, redirect: "manual" });
     if (response.status === 401) return { status: "signed_out" };

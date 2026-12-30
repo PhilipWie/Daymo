@@ -1,5 +1,5 @@
 // The requests of the browser to `/api/trash`. They never throw.
-import { ABORT_AFTER, request, type Failure } from "@/lib/request";
+import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
 
 import type { DeleteResult, RestoreResult, TrashReply, TrashRequest, TrashSnapshot } from "./types";
 
@@ -16,7 +16,7 @@ export async function sendTrashChange(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...change, pages }),
-    signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
+    signal: endingAfter(ABORT_AFTER, cancel),
   });
   if ("status" in reply) return { outcome: reply };
   const { result, snapshot, tasks } = reply;
@@ -24,6 +24,6 @@ export async function sendTrashChange(
 }
 
 export function loadTrash(pages: number, timeout: number): Promise<TrashSnapshot | Failure> {
-  const init = { cache: "no-store" as const, signal: AbortSignal.timeout(timeout) };
+  const init = { cache: "no-store" as const, signal: endingAfter(timeout) };
   return request<TrashSnapshot>(`/api/trash?pages=${pages}`, init);
 }

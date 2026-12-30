@@ -2,10 +2,13 @@
 
 // Everything about tasks that must survive navigation inside the app: changes
 // on their way, what the server last sent, the dialog with its input, and
-// messages. It sits in the layout of the app, so every view can use it.
+// messages. It sits in the root layout: an ended session or a logout leads to
+// the login without loading a new document, and after signing in it is all still
+// there. The login shows none of it.
 //
 // The list shows the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -27,11 +30,11 @@ import {
 } from "./draft";
 import { applyChange, type ListChange } from "./list-changes";
 import { ownVersions } from "./own-versions";
-import { SEND_TIMEOUT, sharedQueue as enqueue } from "./send-queue";
+import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { isUnsaved, TaskDialog, type Editor } from "./task-dialog";
 import type { Snapshot, TaskLists, TaskView } from "./types";
-import { useBackCloses } from "./use-back-closes";
-import { useReload } from "./use-reload";
+import { useBackCloses } from "@/lib/changes/use-back-closes";
+import { useReload } from "@/lib/changes/use-reload";
 
 type Pending = { key: number; change: ListChange };
 
@@ -48,9 +51,13 @@ type Tasks = {
   /** Loads the lists until the server answers. */
   reload: () => Promise<void>;
   /** An error for the one notification of the app. It stays until dismissed. */
-  report: (text: string, about?: Problem["about"], signedOut?: boolean) => void;
+  report: (text: string, about?: number, entry?: string, signedOut?: boolean) => void;
+  /** Takes back the errors about `entry` up to the change `key`. */
+  settle: (entry: string, key: number) => void;
+  /** A key for a change, newer than all before it. */
+  stamp: () => number;
   /** Takes back an error that turned out to be wrong. */
-  withdraw: (about: Problem["about"]) => void;
+  withdraw: (about: number) => void;
   inform: (text: string) => void;
   /** For a dialog elsewhere: what is shown already would cover its buttons. */
   cover: (open: boolean) => void;
@@ -73,7 +80,13 @@ export function useTaskLists(rendered: Snapshot): TaskLists {
 }
 
 /** A failed change without a dialog. `about` is the change, `order` when it failed. */
-type Problem = { about: number | string; order: number; text: string; signedOut: boolean };
+type Problem = {
+  about: number;
+  order: number;
+  taskId?: string;
+  text: string;
+  signedOut: boolean;
+};
 
 /** More than these are only counted. */
 const SHOWN_PROBLEMS = 3;
@@ -92,6 +105,7 @@ const reasons = {
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
+  const onLogin = usePathname() === "/login";
   const [store, setStore] = useState<{ snapshot: Snapshot | null; pending: Pending[] }>({
     snapshot: null,
     pending: [],
@@ -144,10 +158,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [unsaved]);
 
   const announce = (text: string) => setSaid({ id: nextKey(), text });
-  function report(text: string, about: Problem["about"] = nextKey(), signedOut = false) {
-    setProblems((all) => [...all, { about, order: nextKey(), text, signedOut }]);
+  function report(text: string, about = nextKey(), taskId?: string, signedOut = false) {
+    setProblems((all) => [...all, { about, taskId, order: nextKey(), text, signedOut }]);
   }
-  const withdraw = (about: Problem["about"]) =>
+  const withdraw = (about: number) =>
     setProblems((all) => all.filter((problem) => problem.about !== about));
   function inform(text: string) {
     setInfo({ id: nextKey(), text });
@@ -161,9 +175,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     setQuietUntil(nextKey());
     setInfo(undefined);
   }
-  function fail(outcome: Outcome, title: string, about?: Problem["about"]) {
-    report(explain(outcome, title), about, outcome.status === "signed_out");
+  function fail(outcome: Outcome, title: string, about?: number, taskId?: string) {
+    report(explain(outcome, title), about, taskId, outcome.status === "signed_out");
   }
+  /** A success settles what went wrong with this entry up to the change `key`. */
+  const settle = (id: string, key: number) =>
+    setProblems((all) => all.filter((p) => p.taskId !== id || p.about > key));
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
 
@@ -207,7 +224,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
       return answer;
     };
+    const succeeded = ({ status }: Outcome) => {
+      if (status === "ok") settle(taskId, key);
+    };
     const arrivedLate = ({ outcome, snapshot }: Answer) => {
+      succeeded(outcome);
       // Its lists are of the time after the change, whenever that was.
       if (snapshot) receive(snapshot);
       void reload();
@@ -220,6 +241,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           snapshot: newer(s.snapshot, snapshot),
           pending: s.pending.filter((other) => other.key !== key),
         }));
+        succeeded(outcome);
         done(outcome);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) void reload();
       },
@@ -228,6 +250,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   /** Updates the editor, or shows it again if it was closed while saving. */
   function put(next: Editor) {
+    // A dialog that comes back is not covered by older errors.
+    if (!latestEditors.current.some((other) => other.key === next.key)) setQuietUntil(nextKey());
     setEditors((all) =>
       all.some((other) => other.key === next.key)
         ? all.map((other) => (other.key === next.key ? next : other))
@@ -361,12 +385,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       // The dialog waits with the input. Close it if nothing was typed since.
       (outcome) => {
         if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
-        setEditors((all) =>
-          all.filter(
-            (other) =>
-              other.key !== editor.key || other.saving || isChanged(other.draft, editor.draft),
-          ),
-        );
+        const waiting = latestEditors.current.find((other) => other.key === editor.key);
+        if (waiting && !waiting.saving) {
+          // With newer input it stays, but what it said about the save is over.
+          if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
+          else remove(editor);
+        }
         announce(t("announce.saved", { title: outcome.task.title }));
       },
     );
@@ -414,10 +438,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       (outcome) => {
         if (outcome.status === "ok") return;
         announce("");
-        fail(outcome, task.title, key);
-      },
-      (outcome) => {
-        if (outcome.status === "ok") withdraw(key);
+        fail(outcome, task.title, key, task.id);
       },
     );
   }
@@ -432,7 +453,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     // Never discards: a second Escape goes back to the form.
     put({ ...editor, confirming: !editor.confirming });
   }
-  useBackCloses(!!editor, close);
+  useBackCloses(!!editor && !onLogin, close);
 
   const shown = editor || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
@@ -458,6 +479,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     openNew: () => open(null),
     reload,
     report,
+    settle,
+    stamp: nextKey,
     withdraw,
     inform,
     cover,
@@ -467,7 +490,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       <TaskDialog
-        editor={editor}
+        editor={onLogin ? undefined : editor}
         onClose={close}
         onChange={put}
         onSubmit={save}
@@ -487,7 +510,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         {announcement}
       </p>
       <Notification
-        message={errors ?? info ?? null}
+        message={onLogin ? null : (errors ?? info ?? null)}
         tone={errors ? "error" : "info"}
         onDismiss={() =>
           errors

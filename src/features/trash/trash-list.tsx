@@ -81,7 +81,7 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
             className="mt-4 text-danger!"
             onClick={() => {
               focusMove.current = { gone: "[data-entry]", then: afterAll };
-              ask({ total, mark });
+              ask({ total, mark, ids: entries.map((entry) => entry.id) });
             }}
           >
             <Trash2 aria-hidden="true" className="size-5" />

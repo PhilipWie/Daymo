@@ -11,8 +11,9 @@ import type { TrashEntryView, TrashSnapshot } from "./types";
 
 /** What the user is asked to confirm, as it was when they asked for it. */
 export type Asked =
-  | { entry: TrashEntryView; total?: never; mark?: never }
-  | { entry?: never; total: TrashSnapshot["total"]; mark: string };
+  | { entry: TrashEntryView; total?: never; mark?: never; ids?: never }
+  /** `ids` are the listed entries. */
+  | { entry?: never; total: TrashSnapshot["total"]; mark: string; ids: string[] };
 
 export type Question = Asked & {
   key: number;

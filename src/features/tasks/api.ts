@@ -1,5 +1,5 @@
 // The requests of the browser to `/api/tasks`. They never throw.
-import { ABORT_AFTER, request, type Failure } from "@/lib/request";
+import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
 
 import type { Snapshot, TaskReply, TaskResult } from "./types";
 
@@ -17,7 +17,7 @@ export async function sendChange(change: TaskRequest, cancel: AbortSignal): Prom
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(change),
-    signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
+    signal: endingAfter(ABORT_AFTER, cancel),
   });
   return "status" in reply
     ? { outcome: reply }
@@ -25,6 +25,6 @@ export async function sendChange(change: TaskRequest, cancel: AbortSignal): Prom
 }
 
 export function loadSnapshot(timeout: number): Promise<Snapshot | Failure> {
-  const init = { cache: "no-store" as const, signal: AbortSignal.timeout(timeout) };
+  const init = { cache: "no-store" as const, signal: endingAfter(timeout) };
   return request<Snapshot>("/api/tasks", init);
 }
