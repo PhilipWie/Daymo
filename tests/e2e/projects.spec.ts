@@ -779,9 +779,17 @@ test("a move into a project that fails is undone", async ({ page }) => {
 
 test("projects and tags work in English", async ({ page }) => {
   await query("update users set locale = 'en'");
+  const garden = await seedProject("Garden");
+  const parent = await seed("Move", { project: garden });
+  await seed("Pack", { parent });
+  await open(page, `/tasks/projects/${garden}`);
+  await expect(main(page)).toContainText("0 of 1 done");
+  await button(page, "Edit").click();
+  await expect(button(dialog(page), "Move to trash")).toBeVisible();
+  await button(dialog(page), "Close").click();
+
   await open(page, "/tasks/tags");
   await expect(main(page)).toContainText("No tags yet");
-  await page.getByRole("button", { name: /^Lists:/ }).or(button(page, "New project")).first().waitFor();
   await open(page, "/tasks/projects/nope");
   await expect(main(page).getByRole("link", { name: "Go to the Inbox" })).toBeVisible();
 });
