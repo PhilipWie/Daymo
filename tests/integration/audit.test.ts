@@ -16,7 +16,7 @@ import { openServiceDatabase, value } from "./support/services";
 // The modules whose functions write through `change.ts` or only read.
 const modules = { projects, tags, tasks };
 // Reads the audited tables. Its functions get read access only.
-const readers = ["records"];
+const readers = ["records", "task-search"];
 // The other services. They must not import an audited table: a write of theirs
 // would not be seen here.
 const others = [
