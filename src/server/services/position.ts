@@ -63,3 +63,28 @@ export async function isPlacedAfter(
   const index = siblings.findIndex((sibling) => sibling.id === id);
   return index >= 0 && (siblings[index - 1]?.id ?? null) === after;
 }
+
+/**
+ * The position for an item that comes back to where it was: `wanted`, or between
+ * it and the next one if another item of the list has it now.
+ */
+export async function positionNear(
+  read: Reader,
+  table: Ordered,
+  list: SQL | undefined,
+  id: string,
+  wanted: string,
+): Promise<string> {
+  const others = and(list, ne(table.id, id));
+  const former = sql`${wanted}::numeric`;
+  const [row] = await read
+    .select({
+      taken: sql<boolean>`coalesce(bool_or(${table.position} = ${former}), false)`,
+      after: sql<string>`trim_scale((${former} + coalesce(
+        min(${table.position}) filter (where ${table.position} > ${former}),
+        ${former} + 2)) * 0.5)`,
+    })
+    .from(table)
+    .where(others);
+  return row!.taken ? row!.after : wanted;
+}

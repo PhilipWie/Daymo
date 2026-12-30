@@ -1,0 +1,313 @@
+// Reads the audit log, one entry for each change. Undoing is done by `undo.ts`.
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+
+import { listHistorySchema } from "../../lib/task-input";
+import type { AuditAction, AuditedEntity } from "../../lib/task-values";
+import { getDb, type Database } from "../db/client";
+import { auditLog } from "../db/schema";
+
+import type { Actor } from "./actor";
+import type { Author } from "./change";
+import { shower } from "./history-values";
+import { statesOf } from "./item-states";
+import { withoutQueryDetails } from "./query-error";
+import { isAnyOf } from "./records";
+import { ok, parse, type ReadResult } from "./results";
+import {
+  conflictsOf,
+  differences,
+  isPurged,
+  obstacleOf,
+  same,
+  type ChangedItem,
+  type Obstacle,
+  type Snapshot,
+} from "./snapshot";
+import { undoneBy } from "./undo-links";
+
+/** A change with more items lists this many and the total. */
+export const MAX_ITEMS = 50;
+
+export type FieldChange = {
+  field: string;
+  before: unknown;
+  after: unknown;
+  /** A long text was cut on one of the sides. */
+  truncated?: true;
+};
+
+export type HistoryItem = {
+  kind: AuditedEntity;
+  id: string;
+  action: AuditAction;
+  /** The title or name after the change. Null if the item was deleted for good. */
+  title: string | null;
+  /** The item was deleted for good, so the history has no content of it. */
+  purged: boolean;
+  /** Its place in the order of its list changed. */
+  reordered: boolean;
+  fields: FieldChange[];
+};
+
+/**
+ * `changed_since` means that a field has another value than the change wrote. A
+ * change with more than `MAX_ITEMS` items is not checked for that here. Undoing
+ * can still refuse for other reasons, which depend on other items.
+ */
+export type UndoState =
+  | { possible: true }
+  | { possible: false; reason: "already_undone" | "changed_since" | Obstacle };
+
+export type HistoryEntry = {
+  changeId: string;
+  actor: Actor;
+  /** The API token of an MCP change. Tokens have no names before they exist. */
+  tokenId: string | null;
+  tokenName: string | null;
+  createdAt: Date;
+  /** Set if this change is an undo. */
+  undoOf: { changeId: string; actor: Actor; createdAt: Date } | null;
+  /** The undo of this change, as long as it is not undone itself. */
+  undoneBy: string | null;
+  undo: UndoState;
+  items: HistoryItem[];
+  totalItems: number;
+};
+
+export type HistoryPage = {
+  /** The newest first. */
+  entries: HistoryEntry[];
+  /** Pass it as `before` to read on. Null at the end. */
+  nextBefore: number | null;
+};
+
+type Position = { change_id: string; first_seq: string };
+type ItemFilter = { kind: AuditedEntity; id: string } | undefined;
+
+/**
+ * The changes below `before`, newest first. The rows of one change have numbers
+ * in a row, because actions take turns, so this jumps from change to change
+ * instead of grouping the whole log.
+ */
+async function changesBefore(
+  read: Pick<Database, "select" | "execute">,
+  before: number | undefined,
+  item: ItemFilter,
+  limit: number,
+) {
+  if (item) {
+    // An item has one row in a change.
+    const rows = await read
+      .select({ changeId: auditLog.changeId, seq: auditLog.seq })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityType, item.kind),
+          eq(auditLog.entityId, item.id),
+          before ? lt(auditLog.seq, before) : undefined,
+        ),
+      )
+      .orderBy(desc(auditLog.seq))
+      .limit(limit);
+    return rows.map((row) => ({ changeId: row.changeId, seq: row.seq! }));
+  }
+  const newest = (below: ReturnType<typeof sql>) => sql`
+    select found.change_id,
+      (select min(seq) from audit_log where change_id = found.change_id) as first_seq
+    from (select change_id from audit_log ${below} order by seq desc limit 1) as found`;
+  const result = await read.execute<Position>(sql`
+    with recursive page(change_id, first_seq, n) as (
+      select start.change_id, start.first_seq, 1
+      from (${newest(before ? sql`where seq < ${before}` : sql``)}) as start
+      union all
+      select next.change_id, next.first_seq, page.n + 1
+      from page
+      cross join lateral (${newest(sql`where seq < page.first_seq`)}) as next
+      where page.n < ${limit}
+    )
+    select change_id, first_seq from page order by n`);
+  return result.rows.map((row) => ({ changeId: row.change_id, seq: Number(row.first_seq) }));
+}
+
+type Row = {
+  change_id: string;
+  actor: Actor;
+  token_id: string | null;
+  action: AuditAction;
+  entity_type: AuditedEntity;
+  entity_id: string;
+  undo_of: string | null;
+  before: Snapshot | null;
+  after: Snapshot | null;
+  created_at: string;
+  total: number;
+  purged: boolean;
+};
+
+// Of each change the items to show: projects and tags first, and before all of
+// them the item whose history it is.
+async function itemsOf(
+  read: Pick<Database, "execute">,
+  changeIds: string[],
+  item: ItemFilter,
+) {
+  const result = await read.execute<Row>(sql`
+    select * from (
+      select change_id, actor, token_id, action, entity_type, entity_id, undo_of,
+        before, after, created_at,
+        count(*) over (partition by change_id)::int as total,
+        bool_or(before is null and after is null) over (partition by change_id) as purged,
+        row_number() over (
+          partition by change_id
+          order by ${item ? sql`(entity_id = ${item.id}) desc,` : sql``}
+            (entity_type = 'task'), seq
+        ) as place
+      from audit_log
+      where ${isAnyOf(auditLog.changeId, changeIds)}
+    ) as rows
+    where place <= ${MAX_ITEMS}
+    order by change_id, place`);
+  return result.rows;
+}
+
+// Not shown as differences: set by the database, or said by the action.
+const hidden = new Set([
+  "position",
+  "trashedWith",
+  "previousId",
+  "completedAt",
+  "deletedAt",
+  "archivedAt",
+]);
+// What a new item has if nothing was chosen.
+const defaults: Record<string, unknown> = { status: "open", priority: "none" };
+const empty = (field: string, value: unknown) =>
+  value === null ||
+  value === "" ||
+  value === defaults[field] ||
+  (Array.isArray(value) && value.length === 0);
+
+/** The names of the fields to show for a row. */
+function shownFields({ before, after }: ChangedItem): string[] {
+  const names = differences(before ?? {}, after ?? {}).filter((name) => !hidden.has(name));
+  if (before && after) return names;
+  const whole = (after ?? before)!;
+  return names.filter((name) => !empty(name, whole[name]));
+}
+
+const titleOf = (snapshot: Snapshot | null) =>
+  (snapshot?.title ?? snapshot?.name ?? null) as string | null;
+
+export async function listHistory(
+  _by: Author,
+  input: unknown = {},
+  db: Database = getDb(),
+): Promise<ReadResult<HistoryPage>> {
+  const { data, failure } = parse(listHistorySchema, input);
+  if (failure) return failure;
+  const { before, limit, item } = data;
+
+  return withoutQueryDetails(() =>
+    // One snapshot, so that the entries and what they say about undoing agree.
+    db.transaction(
+      async (tx) => {
+        const found = await changesBefore(tx, before, item, limit + 1);
+        const page = found.slice(0, limit);
+        if (page.length === 0) return ok({ entries: [], nextBefore: null });
+        const changeIds = page.map((change) => change.changeId);
+
+        const rows = await itemsOf(tx, changeIds, item);
+        const changes = new Map<string, (Row & ChangedItem)[]>();
+        for (const row of rows) {
+          const changed = { ...row, kind: row.entity_type, id: row.entity_id };
+          const list = changes.get(row.change_id);
+          if (list) list.push(changed);
+          else changes.set(row.change_id, [changed]);
+        }
+
+        const undone = await undoneBy(tx, changeIds);
+        const originalIds = [...new Set(rows.flatMap((row) => row.undo_of ?? []))];
+        const originals = originalIds.length
+          ? await tx
+              .selectDistinct({
+                changeId: auditLog.changeId,
+                actor: auditLog.actor,
+                createdAt: auditLog.createdAt,
+              })
+              .from(auditLog)
+              .where(inArray(auditLog.changeId, originalIds))
+          : [];
+        const original = new Map(originals.map((row) => [row.changeId, row]));
+
+        const changed = [...changes.values()].flat();
+        const { current, tagIds } = await statesOf(tx, changed);
+        const show = await shower(
+          tx,
+          changed.flatMap((row) =>
+            shownFields(row).flatMap((field): [string, unknown][] => [
+              [field, row.before?.[field]],
+              [field, row.after?.[field]],
+            ]),
+          ),
+        );
+
+        const undoState = (items: (Row & ChangedItem)[]): UndoState => {
+          const { change_id: changeId, total, purged } = items[0]!;
+          if (undone.has(changeId)) return { possible: false, reason: "already_undone" };
+          if (purged) return { possible: false, reason: "deleted_for_good" };
+          if (total > items.length) return { possible: true };
+          const obstacle = obstacleOf(items, current, tagIds);
+          if (obstacle) return { possible: false, reason: obstacle };
+          return items.some((row) => conflictsOf(row, current.get(row.id)).length > 0)
+            ? { possible: false, reason: "changed_since" }
+            : { possible: true };
+        };
+
+        const toItem = (row: Row & ChangedItem): HistoryItem => {
+          const title = titleOf(row.after ?? row.before);
+          return {
+            kind: row.kind,
+            id: row.id,
+            action: row.action,
+            title: title === null ? null : (show("title", title).value as string),
+            purged: isPurged(row),
+            reordered:
+              !!row.before && !!row.after && !same(row.before.position, row.after.position),
+            fields: shownFields(row).map((field) => {
+              const from = show(field, row.before?.[field]);
+              const to = show(field, row.after?.[field]);
+              const cut = from.truncated || to.truncated;
+              return {
+                field,
+                before: from.value,
+                after: to.value,
+                ...(cut ? { truncated: true as const } : {}),
+              };
+            }),
+          };
+        };
+
+        const entries = page.map(({ changeId }): HistoryEntry => {
+          const items = changes.get(changeId)!;
+          const first = items[0]!;
+          const source = first.undo_of ? original.get(first.undo_of) : undefined;
+          return {
+            changeId,
+            actor: first.actor,
+            tokenId: first.token_id,
+            tokenName: null,
+            createdAt: new Date(first.created_at),
+            undoOf: source ?? null,
+            undoneBy: undone.get(changeId) ?? null,
+            undo: undoState(items),
+            items: items.map(toItem),
+            totalItems: first.total,
+          };
+        });
+        const nextBefore = found.length > page.length ? page.at(-1)!.seq : null;
+        return ok({ entries, nextBefore });
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
+  );
+}

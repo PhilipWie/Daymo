@@ -2,7 +2,7 @@
 // schemas, so that both accept exactly the same values.
 import { z } from "zod";
 
-import { taskPriorities } from "./task-values";
+import { auditedEntities, taskPriorities } from "./task-values";
 
 export const maxLength = { title: 500, notes: 20_000, projectName: 100, tagName: 50 };
 export const maxEstimateMinutes = 10_000;
@@ -124,3 +124,15 @@ export const listTrashSchema = z.strictObject({
 });
 /** `mark` is what the user saw, from the list of the trash. */
 export const deleteForGoodSchema = z.strictObject({ mark: z.string().regex(/^[0-9a-f]{64}$/) });
+
+export const maxHistoryPage = 100;
+
+/**
+ * A page of the history, the newest changes first. `before` is the `nextBefore`
+ * of the page before this one. With `item`, only the changes of that item.
+ */
+export const listHistorySchema = z.strictObject({
+  before: z.int().min(1).optional(),
+  limit: z.int().min(1).max(maxHistoryPage).default(30),
+  item: z.strictObject({ kind: z.enum(auditedEntities), id }).optional(),
+});
