@@ -308,6 +308,7 @@ Compose services:
 - Validate the `Origin` header on `/mcp` when it is present, and reject unknown origins.
 - Rate-limit login and failed token attempts.
 - Validate all input with Zod on the server. Sanitise rendered Markdown.
+- Every response carries the security headers from `src/server/security-headers.ts`. Do not loosen the content security policy: no inline script or style without the request's nonce or a hash.
 - Do not log tokens, passwords, or the content of tasks and events.
 
 ## Design
