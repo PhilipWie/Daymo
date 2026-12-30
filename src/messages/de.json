@@ -114,6 +114,65 @@
       "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt."
     }
   },
+  "Trash": {
+    "title": "Papierkorb",
+    "back": "Zu den Aufgaben",
+    "intro": "Nichts wird automatisch gelöscht.",
+    "list": "Einträge im Papierkorb",
+    "emptyTitle": "Der Papierkorb ist leer",
+    "emptyDescription": "Was du in den Papierkorb legst, erscheint hier und lässt sich wiederherstellen.",
+    "kind": {
+      "task": "Aufgabe",
+      "project": "Projekt"
+    },
+    "along": "mit {count, plural, one {# Aufgabe} other {# Aufgaben}}",
+    "deleted": "Gelöscht am {date}",
+    "from": {
+      "inbox": "War im Eingang",
+      "project": "War im Projekt „{name}“",
+      "parent": "War Unteraufgabe von „{title}“"
+    },
+    "restore": "Wiederherstellen",
+    "restoreLabel": "Wiederherstellen: {title}",
+    "delete": "Endgültig löschen",
+    "deleteLabel": "Endgültig löschen: {title}",
+    "empty": "Papierkorb leeren",
+    "more": "Ältere anzeigen",
+    "confirm": {
+      "taskTitle": "Aufgabe endgültig löschen?",
+      "projectTitle": "Projekt endgültig löschen?",
+      "emptyTitle": "Papierkorb leeren?",
+      "task": "„{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # weiteren Aufgabe} other {, zusammen mit # weiteren Aufgaben}}, auch der Inhalt im Verlauf.",
+      "project": "Das Projekt „{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # Aufgabe} other {, zusammen mit # Aufgaben}}, auch der Inhalt im Verlauf.",
+      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}} und {tasks, plural, one {# Aufgabe} other {# Aufgaben}}.",
+      "final": "Das lässt sich nicht rückgängig machen.",
+      "rest": "Was du schon vorher einzeln in den Papierkorb gelegt hast, bleibt dort.",
+      "cancel": "Abbrechen"
+    },
+    "restored": {
+      "project": "Das Projekt „{title}“ ist wiederhergestellt{count, plural, =0 {} one {, mit # Aufgabe} other {, mit # Aufgaben}}.",
+      "subtask": "„{title}“ ist wieder Unteraufgabe von „{parent}“.",
+      "back": "„{title}“ ist wieder {home, select, inbox {im Eingang} project {im Projekt „{name}“} other {da}}.",
+      "withoutParent": "Die übergeordnete Aufgabe von „{title}“ ist nicht mehr da. Sie ist jetzt eine normale Aufgabe{home, select, inbox { im Eingang} project { im Projekt „{name}“} other {}}.",
+      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang."
+    },
+    "notice": {
+      "already": "„{title}“ war schon wiederhergestellt.",
+      "changed": "„{title}“ wurde woanders geändert und nicht wiederhergestellt. Prüfe den Eintrag und versuche es erneut.",
+      "gone": "„{title}“ gibt es nicht mehr. Es wurde woanders endgültig gelöscht.",
+      "rejected": "„{title}“ konnte nicht wiederhergestellt werden.",
+      "failed": "„{title}“ wurde nicht wiederhergestellt: Daymo hat nicht geantwortet. Prüfe die Verbindung und versuche es erneut.",
+      "signed_out": "„{title}“ wurde nicht wiederhergestellt: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an.",
+      "deleted": "„{title}“ wurde endgültig gelöscht.",
+      "emptied": "Der Papierkorb wurde geleert.",
+      "deleteChanged": "Der Papierkorb hat sich inzwischen geändert. Nichts wurde gelöscht. Prüfe die Liste und versuche es erneut.",
+      "deleteRestored": "„{title}“ wurde inzwischen wiederhergestellt. Nichts wurde gelöscht.",
+      "deleteGone": "„{title}“ wurde schon woanders gelöscht.",
+      "deleteRejected": "Daymo hat das Löschen abgelehnt. Nichts wurde gelöscht. Lade die Seite neu.",
+      "deleteFailed": "Daymo hat nicht geantwortet. Ob gelöscht wurde, zeigt die Liste nach dem Neuladen. Prüfe die Verbindung und versuche es erneut.",
+      "deleteSignedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Lade die Seite neu und melde dich an."
+    }
+  },
   "Calendar": {
     "title": "Kalender",
     "emptyTitle": "Der Kalender kommt noch",

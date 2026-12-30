@@ -114,6 +114,65 @@
       "rejected": "Your change to “{title}” was not saved: Daymo rejected the input."
     }
   },
+  "Trash": {
+    "title": "Trash",
+    "back": "To the tasks",
+    "intro": "Nothing is deleted automatically.",
+    "list": "Entries in the trash",
+    "emptyTitle": "The trash is empty",
+    "emptyDescription": "What you move to the trash shows up here and can be restored.",
+    "kind": {
+      "task": "Task",
+      "project": "Project"
+    },
+    "along": "with {count, plural, one {# task} other {# tasks}}",
+    "deleted": "Deleted {date}",
+    "from": {
+      "inbox": "Was in the Inbox",
+      "project": "Was in project “{name}”",
+      "parent": "Was a subtask of “{title}”"
+    },
+    "restore": "Restore",
+    "restoreLabel": "Restore: {title}",
+    "delete": "Delete forever",
+    "deleteLabel": "Delete forever: {title}",
+    "empty": "Empty trash",
+    "more": "Show older entries",
+    "confirm": {
+      "taskTitle": "Delete this task forever?",
+      "projectTitle": "Delete this project forever?",
+      "emptyTitle": "Empty the trash?",
+      "task": "“{title}” will be deleted{count, plural, =0 {} one {, together with # more task} other {, together with # more tasks}}, also its content in the history.",
+      "project": "The project “{title}” will be deleted{count, plural, =0 {} one {, together with # task} other {, together with # tasks}}, also its content in the history.",
+      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}} and {tasks, plural, one {# task} other {# tasks}}.",
+      "final": "This cannot be undone.",
+      "rest": "What you moved to the trash on its own earlier stays there.",
+      "cancel": "Cancel"
+    },
+    "restored": {
+      "project": "The project “{title}” is restored{count, plural, =0 {} one {, with # task} other {, with # tasks}}.",
+      "subtask": "“{title}” is a subtask of “{parent}” again.",
+      "back": "“{title}” is {home, select, inbox {in the Inbox} project {in project “{name}”} other {back}} again.",
+      "withoutParent": "The parent of “{title}” is gone. It is now a normal task{home, select, inbox { in the Inbox} project { in project “{name}”} other {}}.",
+      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox."
+    },
+    "notice": {
+      "already": "“{title}” was already restored.",
+      "changed": "“{title}” was changed elsewhere and was not restored. Check the entry and try again.",
+      "gone": "“{title}” no longer exists. It was deleted forever elsewhere.",
+      "rejected": "“{title}” could not be restored.",
+      "failed": "“{title}” was not restored: Daymo did not answer. Check your connection and try again.",
+      "signed_out": "“{title}” was not restored: your session has ended. Reload the page and log in.",
+      "deleted": "“{title}” was deleted forever.",
+      "emptied": "The trash was emptied.",
+      "deleteChanged": "The trash has changed in the meantime. Nothing was deleted. Check the list and try again.",
+      "deleteRestored": "“{title}” has been restored in the meantime. Nothing was deleted.",
+      "deleteGone": "“{title}” was already deleted elsewhere.",
+      "deleteRejected": "Daymo refused to delete. Nothing was deleted. Reload the page.",
+      "deleteFailed": "Daymo did not answer. The list shows after a reload whether anything was deleted. Check your connection and try again.",
+      "deleteSignedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+    }
+  },
   "Calendar": {
     "title": "Calendar",
     "emptyTitle": "The calendar is on the way",
