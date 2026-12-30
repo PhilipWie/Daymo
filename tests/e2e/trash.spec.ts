@@ -402,11 +402,17 @@ test("a failure and an ended session are explained and change nothing", async ({
   await page.unrouteAll({ behavior: "wait" });
 
   await context.clearCookies();
+  const login = (scope: Page | Locator) =>
+    scope.getByRole("link", { name: "In neuem Tab anmelden" });
   await restore(page, "Bleibt").click();
   await expect(notice(page, "Deine Sitzung ist abgelaufen")).toBeVisible();
+  // The earlier error is still there.
+  await expect(notice(page, "vielleicht nicht wiederhergestellt")).toBeVisible();
+  await expect(login(page)).toHaveAttribute("target", "_blank");
   await emptyButton(page).click();
   await confirm(page).click();
   await expect(dialog(page).getByRole("alert")).toContainText("Nichts wurde gelöscht: Deine Sitzung");
+  await expect(login(dialog(page))).toHaveAttribute("href", "/login");
   await expect(page).toHaveURL("/trash");
   expect(await count("tasks where deleted_at is not null")).toBe(1);
 });
@@ -488,6 +494,28 @@ test("deleting without an answer keeps the entry and blocks nothing", async ({ p
   await held.release();
   await expect(notice(page, "„Zäh“ wurde endgültig gelöscht.")).toBeVisible();
   expect(await isDeleted("Zäh")).toBe(true);
+});
+
+test("a late answer leaves a confirmation opened since as it is", async ({ page }) => {
+  await page.clock.install();
+  await seed({ title: "Erste", trashed: 2 }, { title: "Zweite", trashed: 1 });
+  await open(page);
+  const held = await holdChanges(page);
+
+  await remove(page, "Erste").click();
+  await confirm(page).click();
+  await held.arrived();
+  await page.clock.fastForward(11_000);
+  await expect(dialog(page).getByRole("alert")).toContainText("ist unbekannt");
+  await cancel(page).click();
+  await remove(page, "Zweite").click();
+  await held.release();
+
+  await expect.poll(() => isDeleted("Erste")).toBe(true);
+  await expect(entry(page, "Erste")).toHaveCount(0);
+  await expect(dialog(page)).toContainText("„Zweite“");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  expect(await isDeleted("Zweite")).toBe(false);
 });
 
 test("navigation works while a deletion waits, and its outcome is told", async ({ page }) => {
