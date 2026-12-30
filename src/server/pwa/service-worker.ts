@@ -1,7 +1,10 @@
 // The service worker. It only answers page visits that fail or hang for lack of a
 // connection, with the offline page. It never stores anything that depends on a
-// login. Keep this file free of dependencies, the browser tests import it too.
+// login. Keep this file free of
+// path aliases and packages, the browser tests import it too.
 import { createHash } from "node:crypto";
+
+import { offlineContentSecurityPolicy } from "../security-headers";
 
 export const offlinePath = "/offline";
 
@@ -72,6 +75,8 @@ const navigationTimeout = ${timeout};
     .update(settings)
     .update(worker)
     .update(offlinePage)
+    // The cached page keeps its headers, so a new policy is a new version too.
+    .update(offlineContentSecurityPolicy(offlinePage))
     .digest("hex")
     .slice(0, 16);
   return `const version = "${version}";

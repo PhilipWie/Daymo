@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+import { emptyContentSecurityPolicy, securityHeaders } from "./src/server/security-headers.ts";
+
 // Daymo does not optimise images. Leaving sharp out keeps the LGPL library
 // libvips and its native binaries out of the Docker image.
 const unusedImageLibraries = [
@@ -27,6 +29,18 @@ const nextConfig: NextConfig = {
   // because `next start` does not support it.
   output: process.env.DAYMO_STANDALONE === "1" ? "standalone" : undefined,
   images: { unoptimized: true },
+  poweredByHeader: false,
+  // On every response. `proxy.ts` replaces the policy for everything but the
+  // files of the build.
+  headers: async () => [
+    {
+      source: "/:path*",
+      headers: [
+        ...securityHeaders,
+        { key: "Content-Security-Policy", value: emptyContentSecurityPolicy },
+      ],
+    },
+  ],
   // The development server would print the arguments of each server action,
   // here usernames.
   logging: { serverFunctions: false },
