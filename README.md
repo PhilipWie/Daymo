@@ -37,4 +37,4 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-No license has been chosen yet.
+[MIT](LICENSE)
