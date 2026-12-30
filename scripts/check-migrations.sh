@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fails when `src/server/db/schema.ts` and the committed migrations differ.
+# It compares against drizzle-kit's snapshots. An integration test compares the SQL.
 set -euo pipefail
 
 fail() {

@@ -8,30 +8,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATION_LOCK_ID, migrateDatabase } from "@/server/db/migrate";
 
 import { createTestDatabase, withClient } from "./support/database";
+import { snapshot } from "./support/snapshot";
 
 const run = promisify(execFile);
 const migrationCount = readdirSync("drizzle").filter((file) => file.endsWith(".sql")).length;
 
-/** Everything a migration can change, and the record of applied migrations. */
-function snapshot(url: string) {
-  return withClient(url, async (client) => {
+/** The structure, the triggers and the record of applied migrations. */
+async function state(url: string) {
+  const more = await withClient(url, async (client) => {
     const query = async (text: string) => (await client.query(text)).rows;
     return {
-      columns: await query(
-        `select table_name, column_name, data_type, is_nullable, column_default
-         from information_schema.columns where table_schema = 'public' order by 1, 2`,
-      ),
-      constraints: await query(
-        `select conname, pg_get_constraintdef(oid) from pg_constraint
-         where connamespace = 'public'::regnamespace order by 1`,
-      ),
-      indexes: await query(
-        "select indexname, indexdef from pg_indexes where schemaname = 'public' order by 1",
-      ),
       triggers: await query("select tgname from pg_trigger where not tgisinternal order by 1"),
       applied: await query("select * from drizzle.__drizzle_migrations order by id"),
     };
   });
+  return { ...(await snapshot(url)), ...more };
 }
 
 function runScript(url: string) {
@@ -54,7 +45,7 @@ describe("migrations", () => {
   it("creates the schema in an empty database", async () => {
     await migrateDatabase(database.url);
 
-    const result = await snapshot(database.url);
+    const result = await state(database.url);
     const tables = new Set(result.columns.map((column) => column.table_name));
     expect([...tables]).toEqual(["sessions", "users"]);
     expect(result.applied).toHaveLength(migrationCount);
@@ -62,17 +53,17 @@ describe("migrations", () => {
 
   it("changes nothing when run again", async () => {
     await migrateDatabase(database.url);
-    const first = await snapshot(database.url);
+    const first = await state(database.url);
 
     await migrateDatabase(database.url);
 
-    expect(await snapshot(database.url)).toEqual(first);
+    expect(await state(database.url)).toEqual(first);
   });
 
   it("applies each migration once when two runs start at once", async () => {
     await Promise.all([runScript(database.url), runScript(database.url)]);
 
-    expect((await snapshot(database.url)).applied).toHaveLength(migrationCount);
+    expect((await state(database.url)).applied).toHaveLength(migrationCount);
   });
 
   it("waits while another run holds the lock", async () => {
@@ -98,7 +89,7 @@ describe("migrations", () => {
     } finally {
       await holder.end();
     }
-    expect((await snapshot(database.url)).applied).toHaveLength(migrationCount);
+    expect((await state(database.url)).applied).toHaveLength(migrationCount);
   });
 
   it("closes its connection", async () => {
