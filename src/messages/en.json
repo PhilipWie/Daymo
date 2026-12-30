@@ -108,16 +108,19 @@
     },
     "notice": {
       "trashed": "“{title}” is now in the trash.",
-      "signedOut": "Your change to “{title}” was not saved: your session has ended. Reload the page and log in.",
+      "signedOut": "Your change to “{title}” was not saved: your session has ended. Sign in in a new tab and try again here.",
       "gone": "“{title}” no longer exists. It was moved to the trash elsewhere.",
       "rejected": "Your change to “{title}” was not saved: Daymo rejected the input.",
       "offline": "Your change to “{title}” may not have been saved: Daymo cannot be reached. Check your connection.",
       "timeout": "Your change to “{title}” may not have been saved: Daymo did not answer in time.",
-      "serverError": "Your change to “{title}” may not have been saved: something went wrong in Daymo."
+      "serverError": "Your change to “{title}” may not have been saved: something went wrong in Daymo.",
+      "changed": "Your change to “{title}” was not saved: the task was changed elsewhere. Try again.",
+      "more": "and {count} more"
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
-    "saveAsNew": "Save as a new task"
+    "saveAsNew": "Save as a new task",
+    "loginAgain": "Sign in in a new tab"
   },
   "Calendar": {
     "title": "Calendar",

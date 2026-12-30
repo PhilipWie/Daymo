@@ -10,7 +10,13 @@ import { subscribeToDialogs, topLayer } from "./open-dialogs";
 import { useAnnouncement } from "./use-announcement";
 
 /** A new `id` is a new message, even with the same text. */
-export type NotificationMessage = { id: string | number; text: string };
+export type NotificationMessage = {
+  id: string | number;
+  /** Line breaks are kept. */
+  text: string;
+  /** Opens in a new tab, so that the page stays as it is. */
+  link?: { href: string; text: string };
+};
 
 type NotificationProps = {
   /** `null` hides the notification. Keep the component mounted, so that changes are announced. */
@@ -96,7 +102,19 @@ export function Notification({
           {tone === "error" && (
             <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
           )}
-          <p className="min-w-0 flex-1 py-2 break-words">{message.text}</p>
+          <div className="min-w-0 flex-1 py-2 break-words">
+            <p className="whitespace-pre-line">{message.text}</p>
+            {message.link && (
+              <a
+                href={message.link.href}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex min-h-11 items-center font-semibold underline"
+              >
+                {message.link.text}
+              </a>
+            )}
+          </div>
           <Button
             variant="quiet"
             aria-label={t("dismiss")}
