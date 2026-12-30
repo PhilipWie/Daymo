@@ -5,7 +5,12 @@ import nextTypeScript from "eslint-config-next/typescript";
 // UI text belongs in `src/messages/`. `react/jsx-no-literals` misses attributes
 // and conditional expressions, so this uses the core rule with own selectors.
 // Text that only contains digits, punctuation or symbols is allowed.
-const textNode = String.raw`:matches(Literal[value=/\p{L}/u], TemplateLiteral:has(> TemplateElement[value.raw=/\p{L}/u]))`;
+//
+// Known limits, also listed in `src/lib/lint-rule.test.ts`: text nested more than
+// two expressions deep and text held in a variable are not reported.
+
+// A string with a letter. The `s` of `%s` in a title template does not count.
+const textNode = String.raw`:matches(Literal[value=/(?<!%)\p{L}/u], TemplateLiteral:has(> TemplateElement[value.raw=/(?<!%)\p{L}/u]))`;
 
 // The places of an expression whose value can end up on screen.
 const branches = [
@@ -14,38 +19,62 @@ const branches = [
   "LogicalExpression > .right",
   "LogicalExpression[operator!='&&'] > .left",
   "BinaryExpression[operator='+'] > *",
+  "TemplateLiteral > .expressions",
 ];
 
-/** Selects text that is `parent`'s child or up to two expressions below it. */
-function textBelow(parent) {
+/**
+ * Selects text that is a child of `parent` or up to two expressions below it.
+ * `field` restricts which child of `parent` counts, such as `.value`.
+ */
+function textBelow(parent, field = "") {
   const nested = branches.flatMap((outer) => {
     const [type, place] = outer.split(" > ");
     return [
-      `${parent} > ${outer}${textNode}`,
+      `${parent} > ${type}${field} > ${place}${textNode}`,
       ...branches.map((inner) => {
         const [innerType, innerPlace] = inner.split(" > ");
         const combined = place === "*" ? innerType : `${innerType}${place}`;
-        return `${parent} > ${type} > ${combined} > ${innerPlace}${textNode}`;
+        return `${parent} > ${type}${field} > ${combined} > ${innerPlace}${textNode}`;
       }),
     ];
   });
-  return [`${parent} > ${textNode}`, ...nested];
+  return [`${parent} > ${textNode}${field}`, ...nested];
 }
 
-const attributes = String.raw`JSXAttribute[name.name=/^(alt|title|placeholder|label|aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext)$/]`;
+const attributes = String.raw`JSXAttribute[name.name=/^(alt|title|placeholder|label|description|heading|message|hint|error|legend|caption|text|aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext)$/]`;
+
+/** A property with one of these names, quoted or not. */
+const property = (names) =>
+  `:matches(Property[key.name=/^(${names})$/], Property[key.value=/^(${names})$/])`;
+
+// Where page metadata is defined: the exported object, or what the function returns.
+const metadata = `:matches(${[
+  "ExportNamedDeclaration VariableDeclarator[id.name='metadata']",
+  "ExportNamedDeclaration FunctionDeclaration[id.name='generateMetadata'] ReturnStatement",
+  "ExportNamedDeclaration VariableDeclarator[id.name='generateMetadata'] ReturnStatement",
+  "ExportNamedDeclaration VariableDeclarator[id.name='generateMetadata'] > ArrowFunctionExpression > .body",
+].join(", ")})`;
+
+const metadataText = `${metadata} ${property("title|description")}`;
 
 const hardcodedText = [
   String.raw`JSXText[value=/\p{L}/u]`,
   ...textBelow(":matches(JSXElement, JSXFragment) > JSXExpressionContainer"),
   `${attributes} > ${textNode}`,
   ...textBelow(`${attributes} > JSXExpressionContainer`),
+  ...textBelow(metadataText, ".value"),
+  // `title: { default, template, absolute }`
+  ...textBelow(
+    `${metadata} ${property("title")} > ObjectExpression > ${property("default|template|absolute")}`,
+    ".value",
+  ),
 ];
 
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
   {
-    files: ["src/**/*.{jsx,tsx}"],
+    files: ["src/**/*.{js,jsx,ts,tsx}"],
     rules: {
       "no-restricted-syntax": [
         "error",
