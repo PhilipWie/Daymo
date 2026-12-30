@@ -21,7 +21,9 @@ function expectConsistent(text: string, result: QuickAddResult) {
   let outside = "";
   for (const part of result.parts) {
     expect(part.start).toBeGreaterThanOrEqual(position);
-    expect(part.end).toBeGreaterThan(part.start);
+    // Only a default time can be without words.
+    expect(part.end).toBeGreaterThanOrEqual(part.start);
+    if (part.end === part.start) expect(part.kind).toBe("time");
     expect(text.slice(part.start, part.end)).toBe(part.text);
     outside += `${text.slice(position, part.start)} `;
     position = part.end;
@@ -44,6 +46,9 @@ const fragments = [
   "Dec", "May", "2027", "2027-01-15", "99999", "31.4.", "Montag", "next", "jeden", "every", "other",
   "alle", "2", "und", "daily", "täglich", "day", "after", "the", "#a", "#", "@b", '@"', '"', "@“x y”",
   "!1", "!hoch", "!", "?", ",", ".", ":", "-", "Zahnarzt", "e@example.org", "C#", "🎉", "\ud800",
+  "bis", "zum", "by", "für", "for", "die", "montags", "Freitag", "Abend", "abends", "Freitagabend",
+  "tonight", "früh", "nächste", "Woche", "week", "Monat", "month", "im", "of", "1.", "15th", "von",
+  "to", "-", "ab", "the", "nachts", "Nacht", "morning", "weekly",
   "u\u0308", "İ", "\0", "  ", "\n", "\u00a0", "constructor", "__proto__", "toString",
 ];
 
@@ -103,6 +108,12 @@ describe("quick add on any input", () => {
     ["punctuation before a letter", `${",".repeat(200_000)}a`],
     ["one long number", "1".repeat(200_000)],
     ["spaces", `a${" ".repeat(200_000)}b`],
+    ["a list of times", "8 und ".repeat(30_000)],
+    ["a list of dates", "Montag und ".repeat(20_000)],
+    ["deadline words", "bis ".repeat(50_000)],
+    ["articles", "für die ".repeat(20_000)],
+    ["parts of the day", "heute Abend um 8 abends ".repeat(10_000)],
+    ["rules", "alle 2 Wochen montags am 1. jeden Monat ".repeat(5_000)],
     ["connecting words", "um at am on ".repeat(20_000)],
     ["open quotes", '@" '.repeat(50_000)],
     ["a list of weekdays", `jeden ${"Montag, ".repeat(20_000)}`],
