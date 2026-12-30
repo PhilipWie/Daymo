@@ -34,14 +34,17 @@ docker compose up -d
 
 This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
-After updating the code, build the images first and then replace the containers:
+To update, get the new code and then run these three commands:
 
 ```bash
-docker compose build
+docker compose pull db
+docker compose build --pull
 docker compose up -d
 ```
 
-Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run both commands again.
+The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all three from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version. Replaced images stay on the disk; `docker image prune` removes the untagged ones that no container uses.
+
+Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
 ### Login
 
