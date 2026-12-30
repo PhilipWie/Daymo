@@ -327,13 +327,17 @@ Keep this list current.
 pnpm dev            # development server on 127.0.0.1:3000
 pnpm lint           # linting
 pnpm typecheck      # type checks
-pnpm test           # unit tests (integration tests come with the database)
-pnpm test:e2e       # Playwright against a fresh production build
+pnpm test           # unit and integration tests (integration needs the database)
+pnpm test:unit      # unit tests only
+pnpm test:integration # integration tests against TEST_DATABASE_URL
+pnpm test:e2e       # Playwright against a fresh production build (needs DATABASE_URL)
 pnpm build          # production build
 pnpm start          # serve the production build on 127.0.0.1:3000
+pnpm db:generate    # create a migration from schema changes
+pnpm db:migrate     # apply migrations to DATABASE_URL
+pnpm db:check       # fail if the schema and the committed migrations differ
+docker compose -f compose.dev.yaml up -d --wait   # PostgreSQL for development and tests
 ```
-
-The database issue adds `pnpm db:generate` (create a migration from schema changes) and `pnpm db:migrate` (apply migrations).
 
 ## Testing
 
