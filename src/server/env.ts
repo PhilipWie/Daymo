@@ -8,6 +8,8 @@ const envSchema = z.object({
     .pipe(
       z.url({
         protocol: /^postgres(ql)?$/,
+        // Unix sockets are not supported.
+        hostname: /./,
         error: "must be a postgres:// or postgresql:// URL",
       }),
     ),

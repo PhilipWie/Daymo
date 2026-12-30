@@ -20,6 +20,10 @@ describe("parseEnv", () => {
     "mysql://user:secret-marker@127.0.0.1/daymo",
     "secret-marker",
     "postgres://user:secret-marker@[broken/daymo",
+    "postgres:secret-marker",
+    "postgres://",
+    "postgres:///secret-marker",
+    "postgresql:///daymo?password=secret-marker",
   ])("rejects an invalid URL without repeating it (%#)", (DATABASE_URL) => {
     let message = "";
     try {
