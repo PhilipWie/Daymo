@@ -1,10 +1,17 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
+// Relative, because drizzle-kit does not resolve path aliases.
+import { defaultLocale, locales } from "../../lib/locale.ts";
+import { defaultTimeZone } from "../../lib/time-zone.ts";
+
 const id = () =>
   uuid()
     .primaryKey()
     .default(sql`uuidv7()`);
+
+// The supported locales as SQL string literals. Check constraints take no parameters.
+const localeList = sql.raw(locales.map((locale) => `'${locale}'`).join(", "));
 
 const timestamptz = () => timestamp({ withTimezone: true });
 
@@ -23,10 +30,8 @@ export const users = pgTable(
     singleton: boolean().notNull().default(true).unique(),
     username: text().notNull(),
     passwordHash: text().notNull(),
-    timezone: text().notNull().default("Europe/Berlin"),
-    locale: text({ enum: ["de", "en"] })
-      .notNull()
-      .default("de"),
+    timezone: text().notNull().default(defaultTimeZone),
+    locale: text({ enum: locales }).notNull().default(defaultLocale),
     focusMinutes: integer().notNull().default(25),
     shortBreakMinutes: integer().notNull().default(5),
     longBreakMinutes: integer().notNull().default(15),
@@ -36,7 +41,7 @@ export const users = pgTable(
     check("users_singleton_check", sql`${table.singleton}`),
     check("users_username_check", sql`length(btrim(${table.username})) > 0`),
     check("users_timezone_check", sql`length(btrim(${table.timezone})) > 0`),
-    check("users_locale_check", sql`${table.locale} in ('de', 'en')`),
+    check("users_locale_check", sql`${table.locale} in (${localeList})`),
     check("users_focus_minutes_check", sql`${table.focusMinutes} between 1 and 180`),
     check("users_short_break_minutes_check", sql`${table.shortBreakMinutes} between 1 and 60`),
     check("users_long_break_minutes_check", sql`${table.longBreakMinutes} between 1 and 120`),

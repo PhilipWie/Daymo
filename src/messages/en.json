@@ -1,0 +1,18 @@
+{
+  "Metadata": {
+    "description": "Tasks, calendar and focus in one place."
+  },
+  "LanguageSwitch": {
+    "label": "Language"
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "description": "There is nothing at this address. Check it for typos.",
+    "home": "Go to the home page"
+  },
+  "Error": {
+    "title": "Something went wrong",
+    "description": "An error occurred while showing this page. Please try again.",
+    "retry": "Try again"
+  }
+}

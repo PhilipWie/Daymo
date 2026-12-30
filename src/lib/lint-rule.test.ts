@@ -1,0 +1,122 @@
+// Checks the rule against hard-coded UI text in `eslint.config.mjs`.
+import { ESLint } from "eslint";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const eslint = new ESLint();
+
+/** How many strings the rule reports in this module. */
+async function reportedInModule(code: string): Promise<number> {
+  const [result] = await eslint.lintText(`${code}\n`, { filePath: "src/components/sample.tsx" });
+  return result!.messages.filter((message) => message.ruleId === "no-restricted-syntax").length;
+}
+
+/** How many strings the rule reports in this JSX. */
+const reported = (jsx: string) =>
+  reportedInModule(`export const Sample = ({ ok, t, name }: any) => ${jsx};`);
+
+// Loading the configuration takes a while the first time.
+beforeAll(async () => {
+  await reported("<p />");
+}, 60_000);
+
+describe("rule against hard-coded UI text", () => {
+  it.each([
+    "<p>Hallo</p>",
+    "<>Hallo</>",
+    '<p>{"Hallo"}</p>',
+    "<p>{`Hallo ${name}`}</p>",
+    '<p>{ok ? "Ja" : null}</p>',
+    '<p>{ok ? null : "Nein"}</p>',
+    '<p>{ok && "Ja"}</p>',
+    '<p>{name ?? "Unbekannt"}</p>',
+    '<p>{"Hallo " + name}</p>',
+    '<p>{ok ? "a" + name : null}</p>',
+    '<p>{ok ? null : ok && "Ja"}</p>',
+    '<button aria-label="Schließen" />',
+    '<input placeholder={"Suchen"} />',
+    "<div title={`Seite ${name}`} />",
+    '<img alt={ok ? "Foto" : ""} src="/a.png" />',
+    '<p>{`${ok ? "Ja" : null}`}</p>',
+    "<div title={`${ok && `Seite`}`} />",
+    '<Card description="Text" />',
+    '<Card heading="Text" />',
+    '<Card message="Text" />',
+    '<Card hint="Text" />',
+    '<Card error="Text" />',
+    '<Card legend="Text" />',
+    '<Card caption="Text" />',
+    '<Card text="Text" />',
+  ])("reports %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(1);
+  });
+
+  it.each([
+    '<p className="p-4">{t("title")}</p>',
+    '<p>{ok === "yes" ? t("yes") : null}</p>',
+    '<p>{ok === "yes" && name}</p>',
+    "<p> · 12 % </p>",
+    '<p>{`${ok ? t("yes") : t("no")} · ${name}`}</p>',
+    '<button type="button" aria-label={t("close")} />',
+    '<img alt="" src="/a.png" />',
+  ])("accepts %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(0);
+  });
+});
+
+describe("rule against hard-coded metadata", () => {
+  it.each([
+    'export const metadata = { title: "Seite" };',
+    'export const metadata: Metadata = { description: "Text" };',
+    'export const metadata = { "title": "Seite" } satisfies Metadata;',
+    'export const metadata = { openGraph: { title: "Seite" } };',
+    'export const metadata = { title: { default: "Seite" } };',
+    'export const metadata = { title: { template: "%s · Daymo" } };',
+    'export async function generateMetadata() { return { title: "Seite" }; }',
+    'export function generateMetadata() { return { description: ok ? "Text" : t("x") }; }',
+    'export const generateMetadata = () => ({ title: `Seite ${id}` });',
+    'export const generateMetadata = async () => { return { title: "Seite" }; };',
+  ])("reports %s", async (code) => {
+    expect(await reportedInModule(code)).toBe(1);
+  });
+
+  it.each([
+    'export const metadata = { title: appName, description: t("description") };',
+    "export const metadata = { title: { template: `%s · ${appName}` } };",
+    'export const metadata = { robots: "noindex", openGraph: { type: "website" } };',
+    'export async function generateMetadata() { const t = await getTranslations("NotFound"); return { title: t("title") }; }',
+    'export const settings = { title: "not metadata" };',
+  ])("accepts %s", async (code) => {
+    expect(await reportedInModule(code)).toBe(0);
+  });
+});
+
+// Not reported although it is UI text. Review has to catch these.
+describe("known limits of the rule", () => {
+  it.each([
+    // More than two expressions deep.
+    '<p>{ok ? (name ? (t ? "Ja" : null) : null) : null}</p>',
+    '<p>{`${ok ? (name ?? "Ja") : null}${ok && (name ? (t || "Ja") : null)}`}</p>',
+  ])("does not see deeply nested text in %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(0);
+  });
+
+  it.each([
+    'const label = "Ja"; export const Sample = () => <p title={label}>{label}</p>;',
+    'const title = "Seite"; export const metadata = { title };',
+  ])("does not follow variables in %s", async (code) => {
+    expect(await reportedInModule(code)).toBe(0);
+  });
+});
+
+describe("rule against a second way to format", () => {
+  it.each([
+    'import { useFormatter } from "next-intl";',
+    'import { createFormatter } from "next-intl";',
+    'import { getFormatter } from "next-intl/server";',
+  ])("reports %s", async (code) => {
+    const [result] = await eslint.lintText(code, { filePath: "src/lib/sample.ts" });
+    const rules = result!.messages.map((message) => message.ruleId);
+
+    expect(rules).toContain("no-restricted-imports");
+  });
+});
