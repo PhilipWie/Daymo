@@ -92,6 +92,14 @@ export default defineConfig([
           selector: hardcodedText.join(", "),
           message: "Hard-coded UI text. Add it to src/messages/ and use next-intl.",
         },
+        {
+          // Development allows inline styles, so this would only break in production.
+          selector: "JSXAttribute[name.name='style']",
+          message:
+            "The content security policy blocks style attributes that the server renders. " +
+            "Use Tailwind classes, or for computed values set them in an effect with " +
+            "element.style.setProperty().",
+        },
       ],
     },
   },
