@@ -25,11 +25,15 @@ project="daymo-test-$(openssl rand -hex 4)"
 env_file=$(mktemp)
 # A copy of the build context, for a change that must not touch the working tree.
 update=$(mktemp -d)
+# The database starts on an older patch of the major version in compose.yaml, until
+# the update step.
+printf 'services:\n  db:\n    image: postgres:18.6-alpine\n' >"$update/old-db.yaml"
+files=(--file compose.yaml --file "$update/old-db.yaml")
 # Images of this run. A rebuild leaves the replaced ones without a tag.
 images=""
 
 compose() {
-  "${compose_command[@]}" --project-name "$project" --file compose.yaml --env-file "$env_file" "$@"
+  "${compose_command[@]}" --project-name "$project" "${files[@]}" --env-file "$env_file" "$@"
 }
 
 port_in_use() {
@@ -337,9 +341,25 @@ new=$(container migrate) || fail "there is no migrate container"
 check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
 check "password in the migrate container" "DAYMO_INITIAL_PASSWORD=" initial_password
 
-step "Data survives down, a rebuild and up"
+step "The documented update installs a newer PostgreSQL patch and keeps the data"
+db_before=$(psql 'show server_version')
+files=(--file compose.yaml)
+remember_images
+compose pull db
+compose build --pull
+remember_images
+compose up --detach
+app_is_healthy
+db_after=$(psql 'show server_version')
+[ "$db_after" != "$db_before" ] || fail "PostgreSQL is still $db_before, so this proves nothing"
+expect "PostgreSQL major version" "${db_after%%.*}" "${db_before%%.*}"
+echo "PostgreSQL $db_before -> $db_after"
+check "stored user" "$username" psql 'select username from users'
+result=$(login "$password") || fail "the login did not run"
+expect "login after the update" "${result%% *}" ok
+
+step "Data survives down and up"
 compose down
-rebuild
 compose up --detach
 app_is_healthy
 check "stored user" "$username" psql 'select username from users'
