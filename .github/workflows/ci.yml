@@ -133,6 +133,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/test-compose.sh
+        env:
+          # Also tests the update from older base images.
+          DAYMO_TEST_STALE_IMAGES: "1"
 
   # The only required check. It must run even when another job fails or is
   # skipped, because GitHub treats a skipped required check as passing.
