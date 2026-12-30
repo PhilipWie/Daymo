@@ -24,9 +24,9 @@ function write({ type, id = "", input }: z.output<typeof bodySchema>) {
     case "update":
       return tasks.updateTask("ui", id, input);
     case "complete":
-      return tasks.completeTask("ui", id);
+      return tasks.completeTask("ui", id, input);
     case "reopen":
-      return tasks.reopenTask("ui", id);
+      return tasks.reopenTask("ui", id, input);
     case "trash":
       return tasks.trashTask("ui", id, input);
   }

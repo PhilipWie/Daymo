@@ -9,15 +9,15 @@ export type Answer = { outcome: Outcome; snapshot?: Snapshot };
 
 export type TaskRequest =
   | { type: "create"; input: unknown }
-  | { type: "update" | "trash"; id: string; input: unknown }
-  | { type: "complete" | "reopen"; id: string };
+  | { type: "update" | "trash" | "complete" | "reopen"; id: string; input: unknown };
 
-export async function sendChange(change: TaskRequest): Promise<Answer> {
+/** `cancel` ends a request that was given up, so that it does not arrive later. */
+export async function sendChange(change: TaskRequest, cancel: AbortSignal): Promise<Answer> {
   const reply = await request<TaskReply>("/api/tasks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(change),
-    signal: AbortSignal.timeout(ABORT_AFTER),
+    signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
   });
   return "status" in reply
     ? { outcome: reply }

@@ -77,10 +77,13 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   const pages = useRef(1);
   // The questions that an answer or the server's list has settled.
   const settled = useRef(new Set<number>());
+  // The unanswered requests by entry, to end them before the next one.
+  const [requests] = useState(() => new Map<string, AbortController>());
 
   function show(next: Question | undefined) {
     current.current = next;
     setQuestion(next);
+    if (!next) tasks.cover(false);
   }
   const isShown = (key: number) => current.current?.key === key;
 
@@ -95,10 +98,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     show(undefined);
     const say = translate.current;
     const { entry } = asked;
-    tasks.notify(
-      entry ? say("notice.notInTrash", { title: entry.title }) : say("notice.isEmpty"),
-      "info",
-    );
+    tasks.inform(entry ? say("notice.notInTrash", { title: entry.title }) : say("notice.isEmpty"));
   }
 
   const reload = useReload(async () => {
@@ -131,6 +131,19 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     late: (outcome: Outcome) => void,
   ) {
     setStore((s) => ({ ...s, pending: [...s.pending, pending] }));
+    const entry = change.type === "empty" ? "" : change.id;
+    const request = async () => {
+      // An earlier change that got no answer must not arrive after this one.
+      // Emptying the trash concerns every entry.
+      for (const [other, controller] of requests) {
+        if (!entry || !other || other === entry) controller.abort();
+      }
+      const controller = new AbortController();
+      requests.set(entry, controller);
+      const answer = await sendTrashChange(change, pages.current, controller.signal);
+      if (requests.get(entry) === controller) requests.delete(entry);
+      return answer;
+    };
     const loadAgain = () => {
       void reload();
       void tasks.reload();
@@ -143,7 +156,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       late(outcome);
     };
     void sharedQueue(
-      () => sendTrashChange(change, pages.current),
+      request,
       { outcome: { status: "timeout" } } as Answer,
       arrivedLate,
     ).then(({ outcome, snapshot, tasks: lists }) => {
@@ -186,26 +199,31 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     function explain(outcome: Outcome) {
       switch (outcome.status) {
         case "restored":
-          return tasks.notify(where(entry, outcome), "info", about);
+          return tasks.inform(where(entry, outcome));
         case "already":
-          return tasks.notify(t("notice.already", { title }), "info", about);
+          return tasks.inform(t("notice.already", { title }));
         case "changed":
         case "gone":
         case "rejected":
-          return tasks.notify(t(`notice.${outcome.status}`, { title }), "error", about);
+          return tasks.report(t(`notice.${outcome.status}`, { title }), about);
         default: {
           const reason = reasons[outcome.status as FailureStatus];
-          tasks.notify(t(`notice.restore.${reason}`, { title }), "error", about);
+          const text = t(`notice.restore.${reason}`, { title });
+          tasks.report(text, about, outcome.status === "signed_out");
         }
       }
     }
-    tasks.clearNotice();
-    send({ key, id }, { type: "restore", kind, id, version }, explain, explain);
+    function late(outcome: Outcome) {
+      // Only a definite answer says more than what the user was told.
+      if (outcome.status === "signed_out" || isUnknown(outcome)) return;
+      tasks.withdraw(about);
+      explain(outcome);
+    }
+    send({ key, id }, { type: "restore", kind, id, version }, explain, late);
   }
 
   function ask(asked: Asked) {
-    // It would move into the dialog and cover its buttons.
-    tasks.clearNotice();
+    tasks.cover(true);
     show({ ...asked, key: nextKey(), pending: false });
   }
 
@@ -216,17 +234,18 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     if (asked.pending) return;
     show({ ...asked, pending: true });
 
+    // These close the dialog of this question only, never one that was opened since.
     function succeeded() {
       settled.current.add(key);
       if (isShown(key)) show(undefined);
-      tasks.notify(entry ? t("notice.deleted", { title }) : t("notice.emptied"), "info", about);
+      tasks.inform(entry ? t("notice.deleted", { title }) : t("notice.emptied"));
     }
     function refused(status: "changed" | "not_in_trash" | "gone" | "rejected") {
       settled.current.add(key);
       if (isShown(key)) show(undefined);
       // An earlier attempt may be why the trash is different now.
       if (asked.unknown && (status === "changed" || status === "gone")) {
-        return tasks.notify(t("notice.afterUnknown"), "error", about);
+        return tasks.report(t("notice.afterUnknown"), about);
       }
       const keys = {
         changed: "deleteChanged",
@@ -234,7 +253,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         gone: "deleteGone",
         rejected: "deleteRejected",
       } as const;
-      tasks.notify(t(`notice.${keys[status]}`, { title }), "error", about);
+      tasks.report(t(`notice.${keys[status]}`, { title }), about);
     }
     function answered(outcome: Outcome) {
       if (settled.current.has(key)) return;
@@ -251,14 +270,15 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       const failure = entry
         ? t(`notice.delete.${reason}`, { title })
         : t(`notice.empty.${reason}`);
+      const signedOut = outcome.status === "signed_out";
       const unknown = asked.unknown || isUnknown(outcome);
-      if (!isShown(key)) return tasks.notify(failure, "error", about);
-      show({ ...asked, pending: false, failure, unknown });
+      if (!isShown(key)) return tasks.report(failure, about, signedOut);
+      show({ ...asked, pending: false, failure, signedOut, unknown });
     }
     function late(outcome: Outcome) {
       // Only a definite answer says more than what the user was told.
       if (outcome.status === "signed_out" || isUnknown(outcome)) return;
-      tasks.unnotify(about);
+      tasks.withdraw(about);
       answered(outcome);
     }
 

@@ -144,8 +144,14 @@ export async function completeTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "completed") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "completed",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     const open = await ids(
       change.read,
       and(eq(tasks.parentId, task.id), eq(tasks.status, "open"), notTrashed(tasks)),
@@ -169,8 +175,14 @@ export async function reopenTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "open") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "open",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     await change.update("reopen", "task", [task.id], { status: "open", completedAt: null });
     await reopenParent(change, task.id);
   });
@@ -215,8 +227,7 @@ export async function moveTask(
     let position = task.position;
     if (after === task.id) return invalid("sibling_not_found");
     const keep =
-      stays &&
-      (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
+      stays && (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
     if (!keep) {
       const computed = await positionIn(read, tasks, target, { id: task.id, after });
       if (computed === null) return invalid("sibling_not_found");
@@ -224,11 +235,7 @@ export async function moveTask(
     }
 
     if (parentId && !task.parentId) {
-      const subtasks = await loadItems(
-        read,
-        "task",
-        await ids(read, eq(tasks.parentId, task.id)),
-      );
+      const subtasks = await loadItems(read, "task", await ids(read, eq(tasks.parentId, task.id)));
       if (subtasks.some((subtask) => !subtask.deletedAt)) return invalid("has_subtasks");
       // Subtasks in the trash would be a second level. They become normal tasks.
       for (const subtask of subtasks) {

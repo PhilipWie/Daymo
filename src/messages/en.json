@@ -108,16 +108,19 @@
     },
     "notice": {
       "trashed": "“{title}” is now in the trash.",
-      "signedOut": "Your change to “{title}” was not saved: your session has ended. Reload the page and log in.",
+      "signedOut": "Your change to “{title}” was not saved: your session has ended. Sign in in a new tab and try again here.",
       "gone": "“{title}” no longer exists. It was moved to the trash elsewhere.",
       "rejected": "Your change to “{title}” was not saved: Daymo rejected the input.",
       "offline": "Your change to “{title}” may not have been saved: Daymo cannot be reached. Check your connection.",
       "timeout": "Your change to “{title}” may not have been saved: Daymo did not answer in time.",
-      "serverError": "Your change to “{title}” may not have been saved: something went wrong in Daymo."
+      "serverError": "Your change to “{title}” may not have been saved: something went wrong in Daymo.",
+      "changed": "Your change to “{title}” was not saved: the task was changed elsewhere. Try again.",
+      "more": "and {count} more"
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
-    "saveAsNew": "Save as a new task"
+    "saveAsNew": "Save as a new task",
+    "loginAgain": "Sign in in a new tab"
   },
   "Trash": {
     "title": "Trash",
@@ -176,19 +179,19 @@
         "offline": "“{title}” may not have been restored: Daymo cannot be reached. Check your connection.",
         "timeout": "“{title}” may not have been restored: Daymo did not answer in time.",
         "serverError": "“{title}” may not have been restored: something went wrong in Daymo.",
-        "signedOut": "“{title}” was not restored: your session has ended. Reload the page and log in."
+        "signedOut": "“{title}” was not restored: your session has ended. Log in in a new tab and try again here."
       },
       "delete": {
         "offline": "It is unknown whether “{title}” was deleted: Daymo cannot be reached. Check your connection.",
         "timeout": "It is unknown whether “{title}” was deleted: Daymo did not answer in time.",
         "serverError": "It is unknown whether “{title}” was deleted: something went wrong in Daymo.",
-        "signedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+        "signedOut": "Nothing was deleted: your session has ended. Log in in a new tab and try again here."
       },
       "empty": {
         "offline": "It is unknown whether the trash was emptied: Daymo cannot be reached. Check your connection.",
         "timeout": "It is unknown whether the trash was emptied: Daymo did not answer in time.",
         "serverError": "It is unknown whether the trash was emptied: something went wrong in Daymo.",
-        "signedOut": "Nothing was deleted: your session has ended. Reload the page and log in."
+        "signedOut": "Nothing was deleted: your session has ended. Log in in a new tab and try again here."
       },
       "afterUnknown": "The trash has changed, perhaps by your first attempt. Nothing was deleted this time. Check the list.",
       "notInTrash": "“{title}” is no longer in the trash.",

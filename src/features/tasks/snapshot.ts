@@ -5,7 +5,9 @@ import { toTaskView, type Snapshot } from "./types";
 
 /** The Inbox. Projects follow with their own issue. */
 export async function readSnapshot(): Promise<Snapshot> {
-  // Before the read, so that a later stamp never has older data.
+  // Taken before the read: the lists have everything that was saved before this
+  // time, and maybe more. So of two reads that overlap, the one with the later
+  // time can have the older data, until the next read.
   const readAt = Date.now();
   const result = await listTasksByStatus("ui", { projectId: null });
   if (result.status !== "ok") throw new Error(`Tasks could not be listed: ${result.status}`);

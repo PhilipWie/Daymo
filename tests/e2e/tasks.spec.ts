@@ -5,6 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 
 import { query } from "./support/database";
+import { submitLogin } from "./support/login";
 import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
@@ -174,6 +175,20 @@ test("the route of the list refuses other sites and missing sessions", async ({
   const foreign = { Origin: "https://other.example.test" };
   expect((await page.request.post("/api/tasks", { data, headers: foreign })).status()).toBe(403);
   expect((await page.request.post("/api/tasks", { data })).status()).toBe(403);
+
+  const bodies = [
+    "not json",
+    JSON.stringify({ ...data, extra: true }),
+    JSON.stringify({ type: "delete" }),
+    JSON.stringify({ type: "create", input: { title: "x".repeat(200_000) } }),
+  ];
+  for (const body of bodies) {
+    const response = await page.request.post("/api/tasks", {
+      data: Buffer.from(body),
+      headers: { Origin: baseURL!, "Content-Type": "application/json" },
+    });
+    expect(response.status(), body.slice(0, 60)).toBe(400);
+  }
 
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   const own = { Origin: baseURL! };
@@ -522,6 +537,201 @@ test("one failed change among several is undone at once", async ({ page }) => {
   expect((await one("Erste")).status).toBe("open");
 });
 
+test("input typed while a late move to the trash was on its way is kept", async ({ page }) => {
+  await seed({ title: "Doch nicht", notes: "alt" });
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+  await button(page, "Doch nicht").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  const first = await held.next();
+  await page.clock.fastForward(11_000);
+  await expect(failure(page)).toContainText("hat nicht rechtzeitig geantwortet");
+  await field(page, "Notizen").fill("noch wichtig");
+
+  await first.continue();
+
+  await expect(dialog(page)).toContainText("in den Papierkorb gelegt");
+  await expect(field(page, "Notizen")).toHaveValue("noch wichtig");
+  await held.release();
+  await button(dialog(page), "Als neue Aufgabe speichern").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect
+    .poll(() => query("select notes from tasks where deleted_at is null"))
+    .toEqual([{ notes: "noch wichtig" }]);
+});
+
+test("a late move to the trash closes an unchanged dialog", async ({ page }) => {
+  await seed({ title: "Spät weg" });
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+  await button(page, "Spät weg").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  const first = await held.next();
+  await page.clock.fastForward(11_000);
+  await expect(failure(page)).toBeVisible();
+
+  await first.continue();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect(notice(page, "„Spät weg“ liegt jetzt im Papierkorb.")).toBeVisible();
+});
+
+test("several failed changes are explained together", async ({ page }) => {
+  await seed(
+    { title: "Eins" },
+    { title: "Zwei" },
+    { title: "Drei" },
+    { title: "Vier" },
+    { title: "Fünf" },
+  );
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+
+  await checkbox(page, "Eins").click();
+  await checkbox(page, "Zwei").click();
+  await held.fail();
+  await held.fail();
+  await expect(notice(page, "„Eins“")).toContainText("„Zwei“");
+
+  // The first one that is shown here gets no answer in time, but one later.
+  await checkbox(page, "Drei").click();
+  const late = await held.next();
+  await page.clock.fastForward(11_000);
+  for (const title of ["Vier", "Fünf"]) {
+    await checkbox(page, title).click();
+    await held.fail();
+  }
+  const box = notice(page, "und 2 weitere");
+  await expect(box).toContainText("„Drei“");
+  await expect(box).toContainText("„Fünf“");
+  await expect(announced(page, "und 2 weitere")).toBeAttached();
+
+  // A dialog is not covered by old errors, and they come back afterwards.
+  await button(page, "Eins").click();
+  await expect(box).toBeHidden();
+  await button(dialog(page), "Schließen").click();
+  await expect(box).toBeVisible();
+
+  // A success that arrives late takes back its own message only.
+  await late.continue();
+  await expect(notice(page, "und 1 weitere")).not.toContainText("„Drei“");
+  await expect(notice(page, "und 1 weitere")).toContainText("„Fünf“");
+
+  // Other messages wait behind the errors.
+  await held.release();
+  await button(page, "Eins").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(announced(page, "„Eins“ liegt jetzt im Papierkorb.")).toBeAttached();
+  await expect(notice(page, "„Zwei“")).toBeVisible();
+  await button(page, "Hinweis schließen").click();
+  await expect(notice(page, "liegt jetzt im Papierkorb.")).toBeVisible();
+});
+
+test("a late completion does not undo what was done since", async ({ page }) => {
+  await seed({ title: "Überholt" });
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+  await checkbox(page, "Überholt").click();
+  const first = await held.next();
+  await completedToggle(page).click();
+  await checkbox(page, "Überholt").click();
+
+  // The first is given up, and ended before the second is sent.
+  await page.clock.fastForward(11_000);
+  await held.pass();
+
+  await expect.poll(() => titles(openList(page))).toEqual(["Überholt"]);
+  // The browser has cancelled it, so it cannot arrive anymore.
+  await first.continue().catch(() => {});
+  await page.waitForLoadState("networkidle");
+  expect((await one("Überholt")).status).toBe("open");
+});
+
+test("a task that was edited elsewhere is completed without a question", async ({ page }) => {
+  await seed({ title: "Bearbeitet" });
+  await open(page);
+  await elsewhere("Bearbeitet", "notes = 'von dort'");
+
+  await checkbox(page, "Bearbeitet").click();
+
+  await expect.poll(async () => (await one("Bearbeitet")).status).toBe("completed");
+  await expect(completedToggle(page)).toHaveText("Erledigt (1)");
+  await expect(page.getByRole("button", { name: "Hinweis schließen" })).toHaveCount(0);
+  expect((await one("Bearbeitet")).notes).toBe("von dort");
+});
+
+test("a time entered before the date stays", async ({ page }) => {
+  await open(page);
+  await addButton(page).click();
+  await field(page, "Uhrzeit").fill("12:00");
+
+  await field(page, "Fällig am").focus();
+  await field(page, "Titel").focus();
+
+  await expect(field(page, "Uhrzeit")).toHaveValue("12:00");
+});
+
+/** Holds back the request for the settings page, until the result is called. */
+async function delaySettings(page: Page) {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/settings(\?|$)/, async (route) => {
+    await wait;
+    await route.continue();
+  });
+  return () => release();
+}
+
+test("a dialog that opens during a navigation keeps the history in order", async ({ page }) => {
+  await open(page, "/");
+  await nav(page, "Aufgaben").click();
+  await page.waitForLoadState("networkidle");
+  const release = await delaySettings(page);
+  await nav(page, "Einstellungen").click();
+  await addButton(page).click();
+  await field(page, "Titel").fill("Unterwegs");
+
+  release();
+
+  await expect(heading(page, "Einstellungen")).toBeAttached();
+  // Back closes the dialog first, and stays on the page.
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Deine Eingaben verwerfen?");
+  await expect(page).toHaveURL("/settings");
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page)).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+});
+
+test("a dialog that closes during a navigation does not cancel it", async ({ page }) => {
+  await open(page);
+  const held = await holdChanges(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Scheitert");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  const release = await delaySettings(page);
+  await nav(page, "Einstellungen").click();
+  // The dialog comes back while the page is still loading, and is closed.
+  await held.fail();
+  await button(dialog(page), "Schließen").click();
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page)).toBeHidden();
+
+  release();
+
+  await expect(heading(page, "Einstellungen")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
+});
+
 test("creating again after a lost answer makes no second task", async ({ page }) => {
   await open(page);
   await loseAnswer(page);
@@ -687,6 +897,30 @@ test("an ended session rolls back and keeps the page", async ({ page, context })
   ]);
 });
 
+test("after the session ended, signing in in a new tab keeps the input", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Gerettet");
+  await context.clearCookies();
+  await save(page).click();
+  await expect(failure(page)).toContainText("Melde dich in einem neuen Tab an");
+
+  const popup = page.waitForEvent("popup");
+  await dialog(page).getByRole("link", { name: "In neuem Tab anmelden" }).click();
+  const other = await popup;
+  await submitLogin(other);
+  await expect(other).toHaveURL("/");
+  await other.close();
+
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => query("select title from tasks")).toEqual([{ title: "Gerettet" }]);
+});
+
 test("quick clicks and changes in flight end as on the server", async ({ page }) => {
   await seed({ title: "Hin und her" });
   await page.clock.install();
@@ -804,23 +1038,33 @@ test("moving a changed task to the trash asks first", async ({ page }) => {
   expect((await one("Umstritten")).trashed).toBe(true);
 });
 
-test("a task that is gone closes an untouched dialog with an explanation", async ({ page }) => {
+test("a task that is gone is explained when it is completed", async ({ page }) => {
   await seed({ title: "Verschwunden" });
   await open(page);
+  await elsewhere("Verschwunden", "deleted_at = now()");
+
+  await checkbox(page, "Verschwunden").click();
+
+  await expect(notice(page, "„Verschwunden“ gibt es nicht mehr.")).toBeVisible();
+  await expect(item(page, "Verschwunden")).toHaveCount(0);
+});
+
+test("a task that is gone closes a dialog without input", async ({ page }) => {
+  await seed({ title: "Verschwunden", notes: "alt" });
+  await open(page);
+  // An attempt without answer, then changed back: there is something to send,
+  // but no input that differs from the task.
+  await loseAnswer(page);
   await button(page, "Verschwunden").click();
+  await field(page, "Notizen").fill("neu");
+  await save(page).click();
+  await expect(failure(page)).toBeVisible();
+  await field(page, "Notizen").fill("alt");
   await elsewhere("Verschwunden", "deleted_at = now()");
 
   await save(page).click();
-  // Nothing was changed, so nothing is sent.
-  await expect(dialog(page)).toBeHidden();
 
-  // Sent, and answered with "gone".
-  await elsewhere("Verschwunden", "deleted_at = null");
-  await page.reload();
-  await page.waitForLoadState("networkidle");
-  await checkbox(page, "Verschwunden").waitFor();
-  await elsewhere("Verschwunden", "deleted_at = now()");
-  await checkbox(page, "Verschwunden").click();
+  await expect(dialog(page)).toBeHidden();
   await expect(notice(page, "„Verschwunden“ gibt es nicht mehr.")).toBeVisible();
   await expect(item(page, "Verschwunden")).toHaveCount(0);
 });

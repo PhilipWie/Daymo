@@ -19,6 +19,7 @@ export type Question = Asked & {
   pending: boolean;
   /** Why the last attempt did not work. */
   failure?: string;
+  signedOut?: boolean;
   /** An attempt may have deleted something, although no answer says so. */
   unknown?: boolean;
 };
@@ -31,6 +32,7 @@ type ConfirmationProps = {
 
 export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps) {
   const t = useTranslations("Trash");
+  const tasks = useTranslations("Tasks");
   const cancel = useRef<HTMLButtonElement>(null);
   const entry = question?.entry;
 
@@ -57,7 +59,19 @@ export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps
           {question.failure && !question.pending && (
             <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
               <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
-              <span className="min-w-0 break-words">{question.failure}</span>
+              <span className="min-w-0 break-words">
+                {question.failure}
+                {question.signedOut && (
+                  <a
+                    href="/login"
+                    target="_blank"
+                    rel="noopener"
+                    className="flex min-h-11 items-center font-semibold underline"
+                  >
+                    {tasks("loginAgain")}
+                  </a>
+                )}
+              </span>
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">

@@ -6,12 +6,17 @@ import type { DeleteResult, RestoreResult, TrashReply, TrashRequest, TrashSnapsh
 export type Outcome = RestoreResult | DeleteResult | Failure;
 export type Answer = Omit<TrashReply, "result"> & { outcome: Outcome };
 
-export async function sendTrashChange(change: TrashRequest, pages: number): Promise<Answer> {
+/** `cancel` ends a request that was given up, so that it does not arrive later. */
+export async function sendTrashChange(
+  change: TrashRequest,
+  pages: number,
+  cancel: AbortSignal,
+): Promise<Answer> {
   const reply = await request<TrashReply>("/api/trash", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...change, pages }),
-    signal: AbortSignal.timeout(ABORT_AFTER),
+    signal: AbortSignal.any([cancel, AbortSignal.timeout(ABORT_AFTER)]),
   });
   if ("status" in reply) return { outcome: reply };
   const { result, snapshot, tasks } = reply;

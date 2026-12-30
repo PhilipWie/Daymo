@@ -45,14 +45,15 @@ type Tasks = {
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
   openNew: () => void;
-  /** Creates a task without the dialog. It only opens if that fails. */
-  add: (draft: Draft) => void;
   /** Loads the lists until the server answers. */
   reload: () => Promise<void>;
-  /** The one notification of the app. `about` is for taking it back. */
-  notify: (text: string, tone?: Notice["tone"], about?: Notice["about"]) => void;
-  unnotify: (about: NonNullable<Notice["about"]>) => void;
-  clearNotice: () => void;
+  /** An error for the one notification of the app. It stays until dismissed. */
+  report: (text: string, about?: Problem["about"], signedOut?: boolean) => void;
+  /** Takes back an error that turned out to be wrong. */
+  withdraw: (about: Problem["about"]) => void;
+  inform: (text: string) => void;
+  /** For a dialog elsewhere: what is shown already would cover its buttons. */
+  cover: (open: boolean) => void;
 };
 
 const Context = createContext<Tasks | null>(null);
@@ -71,7 +72,11 @@ export function useTaskLists(rendered: Snapshot): TaskLists {
   return pending.reduce<TaskLists>((lists, { change }) => applyChange(lists, change), newest);
 }
 
-type Notice = NotificationMessage & { tone: "info" | "error"; about?: number | string };
+/** A failed change without a dialog. `about` is the change, `order` when it failed. */
+type Problem = { about: number | string; order: number; text: string; signedOut: boolean };
+
+/** More than these are only counted. */
+const SHOWN_PROBLEMS = 3;
 
 /** Why a change did not work, as a message key. */
 const reasons = {
@@ -81,7 +86,7 @@ const reasons = {
   signed_out: "signedOut",
   not_found: "gone",
   invalid: "rejected",
-  conflict: "rejected",
+  conflict: "changed",
   ok: "rejected",
 } as const;
 
@@ -93,12 +98,27 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   });
   // The first one is shown. Others wait, for example after a failed save.
   const [editors, setEditors] = useState<Editor[]>([]);
-  const [notice, setNotice] = useState<Notice>();
+  // Errors stay until they are dismissed, and nothing replaces them.
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const [info, setInfo] = useState<NotificationMessage>();
+  // While a dialog is open, older errors would only cover its buttons.
+  const [quietUntil, setQuietUntil] = useState(0);
+  const problemCount = useRef(0);
+  useEffect(() => {
+    problemCount.current = problems.length;
+  }, [problems]);
   const [said, setSaid] = useState({ id: 0, text: "" });
   const announcement = useAnnouncement(said.text, said.id);
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
+  // The unanswered request of each task, to end it before the next one.
+  const [requests] = useState(() => new Map<string, AbortController>());
+  // For answers that arrive late, when the dialogs may have changed.
+  const latestEditors = useRef(editors);
+  useEffect(() => {
+    latestEditors.current = editors;
+  }, [editors]);
 
   const [receive] = useState(() => (snapshot: Snapshot) => {
     setStore((s) => {
@@ -124,10 +144,26 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [unsaved]);
 
   const announce = (text: string) => setSaid({ id: nextKey(), text });
-  const notify = (text: string, tone: Notice["tone"] = "error", about?: Notice["about"]) =>
-    setNotice({ id: nextKey(), text, tone, about });
-  const unnotify = (about: NonNullable<Notice["about"]>) =>
-    setNotice((n) => (n?.about === about ? undefined : n));
+  function report(text: string, about: Problem["about"] = nextKey(), signedOut = false) {
+    setProblems((all) => [...all, { about, order: nextKey(), text, signedOut }]);
+  }
+  const withdraw = (about: Problem["about"]) =>
+    setProblems((all) => all.filter((problem) => problem.about !== about));
+  function inform(text: string) {
+    setInfo({ id: nextKey(), text });
+    // It waits behind the errors, so say it now.
+    if (problemCount.current > 0) announce(text);
+  }
+  const [covered, setCovered] = useState(false);
+  function cover(open: boolean) {
+    setCovered(open);
+    if (!open) return;
+    setQuietUntil(nextKey());
+    setInfo(undefined);
+  }
+  function fail(outcome: Outcome, title: string, about?: Problem["about"]) {
+    report(explain(outcome, title), about, outcome.status === "signed_out");
+  }
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
 
@@ -143,8 +179,28 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     late?: (outcome: Outcome) => void,
   ) {
     setStore((s) => ({ ...s, pending: [...s.pending, { key, change }] }));
+    const taskId = change.type === "create" ? change.task.id : change.id;
     const send = async (): Promise<Answer> => {
-      const answer = await sendChange(request());
+      // An earlier change of this task that got no answer must not arrive after
+      // this one.
+      requests.get(taskId)?.abort();
+      const controller = new AbortController();
+      requests.set(taskId, controller);
+      const started = Date.now();
+      const sent = request();
+      let answer = await sendChange(sent, controller.signal);
+      // Completing and reopening state an intention, which also holds for a task
+      // that was edited elsewhere. Not once the queue has given up on it: then
+      // the user may have decided otherwise.
+      if (
+        (sent.type === "complete" || sent.type === "reopen") &&
+        answer.outcome.status === "conflict" &&
+        Date.now() - started < SEND_TIMEOUT
+      ) {
+        const input = { expectedVersion: answer.outcome.current.version };
+        answer = await sendChange({ ...sent, input }, controller.signal);
+      }
+      if (requests.get(taskId) === controller) requests.delete(taskId);
       const { outcome } = answer;
       if (outcome.status === "ok" && outcome.changed) {
         versions.record(outcome.task.id, outcome.task.version);
@@ -194,16 +250,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   function open(base: TaskView | null) {
-    // It would move into the dialog and cover its buttons.
-    setNotice(undefined);
-    setEditors([editorFor(base, base ? toDraft(base) : emptyDraft)]);
+    // They would move into the dialog and cover its buttons.
+    setQuietUntil(nextKey());
+    setInfo(undefined);
+    // Before any that still wait, which are kept.
+    const editor = editorFor(base, base ? toDraft(base) : emptyDraft);
+    setEditors((all) => [editor, ...all]);
   }
 
   function succeeded(editor: Editor, intent: "save" | "trash") {
     remove(editor);
     const title = editor.draft.title.trim();
     if (intent === "trash") {
-      return notify(t("notice.trashed", { title: editor.base!.title }), "info");
+      return inform(t("notice.trashed", { title: editor.base!.title }));
     }
     announce(t(editor.base ? "announce.saved" : "announce.added", { title }));
   }
@@ -228,7 +287,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         // Nothing left to lose: the user wanted it gone, or had not typed anything.
         if (intent === "trash" || !isUnsaved(editor)) {
           remove(editor);
-          return notify(explain(outcome, title));
+          return fail(outcome, title);
         }
         return put({ ...kept, conflict: undefined, gone: true });
       }
@@ -238,6 +297,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           ...kept,
           lost: unknown ? [...lost, sentDraft(editor.draft)] : lost,
           failure: explain(outcome, title),
+          signedOut: outcome.status === "signed_out",
         });
       }
     }
@@ -326,7 +386,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       (outcome) => finish(editor, "trash", outcome),
       (outcome) => {
         if (outcome.status !== "ok") return;
-        setEditors((all) => all.filter((other) => other.key !== editor.key || other.saving));
+        const waiting = latestEditors.current.find((other) => other.key === editor.key);
+        // Another attempt is on its way, which gets its own answer.
+        if (waiting?.saving) return;
+        // What the user typed since would be lost with the dialog.
+        if (waiting && isChanged(editor.draft, waiting.draft)) {
+          return put({ ...waiting, gone: true, failure: undefined, conflict: undefined });
+        }
+        succeeded(editor, "trash");
       },
     );
   }
@@ -339,20 +406,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     run(
       key,
       { type, id: task.id },
-      () => ({ type, id: task.id }),
+      () => ({
+        type,
+        id: task.id,
+        input: { expectedVersion: versions.latest(task.id, task.version) },
+      }),
       (outcome) => {
         if (outcome.status === "ok") return;
         announce("");
-        notify(explain(outcome, task.title), "error", key);
+        fail(outcome, task.title, key);
       },
       (outcome) => {
-        if (outcome.status === "ok") unnotify(key);
+        if (outcome.status === "ok") withdraw(key);
       },
     );
-  }
-
-  function add(draft: Draft) {
-    save(editorFor(null, draft));
   }
 
   const editor = editors[0];
@@ -367,6 +434,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
   useBackCloses(!!editor, close);
 
+  const shown = editor || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
+  const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
+  if (shown.length > SHOWN_PROBLEMS) {
+    lines.push(t("notice.more", { count: shown.length - SHOWN_PROBLEMS }));
+  }
+  const errors: NotificationMessage | null = shown.length
+    ? {
+        id: `error ${shown.at(-1)!.order} ${shown.length}`,
+        text: lines.join("\n"),
+        link: shown.some((problem) => problem.signedOut)
+          ? { href: "/login", text: t("loginAgain") }
+          : undefined,
+      }
+    : null;
+
   const value: Tasks = {
     snapshot: store.snapshot,
     pending: store.pending,
@@ -374,11 +456,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     toggle,
     openTask: open,
     openNew: () => open(null),
-    add,
     reload,
-    notify,
-    unnotify,
-    clearNotice: () => setNotice(undefined),
+    report,
+    withdraw,
+    inform,
+    cover,
   };
 
   return (
@@ -405,9 +487,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         {announcement}
       </p>
       <Notification
-        message={notice ?? null}
-        tone={notice?.tone}
-        onDismiss={() => setNotice(undefined)}
+        message={errors ?? info ?? null}
+        tone={errors ? "error" : "info"}
+        onDismiss={() =>
+          errors
+            ? setProblems((all) => all.filter((problem) => !shown.includes(problem)))
+            : setInfo(undefined)
+        }
       />
     </Context>
   );
