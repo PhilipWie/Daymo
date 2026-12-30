@@ -53,6 +53,10 @@ After 5 failed attempts within 15 minutes, further attempts are rejected until t
 
 The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
 
+### Install as an app
+
+Open Daymo over HTTPS and choose "Install" in desktop Chrome or Android Chrome, or "Add to Home Screen" in the share menu of Safari on iOS. Without a connection, Daymo only shows a page that says so: nothing about your data is stored on the device for offline use.
+
 ## Development
 
 Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
@@ -82,6 +86,8 @@ The app is then at <http://127.0.0.1:3000>. It does not start without a valid `D
 After changing `src/server/db/schema.ts`, run `pnpm db:generate` and commit the new files in `drizzle/`.
 
 Before the first end-to-end run, install the browser with `pnpm exec playwright install chromium`. `pnpm test:e2e` builds the app, creates a temporary database on the server in `TEST_DATABASE_URL` and serves the app on port 3100; set `E2E_PORT` to use another port. The scripts turn Next.js telemetry off.
+
+The icons come from `public/icons/icon.svg`. After changing it, run `node scripts/generate-icons.mjs`.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
