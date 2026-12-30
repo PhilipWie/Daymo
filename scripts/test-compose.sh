@@ -247,6 +247,12 @@ compose up --detach
 app_is_healthy
 check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
 
+step "Installing the app needs no login, and the image has the icons"
+served() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port$1"; }
+for path in /manifest.webmanifest /sw.js /offline /icons/icon-192.png; do
+  check "$path without a login" 200 served "$path"
+done
+
 step "Only the app is published, and only on 127.0.0.1"
 check "app port bindings" "127.0.0.1:$port " bindings app
 check "db port bindings" "" bindings db

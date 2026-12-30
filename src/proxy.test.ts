@@ -13,11 +13,31 @@ function call(path: string, headers: Record<string, string> = {}, method = "GET"
 const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
 
 describe("proxy", () => {
-  it.each(["/login", "/login?next=/tasks", "/api/health"])("lets everybody reach %s", (path) => {
+  it.each([
+    "/login",
+    "/login?next=/tasks",
+    "/api/health",
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/offline",
+    "/icons/icon-192.png",
+  ])("lets everybody reach %s", (path) => {
     expect(passes(call(path))).toBe(true);
   });
 
-  it.each(["/", "/tasks", "/settings", "/does-not-exist", "/login/x", "/loginx", "/favicon.ico"])(
+  it.each([
+    "/",
+    "/tasks",
+    "/settings",
+    "/does-not-exist",
+    "/login/x",
+    "/loginx",
+    "/favicon.ico",
+    "/offline/x",
+    "/sw.js.map",
+    "/icons",
+    "/icons/other.png",
+  ])(
     "redirects %s to the login",
     (path) => {
       const response = call(path);

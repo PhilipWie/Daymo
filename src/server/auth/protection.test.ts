@@ -2,7 +2,7 @@
 // function, route handler or server action neither checks the session nor is on a
 // public list.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,10 @@ const publicRenderers = ["app/layout.tsx#default", "app/layout.tsx#generateViewp
 
 const source = join(process.cwd(), "src");
 // `.fixture.tsx` pages are only part of the browser test build.
-const files = readdirSync(source, { recursive: true, encoding: "utf8" })
+const files = readdirSync(source, { recursive: true, withFileTypes: true })
+  // A folder can have the extension too, such as `app/sw.js`.
+  .filter((entry) => entry.isFile())
+  .map((entry) => relative(source, join(entry.parentPath, entry.name)))
   .filter((file) => /\.(tsx?|jsx?|mjs|cjs)$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file))
   .map((file) => file.replaceAll("\\", "/"));
 
@@ -183,7 +186,8 @@ function problems(path: string, text: string): string[] {
     }
   }
   // Files that Next.js serves under their own address.
-  if (inApp && /^(sitemap|robots|manifest|(icon|apple-icon|opengraph-image|twitter-image)\d*)$/.test(name)) {
+  const listed = path === "app/manifest.ts" && publicPaths.includes("/manifest.webmanifest");
+  if (inApp && !listed && /^(sitemap|robots|manifest|(icon|apple-icon|opengraph-image|twitter-image)\d*)$/.test(name)) {
     found.push(`${path}: a public file needs an entry in the public list`);
   }
   if (isDirective(file.statements[0])) {
@@ -203,10 +207,23 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
     expect(files).toContain("app/(app)/settings/page.tsx");
     expect(files).toContain("app/(app)/settings/actions.ts");
     expect(files).toContain("app/api/health/route.ts");
+    expect(files).toContain("app/sw.js/route.ts");
 
     expect(files.flatMap((file) => problems(file, readFileSync(join(source, file), "utf8")))).toEqual(
       [],
     );
+  });
+
+  it("has a public entry for every file in public/, and no other icon paths", () => {
+    const served = readdirSync(join(process.cwd(), "public"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `/${relative(join(process.cwd(), "public"), join(entry.parentPath, entry.name))}`)
+      .sort();
+
+    expect(publicPaths.filter((path) => path.startsWith("/icons/")).sort()).toEqual(served);
   });
 
   const session = 'import { requireSession } from "@/server/auth/session";\n';

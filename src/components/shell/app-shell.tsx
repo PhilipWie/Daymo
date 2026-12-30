@@ -58,7 +58,7 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
       <main
         id="content"
         tabIndex={-1}
-        className="min-w-0 flex-1 pt-6 pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-10 md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
+        className="min-w-0 flex-1 pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.5rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
       >
         <div className="mx-auto max-w-2xl">{children}</div>
       </main>
