@@ -49,6 +49,21 @@ export const invalid = (reason: InvalidReason, more?: Partial<Invalid>): Invalid
   ...more,
 });
 
+// Unknown keys come from the caller, so their number and length are limited.
+const MAX_FIELDS = 10;
+const MAX_FIELD_LENGTH = 50;
+
+function fieldNames(issues: z.core.$ZodIssue[]): string[] {
+  return issues.flatMap((issue) => {
+    // No alternative of a union matched: the fields of all of them.
+    if (issue.code === "invalid_union") return issue.errors.flatMap(fieldNames);
+    if (issue.code === "unrecognized_keys") {
+      return issue.keys.map((key) => [...issue.path, key].join("."));
+    }
+    return issue.path.length > 0 ? [issue.path.join(".")] : [];
+  });
+}
+
 /** Validates input. The failure names the fields, never their values. */
 export function parse<S extends z.ZodType>(
   schema: S,
@@ -56,6 +71,7 @@ export function parse<S extends z.ZodType>(
 ): { data: z.output<S>; failure?: never } | { data?: never; failure: Invalid } {
   const result = schema.safeParse(input);
   if (result.success) return { data: result.data };
-  const fields = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))];
+  const names = fieldNames(result.error.issues).map((name) => name.slice(0, MAX_FIELD_LENGTH));
+  const fields = [...new Set(names)].slice(0, MAX_FIELDS);
   return { failure: invalid("invalid_input", { fields }) };
 }
