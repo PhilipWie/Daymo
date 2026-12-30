@@ -616,7 +616,8 @@ describe("tasks by status", () => {
 
 describe("creating with an ID of the caller", () => {
   const id = "0198a000-0000-7000-8000-000000000001";
-  const create = (input: object = {}) => tasks.createTask("ui", { id, title: "Once", ...input }, db());
+  const create = (input: object = {}) =>
+    tasks.createTask("ui", { id, title: "Once", ...input }, db());
 
   it("creates the task once, however often it is sent", async () => {
     expect(value(await create()).id).toBe(id);
@@ -684,6 +685,32 @@ describe("the trash, when there is nothing to do", () => {
       changeId: null,
     });
     expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+      status: "conflict",
+    });
+  });
+});
+
+describe("completing and reopening with a version", () => {
+  it("counts a task that is in that state already as done", async () => {
+    const { id } = await task();
+    value(await tasks.updateTask("ui", id, { title: "Edited", expectedVersion: 1 }, db()));
+    const before = await auditCount();
+
+    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await auditCount()).toBe(before);
+    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "conflict",
+    });
+
+    await complete(id);
+    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
       status: "conflict",
     });
   });

@@ -31,6 +31,8 @@ export type Editor = {
   gone?: boolean;
   /** Why the last attempt to save failed. */
   failure?: string;
+  /** It failed because the session has ended. */
+  signedOut?: boolean;
   /** The task was changed elsewhere, and this is what the user wanted to do. */
   conflict?: { current: TaskView; intent: "save" | "trash" };
 };
@@ -87,6 +89,8 @@ function TaskForm(props: TaskFormProps) {
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
 
   const asked = useRef(false);
+  // Whether the date had a value when its field got the focus, or since.
+  const hadDate = useRef(false);
 
   useEffect(() => {
     if (confirming) keepButton.current?.focus();
@@ -220,11 +224,21 @@ function TaskForm(props: TaskFormProps) {
           error={message("dueDate")}
           readOnly={saving}
           max="9999-12-31"
-          onChange={(event) => set({ dueDate: event.target.value })}
+          onChange={(event) => {
+            if (event.target.value) hadDate.current = true;
+            set({ dueDate: event.target.value });
+          }}
           // Not while typing, when the date is empty for a moment.
+          // Also fires when the cursor moves to another part of the date.
+          onFocus={(event) => {
+            if (event.target.value) hadDate.current = true;
+          }}
           onBlur={(event) => {
             const { value, validity } = event.target;
-            if (!value && !validity.badInput && draft.dueTime) set({ dueTime: "" });
+            // Only if the user emptied it: a time may be entered first.
+            const emptied = hadDate.current && !value && !validity.badInput;
+            hadDate.current = false;
+            if (emptied && draft.dueTime) set({ dueTime: "" });
           }}
         />
         <TextField
@@ -263,7 +277,17 @@ function TaskForm(props: TaskFormProps) {
       {failure && !saving && (
         <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
           <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
-          <span className="min-w-0 break-words">{failure}</span>
+          <span className="min-w-0 break-words">
+            {failure}
+            {editor.signedOut && (
+              <>
+                {" "}
+                <a href="/login" target="_blank" rel="noopener" className="font-semibold underline">
+                  {t("loginAgain")}
+                </a>
+              </>
+            )}
+          </span>
         </p>
       )}
 

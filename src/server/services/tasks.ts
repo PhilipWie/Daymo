@@ -177,8 +177,14 @@ export async function completeTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "completed") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "completed",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     const open = await ids(
       change.read,
       and(eq(tasks.parentId, task.id), eq(tasks.status, "open"), notTrashed(tasks)),
@@ -202,8 +208,14 @@ export async function reopenTask(
   if (item.failure) return item.failure;
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "task", id: item.data, ...data }, async (change, task) => {
-    if (task.status === "open") return;
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "open",
+  };
+
+  return changeItem(by, db, target, async (change, task) => {
     await change.update("reopen", "task", [task.id], { status: "open", completedAt: null });
     await reopenParent(change, task.id);
   });
