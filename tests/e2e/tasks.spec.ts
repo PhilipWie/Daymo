@@ -72,22 +72,31 @@ const checkbox = (page: Page, title: string) =>
 const item = (page: Page, title: string) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: title });
 const completedToggle = (page: Page) => page.locator("summary");
-const field = (page: Page, label: string) => dialog(page).getByLabel(label, { exact: true });
+const field = (page: Page, label: string) =>
+  dialog(page).getByLabel(label, { exact: true }).and(page.locator("input, select, textarea"));
 const save = (page: Page) => button(dialog(page), "Speichern");
 const failure = (page: Page) => dialog(page).getByRole("alert");
 const titles = (list: Locator) => list.locator("[data-title]").allTextContents();
 /** The text in the box of a notification, not the announcement. */
 const notice = (page: Page, text: string | RegExp) =>
   page.locator("p:not([role])").filter({ hasText: text });
-const announced = (page: Page, text: string) =>
-  page.getByRole("status").filter({ hasText: text });
+const announced = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
-/** Holds back the server actions of the page, until the test lets them go. */
-async function holdActions(page: Page) {
+const changes = "**/api/tasks";
+const isChange = (route: Route) => route.request().method() === "POST";
+
+/**
+ * Holds back the changes that the page sends, until the test lets them go.
+ * Reading the list again is not held back.
+ */
+async function holdChanges(page: Page) {
   const held: Route[] = [];
   let holding = true;
-  await page.route("**/tasks", async (route) => {
-    if (!route.request().headers()["next-action"] || !holding) return route.fallback();
+  let count = 0;
+  await page.route(changes, async (route) => {
+    if (!isChange(route)) return route.fallback();
+    count++;
+    if (!holding) return route.fallback();
     held.push(route);
   });
   const next = async () => {
@@ -95,6 +104,10 @@ async function holdActions(page: Page) {
     return held.shift()!;
   };
   return {
+    /** How many changes the page has sent. */
+    sent: () => count,
+    /** The next request, to answer later. */
+    next,
     /** The next request fails as without a network. */
     fail: async () => (await next()).abort("internetdisconnected"),
     pass: async () => (await next()).continue(),
@@ -105,6 +118,25 @@ async function holdActions(page: Page) {
     },
   };
 }
+
+/** The next change arrives at the server, but its answer gets lost. */
+async function loseAnswer(page: Page) {
+  let lost = false;
+  await page.route(changes, async (route) => {
+    if (lost || !isChange(route)) return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+}
+
+/** Whether the browser would ask before closing the tab. */
+const warnsOnClose = (page: Page) =>
+  page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+
+const nav = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Hauptmenü" }).getByRole("link", { name, exact: true });
+const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 
 async function violations(page: Page) {
   const result = await new AxeBuilder({ page })
@@ -132,6 +164,24 @@ function measure(page: Page) {
   });
 }
 const fits = { overflow: 0, inside: 0, small: [] };
+
+test("the route of the list refuses other sites and missing sessions", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const data = { type: "create", input: { title: "Fremd" } };
+  const foreign = { Origin: "https://other.example.test" };
+  expect((await page.request.post("/api/tasks", { data, headers: foreign })).status()).toBe(403);
+  expect((await page.request.post("/api/tasks", { data })).status()).toBe(403);
+
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const own = { Origin: baseURL! };
+  expect((await context.request.get("/api/tasks")).status()).toBe(401);
+  expect((await context.request.post("/api/tasks", { data, headers: own })).status()).toBe(401);
+  await context.close();
+  expect(await query("select * from tasks")).toEqual([]);
+});
 
 test("a task can be created with all its fields", async ({ page }) => {
   await open(page);
@@ -163,7 +213,12 @@ test("a task can be created with all its fields", async ({ page }) => {
 });
 
 test("a task can be edited, and removing the date removes the time", async ({ page }) => {
-  await seed({ title: "Alt", notes: "Notiz", date: "2999-01-02", time: "10:00" });
+  await seed({
+    title: "Alt",
+    notes: "Notiz",
+    date: "2999-01-02",
+    time: "10:00",
+  });
   await open(page);
 
   await button(page, "Alt").click();
@@ -185,7 +240,11 @@ test("a task can be edited, and removing the date removes the time", async ({ pa
   await expect(dialog(page)).toBeHidden();
   await expect(button(page, "Neu")).toBeFocused();
   await expect(item(page, "Neu")).not.toContainText("Fällig");
-  expect(await one("Neu")).toMatchObject({ notes: "Notiz", date: null, time: null });
+  expect(await one("Neu")).toMatchObject({
+    notes: "Notiz",
+    date: null,
+    time: null,
+  });
 });
 
 test("unusable input is explained at its field", async ({ page }) => {
@@ -247,9 +306,7 @@ test("a task can be moved to the trash", async ({ page }) => {
   expect((await one("Weg")).trashed).toBe(true);
 });
 
-test("overdue tasks are marked with words, by the time zone of the settings", async ({
-  page,
-}) => {
+test("overdue tasks are marked with words, by the time zone of the settings", async ({ page }) => {
   await seed(
     { title: "Lange her", date: "2001-01-01" },
     { title: "Weit weg", date: "2999-01-01" },
@@ -298,7 +355,7 @@ test("completing and reopening show at once and roll back when they fail", async
   await seed({ title: "Wackelt" }, { title: "Fertig", completed: true });
   await open(page);
   await completedToggle(page).click();
-  const actions = await holdActions(page);
+  const actions = await holdChanges(page);
 
   await checkbox(page, "Wackelt").click();
   await expect.poll(() => titles(completedList(page))).toEqual(["Wackelt", "Fertig"]);
@@ -307,20 +364,22 @@ test("completing and reopening show at once and roll back when they fail", async
 
   await expect.poll(() => titles(openList(page))).toEqual(["Wackelt"]);
   await expect(completedToggle(page)).toHaveText("Erledigt (1)");
-  await expect(notice(page, /„Wackelt“ wurde nicht gespeichert: Daymo hat nicht/)).toBeVisible();
+  await expect(
+    notice(page, /„Wackelt“ wurde vielleicht nicht gespeichert: Daymo ist nicht erreichbar/),
+  ).toBeVisible();
 
   await checkbox(page, "Fertig").click();
   await expect.poll(() => titles(openList(page))).toEqual(["Wackelt", "Fertig"]);
   await actions.fail();
   await expect.poll(() => titles(openList(page))).toEqual(["Wackelt"]);
-  await expect(notice(page, /„Fertig“ wurde nicht gespeichert/)).toBeVisible();
+  await expect(notice(page, /„Fertig“ wurde vielleicht nicht gespeichert/)).toBeVisible();
   expect((await one("Fertig")).status).toBe("completed");
 });
 
 test("a failed create, edit or trash is undone and keeps the input", async ({ page }) => {
   await seed({ title: "Stabil" });
   await open(page);
-  const actions = await holdActions(page);
+  const actions = await holdChanges(page);
   // Behind the dialog the list is out of reach for roles.
   const listed = page.locator("[data-title]");
 
@@ -331,7 +390,9 @@ test("a failed create, edit or trash is undone and keeps the input", async ({ pa
   await actions.fail();
   await expect(listed).toHaveText(["Stabil"]);
   await expect(field(page, "Titel")).toHaveValue("Flüchtig");
-  await expect(failure(page)).toContainText("„Flüchtig“ wurde nicht gespeichert: Daymo hat nicht");
+  await expect(failure(page)).toContainText(
+    "„Flüchtig“ wurde vielleicht nicht gespeichert: Daymo ist nicht",
+  );
 
   // Closing while it is saved: the input comes back.
   await save(page).click();
@@ -359,7 +420,7 @@ test("a failed create, edit or trash is undone and keeps the input", async ({ pa
   await actions.fail();
   await expect(listed).toHaveText(["Stabil"]);
   await expect(dialog(page)).toBeVisible();
-  await expect(failure(page)).toContainText("„Stabil“ wurde nicht gespeichert");
+  await expect(failure(page)).toContainText("„Stabil“ wurde vielleicht nicht gespeichert");
   expect(await query("select title, deleted_at, version from tasks")).toEqual([
     { title: "Stabil", deleted_at: null, version: 1 },
   ]);
@@ -368,18 +429,240 @@ test("a failed create, edit or trash is undone and keeps the input", async ({ pa
 test("a change that arrived although its answer got lost shows up", async ({ page }) => {
   await seed({ title: "Angekommen" });
   await open(page);
-  let lost = false;
-  await page.route("**/tasks", async (route) => {
-    if (lost || !route.request().headers()["next-action"]) return route.fallback();
-    lost = true;
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
+  await loseAnswer(page);
 
   await checkbox(page, "Angekommen").click();
 
-  await expect(notice(page, /„Angekommen“ wurde nicht gespeichert/)).toBeVisible();
+  await expect(notice(page, /„Angekommen“ wurde vielleicht nicht gespeichert/)).toBeVisible();
   await expect(completedToggle(page)).toHaveText("Erledigt (1)");
+});
+
+test("a request that never answers blocks neither navigation nor later changes", async ({
+  page,
+}) => {
+  await seed({ title: "Hängt" }, { title: "Danach" });
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+
+  await checkbox(page, "Hängt").click();
+  await checkbox(page, "Danach").click();
+  const first = await held.next();
+  expect(await warnsOnClose(page)).toBe(true);
+
+  await nav(page, "Kalender").click();
+  await expect(heading(page, "Kalender")).toBeVisible();
+  await nav(page, "Aufgaben").click();
+  await expect(heading(page, "Aufgaben")).toBeVisible();
+  // Both still show as done, and only the first one was sent.
+  await expect(completedToggle(page)).toHaveText("Erledigt (2)");
+  expect(held.sent()).toBe(1);
+  await nav(page, "Kalender").click();
+
+  await page.clock.fastForward(11_000);
+
+  // The message reaches the user in another view, and the queue goes on.
+  await expect(
+    notice(page, /„Hängt“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig/),
+  ).toBeVisible();
+  await held.pass();
+  await expect.poll(async () => (await one("Danach")).status).toBe("completed");
+  await nav(page, "Aufgaben").click();
+  await expect.poll(() => titles(openList(page))).toEqual(["Hängt"]);
+  await expect(completedToggle(page)).toHaveText("Erledigt (1)");
+
+  // The answer arrives after all.
+  await first.continue();
+  await expect(completedToggle(page)).toHaveText("Erledigt (2)");
+  await expect(notice(page, /„Hängt“/)).toBeHidden();
+  expect((await one("Hängt")).status).toBe("completed");
+  expect(await warnsOnClose(page)).toBe(false);
+});
+
+test("a save that never answers keeps the input, also from another view", async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  const held = await holdChanges(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Unterwegs");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  // Closed, but on its way.
+  expect(await warnsOnClose(page)).toBe(true);
+  await nav(page, "Kalender").click();
+  await expect(heading(page, "Kalender")).toBeVisible();
+
+  await page.clock.fastForward(11_000);
+
+  await expect(field(page, "Titel")).toHaveValue("Unterwegs");
+  await expect(failure(page)).toContainText("hat nicht rechtzeitig geantwortet");
+  await expect(heading(page, "Kalender")).toBeAttached();
+
+  // The late answer closes the dialog: nothing was typed since.
+  await (await held.next()).continue();
+  await expect(dialog(page)).toBeHidden();
+  await expect(heading(page, "Kalender")).toBeVisible();
+  expect(await query("select title from tasks")).toEqual([{ title: "Unterwegs" }]);
+});
+
+test("one failed change among several is undone at once", async ({ page }) => {
+  await seed({ title: "Erste" }, { title: "Zweite" });
+  await open(page);
+  const held = await holdChanges(page);
+
+  await checkbox(page, "Erste").click();
+  await checkbox(page, "Zweite").click();
+  await held.fail();
+
+  // The second one is still on its way.
+  await expect.poll(() => titles(openList(page))).toEqual(["Erste"]);
+  await expect(completedToggle(page)).toHaveText("Erledigt (1)");
+  await held.pass();
+  await expect.poll(async () => (await one("Zweite")).status).toBe("completed");
+  expect((await one("Erste")).status).toBe("open");
+});
+
+test("creating again after a lost answer makes no second task", async ({ page }) => {
+  await open(page);
+  await loseAnswer(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Einmal");
+  await save(page).click();
+  await expect(failure(page)).toContainText("„Einmal“ wurde vielleicht nicht gespeichert");
+
+  // Edited between the two attempts: that is sent as a change of the task.
+  await field(page, "Titel").fill("Einmal, verbessert");
+  await field(page, "Notizen").fill("nachgetragen");
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => titles(openList(page))).toEqual(["Einmal, verbessert"]);
+  await expect
+    .poll(() => query("select title, notes from tasks"))
+    .toEqual([{ title: "Einmal, verbessert", notes: "nachgetragen" }]);
+});
+
+test("creating again, after the task went to the trash, asks", async ({ page }) => {
+  await open(page);
+  await loseAnswer(page);
+  await addButton(page).click();
+  await field(page, "Titel").fill("Weggeworfen");
+  await save(page).click();
+  await expect(failure(page)).toBeVisible();
+  await elsewhere("Weggeworfen", "deleted_at = now()");
+
+  await save(page).click();
+
+  await expect(dialog(page)).toContainText("in den Papierkorb gelegt");
+  await button(dialog(page), "Als neue Aufgabe speichern").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect
+    .poll(async () => (await stored("Weggeworfen")).map((task) => task.trashed).sort())
+    .toEqual([false, true]);
+});
+
+test("saving again after a lost answer is no conflict", async ({ page }) => {
+  await seed({ title: "Meins", notes: "alt" });
+  await open(page);
+  await loseAnswer(page);
+  await button(page, "Meins").click();
+  await field(page, "Notizen").fill("neu");
+  await save(page).click();
+  await expect(failure(page)).toContainText("vielleicht nicht gespeichert");
+
+  // Changed back before trying again.
+  await field(page, "Notizen").fill("alt");
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(async () => (await one("Meins")).notes).toBe("alt");
+  expect((await one("Meins")).version).toBe(3);
+});
+
+test("trashing what is in the trash already counts as done", async ({ page }) => {
+  await seed({ title: "Schon weg" });
+  await open(page);
+  await button(page, "Schon weg").click();
+  await elsewhere("Schon weg", "deleted_at = now()");
+
+  await button(dialog(page), "In den Papierkorb").click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect(notice(page, "„Schon weg“ liegt jetzt im Papierkorb.")).toBeVisible();
+  await expect(item(page, "Schon weg")).toHaveCount(0);
+});
+
+test("the back button closes the dialog first, and asks about input", async ({ page }) => {
+  await seed({ title: "Zurück" });
+  await open(page, "/");
+  await nav(page, "Aufgaben").click();
+  await expect(heading(page, "Aufgaben")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  // Without input it just closes.
+  await button(page, "Zurück").click();
+  await expect(dialog(page)).toBeVisible();
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(heading(page, "Aufgaben")).toBeVisible();
+
+  await addButton(page).click();
+  await field(page, "Titel").fill("Behalten");
+  expect(await warnsOnClose(page)).toBe(true);
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Deine Eingaben verwerfen?");
+  await page.goBack();
+  await expect(dialog(page)).not.toContainText("verwerfen?");
+  await expect(field(page, "Titel")).toHaveValue("Behalten");
+  await page.goBack();
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(heading(page, "Aufgaben")).toBeVisible();
+  expect(await warnsOnClose(page)).toBe(false);
+
+  // Nothing is left in the history from the dialogs.
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+});
+
+test("a half filled date is never saved as no date", async ({ page }) => {
+  await seed({ title: "Halb", date: "2999-01-02" });
+  await open(page);
+  await button(page, "Halb").click();
+  await field(page, "Titel").fill("Halb, neu");
+  await field(page, "Fällig am").focus();
+  await page.keyboard.press("Backspace");
+
+  await save(page).click();
+  await expect(field(page, "Fällig am")).toHaveAccessibleDescription(/Datum/);
+  expect((await one("Halb")).date).toBe("2999-01-02");
+
+  // The same on the way out of a conflict.
+  await field(page, "Fällig am").fill("2999-01-02");
+  await elsewhere("Halb", "title = 'Halb, anders'");
+  await save(page).click();
+  await expect(dialog(page)).toContainText("woanders geändert");
+  await field(page, "Fällig am").focus();
+  await page.keyboard.press("Backspace");
+  await button(dialog(page), "Meine trotzdem speichern").click();
+  await expect(field(page, "Fällig am")).toHaveAccessibleDescription(/Datum/);
+  expect((await one("Halb, anders")).date).toBe("2999-01-02");
+});
+
+test("a time zone that the browser does not know does not break the list", async ({ page }) => {
+  await seed({ title: "Irgendwann", date: "2001-01-01" });
+  await query("update users set timezone = 'Asia/Tokyo'");
+  await page.addInitScript(() => {
+    const Original = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = function (locale?: string, options?: Intl.DateTimeFormatOptions) {
+      if (options?.timeZone === "Asia/Tokyo") throw new RangeError("Invalid time zone");
+      return new Original(locale, options);
+    } as typeof Intl.DateTimeFormat;
+  });
+  await open(page);
+
+  await expect(page.getByRole("main")).toContainText("kennt die Zeitzone Asia/Tokyo nicht");
+  await expect(item(page, "Irgendwann")).toContainText("Fällig am 01.01.2001");
 });
 
 test("an ended session rolls back and keeps the page", async ({ page, context }) => {
@@ -406,8 +689,9 @@ test("an ended session rolls back and keeps the page", async ({ page, context })
 
 test("quick clicks and changes in flight end as on the server", async ({ page }) => {
   await seed({ title: "Hin und her" });
+  await page.clock.install();
   await open(page);
-  const actions = await holdActions(page);
+  const actions = await holdChanges(page);
 
   await checkbox(page, "Hin und her").click();
   await completedToggle(page).click();
@@ -445,7 +729,9 @@ test("a change elsewhere is shown and not overwritten silently", async ({ page, 
   await field(page, "Titel").fill("Meine Fassung");
 
   // Another device.
-  const context = await browser.newContext({ storageState: await page.context().storageState() });
+  const context = await browser.newContext({
+    storageState: await page.context().storageState(),
+  });
   const other = await context.newPage();
   await open(other, new URL("/tasks", page.url()).href);
   await button(other, "Geteilt").click();
@@ -463,6 +749,9 @@ test("a change elsewhere is shown and not overwritten silently", async ({ page, 
   await expect(conflict).toBeFocused();
   await expect(conflict).toContainText("Andere Fassung");
   await expect(conflict).toContainText("von dort");
+  // Long notes scroll in their box, which the keyboard can reach.
+  await conflict.getByLabel("Notizen").focus();
+  await expect(conflict.getByLabel("Notizen")).toBeFocused();
   await expect(field(page, "Titel")).toHaveValue("Meine Fassung");
   // What the user did not change shows what will stay.
   await expect(field(page, "Notizen")).toHaveValue("von dort");
@@ -476,7 +765,10 @@ test("a change elsewhere is shown and not overwritten silently", async ({ page, 
 
   await expect(dialog(page)).toBeHidden();
   await expect(button(page, "Meine Fassung")).toBeVisible();
-  expect(await one("Meine Fassung")).toMatchObject({ notes: "von dort", date: "2999-01-02" });
+  expect(await one("Meine Fassung")).toMatchObject({
+    notes: "von dort",
+    date: "2999-01-02",
+  });
 });
 
 test("the new version can be taken over instead", async ({ page }) => {
@@ -512,7 +804,28 @@ test("moving a changed task to the trash asks first", async ({ page }) => {
   expect((await one("Umstritten")).trashed).toBe(true);
 });
 
-test("a task that is gone closes the dialog with an explanation", async ({ page }) => {
+test("a task that is gone closes an untouched dialog with an explanation", async ({ page }) => {
+  await seed({ title: "Verschwunden" });
+  await open(page);
+  await button(page, "Verschwunden").click();
+  await elsewhere("Verschwunden", "deleted_at = now()");
+
+  await save(page).click();
+  // Nothing was changed, so nothing is sent.
+  await expect(dialog(page)).toBeHidden();
+
+  // Sent, and answered with "gone".
+  await elsewhere("Verschwunden", "deleted_at = null");
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await checkbox(page, "Verschwunden").waitFor();
+  await elsewhere("Verschwunden", "deleted_at = now()");
+  await checkbox(page, "Verschwunden").click();
+  await expect(notice(page, "„Verschwunden“ gibt es nicht mehr.")).toBeVisible();
+  await expect(item(page, "Verschwunden")).toHaveCount(0);
+});
+
+test("input for a task that is gone can be saved as a new one", async ({ page }) => {
   await seed({ title: "Verschwunden" });
   await open(page);
   await button(page, "Verschwunden").click();
@@ -521,9 +834,17 @@ test("a task that is gone closes the dialog with an explanation", async ({ page 
 
   await save(page).click();
 
+  await expect(failure(page)).toContainText("Deine Eingaben sind noch nicht gespeichert.");
+  await expect(field(page, "Notizen")).toHaveValue("zu spät");
+  await expect(button(dialog(page), "In den Papierkorb")).toHaveCount(0);
+  expect(await violations(page)).toEqual([]);
+  await button(dialog(page), "Als neue Aufgabe speichern").click();
+
   await expect(dialog(page)).toBeHidden();
-  await expect(notice(page, "„Verschwunden“ gibt es nicht mehr.")).toBeVisible();
-  await expect(item(page, "Verschwunden")).toHaveCount(0);
+  await expect(button(page, "Verschwunden")).toBeVisible();
+  await expect
+    .poll(() => query("select notes from tasks where deleted_at is null"))
+    .toEqual([{ notes: "zu spät" }]);
 });
 
 test("unsaved input is not lost by accident", async ({ page }) => {
@@ -552,10 +873,9 @@ test("unsaved input is not lost by accident", async ({ page }) => {
   await expect(dialog(page)).toBeVisible();
   await expect(field(page, "Titel")).toHaveValue("Wichtig");
 
+  // Six presses in all, so the question is not open.
+  await expect(dialog(page)).not.toContainText("verwerfen?");
   await button(dialog(page), "Schließen").click();
-  if (!(await button(dialog(page), "Verwerfen").isVisible())) {
-    await button(dialog(page), "Schließen").click();
-  }
   await button(dialog(page), "Verwerfen").click();
   await expect(dialog(page)).toBeHidden();
   await expect(addButton(page)).toBeFocused();
@@ -669,8 +989,16 @@ for (const theme of ["light", "dark"]) {
   }) => {
     await context.addCookies([{ name: "daymo-theme", value: theme, url: baseURL }]);
     await seed(
-      { title: "Überfällig", priority: "high", date: "2001-01-01", time: "09:00" },
-      { title: "Ein-sehr-langes-Wort-ohne-Leerzeichen".repeat(5), priority: "low" },
+      {
+        title: "Überfällig",
+        priority: "high",
+        date: "2001-01-01",
+        time: "09:00",
+      },
+      {
+        title: "Ein-sehr-langes-Wort-ohne-Leerzeichen".repeat(5),
+        priority: "low",
+      },
       { title: "Fertig", completed: true },
     );
     await open(page);
@@ -717,8 +1045,27 @@ test.describe("time zone", () => {
     expect(await measure(page)).toEqual(fits);
   });
 
+  test("says so when it is rejected", async ({ page }) => {
+    await open(page, "/settings");
+    await select(page).evaluate((element: HTMLSelectElement) => {
+      const option = element.selectedOptions[0]!;
+      option.value = "Mars/Olympus";
+    });
+
+    await button(page, "Zeitzone speichern").click();
+
+    await expect(page.getByRole("main").getByRole("alert").filter({ hasText: /./ })).toContainText(
+      "kennt Daymo nicht",
+    );
+    expect(await zone()).toBe("Europe/Berlin");
+  });
+
   test("can be chosen without JavaScript", async ({ browser, baseURL, storageState }) => {
-    const context = await browser.newContext({ baseURL, storageState, javaScriptEnabled: false });
+    const context = await browser.newContext({
+      baseURL,
+      storageState,
+      javaScriptEnabled: false,
+    });
     const page = await context.newPage();
     await page.goto("/settings");
 
