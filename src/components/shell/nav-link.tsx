@@ -13,15 +13,18 @@ const style =
 
 export function NavLink({
   href,
+  also = [],
   children,
 }: {
   href: ComponentProps<typeof Link>["href"] & string;
+  /** Pages of this section that are not below `href`. */
+  also?: readonly string[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
   // "page" is the page itself, "true" the section of a page below it.
-  const current =
-    pathname === href ? "page" : href !== "/" && pathname.startsWith(`${href}/`) ? "true" : undefined;
+  const below = (href !== "/" && pathname.startsWith(`${href}/`)) || also.includes(pathname);
+  const current = pathname === href ? "page" : below ? "true" : undefined;
 
   return (
     <Link href={href} aria-current={current} className={style}>
