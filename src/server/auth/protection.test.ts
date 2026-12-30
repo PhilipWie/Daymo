@@ -1,5 +1,6 @@
-// Everything is protected by default. This fails when a page, a route handler or
-// a server action neither checks the session nor is on the public list.
+// Everything is protected by default. This fails when a page, layout, metadata
+// function, route handler or server action neither checks the session nor is on a
+// public list.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,6 +11,13 @@ import { publicPaths } from "./public-paths";
 
 /** Server actions that work without a session. */
 const publicActions = ["app/login/actions.ts#login"];
+
+/**
+ * Layouts and metadata functions that may do more than read translations without
+ * a session. The root layout only reads the language and theme of the request,
+ * which the login and error pages need too.
+ */
+const publicRenderers = ["app/layout.tsx#default", "app/layout.tsx#generateViewport"];
 
 const source = join(process.cwd(), "src");
 // `.fixture.tsx` pages are only part of the browser test build.
@@ -43,14 +51,16 @@ function imports(file: ts.SourceFile, name: string, module: string): boolean {
   );
 }
 
-/** Whether the default export awaits `requireSession()` before anything else. */
-function pageIsProtected(file: ts.SourceFile): boolean {
-  if (!imports(file, "requireSession", "@/server/auth/session")) return false;
-  const page = file.statements.find(
+const defaultFunction = (file: ts.SourceFile) =>
+  file.statements.find(
     (statement): statement is ts.FunctionDeclaration =>
       ts.isFunctionDeclaration(statement) && has(statement, ts.SyntaxKind.DefaultKeyword),
   );
-  const first = page?.body?.statements[0];
+
+/** Whether the function awaits `requireSession()` before anything else. */
+function checksSessionFirst(file: ts.SourceFile, fn: ts.FunctionDeclaration): boolean {
+  if (!imports(file, "requireSession", "@/server/auth/session")) return false;
+  const first = fn.body?.statements[0];
   if (!first) return false;
   const expression = ts.isExpressionStatement(first)
     ? first.expression
@@ -58,6 +68,55 @@ function pageIsProtected(file: ts.SourceFile): boolean {
       ? first.declarationList.declarations[0]?.initializer
       : undefined;
   return expression?.getText() === "await requireSession()";
+}
+
+/** Whether the function calls nothing but `getTranslations` and what it returns. */
+function onlyTranslates(file: ts.SourceFile, fn: ts.FunctionDeclaration): boolean {
+  if (!imports(file, "getTranslations", "next-intl/server")) return false;
+  const translators = new Set<string>();
+  const visit = (node: ts.Node): boolean => {
+    if (ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText();
+      if (callee !== "getTranslations" && !translators.has(callee)) return true;
+      const { parent } = node;
+      if (callee === "getTranslations" && ts.isAwaitExpression(parent)) {
+        if (ts.isVariableDeclaration(parent.parent)) translators.add(parent.parent.name.getText());
+      }
+    }
+    return !!ts.forEachChild(node, visit);
+  };
+  return !!fn.body && !visit(fn.body);
+}
+
+/**
+ * Next.js can run these without the page: a layout on its own, and the metadata
+ * before it. So each checks the session itself, or only reads translations.
+ */
+function unprotectedRenderers(path: string, file: ts.SourceFile): string[] {
+  const name = path.split("/").at(-1)!.replace(/\.\w+$/, "");
+  const isLayout = name === "layout" || name === "template";
+  const metadata = /^generate(Metadata|Viewport)$/;
+  const safe = (fn: ts.FunctionDeclaration) =>
+    checksSessionFirst(file, fn) || onlyTranslates(file, fn);
+
+  const found = file.statements.flatMap((statement) => {
+    if (ts.isFunctionDeclaration(statement) && has(statement, ts.SyntaxKind.ExportKeyword)) {
+      const isDefault = has(statement, ts.SyntaxKind.DefaultKeyword);
+      const exported = isDefault ? "default" : statement.name!.text;
+      const applies = isDefault ? isLayout : metadata.test(exported);
+      return applies && !safe(statement) ? [exported] : [];
+    }
+    // Other ways to export them cannot be checked, so they are not allowed.
+    if (ts.isVariableStatement(statement) && has(statement, ts.SyntaxKind.ExportKeyword)) {
+      return statement.declarationList.declarations
+        .map((declaration) => declaration.name.getText())
+        .filter((exported) => metadata.test(exported));
+    }
+    if (ts.isExportDeclaration(statement)) return ["export {…}"];
+    return isLayout && ts.isExportAssignment(statement) ? ["default"] : [];
+  });
+  return found.filter((exported) => !publicRenderers.includes(`${path}#${exported}`));
 }
 
 /**
@@ -108,8 +167,14 @@ function problems(path: string, text: string): string[] {
   const inApp = path.startsWith("app/");
 
   if (inApp && (name === "page" || name === "default")) {
-    if (!publicPaths.includes(urlPath(path)) && !pageIsProtected(file)) {
+    const page = defaultFunction(file);
+    if (!publicPaths.includes(urlPath(path)) && !(page && checksSessionFirst(file, page))) {
       found.push(`${path}: the page must start with "await requireSession()"`);
+    }
+  }
+  if (inApp) {
+    for (const exported of unprotectedRenderers(path, file)) {
+      found.push(`${path}: ${exported} must start with "await requireSession()"`);
     }
   }
   if (inApp && name === "route" && !publicPaths.includes(urlPath(path))) {
@@ -132,7 +197,7 @@ function problems(path: string, text: string): string[] {
   return found;
 }
 
-describe("protection of pages, route handlers and server actions", () => {
+describe("protection of pages, layouts, metadata, route handlers and actions", () => {
   it("covers everything in src", () => {
     // The files that the rules apply to, so that an empty search cannot pass.
     expect(files).toContain("app/(app)/settings/page.tsx");
@@ -146,6 +211,8 @@ describe("protection of pages, route handlers and server actions", () => {
 
   const session = 'import { requireSession } from "@/server/auth/session";\n';
   const wrappers = 'import { protectedAction, protectedRoute } from "@/server/auth/protected";\n';
+
+  const translate = 'import { getTranslations } from "next-intl/server";\n';
 
   it.each([
     ["a page without the check", "app/x/page.tsx", "export default function P() { return null; }"],
@@ -180,18 +247,59 @@ describe("protection of pages, route handlers and server actions", () => {
       'export function X() { async function save() { "use server"; } }',
     ],
     ["a metadata route", "app/sitemap.ts", "export default function sitemap() {}"],
+    [
+      "metadata that loads data",
+      "app/x/page.tsx",
+      `${session}${translate}export async function generateMetadata() { return { title: await load() }; }
+      export default async function P() { await requireSession(); }`,
+    ],
+    [
+      "metadata that loads data after the translations",
+      "app/x/not-found.tsx",
+      `${translate}export async function generateMetadata() { const t = await getTranslations("X"); return { title: t(load()) }; }`,
+    ],
+    [
+      "a viewport that reads data",
+      "app/x/not-found.tsx",
+      "export async function generateViewport() { return await load(); }",
+    ],
+    [
+      "metadata as a variable",
+      "app/x/not-found.tsx",
+      "export const generateMetadata = async () => ({});",
+    ],
+    ["re-exported metadata", "app/x/not-found.tsx", 'export { generateMetadata } from "./other";'],
+    [
+      "a layout without the check",
+      "app/x/layout.tsx",
+      "export default async function L() { return await load(); }",
+    ],
+    ["a template without the check", "app/x/template.tsx", "export default function T() { load(); }"],
+    ["a layout that cannot be checked", "app/x/layout.tsx", "const L = () => null;\nexport default L;"],
   ])("notices %s", (_, path, text) => {
     expect(problems(path, text)).not.toEqual([]);
   });
 
   it.each([
     [
+      "app/x/not-found.tsx",
+      `${translate}export async function generateMetadata() { const t = await getTranslations("X"); return { title: t("title") }; }`,
+    ],
+    [
+      "app/x/layout.tsx",
+      `${session}export default async function L() { await requireSession(); return await load(); }`,
+    ],
+    [
+      "app/x/not-found.tsx",
+      `${session}export async function generateMetadata() { await requireSession(); return await load(); }`,
+    ],
+    [
       "app/x/page.tsx",
       `${session}export default async function P() { const s = await requireSession(); }`,
     ],
     ["app/api/x/route.ts", `${wrappers}export const GET = protectedRoute(async () => new Response());`],
     ["app/x/actions.ts", `"use server";\n${wrappers}export const save = protectedAction(async () => {});`],
-  ])("accepts a protected %s", (path, text) => {
+  ])("accepts a safe %s", (path, text) => {
     expect(problems(path, text)).toEqual([]);
   });
 });
