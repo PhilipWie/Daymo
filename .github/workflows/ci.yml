@@ -110,11 +110,21 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
 
+  # Builds the images and checks the running stack. It needs no secrets.
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/test-compose.sh
+
   # The only required check. It must run even when another job fails or is
   # skipped, because GitHub treats a skipped required check as passing.
   ci:
     if: always()
-    needs: [lint, typecheck, unit, integration, migrations, build, e2e]
+    needs: [lint, typecheck, unit, integration, migrations, build, e2e, compose]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
