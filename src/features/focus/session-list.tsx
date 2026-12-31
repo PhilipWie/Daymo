@@ -13,6 +13,7 @@ import { elapsedSeconds, isActive, type ListedSessionView } from "@/lib/focus";
 import { formatTime } from "@/lib/format";
 
 import type { useFocus } from "./focus-provider";
+import { focusSeconds } from "./state";
 
 type Props = {
   sessions: ListedSessionView[];
@@ -27,13 +28,7 @@ export function SessionList({ sessions, timeZone, act }: Props) {
   const locale = useLocale();
   const id = useId();
   const time = (instant: string) => formatTime(new Date(instant), { locale, timeZone });
-  const total = sessions.reduce(
-    (sum, session) =>
-      session.kind === "focus" && session.status === "completed"
-        ? sum + elapsedSeconds(session, session.endedAt!)
-        : sum,
-    0,
-  );
+  const total = focusSeconds(sessions);
 
   return (
     <section aria-labelledby={id} className="min-w-0">

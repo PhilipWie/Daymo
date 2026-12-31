@@ -63,6 +63,16 @@ import { useTaskEditors } from "./use-task-editors";
 type Pending = { key: number; change: Change };
 export type Watcher = (change: Change, outcome: Outcome) => void;
 
+export type Postponement = {
+  /** Tomorrow. */
+  to: string;
+  /** The task is due before it, so its due date moves. */
+  due: boolean;
+  /** The blocks of the task today, and the IDs of those that move. */
+  blocks: { id: string; version: number }[];
+  moved: string[];
+};
+
 type Tasks = {
   store: Store;
   /** Changes that the server has not answered yet. */
@@ -84,6 +94,8 @@ type Tasks = {
    */
   watch: (listener: Watcher) => () => void;
   toggle: (task: TaskView) => void;
+  /** Moves a task to tomorrow. */
+  postpone: (task: TaskView, move: Postponement) => void;
   openTask: (task: TaskView) => void;
   /** A new task in this project, or in the Inbox. */
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
@@ -444,6 +456,31 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {
+    const { id, title } = task;
+    announce(t("announce.postponed", { title }));
+    act(
+      { type: "postpone", id, dueDate: due ? to : undefined, blocks: moved },
+      () => ({
+        type: "postpone",
+        id,
+        input: {
+          to,
+          expectedVersion: latestVersion(id, task.version),
+          blocks: blocks.map((block) => ({
+            id: block.id,
+            version: latestVersion(block.id, block.version),
+          })),
+        },
+      }),
+      title,
+      [listKey(task.projectId)],
+      ({ changed, changeId }) => {
+        if (changed) undoable(t("notice.postponed", { title }), changeId, title);
+      },
+    );
+  }
+
   function reorder(task: TaskView, after: string | null) {
     act(
       { type: "reorder", id: task.id, after },
@@ -538,6 +575,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     send,
     watch,
     toggle,
+    postpone,
     openTask: (task) => {
       quiet();
       tasks.openTask(task);

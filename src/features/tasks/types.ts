@@ -34,6 +34,8 @@ export type TaskView = {
   createdAt: string;
   version: number;
   estimateMinutes?: number | null;
+  /** ISO 8601, of a completed task. */
+  completedAt?: string;
   /** The next time block of the task, else the last one. */
   planned?: PlannedView;
   /** A new task that the server has not confirmed yet. */
@@ -76,6 +78,8 @@ export type ListKey = string;
 export const inbox = "inbox";
 /** The tasks of the Inbox and of all projects that are not archived. */
 export const all = "all";
+/** What matters today, see `listToday`. */
+export const todayList = "today";
 /** As many lists as one answer can bring. */
 export const maxLists = 5;
 export const listKey = (projectId: string | null): ListKey => projectId ?? inbox;
@@ -145,6 +149,7 @@ export function toTaskView(task: Task, subtasks: Task[] = []): TaskView {
     createdAt: task.createdAt.toISOString(),
     version: task.version,
     estimateMinutes: task.estimateMinutes,
+    ...(task.completedAt && { completedAt: task.completedAt.toISOString() }),
   };
 }
 

@@ -1,0 +1,53 @@
+// The main flow of the app: add a task, plan it, focus on it, complete it and
+// see it in Today. On the real clock, as the server decides what today is.
+import { query } from "./support/database";
+import { button, open } from "./support/task-views";
+import { expect, test } from "./support/test";
+
+async function reset() {
+  await query("truncate focus_sessions, time_blocks, projects, tasks, tags, task_tags, audit_log");
+  await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
+}
+test.beforeEach(reset);
+test.afterAll(reset);
+
+test("a task goes from quick add through a time block and focus to done", async ({ page }) => {
+  const title = "Unterlagen sortieren";
+  await open(page, "/");
+
+  await button(page, "Schnell erfassen").click();
+  const sentence = page.getByRole("textbox", { name: "Neue Aufgabe in einem Satz" });
+  await sentence.fill(`${title} heute`);
+  await expect(page.getByRole("region", { name: "So wird gespeichert" })).toBeVisible();
+  await sentence.press("Enter");
+  await expect(sentence).toHaveValue("");
+  await page.keyboard.press("Escape");
+
+  const todo = page.getByRole("list", { name: "Offene Aufgaben für heute" });
+  await button(todo, title).click();
+  await button(page.getByRole("dialog"), "Einplanen").click();
+  const form = page.getByRole("dialog", { name: "Aufgabe einplanen" });
+  await form.getByLabel("Beginn").fill("23:00");
+  await form.getByLabel("Dauer in Minuten").fill("30");
+  await form.locator('button[type="submit"]').click();
+  await expect(form).toBeHidden();
+  // The dialog of the task is still there.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  const entries = page.getByRole("list", { name: "Einträge des Tages" });
+  await expect(entries.getByRole("button", { name: new RegExp(`${title} 23:00`) })).toBeVisible();
+
+  await button(todo, `Fokus starten: ${title}`).click();
+  const focus = page.getByRole("region", { name: "Fokus", exact: true });
+  await expect(focus.getByRole("timer")).toBeVisible();
+  await expect(focus.getByText(title)).toBeVisible();
+  await button(focus, "Beenden").click();
+  await expect(button(focus, "Fokus starten")).toBeVisible();
+
+  await todo.getByRole("checkbox", { name: new RegExp(title) }).click();
+  const done = page.getByRole("list", { name: "Heute erledigt" });
+  await expect(button(done, title)).toHaveCSS("text-decoration-line", "line-through");
+  // Also as the server has it.
+  await page.reload();
+  await expect(button(done, title)).toHaveCSS("text-decoration-line", "line-through");
+});

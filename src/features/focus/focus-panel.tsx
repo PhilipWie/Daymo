@@ -27,7 +27,7 @@ const timeClass =
   "font-display text-[clamp(4rem,18vw,13rem)] leading-[0.9] font-bold tracking-[-0.03em] tabular-nums";
 
 /** One segment for each round, the current one filled as far as it has come. */
-function Rounds({ done, progress }: { done: number; progress: number }) {
+export function Rounds({ done, progress }: { done: number; progress: number }) {
   return (
     <div aria-hidden="true" className="grid grid-cols-4 gap-1.5">
       {Array.from({ length: roundsPerLongBreak }, (_, index) => (
@@ -44,7 +44,7 @@ function Rounds({ done, progress }: { done: number; progress: number }) {
 }
 
 /** The rounds that are done, all four during the long break after them. */
-function doneRounds(rounds: number, onBreak: boolean) {
+export function doneRounds(rounds: number, onBreak: boolean) {
   const done = rounds % roundsPerLongBreak;
   return done === 0 && rounds > 0 && onBreak ? roundsPerLongBreak : done;
 }

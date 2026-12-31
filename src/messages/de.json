@@ -35,8 +35,23 @@
   },
   "Today": {
     "title": "Heute",
-    "emptyTitle": "Dein Tag ist noch leer",
-    "emptyDescription": "Bald siehst du hier Termine, fällige Aufgaben und deine Fokuszeit. Noch ist das nicht gebaut."
+    "summary": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}}.",
+    "summaryNext": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}} und ein Termin um {time}.",
+    "toDo": "Heute erledigen",
+    "emptyTitle": "Für heute steht nichts an",
+    "emptyDescription": "Fällige und für heute eingeplante Aufgaben erscheinen hier.",
+    "openList": "Offene Aufgaben für heute",
+    "doneList": "Heute erledigt",
+    "tomorrow": "Auf morgen",
+    "tomorrowNamed": "„{title}“ auf morgen verschieben",
+    "partOf": "Teil von „{title}“",
+    "ribbon": "Tagesverlauf",
+    "entries": "Einträge des Tages",
+    "noEntries": "Heute keine Termine und keine eingeplante Zeit.",
+    "now": "Jetzt: {time}",
+    "focus": "Fokus",
+    "focusStart": "Fokus starten",
+    "focusTotal": "{count, plural, one {# Minute Fokus heute} other {# Minuten Fokus heute}}"
   },
   "Tasks": {
     "title": "Aufgaben",
@@ -135,7 +150,8 @@
       "subtaskAdded": "Unteraufgabe „{title}“ hinzugefügt",
       "trashed": "Unteraufgabe „{title}“ in den Papierkorb gelegt",
       "archived": "Projekt „{title}“ archiviert",
-      "unarchived": "Projekt „{title}“ zurückgeholt"
+      "unarchived": "Projekt „{title}“ zurückgeholt",
+      "postponed": "Aufgabe „{title}“ auf morgen verschoben"
     },
     "notice": {
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",
@@ -157,7 +173,8 @@
       "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert oder eingeplant wurde.",
       "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
-      "saved": "„{title}“ wurde gespeichert."
+      "saved": "„{title}“ wurde gespeichert.",
+      "postponed": "„{title}“ ist auf morgen verschoben."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",

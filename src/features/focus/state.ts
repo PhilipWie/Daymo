@@ -1,5 +1,6 @@
 // What the browser does with the state of the focus timer, without React.
 import {
+  elapsedSeconds,
   isActive,
   roundsPerLongBreak,
   type FocusKind,
@@ -137,3 +138,13 @@ export function withSession(snapshot: FocusSnapshot, item: FocusSessionView): Fo
 
 /** A second press within this time is not meant as another action. */
 export const DOUBLE_CLICK = 500;
+
+/** The time of the finished focus sessions among these, without pauses. */
+export const focusSeconds = (sessions: ListedSessionView[]): number =>
+  sessions.reduce(
+    (sum, session) =>
+      session.kind === "focus" && session.status === "completed"
+        ? sum + elapsedSeconds(session, session.endedAt!)
+        : sum,
+    0,
+  );

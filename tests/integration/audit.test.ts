@@ -307,6 +307,20 @@ const scenarios: Record<string, Scenario[]> = {
       ];
     },
   ],
+  "time-blocks.postponeTask": [
+    async () => {
+      const one = await task({ dueDate: "2027-03-01" });
+      const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
+      const block = value(await blocks.createBlock("ui", input, db()));
+      const seen = { id: block.id, version: block.version };
+      const request = { to: "2027-03-02", expectedVersion: one.version, blocks: [seen] };
+      const at = new Date("2027-03-01T00:00:00Z");
+      return [
+        [the(one, "task", "update"), the(block, "time_block", "update")],
+        () => blocks.postponeTask("ui", one.id, request, db(), at),
+      ];
+    },
+  ],
   "time-blocks.removeBlock": [
     async () => {
       const { block } = await planned();
@@ -541,6 +555,7 @@ const scenarios: Record<string, Scenario[]> = {
   "tasks.listDueTasks": [
     async () => [[], () => tasks.listDueTasks("ui", { from: "2027-03-01", to: "2027-03-02" }, db())],
   ],
+  "tasks.listToday": [async () => [[], () => tasks.listToday("ui", {}, db())]],
   "tasks.listTasks": [
     async () => {
       await task();
@@ -800,8 +815,8 @@ describe("audit log", () => {
         .filter(([, member]) => typeof member === "function")
         .map(([name]) => `${module}.${name}`),
     );
-    // Not an action of its own: it works within the change of its caller.
-    const steps = ["tasks.insertTask"];
+    // Not actions of their own: they work within the change of their caller.
+    const steps = ["tasks.insertTask", "tasks.writeUpdate"];
 
     expect([...Object.keys(scenarios), ...steps].sort()).toEqual(functions.sort());
   });

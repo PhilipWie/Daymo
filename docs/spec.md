@@ -31,7 +31,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **Today**
 
 - `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far.
-- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view.
+- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view. Rescheduling is "Tomorrow": it moves the due date of a task that is due today or overdue, and the blocks of today that have not ended, to tomorrow at the same wall time, in one change that one undo takes back. For a task that is only planned and whose blocks of today are over, the last one moves.
 
 **MCP**
 

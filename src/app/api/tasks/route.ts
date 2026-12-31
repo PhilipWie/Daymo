@@ -18,6 +18,7 @@ import { changedVersions } from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import type { WriteResult } from "@/server/services/results";
 import * as tags from "@/server/services/tags";
+import { postponeTask } from "@/server/services/time-blocks";
 import * as tasks from "@/server/services/tasks";
 
 /** Far more than the longest task with its subtasks needs. */
@@ -30,6 +31,7 @@ const bodySchema = z.strictObject({
     "move",
     "complete",
     "reopen",
+    "postpone",
     "trash",
     "project-create",
     "project-update",
@@ -100,6 +102,8 @@ function write({ type, id = "", input }: z.output<typeof bodySchema>): Promise<T
       return task(tasks.completeTask("ui", id, input));
     case "reopen":
       return task(tasks.reopenTask("ui", id, input));
+    case "postpone":
+      return task(postponeTask("ui", id, input));
     case "trash":
       return task(tasks.trashTask("ui", id, input));
     case "project-create":
