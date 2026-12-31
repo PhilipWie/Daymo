@@ -48,7 +48,10 @@ const bodySchema = z.strictObject({
 });
 
 async function answer<T>(
-  write: Promise<WriteResult<T> & Pick<tasks.CompletionResult, "nextOccurrence" | "seriesEnded" | "ruleUnsupported">>,
+  write: Promise<
+    WriteResult<T> &
+      Pick<tasks.CompletionResult, "nextOccurrence" | "seriesEnded" | "ruleUnsupported">
+  >,
   view: (value: T) => Item,
 ): Promise<TaskResult> {
   const result = await write;
