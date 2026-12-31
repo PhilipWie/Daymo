@@ -11,8 +11,8 @@ import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 
-/** More than these in a cell are counted. */
-const SHOWN = 3;
+/** A cell has room for this many lines. With more items, the last one counts the rest. */
+const LINES = 3;
 
 type Props = {
   days: { date: PlainDate; items: AgendaItem[] }[];
@@ -51,7 +51,8 @@ export function MonthView({ days, date: chosen, today, onOpen }: Props) {
                   ? "text-muted"
                   : "font-semibold"
             }`;
-            const more = items.length - SHOWN;
+            const shown = items.length > LINES ? items.slice(0, LINES - 1) : items;
+            const more = items.length - shown.length;
             return (
               <section
                 key={date}
@@ -86,7 +87,7 @@ export function MonthView({ days, date: chosen, today, onOpen }: Props) {
                 </h2>
                 {items.length > 0 && (
                   <ul aria-label={t("itemList")} className="flex flex-col gap-1 max-md:hidden">
-                    {items.slice(0, SHOWN).map((item) => (
+                    {shown.map((item) => (
                       <li key={itemKey(item)} className="min-w-0">
                         <Entry item={item} onOpen={onOpen} variant="chip" />
                       </li>
