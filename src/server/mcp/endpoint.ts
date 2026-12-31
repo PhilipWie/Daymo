@@ -29,6 +29,13 @@ const authInfo = ({ userId, tokenId, scope }: Access): AuthInfo => ({
   extra: { userId },
 });
 
+/**
+ * Several messages in one request. Only revision 2025-03-26 knows them, and
+ * clients do not need them. One request is one message here, so that it has one
+ * answer and the work of one call.
+ */
+const isBatch = (body: string) => /^\s*\[/.test(body);
+
 /** The endpoint with these tools. Tests add their own. */
 export function createMcpEndpoint(tools: readonly Tool[] = allTools) {
   const handler = createMcpHandler(
@@ -65,6 +72,10 @@ export function createMcpEndpoint(tools: readonly Tool[] = allTools) {
     if (!isJson(request)) return json({ error: "unsupported_media_type" }, 415);
     const body = await readText(request, MAX_BODY);
     if (body === null) return json({ error: "too_large" }, 413);
+    if (isBatch(body)) {
+      const error = { code: -32600, message: "Send one message per request." };
+      return json({ jsonrpc: "2.0", id: null, error }, 400);
+    }
 
     // The SDK and the tools have no use for the credentials.
     const headers = new Headers(request.headers);

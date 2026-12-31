@@ -16,6 +16,7 @@ test("every kind of response has the security headers", async ({ page, request }
     "a redirect": "/tasks",
     "a 401": "/api/tasks",
     "the health check": "/api/health",
+    "the endpoint for agents": "/mcp",
     "a file of the build": buildFile!,
     "a missing file of the build": "/_next/static/missing.js",
     "an icon": "/icons/icon.svg",

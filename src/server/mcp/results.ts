@@ -40,7 +40,11 @@ const hints: Partial<Record<InvalidReason, string>> = {
 function explain({ reason, fields }: Invalid): string {
   if (hints[reason]) return hints[reason];
   const names = fields?.length ? ` Check: ${fields.join(", ")}.` : "";
-  if (reason === "invalid_input") return `Invalid input.${names}`;
+  if (reason === "invalid_input") {
+    // Names are the likely mistake.
+    const wantsIds = fields?.some((field) => /^(projects?|tags?)(Ids?)?(\.|$)/.test(field));
+    return `Invalid input.${names}${wantsIds ? " Use IDs from list_projects, not names." : ""}`;
+  }
   return `Refused: ${reason.replaceAll("_", " ")}.${names}`;
 }
 

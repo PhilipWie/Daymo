@@ -105,8 +105,14 @@ const MAX_FIELD_LENGTH = 50;
 
 function fieldNames(issues: z.core.$ZodIssue[]): string[] {
   return issues.flatMap((issue) => {
-    // No alternative of a union matched: the fields of all of them.
-    if (issue.code === "invalid_union") return issue.errors.flatMap(fieldNames);
+    // No alternative of a union matched: the fields of all of them, whose paths
+    // begin at the union, or the field that is the union.
+    if (issue.code === "invalid_union") {
+      const inner = issue.errors.flatMap(fieldNames);
+      return (inner.length ? inner : [""])
+        .map((name) => [...issue.path, name].filter((part) => part !== "").join("."))
+        .filter(Boolean);
+    }
     if (issue.code === "unrecognized_keys") {
       return issue.keys.map((key) => [...issue.path, key].join("."));
     }

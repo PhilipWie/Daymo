@@ -18,7 +18,12 @@ export function createServer(tools: readonly Tool[], author: McpAuthor, scope: A
   const server = new McpServer(
     { name: "daymo", version: "0.1.0" },
     // Each request has a server of its own, so no list changes under a client.
-    { instructions, capabilities: { tools: { listChanged: false } } },
+    {
+      instructions,
+      capabilities: { tools: { listChanged: false } },
+      // Far more than any tool takes. The SDK names each wrong value in its answer.
+      maxToolInputElements: 1_000,
+    },
   );
   registerTools(server, tools, author, scope);
   return server;

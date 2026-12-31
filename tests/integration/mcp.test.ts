@@ -305,9 +305,13 @@ describe("tools over MCP", () => {
     const page = await call(client, "list_projects", { limit: 1 });
     expect(page.structuredContent).toMatchObject({
       projects: [{ name: "Garden" }],
+      tags: [{ name: "outside" }],
       total: 2,
       nextOffset: 1,
     });
+    const last = await call(client, "list_projects", { limit: 1, offset: 1 });
+    expect(last.structuredContent).toMatchObject({ projects: [{ name: "Office" }] });
+    expect(last.structuredContent).not.toHaveProperty("tags");
   });
 
   it("says what to do about input that it refuses", async () => {
@@ -319,6 +323,14 @@ describe("tools over MCP", () => {
 
     const date = await call(client, "search_tasks", { dueFrom: "tomorrow" });
     expect(textOf(date)).toBe("Invalid input. Check: dueFrom.");
+
+    const name = await call(client, "search_tasks", { projects: ["Garden"] });
+    expect(textOf(name)).toBe(
+      "Invalid input. Check: projects.0. Use IDs from list_projects, not names.",
+    );
+    const many = Array.from({ length: 2_000 }, () => 1);
+    const refused = await call(client, "search_tasks", { projects: many }).then(textOf, String);
+    expect(refused.length).toBeLessThan(500);
 
     // No tool takes a user, and an argument that is not there is refused.
     const user = await call(client, "search_tasks", { userId: randomUUID() });
@@ -492,6 +504,19 @@ describe("the door of /mcp", () => {
     );
 
     expect(await response.text()).toContain("Subscription limit reached");
+  });
+
+  it("takes one message per request", async () => {
+    const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+    const cancel = { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } };
+    for (const batch of [[list], [list, cancel]]) {
+      const response = await post(
+        { "MCP-Protocol-Version": "2025-03-26" },
+        `\n ${JSON.stringify(batch)}`,
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: -32600 } });
+    }
   });
 
   it("refuses other content, too much of it and broken JSON", async () => {

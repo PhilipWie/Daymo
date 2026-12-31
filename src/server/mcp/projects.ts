@@ -18,7 +18,7 @@ const listProjects = defineTool({
     "Use it to learn the IDs that search_tasks takes, or to see where open tasks are.",
     "A task is in one project or in none, which is the Inbox. The Inbox is not listed here.",
     "`openCount` counts the open tasks of a project without their subtasks.",
-    "Projects come in pages, tags are complete in every answer.",
+    "Projects come in pages. All tags are in the first one, with offset 0, and only there.",
   ].join(" "),
   input: z.strictObject(pageInput(100, 200)),
   output: z.object({
@@ -31,20 +31,20 @@ const listProjects = defineTool({
         openCount: z.int(),
       }),
     ),
-    tags: z.array(z.object({ id: z.string(), name: z.string() })),
+    tags: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
     ...pageOutput,
     timeZone: z.string().describe("The time zone of the user."),
   }),
   async run(author, page) {
     const projects = unwrap(await listProjectsWithCounts(author)).value;
-    const tags = unwrap(await listTags(author)).value;
+    const tags = page.offset === 0 ? unwrap(await listTags(author)).value : undefined;
     const { items, total, nextOffset } = paginate(projects, page);
     return {
       projects: items.map(({ archivedAt, ...project }) => ({
         ...project,
         archived: !!archivedAt,
       })),
-      tags,
+      ...(tags && { tags }),
       ...pageInfo(total, nextOffset),
       timeZone: await readTimeZone(author),
     };

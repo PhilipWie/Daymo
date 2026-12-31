@@ -26,7 +26,8 @@ export function pageInfo(total: number, nextOffset: number | null) {
   const note =
     nextOffset === null
       ? undefined
-      : `There is more. Call again with the same arguments and offset ${nextOffset}.`;
+      : `There is more. Call again with the same arguments and offset ${nextOffset}. ` +
+        "If you changed something in between, start again at offset 0, or entries are skipped.";
   return { total, nextOffset, ...(note && { note }) };
 }
 
