@@ -402,6 +402,17 @@
   }
 }
 
+/*
+ * With a mouse, the wheel over the calendar stays in it and does not go on to the page.
+ * Not where there is a touch screen, as a finger has to get on from the end of the hours.
+ * There, and where all hours fit, `use-zoom-gestures.ts` does it for the wheel.
+ */
+@media (pointer: fine) and (not (any-pointer: coarse)) {
+  [data-keeps-wheel] {
+    overscroll-behavior-y: contain;
+  }
+}
+
 /* Only on phones, and only on pages that have the button. */
 @media (width < 48rem) {
   :root:has([data-quick-add]) {
