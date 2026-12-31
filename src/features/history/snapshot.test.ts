@@ -214,3 +214,44 @@ describe("occurrences in the history", () => {
     expect(lines[5]).toContain("value.moreDates");
   });
 });
+
+describe("time blocks in the history", () => {
+  it("names them after their task and says their times in order", async () => {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [
+              {
+                kind: "time_block",
+                id: "a",
+                title: "Write",
+                action: "update",
+                // As the database orders the keys.
+                fields: [
+                  { field: "endsAt", before: "2026-03-05T09:00:00Z", after: "2026-03-05T10:00:00Z" },
+                  { field: "startsAt", before: "2026-03-05T08:00:00Z", after: "2026-03-05T09:00:00Z" },
+                ],
+              },
+            ],
+            totalItems: 1,
+            undo: { possible: false, reason: "block_removed" },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const [entry] = (await readHistorySnapshot(session, 1)).entries;
+    expect(entry!.items[0]!.fields.map((field) => field.label)).toEqual([
+      "field.startsAt",
+      "field.endsAt",
+    ]);
+    expect(entry!.items[0]!.fields[0]!.after).toContain("10:00");
+    expect(entry!.undo).toEqual({ state: "never", reason: "refused.block_removed" });
+  });
+});

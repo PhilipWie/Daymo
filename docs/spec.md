@@ -96,11 +96,13 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `calendars` | `name`, `color`, `provider` (default `local`) |
 | `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `recurrence_last_day`, `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event: `event_id`, `occurrence_date`, `cancelled`, and what differs in `title`, `notes` or the times |
-| `time_blocks` | `task_id`, `starts_at`, `ends_at` |
+| `time_blocks` | `task_id`, `starts_at`, `ends_at`, `version` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
 A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so.
+
+A time block belongs to one task, ends after it starts and is at most 24 hours long. A task can have several. Removing one deletes the row, and undo brings it back with the same ID. The blocks of a task in the trash are hidden and come back with it; deleting the task for good removes them and their content in the audit log. The next occurrence of a repeating task starts without blocks. The suggested length is the estimate of the task, otherwise 30 minutes.
 
 The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 

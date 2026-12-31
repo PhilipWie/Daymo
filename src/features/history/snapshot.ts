@@ -219,7 +219,7 @@ const eventOrder = [
 
 /** The fields of an item as they are listed. Those of other kinds stay as they come. */
 function inOrder<T extends { field: string }>(kind: AuditedEntity, fields: T[]): T[] {
-  if (kind !== "event") return fields;
+  if (kind !== "event" && kind !== "time_block") return fields;
   // What is not named here, such as the trash, comes last.
   const rank = ({ field }: T) => (eventOrder.indexOf(field) + 1 || eventOrder.length + 1);
   return [...fields].sort((a, b) => rank(a) - rank(b));

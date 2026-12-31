@@ -12,13 +12,23 @@ import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
+import * as blocks from "@/server/services/time-blocks";
 import * as trashService from "@/server/services/trash";
 import * as undo from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { events, history, projects, tags, tasks, trash: trashService, undo };
+const modules = {
+  events,
+  history,
+  projects,
+  tags,
+  tasks,
+  "time-blocks": blocks,
+  trash: trashService,
+  undo,
+};
 // Reads the audited tables. Its functions get read access only.
 const readers = [
   "history-values",
@@ -37,6 +47,7 @@ const parts = [
   "kinds/project",
   "kinds/tag",
   "kinds/task",
+  "kinds/time-block",
 ];
 // The other services. They must not import an audited table: a write of theirs
 // would not be seen here. Nor the kinds, which hand out their tables.
@@ -56,7 +67,7 @@ const others = [
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -79,6 +90,7 @@ const auditedTables = [
   "task_tags",
   "events",
   "event_exceptions",
+  "time_blocks",
 ];
 const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
 
@@ -98,7 +110,10 @@ beforeAll(async () => {
     begin
       insert into test_writes (table_name, operation, item_id) values (
         TG_TABLE_NAME, TG_OP,
-        coalesce(item->>'entity_id', item->>'task_id', item->>'event_id', item->>'id')::uuid
+        -- A time block is an item of its own, its task is not written with it.
+        case when TG_TABLE_NAME = 'time_blocks' then (item->>'id')::uuid else
+          coalesce(item->>'entity_id', item->>'task_id', item->>'event_id', item->>'id')::uuid
+        end
       );
       return null;
     end $$;
@@ -189,7 +204,56 @@ const trashedEvent = async () => {
   return value(await events.trashEvent("ui", one.id, {}, db()));
 };
 
+const range = { from: "2027-03-01", to: "2027-03-02" };
+/** A task with a block, and another task. */
+async function planned() {
+  const one = await task();
+  const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
+  const block = value(await blocks.createBlock("ui", input, db()));
+  return { one, block };
+}
+
 const scenarios: Record<string, Scenario[]> = {
+  "time-blocks.createBlock": [
+    async () => {
+      const one = await task();
+      const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
+      return [[the("new", "time_block", "create")], () => blocks.createBlock("ui", input, db())];
+    },
+  ],
+  "time-blocks.updateBlock": [
+    async () => {
+      const { block } = await planned();
+      return [
+        [the(block, "time_block", "update")],
+        () => blocks.updateBlock("ui", block.id, { minutes: 5 }, db()),
+      ];
+    },
+  ],
+  "time-blocks.removeBlock": [
+    async () => {
+      const { block } = await planned();
+      return [[the(block, "time_block", "delete")], () => blocks.removeBlock("ui", block.id, {}, db())];
+    },
+  ],
+  "time-blocks.listBlocks": [
+    async () => {
+      await planned();
+      return [[], () => blocks.listBlocks("ui", range, db())];
+    },
+  ],
+  "time-blocks.listUnplanned": [
+    async () => {
+      await planned();
+      return [[], () => blocks.listUnplanned("ui", {}, db())];
+    },
+  ],
+  "time-blocks.plannedTimes": [
+    async () => {
+      const { one } = await planned();
+      return [[], () => blocks.plannedTimes("ui", { taskIds: [one.id] }, db())];
+    },
+  ],
   "events.createEvent": [
     async () => [
       [the("new", "event", "create")],
@@ -516,6 +580,16 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "trash.deleteTaskForGood": [
+    // Its block goes with it.
+    async () => {
+      const { one, block } = await planned();
+      await trash(one.id);
+      const input = { mark: await markFor(one.id) };
+      return [
+        [the(one, "task", "delete"), the(block, "time_block", "delete")],
+        () => trashService.deleteTaskForGood("ui", one.id, input, db()),
+      ];
+    },
     // With a subtask that was put into the trash earlier, which stays.
     async () => {
       const { parent, one, two } = await family();
@@ -577,6 +651,7 @@ async function state() {
     ["project", "projects"],
     ["tag", "tags"],
     ["event", "events"],
+    ["time_block", "time_blocks"],
   ] as const) {
     const ids = (await query<{ id: string }>(`select id from ${table}`)).map((row) => row.id);
     for (const item of await loadItems(db(), entity, ids)) {
@@ -677,7 +752,7 @@ describe("audit log", () => {
     expect(auditedTablesImported(code)).toEqual(found);
   });
 
-  it.each(cases)("records exactly what %s writes", async (_, scenario) => {
+  it.each(cases)("records exactly what %s writes", async (name, scenario) => {
     const [expected, run] = await scenario();
     const changes = expected.length;
     await forget();
@@ -707,8 +782,11 @@ describe("audit log", () => {
       expect(row.change_id).toBe(result.changeId);
       expect(row.actor).toBe("ui");
       expect(row.created_at).toBeInstanceOf(Date);
-      const tagDeletion = row.entity_type === "tag";
-      const kept = purged(row) && !tagDeletion ? undefined : before.get(row.entity_id);
+      // Removing a tag or a time block keeps its content, unlike deleting for good.
+      const removal =
+        row.entity_type === "tag" ||
+        (row.entity_type === "time_block" && !name.startsWith("trash."));
+      const kept = purged(row) && !removal ? undefined : before.get(row.entity_id);
       expect(row.before).toEqual(kept ?? null);
       expect(row.after).toEqual(after.get(row.entity_id) ?? null);
     }

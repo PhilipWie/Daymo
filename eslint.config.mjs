@@ -93,7 +93,7 @@ const styleRule = {
 // (`const t = tasks`, `const { tasks: t } = schema`), a call like
 // `db["update"](tasks)`, and SQL that is put together from parts. An integration
 // test checks the services, see `tests/integration/audit.test.ts`.
-const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "auditLog"];
+const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
 const audited = `/^(${auditedNames.join("|")})$/`;
 const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
 // With or without a schema, such as `public.tasks` or `"public"."tasks"`.

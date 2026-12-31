@@ -12,10 +12,12 @@ import type { ItemKind, KindDescription } from "./kind";
 import { projectKind } from "./project";
 import { tagKind } from "./tag";
 import { taskKind } from "./task";
+import { timeBlockKind } from "./time-block";
 
 export type { ItemKind, KindDescription } from "./kind";
 
 export const kinds = {
+  time_block: timeBlockKind,
   task: taskKind,
   project: projectKind,
   tag: tagKind,

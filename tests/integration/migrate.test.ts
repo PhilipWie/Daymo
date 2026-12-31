@@ -68,6 +68,7 @@ describe("migrations", () => {
       "tags",
       "task_tags",
       "tasks",
+      "time_blocks",
       "users",
     ]);
     expect(result.applied).toHaveLength(migrationCount);
@@ -139,6 +140,45 @@ describe("migrations", () => {
     await withClient(database.url, async (client) => {
       const found = await client.query("select recurrence_last_day, version from events");
       expect(found.rows).toEqual([{ recurrence_last_day: null, version: 1 }]);
+    });
+  });
+
+  it("adds time blocks to a database with tasks and history", async () => {
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0012_time_blocks"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await client.query("insert into tasks (title, position) values ('Water the plants', 1)");
+        await client.query(
+          `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+           select uuidv7(), 'ui', 'create', 'task', id, to_jsonb(tasks) from tasks`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      const found = await client.query(
+        `insert into time_blocks (task_id, starts_at, ends_at)
+         select id, '2027-03-01T09:00Z', '2027-03-01T10:00Z' from tasks returning version`,
+      );
+      expect(found.rows).toEqual([{ version: 1 }]);
+      await client.query(
+        `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+         values (uuidv7(), 'ui', 'create', 'time_block', uuidv7(), '{}')`,
+      );
+      expect((await client.query("select 1 from audit_log")).rowCount).toBe(2);
     });
   });
 

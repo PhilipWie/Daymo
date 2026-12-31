@@ -5,7 +5,7 @@ import { fits, measure, open, violations } from "./support/task-views";
 import { expect, test } from "./support/test";
 
 async function clear() {
-  await query("truncate event_exceptions, events, projects, tasks, tags, task_tags, audit_log");
+  await query("truncate time_blocks, event_exceptions, events, projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }
 test.beforeAll(async () => {

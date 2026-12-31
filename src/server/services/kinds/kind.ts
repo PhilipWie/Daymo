@@ -47,7 +47,11 @@ export type UndoRefusal =
   /** The rule or the start of the series changed since, so a changed date would not fit. */
   | "event_exception_without_occurrence"
   | "event_too_many_exceptions"
-  | "event_series_too_long";
+  | "event_series_too_long"
+  /** The task of a time block is in the trash. */
+  | "task_in_trash"
+  /** The start or the end of the block changed since, so the two would not fit. */
+  | "block_times_do_not_fit";
 
 /** Ends the check of an undo, which then writes nothing. */
 export class Refusal {
@@ -152,6 +156,12 @@ export type KindDescription = {
     fields: string[];
     of(item: Snapshot): SQL | undefined;
   };
+  /**
+   * For a kind whose items are part of another: they are deleted for good with
+   * the item that their `field` names, and their history loses its content too,
+   * also that of those which were removed before.
+   */
+  owner?: { kind: ItemKind; field: string; column: PgColumn };
   /** Rows that go before the items when they are deleted for good. */
   links?: { table: PgTable; column: PgColumn }[];
   undo?: {

@@ -734,10 +734,10 @@
       "agentNamed": "Agent „{name}“",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}}",
-    "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} event {Termin „{title}“ {action, select, create {angelegt} trash {in den Papierkorb gelegt} restore {wiederhergestellt} delete {gelöscht} other {geändert}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
-    "untitled": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
-    "deletedForGood": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}} endgültig gelöscht",
+    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}}",
+    "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} event {Termin „{title}“ {action, select, create {angelegt} trash {in den Papierkorb gelegt} restore {wiederhergestellt} delete {gelöscht} other {geändert}}} time_block {Zeitblock für „{title}“ {action, select, create {geplant} delete {entfernt} other {geändert}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
+    "untitled": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
+    "deletedForGood": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} endgültig gelöscht",
     "withOthers": "{text}, mit {count, plural, one {einem weiteren Eintrag} other {# weiteren Einträgen}}",
     "field": {
       "title": "Titel",
@@ -787,6 +787,9 @@
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
       "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
+      "block_removed": "Der Zeitblock wurde entfernt. Mache zuerst das Entfernen rückgängig.",
+      "task_in_trash": "Die Aufgabe ist im Papierkorb. Stelle sie dort wieder her und versuche es erneut.",
+      "block_times_do_not_fit": "Beginn oder Ende wurden inzwischen geändert, der Zeitblock würde nicht mehr passen. Ändere ihn selbst.",
       "tag_name_taken": "Ein anderes Tag hat inzwischen diesen Namen. Benenne es um und versuche es erneut.",
       "tag_in_use": "Das Tag hängt inzwischen an weiteren Aufgaben. Entferne es dort oder lösche das Tag selbst.",
       "project_gone": "Das frühere Projekt wurde endgültig gelöscht. Verschiebe die Aufgabe selbst in eine andere Liste.",
