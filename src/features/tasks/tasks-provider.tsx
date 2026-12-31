@@ -26,7 +26,8 @@ import {
 
 import {
   useChanges,
-  useDialogTurn, useHoldErrors,
+  useDialogTurn,
+  useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";

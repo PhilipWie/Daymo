@@ -58,7 +58,8 @@ function apply(snapshot: CalendarSnapshot, change: Change): CalendarSnapshot {
   if (change.type === "trash" || !touches(change.event, snapshot)) {
     return { ...snapshot, events: others };
   }
-  const event = change.type === "create" ? { ...change.event, pending: true } : change.event;
+  // Cannot be opened until the server has answered.
+  const event = { ...change.event, pending: true };
   return { ...snapshot, events: inOrder([...others, event], snapshot.timeZone) };
 }
 

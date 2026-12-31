@@ -108,7 +108,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         }));
         succeeded(outcome);
         done(outcome);
-        const stale = outcome.status === "ok" && (!snapshot || movedOn(snapshot));
+        // These answers show that the calendar is not as it is on screen.
+        const news = ["ok", "conflict", "not_found"].includes(outcome.status);
+        const stale = news && (!snapshot || movedOn(snapshot));
         if (isUnknown(outcome) || stale) void reload();
       },
       late: ({ outcome, snapshot }) => {

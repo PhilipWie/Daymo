@@ -64,8 +64,10 @@ beforeEach(() => {
   api.loadSnapshot.mockResolvedValue({ status: "offline" });
   api.sendChange.mockReturnValue(new Promise(() => {}));
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // A closed dialog steps back in the history, which would reach the next test.
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 });
 
 const garden: ProjectView = {

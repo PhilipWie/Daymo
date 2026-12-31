@@ -62,6 +62,20 @@ describe("editing the times", () => {
     expect(setAllDay(setAllDay(one, true), false)).toEqual(one);
   });
 
+  it("keeps the length over switching to all day while the start is empty", () => {
+    const cleared = setStart(draft, { startDate: "" });
+    const days = setAllDay(cleared, true);
+    expect(setStart(days, { startDate: "2027-01-05" }).endDate).toBe("2027-01-05");
+    const back = setAllDay(days, false);
+    expect(times(setStart(back, { startDate: "2027-01-05" }))).toBe(
+      "2027-01-05 22:00 - 2027-01-05 23:30",
+    );
+    // Also without the day that it only touches at midnight.
+    const late = draftOf(timed("Late", "2026-12-30T22:00", "2027-01-01T00:00"), zone);
+    const whole = setAllDay(setStart(late, { startDate: "" }), true);
+    expect(setStart(whole, { startDate: "2027-01-05" }).endDate).toBe("2027-01-06");
+  });
+
   it("keeps the days for all day and brings the times back", () => {
     const days = setAllDay(draft, true);
     expect(days).toMatchObject({ startDate: "2026-12-31", endDate: "2026-12-31" });
@@ -91,12 +105,32 @@ describe("the change to send", () => {
   it("has only the fields that differ", () => {
     expect(changeInput(draft, { ...draft, title: " New " })).toEqual({ title: "New" });
     expect(changeInput(draft, { ...draft, endTime: "23:45" })).toEqual({
+      start: "2026-12-31T22:00",
       end: "2026-12-31T23:45",
       timeZone: zone,
     });
     expect(changeInput(draft, setAllDay(draft, true))).toEqual({
       startDate: "2026-12-31",
       endDate: "2026-12-31",
+    });
+  });
+
+  it("has both ends if one differs, also for whole days", () => {
+    const trip = draftOf(allDay("Trip", "2026-12-30", "2027-01-02"), zone);
+    const both = { startDate: "2026-12-30", endDate: "2027-01-03" };
+    expect(changeInput(trip, { ...trip, endDate: "2027-01-03" })).toEqual(both);
+    expect(changeInput(trip, { ...trip, notes: "n" })).toEqual({ notes: "n" });
+  });
+
+  it("keeps a time in the hour that spring skips as long as it says", () => {
+    const night = timed("Night", "2027-03-28T01:00", "2027-03-28T03:00");
+    const mine = draftOf(night, zone);
+    const changed = { ...mine, startTime: "02:30" };
+    expect(checkDraft(changed, night, zone)).toEqual({});
+    // 02:30 is read as 03:30, after the end by the clock: half an hour from there.
+    expect(viewOf(changeInput(mine, changed), night, night.id, zone)).toMatchObject({
+      startsAt: "2027-03-28T01:30:00.000Z",
+      endsAt: "2027-03-28T02:00:00.000Z",
     });
   });
 
