@@ -281,9 +281,14 @@ backup() { compose exec -T backup sh /scripts/backup.sh "$@"; }
 backups() { ls -A "$work/backups"; }
 backup_stat() { compose exec -T backup stat -c "$1" "/backups/$2"; }
 partial_backups() { backups | grep -c partial || true; }
+backup_health() { if backup healthy 2>/dev/null; then echo healthy; else echo old; fi; }
 backup_count() { backups | grep -c '^daymo-.*Z\.dump$' || true; }
-# Invented, and much older than any number of days that the test sets.
-old_backup=daymo-20200101T000000Z.dump
+# Whether the service has looked for a backup and waits for the next time.
+backup_sleeps() { compose exec -T backup ps -o args | grep -c '^sleep' || true; }
+# Invented, and much older than any number of days that the test sets. More than
+# the three that stay in any case.
+old_backups=$(printf 'daymo-2020010%sT000000Z.dump\n' 1 2 3 4)
+invent() { for name in "$@"; do echo invented >"$work/backups/$name"; done; }
 left_over=.daymo-20200101T000000Z.partial.dump
 # Out of the way, and back.
 hide_backups() { mv "$work/backups"/daymo-*.dump "$work/aside/"; }
@@ -384,13 +389,15 @@ check "volumes of backup" "" inspect backup '{{range .Mounts}}{{if eq .Type "vol
 check "DAYMO variables in backup" DAYMO_BACKUP_DAYS=14 compose exec -T backup sh -c 'env | grep ^DAYMO_'
 
 step "Backups: health, a backup at once, and the removal of old ones"
-# It now sleeps for minutes, as there is a fresh backup, and stays out of the way.
+# There is a fresh backup, so it then sleeps for minutes and stays out of the way.
 compose restart backup
+wait_for "the service sleeps" 1 backup_sleeps
 hide_backups
 if backup healthy 2>/dev/null; then fail "healthy without any backup"; fi
-echo invented >"$work/backups/$old_backup"
-if backup healthy 2>/dev/null; then fail "healthy with only an old backup"; fi
-echo invented >"$work/backups/daymo-29990101T000000Z.dump"
+# shellcheck disable=SC2086
+invent $old_backups
+if backup healthy 2>/dev/null; then fail "healthy with only old backups"; fi
+invent daymo-29990101T000000Z.dump
 if backup healthy 2>/dev/null; then fail "healthy because of a name in the future"; fi
 rm "$work/backups/daymo-29990101T000000Z.dump"
 for days in 0 -1 1.5; do
@@ -399,18 +406,26 @@ for days in 0 -1 1.5; do
   fi
   [[ $output == *"DAYMO_BACKUP_DAYS must be"* ]] || fail "unclear message: $output"
 done
-check "backups after refused settings" "$old_backup" backups
+check "backups after refused settings" "$old_backups" backups
 made=$(compose exec -T -e DAYMO_BACKUP_DAYS=99999 backup sh /scripts/backup.sh now 2>/dev/null) ||
   fail "a backup at once failed"
-check "backups while old ones are kept" "$old_backup"$'\n'"$made" backups
+check "backups while old ones are kept" "$old_backups"$'\n'"$made" backups
 rm "$work/backups/$made"
-echo invented >"$work/backups/notes-20200101.dump"
-echo invented >"$work/backups/$left_over"
-# With the new one these are four, and the newest three stay, however old.
-for day in 02 03; do echo invented >"$work/backups/daymo-202001${day}T000000Z.dump"; done
+invent notes-20200101.dump "$left_over"
+# Of 10, 9 and 8 days ago, so within the default of 14.
+recent=$(compose exec -T backup sh -c 'for days in 10 9 8; do
+  date -u -d "@$(($(date +%s) - days * 86400))" +daymo-%Y%m%dT%H%M%SZ.dump; done') || fail "no dates"
+# shellcheck disable=SC2086
+invent $recent
 made=$(backup now 2>/dev/null) || fail "a backup at once failed"
-check "backups after the removal of old ones" \
-  "$(printf '%s\n' daymo-20200102T000000Z.dump daymo-20200103T000000Z.dump "$made" notes-20200101.dump)" backups
+check "backups after the removal of old ones" "$recent"$'\n'"$made"$'\n'"notes-20200101.dump" backups
+# The newest three stay, however old. One from a wrong clock is none of them.
+invent daymo-29990101T000000Z.dump
+newest=$(compose exec -T -e DAYMO_BACKUP_DAYS=1 backup sh /scripts/backup.sh now 2>/dev/null) ||
+  fail "a backup at once failed"
+rm "$work/backups/daymo-29990101T000000Z.dump"
+check "backups that always stay" \
+  "${recent##*$'\n'}"$'\n'"$made"$'\n'"$newest"$'\n'"notes-20200101.dump" backups
 backup healthy || fail "not healthy with a fresh backup"
 rm "$work/backups/notes-20200101.dump"
 restore_backups
@@ -580,15 +595,14 @@ fi
 step "Health reports a stopped database and recovers"
 compose stop db
 wait_for "health without database" '{"status":"error"} 503' health
-# A failed backup leaves nothing behind and removes nothing, not even the only
-# backup there is, however old.
+# A failed backup leaves nothing behind and removes nothing, however old.
 hide_backups
-echo invented >"$work/backups/$old_backup"
-echo invented >"$work/backups/$left_over"
+# shellcheck disable=SC2086
+invent $old_backups "$left_over"
 if output=$(backup now 2>&1); then fail "a backup without a database succeeded"; fi
 [[ $output == *"Backup failed: "* ]] || fail "unclear message: $output"
 [[ $output != *"$db_password"* ]] || fail "the message holds the database password"
-check "backups after a failure" "$old_backup" backups
+check "backups after a failure" "$old_backups" backups
 restore_backups
 compose start db
 wait_for "health after restart" '{"status":"ok"} 200' health
@@ -636,9 +650,10 @@ check "app exit code" 143 inspect app '{{.State.ExitCode}}'
 
 step "A backup is made when the last one is old, and stops on SIGTERM"
 hide_backups
-echo invented >"$work/backups/$old_backup"
+# shellcheck disable=SC2086
+invent $old_backups
 # The dump has to wait for this lock, so that it can be stopped in the middle.
-psql "begin; lock table users in access exclusive mode; select pg_sleep(60)" >/dev/null 2>&1 &
+psql "begin; lock table users in access exclusive mode; select pg_sleep(600)" >/dev/null 2>&1 &
 locking=$!
 wait_for "the lock" 1 psql "select count(*) from pg_locks
   where relation = 'users'::regclass and mode = 'AccessExclusiveLock' and granted"
@@ -653,12 +668,14 @@ processes=$(compose exec -T backup ps -o args) || fail "could not list the proce
 compose stop backup
 # 143 is SIGTERM. A process that ignores it is killed and exits with 137.
 check "backup exit code" 143 inspect backup '{{.State.ExitCode}}'
-check "backups after an interrupted dump" "$old_backup" backups
+check "backups after an interrupted dump" "$old_backups" backups
 psql "select pg_terminate_backend(pid) from pg_stat_activity
   where query like '%pg_sleep%' and pid <> pg_backend_pid()" >/dev/null
 wait "$locking" || true
 compose start backup
-wait_for "a new backup" 1 backup_count
+wait_for "a new backup" healthy backup_health
+wait_for "the service sleeps" 1 backup_sleeps
+check "backups with the new one" 3 backup_count
 no_secrets_in_logs "$db_password" "$password"
 restore_backups
 

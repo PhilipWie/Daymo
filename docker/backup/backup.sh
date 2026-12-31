@@ -80,9 +80,10 @@ run() {
 }
 
 # Why a PostgreSQL tool failed: only its own error lines, shortened. The lines
-# with details, which can hold content of the database, are left out.
+# with details, which can hold content of the database, are left out. A tool that
+# was killed leaves none, so its exit status is there too.
 reason() {
-  grep -E '^pg_(dump|restore): error:' /tmp/backup.err | head -n 2 | cut -c 1-200 | tr '\n' ' '
+  echo "exit status $1. $(grep -E '^pg_(dump|restore): error:' /tmp/backup.err | head -n 2 | cut -c 1-200 | tr '\n' ' ')"
 }
 
 failed() {
@@ -96,9 +97,12 @@ failed() {
 # Only after a new one, which stays whatever its time says.
 remove_old() {
   oldest=$(stamp $(($(date -u +%s) - days * day)))
+  # Names in the future are from a wrong clock. They are not among the newest.
+  latest=$(stamp $(($(date -u +%s) + look_every)))
   left=0
   for file in "$directory"/daymo-*.dump; do
-    if time_of "$file" >/dev/null; then left=$((left + 1)); fi
+    time=$(time_of "$file") || continue
+    if [ "$time" -le "$latest" ]; then left=$((left + 1)); fi
   done
   # In the order of their names, so the oldest comes first.
   for file in "$directory"/daymo-*.dump; do
@@ -131,10 +135,10 @@ make_backup() {
   # could hold one for long.
   run pg_dump --dbname="$DATABASE_URL" --no-password \
     --format=custom --lock-wait-timeout=60s --file="$partial" 2>/tmp/backup.err ||
-    { failed "$(reason)"; return 1; }
+    { failed "$(reason $?)"; return 1; }
   # Reads all of the file. Its list alone would not show that it is cut off.
   run pg_restore --file=/dev/null "$partial" 2>/tmp/backup.err ||
-    { failed "the dump cannot be read: $(reason)"; return 1; }
+    { failed "the dump cannot be read, $(reason $?)"; return 1; }
   note=
   chmod 600 "$partial" || note=", mode not changed"
   # To the owner of the directory, so that they can copy it without root. Some

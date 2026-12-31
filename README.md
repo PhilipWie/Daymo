@@ -99,6 +99,8 @@ Only the owner of the directory can read the files. Create it yourself with `mkd
 
 `docker compose ps` shows the service as unhealthy when the last backup is older than 26 hours, and `docker compose logs backup` says why. Nothing else reports it.
 
+Before you go back to a version of Daymo without this service, remove its container with `docker compose rm --stop --force backup`. The backups stay.
+
 ### Trash
 
 Deleted tasks and projects stay in the trash, reachable from the settings, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
