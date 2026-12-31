@@ -306,6 +306,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         tags: resolveTags(draft.tags, tags),
         status: "open",
         position: Number.MAX_SAFE_INTEGER,
+        createdAt: new Date().toISOString(),
         version: 1,
         pending: true,
         subtasks: [],

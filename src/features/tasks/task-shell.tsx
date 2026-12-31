@@ -13,8 +13,11 @@ import type { Snapshot } from "./types";
 export function TaskShell({ snapshot, children }: { snapshot: Snapshot; children: ReactNode }) {
   const { meta } = useTaskState(snapshot);
   const { cover } = useTasks();
-  // Of the top level, in all projects, also archived ones, and in the Inbox.
-  const openTasks = meta.projects.reduce((sum, project) => sum + project.openCount, meta.inboxOpen);
+  // The tasks of the list of all tasks: of the top level, without archived projects.
+  const openTasks = meta.projects.reduce(
+    (sum, project) => (project.archived ? sum : sum + project.openCount),
+    meta.inboxOpen,
+  );
 
   return (
     <AppShell

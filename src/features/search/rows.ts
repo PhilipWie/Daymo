@@ -209,6 +209,7 @@ export function toView({ hit, gone }: Row): TaskView {
     tags: hit.tagIds,
     subtasks: [],
     position: 0,
+    createdAt: "",
     version: hit.version,
     // Nothing can be done with a task in the trash.
     pending: gone || undefined,

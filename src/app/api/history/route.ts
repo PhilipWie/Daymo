@@ -5,7 +5,7 @@ import { z } from "zod";
 import { readHistorySnapshot, undoView } from "@/features/history/snapshot";
 import { parsePages, type UndoReply, type UndoView } from "@/features/history/types";
 import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
-import { listKey } from "@/features/tasks/types";
+import { listKey, maxLists } from "@/features/tasks/types";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import type { Session } from "@/server/services/auth";
@@ -20,9 +20,6 @@ const bodySchema = z.strictObject({
   /** The task lists to send back with the answer. */
   lists: listsSchema.default([]),
 });
-
-/** As many lists as one answer can bring. */
-const MAX_LISTS = 4;
 
 async function answer(session: Session, changeId: string): Promise<[UndoView, string | null]> {
   const result = await undoChange("ui", changeId);
@@ -44,7 +41,7 @@ async function answer(session: Session, changeId: string): Promise<[UndoView, st
 async function listsAfter(wanted: string[], made: string | null) {
   const changed = made ? await changedLists("ui", made) : undefined;
   const added = changed?.status === "ok" ? changed.value.map(listKey) : [];
-  const keys = [...new Set([...wanted, ...added])].slice(0, MAX_LISTS);
+  const keys = [...new Set([...wanted, ...added])].slice(0, maxLists);
   return readSnapshot(keys);
 }
 
