@@ -22,7 +22,9 @@ const afterAll = "[data-after-entries]";
 
 export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");
-  const { snapshot, restoring, refresh, restore, ask } = useTrash();
+  const { snapshot, restoring, receive, refresh, restore, ask } = useTrash();
+  // Confirmations are about what this list shows.
+  useEffect(() => receive(rendered), [receive, rendered]);
   // A change of the tasks, such as moving one to the trash, changes this list.
   const tasksReadAt = useTasks().store.meta?.readAt;
   const { pages } = rendered;
@@ -31,7 +33,6 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
 
   const newest =
     snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
-  const { total, mark } = newest;
   const entries = newest.entries.filter((entry) => !restoring.has(entry.id));
   const more = newest.hasMore ? `/trash?pages=${pages + 1}` : null;
 
@@ -81,7 +82,7 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
             className="mt-4 text-danger!"
             onClick={() => {
               focusMove.current = { gone: "[data-entry]", then: afterAll };
-              ask({ total, mark, ids: entries.map((entry) => entry.id) });
+              ask({});
             }}
           >
             <Trash2 aria-hidden="true" className="size-5" />

@@ -20,7 +20,7 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
-import { markOf, takenAlong } from "./trash-content";
+import { alongIndex, markOf, takenAlong } from "./trash-content";
 
 export type TrashEntry = {
   kind: "task" | "project";
@@ -141,8 +141,9 @@ export async function listTrash(
         const parentTitle = new Map(parents.map((row) => [row.id, row.title]));
         const projectName = new Map(homes.map((row) => [row.id, row.name]));
 
+        const takenWith = alongIndex(trash.tasks);
         const entries = page.map(({ kind, item }): TrashEntry => {
-          const along = takenAlong(trash.tasks, [item.id]);
+          const along = takenWith([item.id]);
           const task = kind === "task" ? (item as Contents["tasks"][number]) : null;
           return {
             kind,

@@ -190,7 +190,8 @@
       "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}} and {tasks, plural, one {# task} other {# tasks}}.",
       "final": "This cannot be undone.",
       "rest": "What you moved to the trash on its own earlier stays there.",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "waiting": "A restore is not confirmed yet. You can delete once the list has been read again."
     },
     "restored": {
       "project": "The project “{title}” is restored{count, plural, =0 {} one {, with # task} other {, with # tasks}}.",
@@ -230,7 +231,8 @@
       },
       "afterUnknown": "The trash has changed, perhaps by your first attempt. Nothing was deleted this time. Check the list.",
       "notInTrash": "“{title}” is no longer in the trash.",
-      "isEmpty": "The trash is empty now."
+      "isEmpty": "The trash is empty now.",
+      "deleteDropped": "Nothing was deleted: you have restored something in the meantime."
     },
     "show": "Show"
   },

@@ -190,7 +190,8 @@
       "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}} und {tasks, plural, one {# Aufgabe} other {# Aufgaben}}.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "rest": "Was du schon vorher einzeln in den Papierkorb gelegt hast, bleibt dort.",
-      "cancel": "Abbrechen"
+      "cancel": "Abbrechen",
+      "waiting": "Eine Wiederherstellung ist noch nicht bestätigt. Löschen geht, sobald die Liste neu geladen ist."
     },
     "restored": {
       "project": "Das Projekt „{title}“ ist wiederhergestellt{count, plural, =0 {} one {, mit # Aufgabe} other {, mit # Aufgaben}}.",
@@ -230,7 +231,8 @@
       },
       "afterUnknown": "Der Papierkorb hat sich geändert, vielleicht durch deinen ersten Versuch. Diesmal wurde nichts gelöscht. Prüfe die Liste.",
       "notInTrash": "„{title}“ ist nicht mehr im Papierkorb.",
-      "isEmpty": "Der Papierkorb ist jetzt leer."
+      "isEmpty": "Der Papierkorb ist jetzt leer.",
+      "deleteDropped": "Nichts wurde gelöscht: Du hast inzwischen etwas wiederhergestellt."
     },
     "show": "Anzeigen"
   },
