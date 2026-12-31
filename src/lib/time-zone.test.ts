@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultTimeZone, importantTimeZones, parseTimeZone, timeZoneOptions } from "./time-zone";
+import {
+  defaultTimeZone,
+  importantTimeZones,
+  parseTimeZone,
+  timeZoneOptions,
+  isoWithOffset,
+} from "./time-zone";
 
 describe("parseTimeZone", () => {
   it.each(["Europe/Berlin", "UTC", "Asia/Kolkata", "America/Argentina/Ushuaia", "Etc/GMT+2"])(
@@ -73,5 +79,18 @@ describe("the important time zones", () => {
     for (const time of ["12:00:00.001", "12:00:30.000", "12:00:45.500", "12:00:59.999"]) {
       expect(label(zone, new Date(`2026-01-15T${time}Z`))).toBe(`${zone} (${offset})`);
     }
+  });
+});
+
+describe("an instant with its offset", () => {
+  const instant = new Date("2027-01-15T12:30:45.500Z");
+
+  it.each([
+    ["UTC", "2027-01-15T12:30:45+00:00"],
+    ["Europe/Berlin", "2027-01-15T13:30:45+01:00"],
+    ["America/St_Johns", "2027-01-15T09:00:45-03:30"],
+    ["Asia/Kathmandu", "2027-01-15T18:15:45+05:45"],
+  ])("is written for %s", (zone, expected) => {
+    expect(isoWithOffset(instant, zone)).toBe(expected);
   });
 });

@@ -1,6 +1,5 @@
 // What the browser does with the state of the focus timer, without React.
 import {
-  elapsedSeconds,
   isActive,
   roundsPerLongBreak,
   type FocusKind,
@@ -9,6 +8,8 @@ import {
   type FocusStateView,
   type ListedSessionView,
 } from "@/lib/focus";
+
+export { focusSeconds } from "@/lib/focus";
 
 /** The state as the server sent it, and the time zone of the user. */
 export type FocusSnapshot = {
@@ -135,13 +136,3 @@ export function withSession(snapshot: FocusSnapshot, item: FocusSessionView): Fo
     day: day?.map(merged),
   };
 }
-
-/** The time of the finished focus sessions among these, without pauses. */
-export const focusSeconds = (sessions: ListedSessionView[]): number =>
-  sessions.reduce(
-    (sum, session) =>
-      session.kind === "focus" && session.status === "completed"
-        ? sum + elapsedSeconds(session, session.endedAt!)
-        : sum,
-    0,
-  );
