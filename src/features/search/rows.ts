@@ -136,11 +136,12 @@ export const moreAfterRecheck = (more: boolean, rows: Row[], total: number) =>
   more || hasMore(rows, total);
 
 /**
- * A project or tag of the search is gone since the rows on screen were read: the
- * search is another one now.
+ * The projects or tags that the search leaves out are others than for the rows on
+ * screen, such as one that is gone since, or back after an undo: the search is
+ * another one now.
  */
-export const lostFilter = (now: Dropped, before: Dropped) =>
-  now.projects > before.projects || now.tags > before.tags;
+export const filtersChanged = (now: Dropped, before: Dropped) =>
+  now.projects !== before.projects || now.tags !== before.tags;
 
 /**
  * The rows to ask about after a change that touched `ids`. If nothing says which

@@ -6,7 +6,7 @@ import {
   applyRecheck,
   applyToRows,
   hasMore,
-  lostFilter,
+  filtersChanged,
   moreAfterRecheck,
   occurrenceRows,
   sameEntry,
@@ -103,12 +103,16 @@ describe("after a check of the rows", () => {
     expect(moreAfterRecheck(false, rows, rows.length + 1)).toBe(true);
   });
 
-  it("knows that a project or tag of the search is gone", () => {
+  it("knows that a project or tag of the search is gone, or back", () => {
     const none = { projects: 0, tags: 0 };
-    expect(lostFilter(none, none)).toBe(false);
-    expect(lostFilter({ projects: 1, tags: 0 }, { projects: 1, tags: 0 })).toBe(false);
-    expect(lostFilter({ projects: 1, tags: 0 }, none)).toBe(true);
-    expect(lostFilter({ projects: 0, tags: 1 }, none)).toBe(true);
+    const one = { projects: 1, tags: 0 };
+    expect(filtersChanged(none, none)).toBe(false);
+    expect(filtersChanged(one, one)).toBe(false);
+    expect(filtersChanged(one, none)).toBe(true);
+    expect(filtersChanged({ projects: 0, tags: 1 }, none)).toBe(true);
+    // Back again after an undo.
+    expect(filtersChanged(none, one)).toBe(true);
+    expect(filtersChanged(none, { projects: 0, tags: 1 })).toBe(true);
   });
 
   it("asks about every row after a reopening without answer, up to the limit", () => {

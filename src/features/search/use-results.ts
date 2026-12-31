@@ -16,7 +16,7 @@ import {
   append,
   applyRecheck,
   applyToRows,
-  lostFilter,
+  filtersChanged,
   moreAfterRecheck,
   occurrenceRows,
   toAsk,
@@ -87,7 +87,7 @@ export function useResults(query: string) {
     // A newer search is on its way: ask again for what it shows.
     if (search !== searches.current) return false;
     receive(reply.snapshot);
-    if (lostFilter(reply.dropped, current.dropped)) {
+    if (filtersChanged(reply.dropped, current.dropped)) {
       searchAgain();
       return true;
     }
@@ -100,7 +100,7 @@ export function useResults(query: string) {
       const more = moreAfterRecheck(shown.more, rows, reply.total);
       return { ...shown, rows, total: reply.total, more };
     });
-    for (const { id } of reply.items) created.current.delete(id);
+    for (const id of answered) created.current.delete(id);
     return changed.current.size === 0;
   });
 
@@ -216,7 +216,7 @@ export function useResults(query: string) {
     receive(reply.snapshot);
     settle(message, stamp());
     // Not a page of another search below the rows of this one.
-    if (lostFilter(reply.dropped, current.dropped)) return searchAgain();
+    if (filtersChanged(reply.dropped, current.dropped)) return searchAgain();
     update(
       (shown) =>
         shown && {
