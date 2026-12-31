@@ -46,7 +46,9 @@ export function isPlainKeyPress(event: KeyboardEvent, allowed = { shift: false }
   if (repeat || isComposing || defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : null;
   // Where the key types or chooses something.
-  if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
+  const fields =
+    'input, textarea, select, [role="combobox"], [contenteditable]:not([contenteditable="false"])';
+  if (target?.closest(fields)) {
     return false;
   }
   return !document.querySelector("dialog[open]");
