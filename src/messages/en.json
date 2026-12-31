@@ -514,7 +514,10 @@
       "recurrenceRule": "Repeats",
       "recurrenceStart": "Series starts",
       "color": "Colour",
-      "other": "Other detail"
+      "other": "Other detail",
+      "deletedAt": "Trash",
+      "completedAt": "Completed on",
+      "archivedAt": "Archived"
     },
     "value": {
       "none": "Nothing",
@@ -523,7 +526,12 @@
       "completed": "Completed",
       "ownRule": "Custom rule",
       "minutes": "{count, plural, one {# minute} other {# minutes}}",
-      "only": "{value}"
+      "only": "{value}",
+      "inTrash": "in the trash",
+      "notInTrash": "not in the trash",
+      "yes": "Yes",
+      "no": "No",
+      "notCompleted": "Not completed"
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
@@ -544,7 +552,8 @@
       "due_time_without_date": "The time would be left without a date. Remove the time first.",
       "recurrence_without_date": "The repetition would be left without a date. Stop it from repeating first.",
       "recurrence_on_subtask": "A subtask cannot repeat. Stop it from repeating first.",
-      "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again."
+      "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again.",
+      "nothing_to_undo": "There is nothing left to change here: what was reordered is in another list by now."
     },
     "conflict": {
       "title": "Not undone: there were further changes since.",
@@ -552,7 +561,9 @@
       "written": "This change had written: {value}",
       "current": "Now it says: {value}",
       "advice": "Nothing was changed. Undo the later change first, or adjust the entry yourself.",
-      "close": "Got it"
+      "close": "Got it",
+      "changed": "The item has been changed since.",
+      "redoTitle": "Not redone: there were further changes since."
     },
     "notice": {
       "done": "Undone: “{title}”.",
@@ -564,9 +575,25 @@
       "offline": "It is unknown whether “{title}” was undone: Daymo cannot be reached. Check your connection and the history.",
       "timeout": "It is unknown whether “{title}” was undone: Daymo did not answer in time. Check the history.",
       "serverError": "It is unknown whether “{title}” was undone: something went wrong in Daymo. Check the history.",
-      "signedOut": "“{title}” was not undone: your session has ended. Sign in in a new tab and try again here."
+      "signedOut": "“{title}” was not undone: your session has ended. Sign in in a new tab and try again here.",
+      "nothing": "“{title}”: there was nothing left to undo."
     },
     "nextCreated": "Next occurrence of “{title}” created",
-    "nextWithdrawn": "Next occurrence of “{title}” taken back"
+    "nextWithdrawn": "Next occurrence of “{title}” taken back",
+    "cutOff": "Older changes are not shown here.",
+    "redoNotice": {
+      "done": "Redone: “{title}”.",
+      "nothing": "“{title}”: there was nothing left to redo.",
+      "already": "“{title}” had already been redone.",
+      "conflict": "“{title}” was not redone: there were further changes since.",
+      "refused": "“{title}” was not redone. {reason}",
+      "gone": "This change to “{title}” does not exist any more. Reload the page.",
+      "rejected": "“{title}” was not redone: Daymo rejected the request. Reload the page.",
+      "offline": "It is unknown whether “{title}” was redone: Daymo cannot be reached. Check your connection and the history.",
+      "timeout": "It is unknown whether “{title}” was redone: Daymo did not answer in time. Check the history.",
+      "serverError": "It is unknown whether “{title}” was redone: something went wrong in Daymo. Check the history.",
+      "signedOut": "“{title}” was not redone: your session has ended. Sign in in a new tab and try again here."
+    },
+    "detailsLabel": "Details: {text}"
   }
 }

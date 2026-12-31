@@ -46,6 +46,8 @@ export type HistorySnapshot = {
   pages: number;
   entries: EntryView[];
   hasMore: boolean;
+  /** There are older changes than the last page that can be asked for. */
+  cutOff: boolean;
 };
 
 export const pageSize = 30;
@@ -61,6 +63,8 @@ export type ConflictView = {
   id: string;
   title: string;
   fields: { label: string; written: string; current: string }[];
+  /** Says that the item changed, if no field can tell how. */
+  note?: string;
 };
 
 export type UndoView =

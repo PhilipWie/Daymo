@@ -1,9 +1,9 @@
 "use client";
 
-import { History, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronUp, History, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
@@ -92,7 +92,7 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
             attempt={attempts[entry.changeId]}
             onUndo={() => {
               acted.current = entry.changeId;
-              undo(entry.changeId, entry.title);
+              undo(entry.changeId, entry.title, !!entry.undoOf);
             }}
             onDismiss={() => {
               dismiss(entry.changeId);
@@ -114,6 +114,7 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
           {t("more")}
         </Link>
       )}
+      {newest.cutOff && <p className="mt-4 text-muted">{t("cutOff")}</p>}
     </div>
   );
 }
@@ -131,6 +132,9 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
   const t = useTranslations("History");
   const loginText = useTranslations("Tasks");
   const titleId = useId();
+  const panel = useId();
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronUp : ChevronDown;
   const { undo, undoOf, undoneBy } = entry;
   const isDone = undo.state === "done" || !!undoneBy;
   // An undo of an undo does the first change again.
@@ -173,12 +177,46 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
           )}
         </p>
       )}
+      {!isDone && undo.state === "never" && <p className="text-sm text-muted">{undo.reason}</p>}
+      {undo.state === "changed" && !attempt && (
+        <p className="text-sm text-muted">{t("changedSince")}</p>
+      )}
+      {(hasDetails || offered) && (
+        // One row, so that an entry stays low. It wraps if there is no room.
+        <div className="-mx-3 flex flex-wrap items-center gap-x-2">
+          {hasDetails && (
+            <Button
+              variant="quiet"
+              className="px-3! text-sm"
+              aria-expanded={open}
+              aria-controls={panel}
+              aria-label={t("detailsLabel", { text: entry.text })}
+              onClick={() => setOpen(!open)}
+            >
+              {t("details")}
+              <Chevron aria-hidden="true" className="size-4 shrink-0" />
+            </Button>
+          )}
+          {offered && (
+            <Button
+              data-undo
+              variant="quiet"
+              className="ml-auto px-3! text-sm"
+              aria-label={t(`${action}Label`, { text: entry.text })}
+              pending={attempt?.state === "pending"}
+              onClick={onUndo}
+            >
+              <Undo2
+                aria-hidden="true"
+                className={`size-4 shrink-0 ${undoOf ? "-scale-x-100" : ""}`}
+              />
+              {t(action)}
+            </Button>
+          )}
+        </div>
+      )}
       {hasDetails && (
-        <details>
-          <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-md pr-3 text-sm underline">
-            {t("details")}
-            <span className="sr-only">: {entry.text}</span>
-          </summary>
+        <div id={panel} hidden={!open}>
           <ul className="border-l-2 border-border pl-3">
             {entry.items.map((item) => (
               <li key={item.id} className="py-1">
@@ -208,11 +246,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
           {entry.moreItems > 0 && (
             <p className="text-sm text-muted">{t("moreItems", { count: entry.moreItems })}</p>
           )}
-        </details>
-      )}
-      {!isDone && undo.state === "never" && <p className="text-sm text-muted">{undo.reason}</p>}
-      {undo.state === "changed" && !attempt && (
-        <p className="text-sm text-muted">{t("changedSince")}</p>
+        </div>
       )}
       {!isDone && attempt?.state === "failed" && (
         <p role="alert" className="mt-1 font-medium">
@@ -225,28 +259,20 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
         </p>
       )}
       {!isDone && attempt?.state === "conflict" && (
-        <Conflict {...attempt} onDismiss={onDismiss} />
-      )}
-      {offered && (
-        <Button
-          data-undo
-          variant="secondary"
-          className="mt-2"
-          aria-label={t(`${action}Label`, { text: entry.text })}
-          pending={attempt?.state === "pending"}
-          onClick={onUndo}
-        >
-          <Undo2 aria-hidden="true" className={`size-4 ${undoOf ? "-scale-x-100" : ""}`} />
-          {t(action)}
-        </Button>
+        <Conflict {...attempt} redo={!!undoOf} onDismiss={onDismiss} />
       )}
     </li>
   );
 }
 
-type ConflictProps = { items: ConflictView[]; moreItems: number; onDismiss: () => void };
+type ConflictProps = {
+  items: ConflictView[];
+  moreItems: number;
+  redo: boolean;
+  onDismiss: () => void;
+};
 
-function Conflict({ items, moreItems, onDismiss }: ConflictProps) {
+function Conflict({ items, moreItems, redo, onDismiss }: ConflictProps) {
   const t = useTranslations("History");
   const titleId = useId();
   return (
@@ -256,12 +282,13 @@ function Conflict({ items, moreItems, onDismiss }: ConflictProps) {
       className="mt-2 rounded-md border border-danger p-3"
     >
       <p id={titleId} role="alert" className="font-medium">
-        {t("conflict.title")}
+        {t(redo ? "conflict.redoTitle" : "conflict.title")}
       </p>
       <ul>
         {items.map((item) => (
           <li key={item.id} className="mt-2">
             <p className="break-words">{t("conflict.item", { title: item.title })}</p>
+            {item.note && <p className="text-sm">{item.note}</p>}
             <dl className="text-sm">
               {item.fields.map((field) => (
                 <div key={field.label} className="py-1">

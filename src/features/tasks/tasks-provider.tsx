@@ -85,7 +85,7 @@ type Tasks = {
     snapshot: HistorySnapshot | null;
     receive: (snapshot: HistorySnapshot) => void;
     attempts: Record<string, Attempt>;
-    undo: (changeId: string, title: string) => void;
+    undo: (changeId: string, title: string, redo?: boolean) => void;
     showPages: (pages: number) => void;
     dismiss: (changeId: string) => void;
   };

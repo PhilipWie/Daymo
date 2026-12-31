@@ -514,7 +514,10 @@
       "recurrenceRule": "Wiederholung",
       "recurrenceStart": "Serie ab",
       "color": "Farbe",
-      "other": "Weitere Angabe"
+      "other": "Weitere Angabe",
+      "deletedAt": "Papierkorb",
+      "completedAt": "Erledigt am",
+      "archivedAt": "Archiviert"
     },
     "value": {
       "none": "Nichts",
@@ -523,11 +526,16 @@
       "completed": "Erledigt",
       "ownRule": "Eigene Regel",
       "minutes": "{count, plural, one {# Minute} other {# Minuten}}",
-      "only": "{value}"
+      "only": "{value}",
+      "inTrash": "im Papierkorb",
+      "notInTrash": "nicht im Papierkorb",
+      "yes": "Ja",
+      "no": "Nein",
+      "notCompleted": "Nicht erledigt"
     },
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
-      "tag_deleted": "Ein Tag von damals wurde gelöscht. Stelle zuerst das Löschen des Tags zurück.",
+      "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
       "tag_name_taken": "Ein anderes Tag hat inzwischen diesen Namen. Benenne es um und versuche es erneut.",
       "tag_in_use": "Das Tag hängt inzwischen an weiteren Aufgaben. Entferne es dort oder lösche das Tag selbst.",
       "project_gone": "Das frühere Projekt wurde endgültig gelöscht. Verschiebe die Aufgabe selbst in eine andere Liste.",
@@ -544,7 +552,8 @@
       "due_time_without_date": "Die Uhrzeit hätte dann kein Datum mehr. Entferne zuerst die Uhrzeit.",
       "recurrence_without_date": "Die Wiederholung hätte dann kein Datum mehr. Beende zuerst die Wiederholung.",
       "recurrence_on_subtask": "Eine Unteraufgabe kann sich nicht wiederholen. Beende zuerst die Wiederholung.",
-      "occurrence_exists": "Es gibt inzwischen einen anderen nächsten Termin. Lege ihn in den Papierkorb, lösche ihn dort endgültig und versuche es erneut."
+      "occurrence_exists": "Es gibt inzwischen einen anderen nächsten Termin. Lege ihn in den Papierkorb, lösche ihn dort endgültig und versuche es erneut.",
+      "nothing_to_undo": "Hier gibt es nichts mehr zu ändern: Was umsortiert wurde, liegt inzwischen in einer anderen Liste."
     },
     "conflict": {
       "title": "Nicht rückgängig gemacht: Inzwischen wurde weiter geändert.",
@@ -552,7 +561,9 @@
       "written": "Diese Änderung hatte geschrieben: {value}",
       "current": "Jetzt steht da: {value}",
       "advice": "Nichts wurde geändert. Mache zuerst die spätere Änderung rückgängig oder passe den Eintrag selbst an.",
-      "close": "Verstanden"
+      "close": "Verstanden",
+      "changed": "Der Eintrag wurde seitdem geändert.",
+      "redoTitle": "Nicht wiederholt: Inzwischen wurde weiter geändert."
     },
     "notice": {
       "done": "Rückgängig gemacht: „{title}“.",
@@ -564,9 +575,25 @@
       "offline": "Ob „{title}“ rückgängig gemacht wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung und den Verlauf.",
       "timeout": "Ob „{title}“ rückgängig gemacht wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet. Prüfe den Verlauf.",
       "serverError": "Ob „{title}“ rückgängig gemacht wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten. Prüfe den Verlauf.",
-      "signedOut": "„{title}“ wurde nicht rückgängig gemacht: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
+      "signedOut": "„{title}“ wurde nicht rückgängig gemacht: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
+      "nothing": "„{title}“: Es gab nichts mehr rückgängig zu machen."
     },
     "nextCreated": "Nächster Termin von „{title}“ angelegt",
-    "nextWithdrawn": "Nächster Termin von „{title}“ zurückgenommen"
+    "nextWithdrawn": "Nächster Termin von „{title}“ zurückgenommen",
+    "cutOff": "Ältere Änderungen werden hier nicht angezeigt.",
+    "redoNotice": {
+      "done": "Wiederholt: „{title}“.",
+      "nothing": "„{title}“: Es gab nichts mehr zu wiederholen.",
+      "already": "„{title}“ war schon wiederholt.",
+      "conflict": "„{title}“ wurde nicht wiederholt: Inzwischen wurde weiter geändert.",
+      "refused": "„{title}“ wurde nicht wiederholt. {reason}",
+      "gone": "Diese Änderung an „{title}“ gibt es nicht mehr. Lade die Seite neu.",
+      "rejected": "„{title}“ wurde nicht wiederholt: Daymo hat die Anfrage abgelehnt. Lade die Seite neu.",
+      "offline": "Ob „{title}“ wiederholt wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung und den Verlauf.",
+      "timeout": "Ob „{title}“ wiederholt wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet. Prüfe den Verlauf.",
+      "serverError": "Ob „{title}“ wiederholt wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten. Prüfe den Verlauf.",
+      "signedOut": "„{title}“ wurde nicht wiederholt: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
+    },
+    "detailsLabel": "Details: {text}"
   }
 }

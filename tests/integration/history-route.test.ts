@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import de from "@/messages/de.json";
 import * as projects from "@/server/services/projects";
+import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 
 import { helpers, type ServiceDatabase } from "./support/history";
@@ -166,6 +167,114 @@ describe("/api/history", () => {
     expect(undone.items.map((item: { text: string }) => item.text)).toContain(
       "Nächster Termin von „A“ zurückgenommen",
     );
+  });
+
+  /** The lines of each item of a conflict, and nothing that is not words. */
+  async function conflictOf(changeId: string) {
+    const { result } = await undo(changeId);
+    expect(result.status).toBe("conflict");
+    const text = JSON.stringify(
+      result.items.map((item: { fields: unknown; note?: string }) => [item.fields, item.note]),
+    );
+    expect(text).not.toMatch(/Weitere Angabe|\d{4}-\d\d-\d\d|[0-9a-f]{8}-[0-9a-f]{4}/);
+    for (const item of result.items) {
+      const labels = item.fields.map((field: { label: string }) => field.label);
+      expect(new Set(labels).size).toBe(labels.length);
+    }
+    return result.items as { title: string; fields: object[]; note?: string }[];
+  }
+  const inTrash = { label: "Papierkorb", written: "im Papierkorb", current: "nicht im Papierkorb" };
+
+  it("words a conflict about the trash, also of a subtask", async () => {
+    const one = await task({ title: "A", subtasks: [{ title: "B" }] });
+    const trashed = await done(tasks.trashTask("ui", one.id, {}, db()));
+    await done(tasks.restoreTask("ui", one.id, {}, db()));
+
+    const items = await conflictOf(trashed.changeId);
+    expect(items.map((item) => item.fields)).toEqual([[inTrash], [inTrash]]);
+  });
+
+  it("words a conflict about the time of completion", async () => {
+    const one = await task({ title: "A" });
+    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
+    await done(tasks.reopenTask("ui", one.id, {}, db()));
+    await done(tasks.completeTask("ui", one.id, {}, db()));
+
+    const [item] = await conflictOf(completed.changeId);
+    expect(item!.fields).toEqual([
+      { label: "Erledigt am", written: expect.any(String), current: expect.any(String) },
+    ]);
+  });
+
+  it("words a conflict about a creation that is in the trash", async () => {
+    const made = await done(tasks.createTask("ui", { title: "A" }, db()));
+    await done(tasks.trashTask("ui", (made.value as { id: string }).id, {}, db()));
+
+    const [item] = await conflictOf(made.changeId);
+    expect(item!.fields).toEqual([
+      { label: "Papierkorb", written: "nicht im Papierkorb", current: "im Papierkorb" },
+    ]);
+  });
+
+  it("words a conflict about the archive", async () => {
+    const project = await h.project({ name: "Haus" });
+    const archived = await done(projects.archiveProject("ui", project.id, {}, db()));
+    await done(projects.unarchiveProject("ui", project.id, {}, db()));
+
+    const [item] = await conflictOf(archived.changeId);
+    expect(item!.fields).toEqual([{ label: "Archiviert", written: "Ja", current: "Nein" }]);
+  });
+
+  const heads = async () => {
+    const { entries } = await read();
+    return { text: entries[0].text as string, title: entries[0].title as string };
+  };
+
+  it("heads the undo of a creation with the task, not with its new tag", async () => {
+    const made = await done(tasks.createTask("ui", { title: "A", tagNames: ["neu"] }, db()));
+    const undoing = (await undo(made.changeId)).result;
+    expect(await heads()).toEqual({
+      text: "„A“ in den Papierkorb gelegt, mit einem weiteren Eintrag",
+      title: "A",
+    });
+    await undo(undoing.changeId);
+    expect((await heads()).title).toBe("A");
+  });
+
+  it("heads the undo of a tag deletion with the tag", async () => {
+    await task({ title: "A", tagNames: ["neu"] });
+    const [made] = await h.query<{ id: string }>("select id from tags");
+    const deleted = await done(tags.deleteTag("ui", made!.id, {}, db()));
+    expect((await heads()).title).toBe("neu");
+    await undo(deleted.changeId);
+    expect(await heads()).toEqual({
+      text: "Tag „neu“ angelegt, mit einem weiteren Eintrag",
+      title: "neu",
+    });
+  });
+
+  it("does not offer an undo that would write nothing", async () => {
+    await task({ title: "A" });
+    const second = await task({ title: "B" });
+    const moved = await done(tasks.moveTask("ui", second.id, { after: null }, db()));
+    const project = await h.project({ name: "Haus" });
+    await done(tasks.moveTask("ui", second.id, { projectId: project.id }, db()));
+
+    const { entries } = await read();
+    const found = entries.find((entry: { changeId: string }) => entry.changeId === moved.changeId);
+    expect(found.undo).toEqual({ state: "never", reason: expect.stringContaining("Liste") });
+    expect((await undo(moved.changeId)).result).toMatchObject({ status: "ok", changeId: null });
+  });
+
+  it("leaves out only the list that cannot be read", async () => {
+    const project = await h.project({ name: "Haus" });
+    await done(projects.trashProject("ui", project.id, {}, db()));
+    const one = await done(tasks.createTask("ui", { title: "A" }, db()));
+
+    const reply = await (
+      await post({ type: "undo", changeId: one.changeId, pages: 1, lists: [project.id, "inbox"] })
+    ).json();
+    expect(Object.keys(reply.tasks.lists)).toEqual(["inbox"]);
   });
 
   it("says when a list of the answer cannot be read, without failing", async () => {

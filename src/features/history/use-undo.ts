@@ -22,6 +22,17 @@ export type Attempt =
   | { state: "failed"; text: string; signedOut: boolean }
   | { state: "conflict"; items: ConflictView[]; moreItems: number };
 
+type Asked = { changeId: string; title: string; redo: boolean; about: number };
+type Message =
+  | "done"
+  | "nothing"
+  | "already"
+  | "conflict"
+  | "refused"
+  | "gone"
+  | "rejected"
+  | (typeof reasons)[keyof typeof reasons];
+
 type Host = {
   lists: () => ListKey[];
   receive: (snapshot: Snapshot) => void;
@@ -60,6 +71,8 @@ export function useUndo(host: Host) {
   // By change: a second click while one is on its way sends nothing.
   const [requests] = useState(() => new Map<string, AbortController>());
   const [waiting] = useState(() => new Set<string>());
+  // The error messages that were shown about each change.
+  const [errors] = useState(() => new Map<string, number[]>());
 
   const [receive] = useState(() => (next: HistorySnapshot | undefined) => {
     setSnapshot((current) => newer(current, next));
@@ -75,47 +88,57 @@ export function useUndo(host: Host) {
     });
 
   /** What an answer means. `about` is this attempt, for its error message. */
-  function settle(changeId: string, title: string, about: number, outcome: Outcome) {
+  function settle({ changeId, title, redo, about }: Asked, outcome: Outcome) {
     const { t, onHistory, host } = context.current;
     const link = onHistory ? undefined : { href: historyPath, text: t("show") };
+    const say = (key: Message, values?: { reason: string }) =>
+      t(`${redo ? "redoNotice" : "notice"}.${key}`, { title, ...values });
     // The history says it at the entry, so only elsewhere is a message needed.
     function fail(text: string, attempt: Attempt, signedOut = false) {
       set(changeId, attempt);
-      if (!onHistory) host.report(text, about, signedOut, link);
+      if (onHistory) return;
+      errors.set(changeId, [...(errors.get(changeId) ?? []), about]);
+      host.report(text, about, signedOut, link);
+    }
+    /** It is done, so earlier errors about this change are over. */
+    function done(text: string) {
+      set(changeId);
+      for (const earlier of errors.get(changeId) ?? []) host.withdraw(earlier);
+      errors.delete(changeId);
+      host.inform(text);
     }
     switch (outcome.status) {
       case "ok":
-        set(changeId);
-        return host.inform(t("notice.done", { title }));
+        return done(say(outcome.changeId ? "done" : "nothing"));
       case "already":
-        set(changeId);
-        return host.inform(t("notice.already", { title }));
+        return done(say("already"));
       case "conflict": {
         const { items, moreItems } = outcome;
-        return fail(t("notice.conflict", { title }), { state: "conflict", items, moreItems });
+        return fail(say("conflict"), { state: "conflict", items, moreItems });
       }
       case "refused": {
-        const text = t("notice.refused", { title, reason: outcome.reason });
+        const text = say("refused", { reason: outcome.reason });
         return fail(text, { state: "failed", text, signedOut: false });
       }
       case "gone":
       case "rejected": {
-        const text = t(`notice.${outcome.status}`, { title });
+        const text = say(outcome.status);
         return fail(text, { state: "failed", text, signedOut: false });
       }
       default: {
-        const text = t(`notice.${reasons[outcome.status]}`, { title });
+        const text = say(reasons[outcome.status]);
         const signedOut = outcome.status === "signed_out";
         return fail(text, { state: "failed", text, signedOut }, signedOut);
       }
     }
   }
 
-  function undo(changeId: string, title: string) {
+  /** `redo` if the change is an undo itself, for the words of the messages. */
+  function undo(changeId: string, title: string, redo = false) {
     if (waiting.has(changeId)) return;
     waiting.add(changeId);
     set(changeId, { state: "pending" });
-    const about = context.current.host.stamp();
+    const asked = { changeId, title, redo, about: context.current.host.stamp() };
 
     const request = async (): Promise<Answer> => {
       // An earlier attempt that got no answer must not arrive after this one.
@@ -147,15 +170,15 @@ export function useUndo(host: Host) {
       const { outcome } = answer;
       // Only a definite answer says more than what the user was told.
       if (outcome.status === "signed_out" || isUnknown(outcome)) return;
-      context.current.host.withdraw(about);
-      settle(changeId, title, about, outcome);
+      context.current.host.withdraw(asked.about);
+      settle(asked, outcome);
     };
     void sharedQueue(request, { outcome: { status: "timeout" } } as Answer, arrivedLate).then(
       (answer) => {
         waiting.delete(changeId);
         take(answer);
         const { outcome, tasks } = answer;
-        settle(changeId, title, about, outcome);
+        settle(asked, outcome);
         if (isUnknown(outcome) || (outcome.status === "ok" && !tasks)) {
           void context.current.host.reload();
         }

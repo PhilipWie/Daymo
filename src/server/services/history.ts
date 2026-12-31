@@ -1,7 +1,7 @@
 // Reads the audit log: the history, one entry for each change, and the versions
 // that a change left behind. Writing it is the job of `change.ts`, undoing that
 // of `undo.ts`.
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 import { listHistorySchema } from "../../lib/task-input";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
@@ -63,7 +63,11 @@ export type HistoryItem = {
  */
 export type UndoState =
   | { possible: true }
-  | { possible: false; reason: "already_undone" | "changed_since" | Obstacle };
+  | {
+      possible: false;
+      /** `nothing_to_undo`: only a place in a list changed, which the item has left. */
+      reason: "already_undone" | "changed_since" | "nothing_to_undo" | Obstacle;
+    };
 
 export type HistoryEntry = {
   changeId: string;
@@ -74,6 +78,11 @@ export type HistoryEntry = {
   createdAt: Date;
   /** Set if this change is an undo. */
   undoOf: { changeId: string; actor: Actor; createdAt: Date } | null;
+  /**
+   * Of an undo: the items of the change that was made in the first place, which
+   * say what the user acted on.
+   */
+  origin?: Pick<HistoryItem, "kind" | "id" | "action" | "subtask">[];
   /** The undo of this change, as long as it is not undone itself. */
   undoneBy: string | null;
   undo: UndoState;
@@ -177,6 +186,37 @@ async function itemsOf(
   return result.rows;
 }
 
+/** The change at the start of each chain of undos, by the change that was undone. */
+async function firstChanges(read: Pick<Database, "selectDistinct">, undone: string[]) {
+  const roots = new Map(undone.map((id) => [id, id]));
+  let targets = undone;
+  while (targets.length > 0) {
+    const found = await read
+      .selectDistinct({ changeId: auditLog.changeId, undoOf: auditLog.undoOf })
+      .from(auditLog)
+      .where(and(inArray(auditLog.changeId, targets), isNotNull(auditLog.undoOf)));
+    const before = new Map(found.map((row) => [row.changeId, row.undoOf!]));
+    for (const [id, root] of roots) roots.set(id, before.get(root) ?? root);
+    targets = [...before.values()];
+  }
+  return roots;
+}
+
+/**
+ * Whether undoing would write nothing: the change only moved items within a
+ * list, and they are in another one by now.
+ */
+function writesNothing(items: ChangedItem[], current: ReadonlyMap<string, Snapshot>) {
+  return items.every(({ id, before, after }) => {
+    const now = current.get(id);
+    if (!before || !after || !now) return false;
+    return (
+      differences(before, after).every((name) => name === "position") &&
+      !(same(now.parentId, after.parentId) && same(now.projectId, after.projectId))
+    );
+  });
+}
+
 // Not shown as differences: set by the database, or said by the action.
 const hidden = new Set([
   "position",
@@ -247,6 +287,11 @@ export async function listHistory(
           : [];
         const original = new Map(originals.map((row) => [row.changeId, row]));
 
+        const roots = await firstChanges(tx, originalIds);
+        const rootRows = originalIds.length
+          ? await itemsOf(tx, [...new Set(roots.values())], undefined)
+          : [];
+
         const changed = [...changes.values()].flat();
         const { current, tagIds } = await statesOf(tx, changed);
         const show = await shower(
@@ -268,8 +313,11 @@ export async function listHistory(
           if (obstacle) return { possible: false, reason: obstacle };
           const stands = (row: ChangedItem) =>
             conflictsOf(row, current.get(row.id), { whole: isWholeItem(row, items), tagIds });
-          return items.some((row) => stands(row).length > 0)
-            ? { possible: false, reason: "changed_since" }
+          if (items.some((row) => stands(row).length > 0)) {
+            return { possible: false, reason: "changed_since" };
+          }
+          return writesNothing(items, current)
+            ? { possible: false, reason: "nothing_to_undo" }
             : { possible: true };
         };
 
@@ -310,6 +358,16 @@ export async function listHistory(
             tokenName: null,
             createdAt: new Date(first.created_at),
             undoOf: source ?? null,
+            ...(source && {
+              origin: rootRows
+                .filter((row) => row.change_id === roots.get(source.changeId))
+                .map((row) => ({
+                  kind: row.entity_type,
+                  id: row.entity_id,
+                  action: row.action,
+                  subtask: !!(row.after ?? row.before)?.parentId,
+                })),
+            }),
             undoneBy: undone.get(changeId) ?? null,
             undo: undoState(items),
             items: items.map(toItem),

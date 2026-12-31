@@ -60,7 +60,8 @@ const undoButton = (page: Page, text: string) => button(page, `Rückgängig: ${t
 /** The text in the box of a notification, not the announcement. */
 const notice = (page: Page, text: string | RegExp) =>
   page.locator("p:not([role])").filter({ hasText: text });
-const details = (page: Page, text: string) => entry(page, text).locator("summary");
+const details = (page: Page, text: string) =>
+  entry(page, text).getByRole("button", { name: `Details: ${text}`, exact: true });
 
 test("says that there is nothing yet", async ({ page }) => {
   await open(page, "/tasks");
@@ -88,7 +89,7 @@ test("an edit shows its old and new values and can be undone and redone", async 
   const original = list(page).locator("> li").nth(1);
   await expect(original.getByRole("link", { name: "Rückgängig gemacht" })).toBeVisible();
   await expect(original).toBeFocused();
-  await expect(original.getByRole("button")).toHaveCount(0);
+  await expect(original.getByRole("button", { name: /^(Rückgängig|Wiederholen):/ })).toHaveCount(0);
   expect((await stored("Blumen gießen")).priority).toBe("none");
 
   const undo = list(page).locator("> li").first();
@@ -267,7 +268,7 @@ test("what was deleted for good says that it cannot be undone", async ({ page })
   await open(page, "/history");
   const gone = entry(page, "Aufgabe endgültig gelöscht");
   await expect(gone).toContainText("Endgültig Gelöschtes lässt sich nicht rückgängig machen.");
-  await expect(list(page).getByRole("button")).toHaveCount(0);
+  await expect(list(page).getByRole("button", { name: /^(Rückgängig|Wiederholen):/ })).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("Geheim");
 });
 
@@ -281,6 +282,69 @@ test("older changes come on demand", async ({ page }) => {
   await expect(entry(page, "„Aufgabe 1“ angelegt")).toBeFocused();
 });
 
+test("a conflict about the trash says it in words", async ({ page }) => {
+  await open(page, "/tasks");
+  const { id } = await change(page, "create", { title: "Koffer", subtasks: [{ title: "Pass" }] });
+  await change(page, "trash", {}, id);
+  await open(page, "/trash");
+  await button(page, "Wiederherstellen: Koffer").click();
+  await expect.poll(async () => (await stored("Koffer")).trashed).toBe(false);
+  await open(page, "/history");
+
+  const trashed = "„Koffer“ in den Papierkorb gelegt, mit einem weiteren Eintrag";
+  await undoButton(page, trashed).click();
+  const conflict = entry(page, trashed).getByRole("group", { name: /^Nicht rückgängig gemacht/ });
+  await expect(conflict).toContainText("Papierkorb");
+  await expect(conflict).toContainText("Diese Änderung hatte geschrieben: im Papierkorb");
+  await expect(conflict).toContainText("Jetzt steht da: nicht im Papierkorb");
+  await expect(conflict).not.toContainText(/Weitere Angabe|\d{4}-\d\d-\d\d|[0-9a-f]{8}-[0-9a-f]{4}/);
+  expect(await violations(page)).toEqual([]);
+});
+
+test("a retry that works withdraws the error of the message", async ({ page }) => {
+  await open(page, "/tasks");
+  await change(page, "create", { title: "Post" });
+  await open(page, "/tasks");
+  let lost = false;
+  await page.route("**/api/history", async (route: Route) => {
+    if (lost) return route.fallback();
+    lost = true;
+    await route.abort("connectionreset");
+  });
+
+  await page.getByRole("checkbox", { name: "Erledigt: Post", exact: true }).click();
+  await button(page, "Rückgängig").click();
+  await expect(notice(page, /ist unbekannt/)).toBeVisible();
+  await page.getByRole("link", { name: "Zum Verlauf" }).click();
+  await undoButton(page, "„Post“ erledigt").click();
+  await expect(notice(page, "Rückgängig gemacht: „Post“.")).toBeVisible();
+  await expect(notice(page, /ist unbekannt/)).toHaveCount(0);
+});
+
+test("fits 320 px with text twice as large", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, "/tasks");
+  const { id } = await change(page, "create", { title: "Gartenschlauch" });
+  await change(page, "update", { priority: "high" }, id);
+  await open(page, "/history");
+  for (const size of ["100%", "200%"]) {
+    // Set from a script, which the content security policy allows.
+    await page.evaluate((value) => void (document.documentElement.style.fontSize = value), size);
+    const toggle = details(page, "„Gartenschlauch“ geändert");
+    const undo = undoButton(page, "„Gartenschlauch“ geändert");
+    const [left, right] = [(await toggle.boundingBox())!, (await undo.boundingBox())!];
+    if (size === "100%") expect(right.y).toBe(left.y);
+    expect(left.height).toBeGreaterThanOrEqual(44);
+    expect(right.height).toBeGreaterThanOrEqual(44);
+    await toggle.press("Enter");
+    await expect(entry(page, "„Gartenschlauch“ geändert")).toContainText("Nachher: Hoch");
+    expect(await measure(page)).toEqual(fits);
+    await toggle.press("Tab");
+    await expect(undo).toBeFocused();
+    await toggle.press("Enter");
+  }
+});
+
 test("is accessible and fits, in light and dark and in English", async ({ page }) => {
   await open(page, "/tasks");
   const project = await change(page, "project-create", { name: "Haushalt" });
@@ -289,7 +353,9 @@ test("is accessible and fits, in light and dark and in English", async ({ page }
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await open(page, "/history");
-    for (const summary of await page.locator("summary").all()) await summary.click();
+    for (const toggle of await list(page).getByRole("button", { name: /^Details:/ }).all()) {
+      await toggle.click();
+    }
     expect(await violations(page)).toEqual([]);
     expect(await measure(page)).toEqual(fits);
   }

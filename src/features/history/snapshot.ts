@@ -9,12 +9,13 @@ import type { AuditedEntity } from "@/lib/task-values";
 import type { Session } from "@/server/services/auth";
 import { listHistory, type HistoryEntry, type HistoryItem } from "@/server/services/history";
 import type { Ref } from "@/server/services/history-values";
-import type { UndoResult } from "@/server/services/undo";
+import type { ItemConflict, UndoResult } from "@/server/services/undo";
 import { getUserTimeZone } from "@/server/services/user-settings";
 
 import {
   maxPages,
   pageSize,
+  type ConflictView,
   type EntryView,
   type FieldView,
   type HistorySnapshot,
@@ -87,7 +88,57 @@ async function words(session: Session) {
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
 
-  return { t, locale, time, actor, value, label };
+  /**
+   * The line of a conflict. Fields that the database sets are said as what they
+   * mean, and `null` is one that cannot be said.
+   */
+  function conflictLine(field: string, written: unknown, current: unknown) {
+    const line = (name: string, say: (raw: unknown) => string) => ({
+      label: name,
+      written: say(written),
+      current: say(current),
+    });
+    switch (field) {
+      case "deletedAt":
+        return line(t("field.deletedAt"), (raw) => t(raw ? "value.inTrash" : "value.notInTrash"));
+      case "archivedAt":
+        return line(t("field.archivedAt"), (raw) => t(raw ? "value.yes" : "value.no"));
+      case "completedAt": {
+        const at = (options: Intl.DateTimeFormatOptions) =>
+          line(t("field.completedAt"), (raw) =>
+            raw
+              ? formatDateTime(new Date(String(raw)), { locale, timeZone, options })
+              : t("value.notCompleted"),
+          );
+        const short = at({ dateStyle: "medium", timeStyle: "short" });
+        // Completed again within the same minute.
+        return short.written === short.current
+          ? at({ dateStyle: "medium", timeStyle: "medium" })
+          : short;
+      }
+      default:
+        return fields.has(field) ? line(label(field), (raw) => value(field, raw)) : null;
+    }
+  }
+
+  function conflict({ id, title, fields: changed }: ItemConflict): ConflictView {
+    const lines = changed.flatMap(({ field, written, current }) => {
+      const line = conflictLine(field, written, current);
+      // "In the trash" on both sides explains nothing, as of a task that was
+      // trashed a second time.
+      const empty =
+        (field === "deletedAt" || field === "archivedAt") && line?.written === line?.current;
+      return line && !empty ? [line] : [];
+    });
+    return {
+      id,
+      title,
+      fields: lines,
+      ...(lines.length === 0 && { note: t("conflict.changed") }),
+    };
+  }
+
+  return { t, locale, time, actor, value, label, conflict };
 }
 
 type Words = Awaited<ReturnType<typeof words>>;
@@ -118,8 +169,10 @@ function sentence({ t }: Words, item: HistoryItem, items: HistoryItem[]): string
   return t("did", { kind, action: what, title });
 }
 
+type Acted = Pick<HistoryItem, "kind" | "id" | "action" | "subtask">;
+
 /** The item that the user acted on. The others changed along with it. */
-function mainItem(items: HistoryItem[]): HistoryItem {
+function actedOn<T extends Acted>(items: T[]): T {
   const of = (kind: AuditedEntity) => items.filter((item) => item.kind === kind);
   const [project] = of("project");
   if (project) return project;
@@ -134,6 +187,16 @@ function mainItem(items: HistoryItem[]): HistoryItem {
   return acted.find((item) => item.subtask === down) ?? acted[0] ?? items[0]!;
 }
 
+/** An undo is about what the change that it goes back to was about. */
+function mainItem({ items, origin }: HistoryEntry): HistoryItem {
+  if (origin?.length) {
+    const { id } = actedOn(origin);
+    const found = items.find((item) => item.id === id);
+    if (found) return found;
+  }
+  return actedOn(items);
+}
+
 function fieldViews({ value, label }: Words, item: HistoryItem): FieldView[] {
   return item.fields.map(({ field, before, after }) => ({
     label: label(field),
@@ -144,7 +207,7 @@ function fieldViews({ value, label }: Words, item: HistoryItem): FieldView[] {
 
 function entryView(say: Words, entry: HistoryEntry): EntryView {
   const { t } = say;
-  const main = mainItem(entry.items);
+  const main = mainItem(entry);
   const others = entry.totalItems - 1;
   const text = sentence(say, main, entry.items);
   const { undo } = entry;
@@ -200,6 +263,7 @@ export async function readHistorySnapshot(
     pages,
     entries: entries.map((entry) => entryView(say, entry)),
     hasMore: before !== undefined && pages < maxPages,
+    cutOff: before !== undefined && pages >= maxPages,
   };
 }
 
@@ -217,15 +281,7 @@ export async function undoView(
     case "conflict":
       return {
         status: "conflict",
-        items: result.conflicts.map((conflict) => ({
-          id: conflict.id,
-          title: conflict.title,
-          fields: conflict.fields.map(({ field, written, current }) => ({
-            label: say.label(field),
-            written: say.value(field, written),
-            current: say.value(field, current),
-          })),
-        })),
+        items: result.conflicts.map(say.conflict),
         moreItems: result.total - result.conflicts.length,
       };
     case "not_found":
