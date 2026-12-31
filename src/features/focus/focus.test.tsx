@@ -488,6 +488,17 @@ describe("the planned end, as the server has it", () => {
     expect(message(t.timeUp.focus)).not.toBeNull();
   });
 
+  it("says it also if the list of the day is older than the state", async () => {
+    session = made({ plannedSeconds: 70 });
+    day = [session];
+    await open();
+    const older = day;
+    await wait(69_000);
+    next = () => Promise.resolve({ state: state(), day: older });
+    await wait(1_500);
+    expect(message(t.timeUp.focus)).not.toBeNull();
+  });
+
   it("speaks without a network, and takes it back if it was not so", async () => {
     session = made();
     day = [session];
@@ -629,6 +640,27 @@ describe("an action behind another", () => {
     expect(noticed(t.notice.notSent)).not.toBeNull();
     expect(button(t.pause)).not.toBeNull();
   });
+
+  it("says that a third one has to wait, but not for a double click", async () => {
+    await slowPause();
+    await click(t.start);
+    expect(message(t.notice.busy)).toBeNull();
+    await wait(600);
+    await click(t.start);
+    await wait(200);
+    expect(message(t.notice.busy)).not.toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("moves the focus back if the second one fails", async () => {
+    const first = await slowPause();
+    expect(document.activeElement).toBe(button(t.start));
+    next = lost;
+    first.answer();
+    await wait(200);
+    expect(sent).toHaveLength(2);
+    expect(document.activeElement).toBe(button(t.resume));
+  });
 });
 
 describe("the name in the navigation", () => {
@@ -671,6 +703,21 @@ describe("the settings", () => {
     fireEvent.change(field, { target: { value: "50" } });
     await click(t.lengths.save);
     expect(sent[0]!.input).toEqual({ focusMinutes: 50 });
+  });
+
+  it("keeps what was typed if saving fails, also after a second press", async () => {
+    await open("settings");
+    const field = screen.getByRole<HTMLInputElement>("spinbutton", { name: t.lengths.focus });
+    fireEvent.change(field, { target: { value: "50" } });
+    let fail = () => {};
+    next = () => new Promise((_, reject) => (fail = () => reject(new TypeError("offline"))));
+    await click(t.lengths.save);
+    await click(t.lengths.save);
+    expect(sent).toHaveLength(1);
+    fail();
+    await wait(200);
+    expect(field.value).toBe("50");
+    expect(message(t.lengths.saved)).toBeNull();
   });
 
   it("shows an error at the field and saves usable lengths", async () => {

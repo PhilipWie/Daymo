@@ -45,6 +45,8 @@ import { useRemaining } from "./use-remaining";
 const READ_EVERY = 30_000;
 /** Focus and visibility come together, one read is enough for both. */
 const SAME_MOMENT = 500;
+/** A second press within this time is not meant as another action. */
+const DOUBLE_CLICK = 500;
 /** While the server does not see the end yet that the browser sees. */
 const END_PAUSES = [2_000, 5_000, 15_000];
 
@@ -163,6 +165,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   /** The session action on its way, and whether another one waits for it. */
   const flying = useRef<{ type: FocusAction["type"]; answer: Promise<Sent> }>(undefined);
   const waiting = useRef(false);
+  /** When an action was last accepted. */
+  const lastPress = useRef(0);
 
   const [update] = useState(() => (change: (current?: Held) => Held | undefined) => {
     latest.current = change(latest.current);
@@ -230,9 +234,16 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return heard === "read" || heard === "off";
   });
 
+  /** Says that a press has no effect now, unless it is part of a double click. */
+  function refuse(): FocusOutcome {
+    if (Date.now() - lastPress.current > DOUBLE_CLICK) inform(t("notice.busy"));
+    return "busy";
+  }
+
   async function send(action: FocusAction, title?: string): Promise<FocusOutcome> {
     if (action.type === "remove" || action.type === "lengths") {
-      return (await deliver(action, title)).outcome;
+      const { outcome } = await deliver(action, title);
+      return outcome === "busy" ? refuse() : outcome;
     }
     if (!lanes.has("session")) {
       const answer = deliver(action, title);
@@ -241,13 +252,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
     const before = flying.current!;
     // One action can follow. The same button again is a press too many.
-    if (waiting.current || buttonOf(action.type) === buttonOf(before.type)) return "busy";
+    if (waiting.current || buttonOf(action.type) === buttonOf(before.type)) return refuse();
     return follow(before.answer, action, title);
   }
 
   /** Sends the action after the one on its way, if that one works. */
   async function follow(first: Promise<Sent>, action: SessionChange, title?: string) {
     waiting.current = true;
+    lastPress.current = Date.now();
     const seq = ++count.current;
     const at = Date.now() + latest.current!.offset;
     setPending((all) => [...all, { seq, action, at }]);
@@ -279,6 +291,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           : "session";
     if (!current || lanes.has(lane)) return { outcome: "busy" };
     lanes.add(lane);
+    lastPress.current = Date.now();
     const seq = ++count.current;
     lastChange.current = seq;
     // Kept until there is an answer, also for a start that had to wait.
@@ -456,11 +469,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
    */
   async function ranItsTime(session: ListedSessionView, { day, timeZone }: FocusSnapshot) {
     let found = day?.find(({ id }) => id === session.id);
-    // It may have started on another day than the one that was read.
-    if (!found) {
+    // It may have started on another day than the one that was read, or the list
+    // is older than the state, which says that the session is over.
+    if (!found || isActive(found.status)) {
       const reply = await loadFocus(today(new Date(session.startedAt), timeZone));
       if ("status" in reply || !reply.day) return undefined;
       found = reply.day.find(({ id }) => id === session.id);
+      if (found && isActive(found.status)) return undefined;
     }
     return (
       !!found &&

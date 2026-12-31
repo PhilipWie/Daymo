@@ -36,10 +36,11 @@ export function LengthSettings({ initial }: { initial: FocusSnapshot }) {
       form.current?.querySelector<HTMLInputElement>(`[name="${wrong}"]`)?.focus();
       return;
     }
-    // Only what was changed, so that a change of another device stays.
+    // Only what was typed, so that a change of another device stays. Not compared
+    // with what is shown, which may still be on its way to the server.
     const changed: Partial<FocusLengths> = Object.fromEntries(
       focusKinds
-        .filter((kind) => Number(typed(kind)) !== lengths[lengthOf[kind]])
+        .filter((kind) => draft[kind] !== undefined)
         .map((kind) => [lengthOf[kind], Number(typed(kind))]),
     );
     const sent = draft;

@@ -29,6 +29,8 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
   // one, if this page moved there and the focus was not taken elsewhere.
   const panel = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
+  /** The actions without an answer, as one can follow another. */
+  const open = useRef(0);
   const active = !!session;
   const [settled, setSettled] = useState(0);
   useEffect(() => {
@@ -41,11 +43,15 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
   // After that, as when the time runs out, the focus stays. This runs after the
   // effect above, also for the answer that is rendered with it.
   useEffect(() => {
-    acted.current = false;
+    if (open.current === 0) acted.current = false;
   }, [settled]);
   function onAct(outcome: Promise<unknown>) {
     acted.current = true;
-    void outcome.finally(() => setSettled((count) => count + 1));
+    open.current++;
+    void outcome.finally(() => {
+      open.current--;
+      setSettled((count) => count + 1);
+    });
   }
 
   return (

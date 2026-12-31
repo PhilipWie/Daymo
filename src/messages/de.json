@@ -652,6 +652,7 @@
       "gone": "Diesen Eintrag gibt es nicht mehr.",
       "noAnswer": "Der Server hat nicht geantwortet. Bitte versuche es noch einmal.",
       "signedOut": "Du bist abgemeldet.",
+      "busy": "Die letzte Aktion wird noch gesendet. Bitte versuche es gleich noch einmal.",
       "notSent": "Deine nächste Aktion wurde deshalb nicht gesendet."
     }
   },

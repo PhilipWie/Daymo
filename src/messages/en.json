@@ -652,6 +652,7 @@
       "gone": "This entry no longer exists.",
       "noAnswer": "The server did not answer. Please try again.",
       "signedOut": "You are signed out.",
+      "busy": "Your last action is still being sent. Please try again in a moment.",
       "notSent": "So your next action was not sent."
     }
   },
