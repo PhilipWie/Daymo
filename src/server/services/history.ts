@@ -7,7 +7,7 @@ import type { FocusKind, FocusStatus } from "../../lib/focus";
 import { listHistorySchema } from "../../lib/task-input";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
-import { auditLog } from "../db/schema";
+import { apiTokens, auditLog } from "../db/schema";
 
 import type { Actor, Author } from "./actor";
 import { shower, titleText, titleValue } from "./history-values";
@@ -80,8 +80,9 @@ export type UndoState =
 export type HistoryEntry = {
   changeId: string;
   actor: Actor;
-  /** The API token of an MCP change. Tokens have no names before they exist. */
+  /** The API token of an MCP change. */
   tokenId: string | null;
+  /** Its name, also if it is revoked. Null if the user has no such token. */
   tokenName: string | null;
   createdAt: Date;
   /** Set if this change is an undo. */
@@ -252,8 +253,19 @@ function shownFields({ kind, before, after }: ChangedItem): string[] {
   );
 }
 
+/** The names of the tokens of this user. A revoked one keeps its name. */
+async function tokenNames(read: Pick<Database, "select">, by: Author, rows: Row[]) {
+  const ids = [...new Set(rows.flatMap((row) => row.token_id ?? []))];
+  if (ids.length === 0) return new Map<string, string>();
+  const found = await read
+    .select({ id: apiTokens.id, name: apiTokens.name })
+    .from(apiTokens)
+    .where(and(isAnyOf(apiTokens.id, ids), eq(apiTokens.userId, by.userId)));
+  return new Map(found.map((token) => [token.id, token.name]));
+}
+
 export async function listHistory(
-  _by: Author,
+  by: Author,
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<ReadResult<HistoryPage>> {
@@ -279,6 +291,7 @@ export async function listHistory(
           else changes.set(row.change_id, [changed]);
         }
 
+        const tokens = await tokenNames(tx, by, rows);
         const undone = await undoneBy(tx, changeIds);
         const originalIds = [...new Set(rows.flatMap((row) => row.undo_of ?? []))];
         const originals = originalIds.length
@@ -380,7 +393,7 @@ export async function listHistory(
             changeId,
             actor: first.actor,
             tokenId: first.token_id,
-            tokenName: null,
+            tokenName: tokens.get(first.token_id ?? "") ?? null,
             createdAt: new Date(first.created_at),
             undoOf: source ?? null,
             ...(source && {

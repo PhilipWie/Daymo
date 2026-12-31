@@ -54,6 +54,7 @@ import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,
+  inHistory,
   isAnyOf,
   loadItem,
   loadItems,
@@ -158,6 +159,7 @@ export async function insertTask(
   if (givenId) {
     const existing = await loadItem(change.read, "task", givenId);
     if (existing) return existing.deletedAt ? notFound : ok(existing);
+    if (await inHistory(change.read, "task", givenId)) return notFound;
   }
   const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
   if (await idOfAnotherKind(change.read, "task", newIds)) {
@@ -215,7 +217,8 @@ export async function insertTask(
 /**
  * With the `id` of a task that exists, this returns that task as it is and
  * writes nothing: it is the same request again. If that task is in the trash, it
- * is not found, like for every other action on it. Creating never restores.
+ * is not found, like for every other action on it, and so is one that was deleted
+ * for good. Creating never restores.
  */
 export async function createTask(
   by: Author,

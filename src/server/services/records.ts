@@ -1,5 +1,10 @@
 // Reads projects, tasks and tags. An item as returned here is also what the
 // audit log stores, so it must be complete enough to restore it.
+import { and, eq } from "drizzle-orm";
+
+import type { AuditedEntity } from "../../lib/task-values";
+import { auditLog } from "../db/schema";
+
 import { kindNames, kinds, type ItemKind } from "./kinds";
 import type { Reader } from "./queries";
 
@@ -40,4 +45,18 @@ export async function idOfAnotherKind(read: Reader, own: ItemKind, ids: string[]
     if (kind !== own && (await loadItems(read, kind, ids)).length > 0) return true;
   }
   return false;
+}
+
+/**
+ * Whether the history has this ID. For an item that is not there, this means
+ * that it was deleted for good, and the same request again must not bring it
+ * back.
+ */
+export async function inHistory(read: Reader, entity: AuditedEntity, id: string) {
+  const [row] = await read
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, entity), eq(auditLog.entityId, id)))
+    .limit(1);
+  return !!row;
 }

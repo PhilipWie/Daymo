@@ -35,11 +35,24 @@ const hints: Partial<Record<InvalidReason, string>> = {
   tag_not_found: "Tag not found. Call list_projects for valid tag IDs.",
   parent_not_found: "Parent task not found. Call search_tasks for valid IDs.",
   task_not_found: "Task not found. Call search_tasks for valid IDs.",
+  due_time_without_date: "A due time needs a due date. Give dueDate too, or leave dueTime out.",
+  recurrence_without_date: "A repeating task needs a due date. Give dueDate too.",
+  recurrence_on_subtask: "A subtask cannot repeat. Leave recurrenceRule out.",
+  recurrence_ends_before_start: "UNTIL of the recurrence rule is before the due date.",
+  parent_is_subtask: "A subtask cannot have subtasks. Use a task without a parent as parent.",
+  project_differs_from_parent:
+    "A subtask is in the project of its parent and cannot be moved alone. Leave projectId out.",
 };
 
-function explain({ reason, fields }: Invalid): string {
+function explain({ reason, fields, problem }: Invalid): string {
   if (hints[reason]) return hints[reason];
   const names = fields?.length ? ` Check: ${fields.join(", ")}.` : "";
+  if (problem) {
+    return (
+      `The recurrence rule is not accepted (${problem.replaceAll("_", " ")}). Use FREQ, ` +
+      "optionally with INTERVAL, BYDAY (only weekly), BYMONTHDAY (only monthly) and UNTIL or COUNT."
+    );
+  }
   if (reason === "invalid_input") {
     // Names are the likely mistake.
     const wantsIds = fields?.some((field) => /^(projects?|tags?)(Ids?)?(\.|$)/.test(field));
@@ -53,6 +66,13 @@ type Refusal =
   | { status: "not_found" }
   | { status: "forbidden" }
   | { status: "conflict"; current: unknown };
+
+/** For a change based on an old version: what is there now, so the agent can decide. */
+export const conflictError = (current: { version: number }) =>
+  new ToolError(
+    `It was changed in the meantime, so nothing was changed. Its present state: ${JSON.stringify(current)} ` +
+      `Check that your change still fits, then call again with version ${current.version}.`,
+  );
 
 /** The successful result of a service, or a `ToolError` that says why there is none. */
 export function unwrap<Result extends { status: "ok" } | Refusal>(

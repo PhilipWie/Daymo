@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import de from "@/messages/de.json";
+import en from "@/messages/en.json";
 import { listHistory } from "@/server/services/history";
 
 import { readHistorySnapshot, undoView } from "./snapshot";
@@ -7,7 +9,8 @@ import { maxPages } from "./types";
 
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "de",
-  getTranslations: async () => (key: string) => key,
+  getTranslations: async () => (key: string, values?: { name?: string }) =>
+    values?.name ? `${key} ${values.name}` : key,
 }));
 vi.mock("@/server/services/user-settings", () => ({
   getUserTimeZone: async () => "Europe/Berlin",
@@ -27,6 +30,32 @@ describe("readHistorySnapshot", () => {
       hasMore: false,
       cutOff: true,
     });
+  });
+
+  it("says that a change came from an agent, with the name of its token", async () => {
+    const entry = (changeId: string, tokenName: string | null) => ({
+      changeId,
+      createdAt: new Date("2027-03-28T10:00:00Z"),
+      actor: "mcp",
+      tokenName,
+      items: [{ kind: "task", id: "a", title: "A", action: "update", fields: [] }],
+      totalItems: 1,
+      undo: { possible: true },
+    });
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [entry("a", "Helper"), entry("b", null)] as never,
+        nextBefore: null,
+      },
+    });
+
+    const { entries } = await readHistorySnapshot(session, 1);
+
+    expect(entries.map((found) => found.actor)).toEqual(["actor.agentNamed Helper", "actor.mcp"]);
+    for (const messages of [de, en]) {
+      expect(messages.History.actor.agentNamed).toContain("{name}");
+    }
   });
 
   it("says the day of each change as the user has it, also around a clock change", async () => {
