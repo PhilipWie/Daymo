@@ -65,6 +65,7 @@ Calendar, focus timer, Today view and MCP follow in later milestones.
 ## Decisions that shape the code
 
 - **One place for writes:** only `services/change.ts` writes tasks, projects, tags and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.
+- **One description per kind of item:** `services/kinds` says for tasks, projects and tags how to read, name, restore and delete them. The history, undo and the trash work from these descriptions, so a new kind is described there and not added to each of them.
 - **One change at a time:** changes run one after the other. Edits carry the version they are based on, so that they do not silently overwrite an edit from another device.
 - **Trash first:** deleting tasks and projects only marks them. Only the user can delete them for good.
 - **Dates and times:** due dates are plain dates, points in time are exact instants, shown in the time zone of the user.
