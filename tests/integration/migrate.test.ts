@@ -145,8 +145,10 @@ describe("migrations", () => {
 
       await expect
         .poll(async () => {
+          // pg_locks lists the whole server, and other test files wait for such locks too.
           const waiting = await holder.query(
-            "select 1 from pg_locks where locktype = 'advisory' and not granted",
+            `select 1 from pg_locks where locktype = 'advisory' and not granted
+             and database = (select oid from pg_database where datname = current_database())`,
           );
           return waiting.rowCount;
         })
