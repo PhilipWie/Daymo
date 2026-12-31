@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useTasks } from "@/features/tasks/tasks-provider";
 
-import { inlineFieldSelector } from "./inline-quick-add";
+import { visibleInlineField } from "./inline-field";
 import { loadParser } from "./load-parser";
 import { isShortcut, shortcutKey, useShortcut } from "./shortcut";
 
@@ -20,8 +20,8 @@ export function QuickAddButton() {
   const shortcut = useShortcut();
   function open() {
     // The tasks page has its own field, which phones do not show.
-    const inline = document.querySelector<HTMLInputElement>(inlineFieldSelector);
-    if (inline?.checkVisibility?.()) return inline.focus();
+    const inline = visibleInlineField();
+    if (inline) return inline.focus();
     openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
   }
   const openByKey = useEffectEvent((event: KeyboardEvent) => {

@@ -44,7 +44,7 @@ export function QuickAddStatus({ quickAdd, form, meta, failures, ...props }: Sta
       )}
 
       {failures > 0 && (
-        <div role="alert" className="flex flex-col items-start gap-2 rounded-control border border-danger-ink p-3">
+        <div role="alert" className="flex flex-col items-start gap-2 rounded-control border border-danger-ink bg-danger-soft p-3 font-semibold text-danger-ink">
           <p className="flex gap-2">
             <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
             {t("failures", { count: failures })}

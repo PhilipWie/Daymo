@@ -167,7 +167,10 @@ export function useQuickAddForm(props: Omit<QuickAddFormProps, "quickAdd"> & { q
     field.current?.focus();
   }
 
-  return { parser, typed, found, rows, spoken, errorText, waiting, submit, retry };
+  /** The error of an attempt to save goes away until the next one. */
+  const forget = () => setTried(undefined);
+
+  return { parser, typed, found, rows, spoken, errorText, waiting, submit, retry, forget };
 }
 
 export type QuickAddFormState = ReturnType<typeof useQuickAddForm>;

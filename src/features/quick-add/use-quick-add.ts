@@ -40,7 +40,12 @@ type Create = (draft: Draft, quiet: Quiet) => string;
 
 export const listPath = (projectId: string) => (projectId ? projectPath(projectId) : inboxPath);
 
-export function useQuickAdd(core: Core, load: () => Promise<Failure | undefined>) {
+export function useQuickAdd(
+  core: Core,
+  load: () => Promise<Failure | undefined>,
+  /** For the field of a page, which can be left while its text stays. */
+  onScreen: () => boolean = () => true,
+) {
   const t = useTranslations("QuickAdd");
   const [quickAdd, setQuickAdd] = useState<QuickAdd>();
   // For answers that arrive later.
@@ -92,7 +97,7 @@ export function useQuickAdd(core: Core, load: () => Promise<Failure | undefined>
     const id: string = create(draft, {
       saved: () => {
         const open = latest.current;
-        if (!open) {
+        if (!open || !onScreen()) {
           return core.inform(t("created", { title }), {
             href: listPath(projectId),
             text: t("showList"),
@@ -133,6 +138,8 @@ export function useQuickAdd(core: Core, load: () => Promise<Failure | undefined>
     refresh,
     close,
     discard,
+    /** Forgets the line about the last task. */
+    leave: () => change(() => ({ sent: undefined })),
     keep: () => change(() => ({ confirming: false })),
   };
 }

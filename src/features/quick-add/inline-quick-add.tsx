@@ -11,15 +11,12 @@ import { useTasks } from "@/features/tasks/tasks-provider";
 import { QuickAddStatus } from "./quick-add-parts";
 import { useQuickAddForm } from "./use-quick-add-form";
 
-/** Marks the field, so that the button and key for quick add can go to it. */
-export const inlineFieldSelector = "[data-quick-inline]";
-
 export function InlineQuickAdd() {
   const t = useTranslations("QuickAdd");
   const tasks = useTranslations("Tasks");
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
-  const { quickAdd, open, ...actions } = useTasks().inlineQuickAdd;
+  const { quickAdd, open, onLeave, ...actions } = useTasks().inlineQuickAdd;
   const form = useQuickAddForm({ ...actions, quickAdd, field });
   const { typed, found, rows, spoken, errorText, parser } = form;
 
@@ -28,6 +25,8 @@ export function InlineQuickAdd() {
     if (!quickAdd) open();
   });
   useEffect(() => start(), [quickAdd]);
+  const leave = useEffectEvent(onLeave);
+  useEffect(() => () => leave(), []);
 
   return (
     <form
@@ -49,7 +48,11 @@ export function InlineQuickAdd() {
           enterKeyHint="done"
           aria-invalid={errorText ? true : undefined}
           aria-describedby={errorText ? `${id}-error` : undefined}
-          onChange={(event) => actions.onType(event.target.value, parser.remaining)}
+          onChange={(event) => {
+            form.forget();
+            actions.onType(event.target.value, parser.remaining);
+          }}
+          onBlur={form.forget}
           className="min-h-12 min-w-0 flex-1 rounded-chip bg-transparent px-2 text-lg font-medium placeholder:text-muted"
         />
         <Button type="submit">{t("add")}</Button>
