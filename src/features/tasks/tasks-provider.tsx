@@ -2,9 +2,9 @@
 
 // Everything about tasks that must survive navigation inside the app: changes
 // on their way, what the server last sent, the dialogs with their input, and
-// messages. It sits in the root layout: an ended session or a logout leads to
-// the login without loading a new document, and after signing in it is all still
-// there. The login shows none of it.
+// messages. It sits in the root layout: an ended session leads to the login
+// without loading a new document, and after signing in it is all still there. The
+// login shows none of it. A logout loads a new document, which starts empty.
 //
 // The views show the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
@@ -32,6 +32,7 @@ import type { HistorySnapshot } from "@/features/history/types";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
+import { useUnsaved } from "@/lib/changes/unsaved";
 import { useReload } from "@/lib/changes/use-reload";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
@@ -443,20 +444,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     receive(loaded);
   });
 
-  // Closing the tab would lose input and changes that are still on their way.
-  const unsaved =
+  // Leaving the page would lose input and changes that are still on their way.
+  useUnsaved(
     pending.length > 0 ||
-    tasks.unsaved ||
-    names.unsaved ||
-    subtasks.unsaved ||
-    quick.unsaved ||
-    history.unsaved;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+      tasks.unsaved ||
+      names.unsaved ||
+      subtasks.unsaved ||
+      quick.unsaved ||
+      history.unsaved,
+  );
 
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(

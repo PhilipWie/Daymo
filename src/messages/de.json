@@ -384,6 +384,11 @@
     "logoutOthers": "Andere Geräte abmelden",
     "logout": "Abmelden",
     "logoutOthersHint": "Bei „Andere Geräte abmelden“ bleibst du hier angemeldet.",
+    "unsavedTitle": "Noch nicht alles gespeichert",
+    "unsaved": "Änderungen werden noch gespeichert, oder es gibt ungespeicherte Eingaben. Wenn du dich jetzt abmeldest, können sie verloren gehen.",
+    "stay": "Bleiben",
+    "logoutAnyway": "Trotzdem abmelden",
+    "logoutFailed": "Das Abmelden hat nicht funktioniert: In Daymo ist etwas schiefgegangen. Du bist noch angemeldet.",
     "loggedOutOthers": "Alle anderen Geräte wurden abgemeldet."
   },
   "Offline": {
