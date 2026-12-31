@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
+import { stayOnPage } from "@/lib/changes/use-back-closes";
 import type { ListedSessionView } from "@/lib/focus";
 
 import { loadTotal } from "./api";
@@ -23,6 +24,8 @@ export type TaskFocus = {
   confirmed: ListedSessionView | null;
   /** Counts what may have changed a total. */
   changes: number;
+  /** A start or an end is on its way, or the question before it is open. */
+  busy: boolean;
   focusOn: (task: FocusTask, leave?: Leave) => void;
   /** A button that finishes the session, if it is for this task or a subtask of it. */
   offerFinish: (completed: string) => { text: string; run: () => void } | undefined;
@@ -66,6 +69,11 @@ export function FocusButton({ task, leave, labelled }: ButtonProps) {
     if (at && at !== document.body && at.tagName !== "MAIN" && at.tagName !== "DIALOG") return;
     box.current?.querySelector<HTMLElement>("[data-focus-task]")?.focus();
   }, [active]);
+  // After the action, as when the session ends much later, the focus stays. This
+  // runs after the effect above, also for the answer that is rendered with it.
+  useEffect(() => {
+    if (!focus?.busy) pressed.current = false;
+  });
 
   if (!focus) return null;
   const icon = <Play aria-hidden="true" className="size-4 fill-current" />;
@@ -82,7 +90,7 @@ export function FocusButton({ task, leave, labelled }: ButtonProps) {
           className={buttonClass(labelled ? "primary" : "iconActive")}
           onClick={(event) => {
             // Not by the second click of a double click that started it.
-            if (event.detail > 1 || latest.current?.() === false) event.preventDefault();
+            if (event.detail > 1 || latest.current?.() === false) stayOnPage(event);
           }}
         >
           {icon}
@@ -109,39 +117,68 @@ export function FocusButton({ task, leave, labelled }: ButtonProps) {
   );
 }
 
+type TotalProps = {
+  task: { id: string; estimateMinutes?: number | null; subtasks: { id: string }[] };
+};
+
 /** The finished focus time of a task, with that of its subtasks. Nothing for none. */
-export function FocusTotal({ taskId }: { taskId: string }) {
+export function FocusTotal({ task }: TotalProps) {
   const t = useTranslations("Focus.task");
   const focus = useTaskFocus();
   const known = !!focus;
+  const taskId = task.id;
   const running = [focus?.session, focus?.confirmed].some(
     (session) => session?.taskId === taskId || session?.taskParentId === taskId,
   );
   // What a number was read for. After a change, the old one is not shown.
-  const key = `${taskId} ${focus?.changes} ${focus?.confirmed?.id}`;
+  const subtasks = task.subtasks.map(({ id }) => id).join();
+  const key = `${taskId} ${focus?.changes} ${focus?.confirmed?.id} ${subtasks}`;
   const [read, setRead] = useState<{ key: string; seconds: number }>();
+  // One request at a time. What comes up meanwhile is read after it.
+  const flying = useRef(false);
+  const missed = useRef(false);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
-    if (!known || running) return;
-    let gone = false;
+    const woken = () => setAgain((count) => count + 1);
+    window.addEventListener("focus", woken);
+    return () => window.removeEventListener("focus", woken);
+  }, []);
+  useEffect(() => {
+    if (!known) return;
+    if (flying.current) {
+      missed.current = true;
+      return;
+    }
+    flying.current = true;
     void loadTotal(taskId).then((reply) => {
-      if (!gone && !("status" in reply)) setRead({ key, seconds: reply.total });
+      flying.current = false;
+      if (!("status" in reply)) setRead({ key, seconds: reply.total });
+      if (missed.current) setAgain((count) => count + 1);
+      missed.current = false;
     });
-    return () => {
-      gone = true;
-    };
-  }, [known, running, key, taskId]);
+  }, [known, key, taskId, again]);
 
-  if (running) return <p className="text-sm text-muted">{t("totalRunning")}</p>;
-  if (read?.key !== key || !read.seconds) return null;
-  const all = Math.floor(read.seconds / 60);
-  const values = { hours: Math.floor(all / 60), minutes: all % 60 };
-  const time = !all
-    ? t("underMinute")
-    : !values.hours
-      ? t("minutes", values)
-      : values.minutes
-        ? t("hoursMinutes", values)
-        : t("hours", values);
-  return <p className="text-sm">{t("total", { time })}</p>;
+  const duration = (minutes: number) => {
+    const values = { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
+    if (!minutes) return t("underMinute");
+    if (!values.hours) return t("minutes", values);
+    return t(values.minutes ? "hoursMinutes" : "hours", values);
+  };
+  const seconds = read?.key === key ? read.seconds : 0;
+  const time = seconds ? duration(Math.floor(seconds / 60)) : undefined;
+
+  if (!time && !running) return null;
+  return (
+    <div>
+      {time && (
+        <p className="text-sm">
+          {task.estimateMinutes
+            ? t("totalOfEstimate", { time, estimate: duration(task.estimateMinutes) })
+            : t("total", { time })}
+        </p>
+      )}
+      {running && <p className="text-sm text-muted">{t("totalRunning")}</p>}
+    </div>
+  );
 }

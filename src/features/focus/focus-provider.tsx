@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { useChanges, useParticipant } from "@/components/changes/changes-provider";
+import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useReload } from "@/lib/changes/use-reload";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { today } from "@/lib/due-date";
@@ -33,6 +34,7 @@ import { FocusQuestion } from "./focus-question";
 import {
   applyAction,
   clockText,
+  DOUBLE_CLICK,
   estimateOffset,
   lengthOf,
   newest,
@@ -47,8 +49,6 @@ import { useRemaining } from "./use-remaining";
 const READ_EVERY = 30_000;
 /** Focus and visibility come together, one read is enough for both. */
 const SAME_MOMENT = 500;
-/** A second press within this time is not meant as another action. */
-const DOUBLE_CLICK = 500;
 /** While the server does not see the end yet that the browser sees. */
 const END_PAUSES = [2_000, 5_000, 15_000];
 
@@ -84,6 +84,9 @@ type Focus = {
   receive: (snapshot: FocusSnapshot) => void;
   start: (choice: StartChoice) => Promise<FocusOutcome>;
   act: (action: Exclude<FocusAction, { type: "start" }>, title?: string) => Promise<FocusOutcome>;
+  /** A proposed task that the user removed. It is not proposed again. */
+  declined?: string;
+  decline: (taskId: string) => void;
 };
 
 const Context = createContext<Focus | null>(null);
@@ -99,7 +102,8 @@ export function useFocus(given?: FocusSnapshot) {
   const base = newest(held?.snapshot, given);
   const snapshot =
     base && pending.reduce((shown, { action, at }) => applyAction(shown, action, at), base);
-  return { snapshot, offset: held?.offset, start: focus.start, act: focus.act };
+  const { start, act, declined, decline } = focus;
+  return { snapshot, offset: held?.offset, start, act, declined, decline };
 }
 
 /** Puts the time in front of the title, and keeps it there when the title changes. */
@@ -150,12 +154,16 @@ function reasonOf(reason: string) {
 export function FocusProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Focus");
   const onLogin = usePathname() === "/login";
-  const { report, settle, stamp, announce, inform, retract, undoable, watchUndo } = useChanges();
+  const { report, settle, stamp, announce, inform, retract, undoable, watchUndo, hush } =
+    useChanges();
   const [held, setHeld] = useState<Held>();
   const [pending, setPending] = useState<Pending[]>([]);
   const [signedOut, setSignedOut] = useState(false);
   /** The task to start, while the user is asked what to do with what runs. */
   const [question, setQuestion] = useState<{ task: FocusTask; about: string; leave?: Leave }>();
+  useBackCloses(!!question && !onLogin, () => setQuestion(undefined));
+  /** Until a session with a task is started. */
+  const [declined, setDeclined] = useState<string>();
   /** Counts what may have changed the total of a task. */
   const [changes, setChanges] = useState(0);
 
@@ -382,6 +390,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           undoable(t("removed"), result.changeId, title ?? t("noTask"));
         } else if (action.type === "lengths") inform(t("lengths.saved"));
         else if (action.type === "start") {
+          if (action.taskId) setDeclined(undefined);
           const said = action.kind === "focus" ? "said.startFocus" : "said.startBreak";
           if (!action.silent) announce(t(said));
         } else announce(t(`said.${action.type}`));
@@ -419,7 +428,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   /** The next round, with the task of the last one if that is still open. */
   async function startRound(kind: FocusKind) {
-    const task = kind === "focus" ? latest.current!.snapshot.state.lastTask : null;
+    const last = latest.current!.snapshot.state.lastTask;
+    const task = kind === "focus" && last?.id !== declined ? last : null;
     await start({
       kind,
       ...(task && {
@@ -440,12 +450,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const shown =
     held && pending.reduce((all, { action, at }) => applyAction(all, action, at), held.snapshot);
 
-  async function startOn(task: FocusTask, leave?: Leave) {
+  async function startOn(task: FocusTask, leave?: Leave, onTaskGone?: () => void) {
     const outcome = await start({
       kind: "focus",
       taskId: task.id,
       title: task.title,
       silent: true,
+      onTaskGone,
     });
     if (outcome !== "ok") return;
     const link = { href: "/focus", text: t("task.toTimer"), here: true, leave };
@@ -456,18 +467,22 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   function focusOn(task: FocusTask, leave?: Leave) {
     const active = shown?.state.session;
     if (!active) return void startOn(task, leave);
+    hush();
     setQuestion({ task, about: active.id, leave });
     void reload();
   }
 
   /** The answer "finish it and start": the start is only sent if finishing worked. */
-  function replace({ task, leave }: { task: FocusTask; leave?: Leave }) {
+  function replace(
+    { task, leave }: { task: FocusTask; leave?: Leave },
+    active: ListedSessionView,
+  ) {
     // Something else is on its way, which the two could not both follow.
     if (lanes.has("session")) return void refuse();
-    const active = shown?.state.session;
     setQuestion(undefined);
-    if (active) void send({ type: "finish", id: active.id, version: active.version });
-    void startOn(task, leave);
+    void send({ type: "finish", id: active.id, version: active.version });
+    // It is only sent if finishing worked, so the message can say that it did.
+    void startOn(task, leave, () => report(t("task.replacedGone"), stamp(), "focus"));
   }
 
   /** Ends the session with this ID, if it is still the active one. */
@@ -668,12 +683,21 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, [end, onLogin, signedOut]);
 
-  const value: Focus = { held, pending, receive, start, act: send };
+  const value: Focus = {
+    held,
+    pending,
+    receive,
+    start,
+    act: send,
+    declined,
+    decline: setDeclined,
+  };
   const taskFocus: TaskFocus | null = shown
     ? {
         session: shown.state.session,
         confirmed: held!.snapshot.state.session,
         changes,
+        busy: !!question || pending.some(({ action }) => "id" in action && action.type !== "remove"),
         focusOn,
         offerFinish,
       }
@@ -693,7 +717,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             setQuestion(undefined);
             void startOn(question.task, question.leave);
           }}
-          onReplace={() => replace(question)}
+          onReplace={(active) => replace(question, active)}
         />
       )}
     </Context>

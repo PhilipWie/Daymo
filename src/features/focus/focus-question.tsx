@@ -3,14 +3,14 @@
 // Asks before focus on a task takes the place of an active session. It shows the
 // session as it is now, which may have ended or changed since it was asked.
 import { useTranslations } from "next-intl";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { useHoldErrors } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { useBackCloses } from "@/lib/changes/use-back-closes";
 import type { ListedSessionView } from "@/lib/focus";
 
+import { DOUBLE_CLICK } from "./state";
 import type { FocusTask } from "./task-focus";
 
 type Props = {
@@ -20,14 +20,20 @@ type Props = {
   session: ListedSessionView | null;
   onClose: () => void;
   onStart: () => void;
-  onReplace: () => void;
+  /** Finishes the session that is shown, and starts. */
+  onReplace: (shown: ListedSessionView) => void;
 };
 
 export function FocusQuestion({ task, about, session, onClose, onStart, onReplace }: Props) {
   const t = useTranslations("Focus.task.question");
   const keep = useRef<HTMLButtonElement>(null);
   useHoldErrors(true);
-  useBackCloses(true, onClose);
+  // A double tap, or a press meant for the session of a moment ago.
+  const since = useRef(0);
+  useLayoutEffect(() => {
+    since.current = Date.now();
+  }, [session?.id]);
+  const read = () => Date.now() - since.current > DOUBLE_CLICK;
   const already = session?.taskId === task.id;
   const news = !session
     ? t("ended")
@@ -67,7 +73,13 @@ export function FocusQuestion({ task, about, session, onClose, onStart, onReplac
           {t(already ? "done" : session ? "keep" : "dismiss")}
         </Button>
         {!already && (
-          <Button onClick={session ? onReplace : onStart}>
+          <Button
+            onClick={() => {
+              if (!read()) return;
+              if (session) onReplace(session);
+              else onStart();
+            }}
+          >
             {t(session ? "replace" : "startNow")}
           </Button>
         )}

@@ -9,6 +9,7 @@ import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useChanges } from "@/components/changes/changes-provider";
 import { FocusProvider, useFocus } from "@/features/focus/focus-provider";
 import { FocusView } from "@/features/focus/focus-view";
+import { FocusTotal, TaskFocusContext, type TaskFocus } from "@/features/focus/task-focus";
 import type { FocusSnapshot } from "@/features/focus/state";
 import { PlanningProvider, usePlanning } from "@/features/planning/planning-provider";
 import { loadSnapshot, sendChange } from "@/features/tasks/api";
@@ -67,6 +68,8 @@ let lastTask: { id: string; title: string } | null;
 let refused: string | undefined;
 /** Whether finishing fails. */
 let broken: boolean;
+/** Holds back the answers about totals. */
+let gate: Promise<void> | undefined;
 
 function made(changes: Partial<ListedSessionView> = {}): ListedSessionView {
   return {
@@ -129,6 +132,7 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   if (body) sent.push(body);
   const asked = new URL(url, "http://daymo.test").searchParams.get("total");
   if (asked) totals++;
+  if (asked) await gate;
   if (asked && total < 0) throw new TypeError("offline");
   const value = body ? serve(body) : { state: state(), ...(asked && { total }) };
   return { ok: true, status: 200, json: async () => value };
@@ -152,8 +156,11 @@ beforeEach(() => {
   lastTask = null;
   refused = undefined;
   broken = false;
+  gate = undefined;
 });
-afterEach(() => {
+afterEach(async () => {
+  // A step back that is on its way would block the next test.
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -237,6 +244,15 @@ const play = (title: string) => button(name(t.start, title));
 const link = (title: string) => screen.getByRole("link", { name: name(t.active, title) });
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-task="${id}"]`)!;
 const message = (text: string) => screen.queryByText(text, { selector: "p:not([role])" });
+/** Presses a button of the question, later than a double click would. */
+const answer = async (label: string) => {
+  await wait();
+  await click(button(label));
+};
+const openTask = async (id: string) => {
+  await act(async () => tasks.openTask(rows.find((each) => each.id === id)!));
+  await wait();
+};
 const types = () => sent.map((each) => each.type);
 const dialog = () => screen.getByRole("dialog");
 
@@ -273,12 +289,95 @@ describe("from a row", () => {
     expect(document.activeElement).toBe(play("Ablage"));
   });
 
+  it("takes the history entry of the question away with it", async () => {
+    session = made();
+    await open();
+    const push = vi.spyOn(window.history, "pushState");
+    const back = vi.spyOn(window.history, "back");
+    await click(play("Ablage"));
+    expect(push).toHaveBeenCalledTimes(1);
+    await click(button(t.question.keep));
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the second tap of a double tap on the question", async () => {
+    session = made();
+    await open();
+    fireEvent.click(play("Ablage"));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await click(button(t.question.replace));
+    expect(sent).toEqual([]);
+    expect(dialog()).not.toBeNull();
+    await answer(t.question.replace);
+    expect(types()).toEqual(["finish", "start"]);
+  });
+
+  it("ignores a press right after the session became another one", async () => {
+    session = made();
+    await open();
+    await click(play("Ablage"));
+    await wait(600);
+    session = made({ id: "two" });
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(dialog().textContent).toContain(t.question.changed);
+    fireEvent.click(button(t.question.replace));
+    expect(sent).toEqual([]);
+    await wait();
+    await answer(t.question.replace);
+    expect(sent[0]).toMatchObject({ type: "finish", id: "two" });
+  });
+
+  it("is not covered by an older error", async () => {
+    session = made();
+    await open();
+    await act(async () => changes.report("Alter Fehler"));
+    await click(play("Ablage"));
+    expect(screen.queryByText("Alter Fehler", { selector: "p:not([role])" })).toBeNull();
+  });
+
+  it("says that the old session was finished if the task is gone by then", async () => {
+    session = made();
+    refused = "task_completed";
+    await open();
+    await click(play("Ablage"));
+    await answer(t.question.replace);
+    expect(types()).toEqual(["finish", "start"]);
+    expect(message(t.replacedGone)).not.toBeNull();
+  });
+
+  // Finding 4: the press must not count anymore long after.
+  it.each(["kept", "started"])("leaves the focus alone much later (%s)", async (way) => {
+    if (way === "kept") session = made();
+    await open();
+    await click(play("Ablage"));
+    if (way === "kept") {
+      await click(button(t.question.keep));
+      session = made({ id: "two", taskId: "filing", title: "Ablage" });
+      await wait(30_000);
+    }
+    (document.activeElement as HTMLElement).blur();
+    session = null;
+    await wait(30_000);
+    expect(play("Ablage")).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("gives later dialogs their entry after the second click of a double click", async () => {
+    await open();
+    await click(play("Ablage"));
+    fireEvent.click(link("Ablage"), { detail: 2 });
+    const push = vi.spyOn(window.history, "pushState");
+    await openTask("mail");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
   it("finishes and starts, one after the other", async () => {
     session = made();
     await open();
     play("Ablage").focus();
     await click(play("Ablage"));
-    await click(button(t.question.replace));
+    await answer(t.question.replace);
     expect(types()).toEqual(["finish", "start"]);
     expect(sent[1]!.input.taskId).toBe("filing");
     expect(document.activeElement).toBe(link("Ablage"));
@@ -289,7 +388,7 @@ describe("from a row", () => {
     broken = true;
     await open();
     await click(play("Ablage"));
-    await click(button(t.question.replace));
+    await answer(t.question.replace);
     expect(types()).toEqual(["finish"]);
   });
 
@@ -308,7 +407,7 @@ describe("from a row", () => {
     await wait(30_000);
     expect(dialog().textContent).toContain(t.question.ended);
     expect(sent).toEqual([]);
-    await click(button(t.question.startNow));
+    await answer(t.question.startNow);
     expect(types()).toEqual(["start"]);
   });
 
@@ -324,11 +423,6 @@ describe("from a row", () => {
 });
 
 describe("from the dialog of a task", () => {
-  const openTask = async (id: string) => {
-    await act(async () => tasks.openTask(rows.find((each) => each.id === id)!));
-    await wait();
-  };
-
   it("starts and shows the total, also after a finish and an undo", async () => {
     total = 5_100;
     await open();
@@ -341,12 +435,12 @@ describe("from the dialog of a task", () => {
 
     await click(within(dialog()).getByRole("button", { name: name(t.start, "Ablage") }));
     expect(text()).toContain(t.totalRunning);
-    expect(text()).not.toContain("Fokuszeit:");
+    expect(text()).toContain("Fokuszeit: 1 Std. 25 Min.");
 
     // Another task is started instead, which ends this one.
     total = 6_600;
     await click(within(row("mail")).getByRole("button", { name: name(t.start, "Post") }));
-    await click(button(t.question.replace));
+    await answer(t.question.replace);
     session = made({ id: "three" });
     await wait(30_000);
     expect(text()).toContain("Fokuszeit: 1 Std. 50 Min.");
@@ -392,6 +486,78 @@ describe("from the dialog of a task", () => {
     expect(fireEvent.click(toTimer())).toBe(false);
     await wait();
     expect(dialog().textContent).toContain(de.Tasks.discardQuestion);
+    // The page stayed, so the entry goes with the dialog.
+    const back = vi.spyOn(window.history, "back");
+    await click(within(dialog()).getByRole("button", { name: de.Tasks.discard }));
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("does the same for the link of the message", async () => {
+    await open();
+    await openTask("mail");
+    const title = within(dialog()).getByRole("textbox", { name: de.Tasks.field.title });
+    await click(within(dialog()).getByRole("button", { name: name(t.start, "Post") }));
+    fireEvent.change(title, { target: { value: "Post holen" } });
+    await click(screen.getByRole("link", { name: t.toTimer }));
+    expect(dialog().textContent).toContain(de.Tasks.discardQuestion);
+    const back = vi.spyOn(window.history, "back");
+    await click(within(dialog()).getByRole("button", { name: de.Tasks.discard }));
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the total alone", () => {
+  const context: TaskFocus = {
+    session: null,
+    confirmed: null,
+    changes: 0,
+    busy: false,
+    focusOn: () => {},
+    offerFinish: () => undefined,
+  };
+  const total_ = (subtasks: string[], estimateMinutes?: number, running = false) => (
+    <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
+      <TaskFocusContext value={running ? { ...context, session: made() } : context}>
+        <FocusTotal
+          task={{ id: "mail", estimateMinutes, subtasks: subtasks.map((id) => ({ id })) }}
+        />
+      </TaskFocusContext>
+    </NextIntlClientProvider>
+  );
+  const text = () => document.body.textContent;
+
+  it("shows the estimate beside a total, not alone", async () => {
+    render(total_([], 120));
+    await wait();
+    expect(text()).toBe("");
+    total = 5_100;
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await wait();
+    expect(text()).toBe("Fokuszeit: 1 Std. 25 Min. von geschätzt 2 Std.");
+  });
+
+  it("shows the finished total while a session runs", async () => {
+    total = 120;
+    render(total_([], undefined, true));
+    await wait();
+    expect(text()).toBe(`Fokuszeit: 2 Min.${t.totalRunning}`);
+  });
+
+  it("reads again for other subtasks, with one request at a time", async () => {
+    total = 120;
+    const view = render(total_(["a"]));
+    await wait();
+    let open_!: () => void;
+    gate = new Promise((done) => (open_ = done));
+    view.rerender(total_(["a", "b"]));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(totals).toBe(2);
+    total = 180;
+    await act(async () => open_());
+    await wait();
+    expect(totals).toBe(3);
+    expect(text()).toBe("Fokuszeit: 3 Min.");
   });
 });
 
@@ -475,6 +641,20 @@ describe("the task between rounds", () => {
     expect(chosen()).toBeNull();
     await start();
     expect(sent[0]!.input.taskId).toBeUndefined();
+  });
+
+  it("stays removed for the next round, from the message and on the page", async () => {
+    lastTask = { id: "filing", title: "Ablage" };
+    await open("focus");
+    await click(button(de.Focus.picker.clear));
+    await start();
+    session = { ...session!, plannedSeconds: 60 };
+    setTimeout(() => (session = null), 59_000);
+    await wait(61_000);
+    expect(chosen()).toBeNull();
+    await click(button(de.Focus.timeUp.start.focus));
+    expect(types()).toEqual(["start", "start"]);
+    expect(sent[1]!.input.taskId).toBeUndefined();
   });
 
   it.each(["task_completed", "task_not_found"])(

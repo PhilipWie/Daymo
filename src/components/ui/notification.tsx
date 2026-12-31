@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { stayOnPage } from "@/lib/changes/use-back-closes";
 import { Button } from "./button";
 import { subscribeToDialogs, topLayer } from "./open-dialogs";
 import { useAnnouncement } from "./use-announcement";
@@ -178,7 +179,7 @@ export function Notification({
                 <Link
                   href={message.link.href}
                   onClick={(event) => {
-                    if (message.link!.leave?.() === false) return event.preventDefault();
+                    if (message.link!.leave?.() === false) return stayOnPage(event);
                     onDismiss();
                   }}
                   className={linkClass}

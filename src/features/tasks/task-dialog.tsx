@@ -378,7 +378,7 @@ function TaskForm(props: TaskFormProps) {
 
       {editor.base && task && !gone && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FocusTotal taskId={task.id} />
+          <FocusTotal task={task} />
           {task.status === "open" && !task.pending && (
             <span className="ml-auto">
               <FocusButton task={task} leave={leave} labelled />

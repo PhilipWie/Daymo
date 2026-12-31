@@ -134,3 +134,6 @@ export function withSession(snapshot: FocusSnapshot, item: FocusSessionView): Fo
     day: day?.map(merged),
   };
 }
+
+/** A second press within this time is not meant as another action. */
+export const DOUBLE_CLICK = 500;
