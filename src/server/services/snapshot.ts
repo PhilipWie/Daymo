@@ -1,13 +1,13 @@
 // The items as the audit log stores them, and what an undo has to know about
 // them. Without database access.
-import type { AuditAction } from "../../lib/task-values";
+import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 
 /** An item as JSON, the form of `before` and `after`. */
 export type Snapshot = Record<string, unknown>;
 
 /** One audit row, as far as undoing is concerned. */
 export type ChangedItem = {
-  kind: "task" | "project" | "tag";
+  kind: AuditedEntity;
   id: string;
   action: AuditAction;
   before: Snapshot | null;
@@ -79,7 +79,8 @@ export function conflictsOf(
 
 /** The tags that undoing the row would give back to a task. */
 export function returningTags(item: ChangedItem): string[] {
-  if (item.kind !== "task" || !item.before || !item.after) return [];
+  // Only items with tags have `tagIds`.
+  if (!item.before || !item.after) return [];
   const after = (item.after.tagIds ?? []) as string[];
   return ((item.before.tagIds ?? []) as string[]).filter((id) => !after.includes(id));
 }
