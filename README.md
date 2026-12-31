@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used. MCP follows. There are no backups yet, so do not keep anything important in it.
+**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. There are no backups yet, so do not keep anything important in it.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 
@@ -23,14 +23,14 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 - Quick add in German and English, such as "Zahnarzt morgen 14 Uhr"
 - Search with filters and sorting
 - A Today view as the start page, with the day, what is due or planned, and the focus timer
+- A calendar in which tasks can be planned as time blocks
+- A focus timer that shows the same state on every device
+- An MCP endpoint for AI agents, see [Connecting an AI agent](docs/mcp.md)
 - Trash, history and undo
 - Login, light and dark mode, German and English, installable as an app
 
 ## Planned for version 1
 
-- A calendar in which tasks can be planned as time blocks
-- A focus timer that shows the same state on every device
-- An MCP endpoint for AI agents
 - Daily backups with a tested restore
 
 Daymo runs with Docker Compose and is meant to be reachable only inside a private Tailscale network.
