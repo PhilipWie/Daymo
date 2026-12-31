@@ -166,3 +166,51 @@ describe("events in the history", () => {
     });
   });
 });
+
+describe("occurrences in the history", () => {
+  async function shown(before: object, after: object) {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [
+              {
+                kind: "event",
+                id: "a",
+                title: "A",
+                action: "update",
+                fields: [{ field: "exceptions", before, after }],
+              },
+            ],
+            totalItems: 1,
+            undo: { possible: true },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const { entries } = await readHistorySnapshot(session, 1);
+    return { text: entries[0]!.text, field: entries[0]!.items[0]!.fields[0]! };
+  }
+
+  it("names the one date in the entry", async () => {
+    const { text, field } = await shown({}, { "2026-03-05": { cancelled: true } });
+    expect(text).toContain("didOccurrence");
+    expect(field.before).toBeUndefined();
+    expect(field.after).toContain("value.occurrence");
+  });
+
+  it("names a few dates and counts the rest", async () => {
+    const dates = [1, 2, 3, 4, 5, 6, 7].map((day) => [`2026-03-0${day}`, { title: "x" }]);
+    const { text, field } = await shown(Object.fromEntries(dates), {});
+    expect(text).not.toContain("didOccurrence");
+    const lines = field.after!.split("\n");
+    expect(lines).toHaveLength(6);
+    expect(lines[5]).toContain("value.moreDates");
+  });
+});

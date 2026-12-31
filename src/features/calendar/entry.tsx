@@ -1,7 +1,7 @@
 "use client";
 
 // One event or due task, as a button that opens it or as a link.
-import { ListTodo } from "lucide-react";
+import { ListTodo, Repeat } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
@@ -10,7 +10,7 @@ import { inboxPath, projectPath } from "@/features/tasks/paths";
 import { colorName } from "@/lib/project-colors";
 
 import type { AgendaItem } from "./agenda";
-import type { EventView } from "./types";
+import { eventKey, type EventView } from "./types";
 
 export type OpenEvent = (event: EventView) => void;
 
@@ -61,7 +61,8 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
   return (
     <button
       type="button"
-      data-event={item.event.id}
+      data-event={eventKey(item.event)}
+      data-event-id={item.event.id}
       // Not until the server has it, as with tasks.
       aria-disabled={item.event.pending || undefined}
       onClick={() => {
@@ -69,9 +70,15 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
       }}
       className={`${base} ${colors} aria-disabled:cursor-default aria-disabled:opacity-60`}
     >
+      {item.event.occurrenceDate && (
+        <>
+          <Repeat aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="sr-only">{t("repeats")}: </span>
+        </>
+      )}
       {text}
     </button>
   );
 }
 
-export const itemKey = (item: AgendaItem) => (item.kind === "task" ? item.task.id : item.event.id);
+export const itemKey = (item: AgendaItem) => (item.kind === "task" ? item.task.id : eventKey(item.event));

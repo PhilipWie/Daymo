@@ -84,12 +84,14 @@ async function readTrashed(read: Reader): Promise<TrashedItem[]> {
       endsAt: events.endsAt,
       startDate: events.startDate,
       endDate: events.endDate,
+      recurrenceRule: events.recurrenceRule,
     })
     .from(events)
     .where(isNotNull(events.deletedAt));
   // Nothing takes an event along.
-  return rows.map(({ allDay, startsAt, endsAt, startDate, endDate, ...row }) => ({
+  return rows.map(({ allDay, startsAt, endsAt, startDate, endDate, recurrenceRule, ...row }) => ({
     ...row,
+    repeats: !!recurrenceRule,
     trashedWith: null,
     previousId: null,
     // The database makes sure that the fields of the form are filled.

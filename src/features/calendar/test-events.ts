@@ -3,7 +3,14 @@ import { instantOf } from "@/lib/due-date";
 
 import type { AllDayEventView, DueTaskView, TimedEventView } from "./types";
 
-const base = (id: string) => ({ id, title: id, notes: "", version: 1 });
+const base = (id: string) => ({
+  id,
+  title: id,
+  notes: "",
+  version: 1,
+  occurrenceDate: null,
+  changed: false,
+});
 
 /** From and to are `YYYY-MM-DDTHH:MM` in `zone`, or instants with `Z`. */
 export function timed(id: string, from: string, to: string, zone = "Europe/Berlin"): TimedEventView {
@@ -46,4 +53,17 @@ export function dueTask(id: string, dueDate: string, dueTime: string | null = nu
     priority: "none",
     version: 1,
   };
+}
+
+/** The occurrence on the day of `event`, and its series, which starts a week earlier. */
+export function occurrence(event: TimedEventView, changed = false) {
+  const date = event.startsAt.slice(0, 10);
+  const earlier = (instant: string) => new Date(Date.parse(instant) - 7 * 86_400_000).toISOString();
+  const series: TimedEventView = {
+    ...event,
+    startsAt: earlier(event.startsAt),
+    endsAt: earlier(event.endsAt),
+    recurrenceRule: "FREQ=WEEKLY",
+  };
+  return { event: { ...event, occurrenceDate: date, changed }, series };
 }

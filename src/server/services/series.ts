@@ -7,6 +7,8 @@ import { occurrencesBetween } from "../../lib/recurrence/expand";
 import { parseRule } from "../../lib/recurrence/rule";
 import { localTimeAt } from "../../lib/time-zone";
 
+import type { CalendarEvent } from "./records";
+
 /** An event may have this many changed or cancelled occurrences. */
 export const maxExceptions = 500;
 /** How many days after its first one an occurrence of a series may end. */
@@ -145,4 +147,21 @@ export function seriesLastDay(event: AnyTimes & { recurrenceRule?: string | null
   if (!last) last = occurrencesBetween(event.recurrenceRule, start, start, horizon).at(-1) ?? start;
   // The start is an occurrence, also after UNTIL.
   return addDays(last > start ? last : start, spanDays(event)) ?? lastDate;
+}
+
+/** One occurrence of a series. Null if it was cancelled, or there is none on this date. */
+export function occurrenceOf(series: CalendarEvent, date: PlainDate) {
+  const { exceptions, ...event } = series;
+  const exception = exceptions[date];
+  const { recurrenceRule } = event;
+  if (!recurrenceRule || exception?.cancelled) return null;
+  if (!isOccurrence(recurrenceRule, seriesStart(event), date)) return null;
+  return {
+    ...event,
+    ...(overriddenTimes(exception) ?? occurrenceTimes(event)(date)),
+    title: exception?.title ?? event.title,
+    notes: exception?.notes ?? event.notes,
+    occurrenceDate: date,
+    changed: !!exception,
+  };
 }

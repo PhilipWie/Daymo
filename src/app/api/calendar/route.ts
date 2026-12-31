@@ -2,13 +2,14 @@
 // route for the same reason as `/api/tasks`, and as thin an adapter.
 import { z } from "zod";
 
-import { readCalendarSnapshot } from "@/features/calendar/snapshot";
+import { listedView, readCalendarSnapshot } from "@/features/calendar/snapshot";
 import { toEventView, type EventReply, type EventResult } from "@/features/calendar/types";
 import { listDueTasksSchema } from "@/lib/event-input";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import * as events from "@/server/services/events";
 import { changedVersions } from "@/server/services/history";
+import { occurrenceOf } from "@/server/services/series";
 
 /** The range on screen, to send back with the answer. */
 const range = listDueTasksSchema;
@@ -28,6 +29,20 @@ const bodySchema = z.discriminatedUnion("type", [
     input: z.looseObject({ expectedVersion: z.int().min(1) }),
     range,
   }),
+  z.strictObject({
+    type: z.literal("updateOccurrence"),
+    id,
+    date: id,
+    input: z.looseObject({ expectedVersion: z.int().min(1) }),
+    range,
+  }),
+  z.strictObject({
+    type: z.enum(["cancelOccurrence", "resetOccurrence"]),
+    id,
+    date: id,
+    input: z.strictObject({ expectedVersion: z.int().min(1) }),
+    range,
+  }),
 ]);
 
 function write(body: z.output<typeof bodySchema>) {
@@ -38,6 +53,12 @@ function write(body: z.output<typeof bodySchema>) {
       return events.updateEvent("ui", body.id, body.input);
     case "trash":
       return events.trashEvent("ui", body.id, body.input);
+    case "updateOccurrence":
+      return events.updateOccurrence("ui", body.id, body.date, body.input);
+    case "cancelOccurrence":
+      return events.cancelOccurrence("ui", body.id, body.date, body.input);
+    case "resetOccurrence":
+      return events.resetOccurrence("ui", body.id, body.date, body.input);
   }
 }
 
@@ -58,10 +79,16 @@ async function answer(body: z.output<typeof bodySchema>): Promise<EventResult> {
         versions: versions?.status === "ok" ? versions.value : [],
       };
     }
-    case "conflict":
-      return { status: "conflict", current: toEventView(result.current) };
-    case "invalid":
-      return { status: "invalid", reason: result.reason, fields: result.fields ?? [] };
+    case "conflict": {
+      const current = toEventView(result.current);
+      if (!("date" in body)) return { status: "conflict", current };
+      const found = occurrenceOf(result.current, body.date);
+      return { status: "conflict", current, occurrence: found && listedView(found) };
+    }
+    case "invalid": {
+      const { reason, fields = [], dates, problem } = result;
+      return { status: "invalid", reason, fields, dates, problem };
+    }
     default:
       return { status: "not_found" };
   }

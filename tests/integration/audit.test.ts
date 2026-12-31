@@ -261,6 +261,12 @@ const scenarios: Record<string, Scenario[]> = {
       () => events.listEvents("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
     ],
   ],
+  "events.listCalendar": [
+    async () => [
+      [],
+      () => events.listCalendar("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+    ],
+  ],
   "trash.deleteEventForGood": [
     async () => {
       const one = await trashedEvent();

@@ -338,7 +338,8 @@
     "withdrawn": "Zurückgenommen, weil die vorherige Wiederholung wieder geöffnet wurde.",
     "twoCopies": "Ist die vorherige Wiederholung noch offen, hast du danach zwei offene Kopien.",
     "restoreAnyway": "Trotzdem wiederherstellen",
-    "keepInTrash": "Im Papierkorb lassen"
+    "keepInTrash": "Im Papierkorb lassen",
+    "repeats": "Wiederholt sich"
   },
   "Calendar": {
     "title": "Kalender",
@@ -388,12 +389,18 @@
       "edit": "Termin bearbeiten",
       "timesIn": "Zeiten in {zone}",
       "gone": "Diesen Termin gibt es nicht mehr: Er wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
-      "saveAsNew": "Als neuen Termin speichern"
+      "saveAsNew": "Als neuen Termin speichern",
+      "reset": "Auf die Serie zurücksetzen",
+      "unsupportedRule": "Dieser Termin hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst."
     },
     "conflict": {
       "title": "Dieser Termin wurde woanders geändert",
       "save": "Deine Änderung ist noch nicht gespeichert. So sieht der Termin jetzt aus:",
-      "trash": "Der Termin ist noch nicht im Papierkorb. So sieht er jetzt aus:"
+      "trash": "Der Termin ist noch nicht im Papierkorb. So sieht er jetzt aus:",
+      "cancel": "Der Termin ist noch nicht entfernt. So sieht er jetzt aus:",
+      "reset": "Der Termin ist noch nicht zurückgesetzt. So sieht er jetzt aus:",
+      "cancelAnyway": "Trotzdem entfernen",
+      "resetAnyway": "Trotzdem zurücksetzen"
     },
     "notice": {
       "created": "„{title}“ wurde angelegt.",
@@ -405,17 +412,48 @@
       "signedOut": "Die Änderung an „{title}“ wurde nicht gespeichert: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
       "gone": "„{title}“ gibt es nicht mehr. Der Termin wurde woanders in den Papierkorb gelegt.",
       "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
-      "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Der Termin wurde woanders geändert."
+      "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Der Termin wurde woanders geändert.",
+      "cancelled": "„{title}“ an diesem Tag wurde entfernt.",
+      "reset": "„{title}“ folgt wieder der Serie."
     },
     "error": {
       "titleMissing": "Gib einen Titel ein.",
       "endBeforeStart": "Das Ende liegt vor dem Beginn.",
       "invalidDate": "Gib ein gültiges Datum ein.",
       "invalidTime": "Gib eine gültige Uhrzeit ein.",
-      "rejected": "Diese Eingabe wurde abgelehnt."
+      "rejected": "Diese Eingabe wurde abgelehnt.",
+      "ruleEndsBeforeStart": "Die Wiederholung endet vor dem Beginn.",
+      "seriesTooLong": "Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden."
     },
     "due": "Fällig",
-    "stepping": "Wird geladen …"
+    "stepping": "Wird geladen …",
+    "repeats": "Wiederholt sich",
+    "tooMany": "In diesem Zeitraum liegen zu viele Termine, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
+    "scope": {
+      "legend": "Was möchtest du ändern?",
+      "one": "Nur dieser Termin",
+      "series": "Ganze Serie",
+      "seriesHint": "Gilt für alle Termine der Serie ohne eigene Änderungen.",
+      "dropped": "Der geänderte Tag oder die Wiederholung wurde nicht übernommen. Beim Zurückwechseln ist die Eingabe wieder da."
+    },
+    "ask": {
+      "deleteTitle": "Was möchtest du in den Papierkorb legen oder absagen?",
+      "resetTitle": "Auf die Serie zurücksetzen?",
+      "resetText": "Deine Eingaben in diesem Fenster gehen dabei verloren.",
+      "datesTitle": "Geänderte Termine passen nicht mehr",
+      "dates": "Diese geänderten oder abgesagten Termine gibt es in der neuen Serie nicht mehr: {dates}.",
+      "andMore": "{dates} und {count} weitere",
+      "datesRemove": "Änderungen entfernen und speichern",
+      "back": "Zurück zum Bearbeiten"
+    },
+    "reason": {
+      "not_recurring": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich nicht mehr.",
+      "not_an_occurrence": "„{title}“ wurde nicht gespeichert: An diesem Tag gibt es keinen Termin der Serie mehr.",
+      "too_many_exceptions": "„{title}“ wurde nicht gespeichert: Die Serie hat schon zu viele geänderte oder abgesagte Termine. Ändere die ganze Serie.",
+      "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
+      "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
+      "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie."
+    }
   },
   "Focus": {
     "title": "Fokus",
@@ -723,7 +761,7 @@
       "startDate": "Erster Tag",
       "endDate": "Letzter Tag",
       "timezone": "Zeitzone",
-      "exceptions": "Geänderte Termine",
+      "exceptions": "Einzelne Termine",
       "other": "Weitere Angabe",
       "deletedAt": "Papierkorb",
       "completedAt": "Erledigt am",
@@ -731,7 +769,6 @@
     },
     "value": {
       "none": "Nichts",
-      "changedDates": "{count, plural, =0 {keine} one {# Termin} other {# Termine}}",
       "missing": "nicht mehr vorhanden",
       "open": "Offen",
       "completed": "Erledigt",
@@ -742,7 +779,9 @@
       "notInTrash": "nicht im Papierkorb",
       "yes": "Ja",
       "no": "Nein",
-      "notCompleted": "Nicht erledigt"
+      "notCompleted": "Nicht erledigt",
+      "occurrence": "{date}: {what, select, cancelled {abgesagt} reset {folgt wieder der Serie} other {geändert}}",
+      "moreDates": "und {count, plural, one {# weiterer Termin} other {# weitere Termine}}"
     },
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
@@ -811,7 +850,8 @@
     },
     "detailsLabel": "Details: {text}",
     "today": "Heute",
-    "yesterday": "Gestern"
+    "yesterday": "Gestern",
+    "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} other {geändert}}"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",

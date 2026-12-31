@@ -49,6 +49,7 @@ const snapshot = (events: EventView[] = [], readAt = now): CalendarSnapshot => (
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
+  series: {},
   events,
   tasks: [],
 });

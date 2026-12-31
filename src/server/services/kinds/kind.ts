@@ -118,6 +118,8 @@ export type TrashedItem = {
   projectId?: string | null;
   parentId?: string | null;
   color?: string;
+  /** A repeating event. */
+  repeats?: boolean;
   /** Of an event, when it is. */
   when?: EventWhen;
 };

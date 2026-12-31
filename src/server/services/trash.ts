@@ -48,6 +48,8 @@ export type TrashEntry = {
   parentTitle: string | null;
   /** When an event is. Null for others. */
   when: EventWhen | null;
+  /** A repeating event, which goes into the trash as a whole. */
+  repeats: boolean;
 };
 
 /** An entry as far as telling whether what it covers has changed. */
@@ -191,6 +193,7 @@ export async function listTrash(
             parentId: item.parentId ?? null,
             parentTitle: parentTitle.get(item.parentId ?? "") ?? null,
             when: item.when ?? null,
+            repeats: !!item.repeats,
           };
         });
         return ok({

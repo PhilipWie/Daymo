@@ -1,10 +1,11 @@
 // The calendar as the browser holds it: the newest of the server by range, and
 // how a change looks before the server has answered. Pure functions.
 import { instantOf } from "@/lib/due-date";
+import type { PlainDate } from "@/lib/format";
 import { addDays, lastDate } from "@/lib/recurrence/dates";
 import { newer } from "@/lib/request";
 
-import type { CalendarSnapshot, EventView } from "./types";
+import { eventKey, type CalendarSnapshot, type EventView } from "./types";
 
 export type Store = Record<string, CalendarSnapshot>;
 
@@ -26,8 +27,14 @@ export function keep(store: Store, snapshot: CalendarSnapshot): Store {
 }
 
 export type Change =
-  /** The event as it is after the change. */
-  { type: "create" | "update"; event: EventView } | { type: "trash"; id: string };
+  /** A single event, or one occurrence, as it is after the change. */
+  | { type: "create" | "update" | "occurrence"; event: EventView }
+  | { type: "trash"; id: string }
+  | { type: "cancel"; id: string; date: PlainDate }
+  /** A series as a whole: it shows as it is until the server has answered. */
+  | { type: "pending"; id: string };
+
+export const changedId = (change: Change) => ("event" in change ? change.event.id : change.id);
 
 const startOfDay = (date: string, timeZone: string) =>
   instantOf(date, "00:00", timeZone).getTime();
@@ -48,19 +55,27 @@ function inOrder(events: EventView[], timeZone: string): EventView[] {
     event.allDay ? startOfDay(event.startDate, timeZone) : Date.parse(event.startsAt);
   return events
     .map((event) => ({ event, at: start(event) }))
-    .sort((a, b) => a.at - b.at || a.event.id.localeCompare(b.event.id))
+    .sort((a, b) => a.at - b.at || eventKey(a.event).localeCompare(eventKey(b.event)))
     .map(({ event }) => event);
 }
 
 function apply(snapshot: CalendarSnapshot, change: Change): CalendarSnapshot {
-  const id = change.type === "trash" ? change.id : change.event.id;
-  const others = snapshot.events.filter((event) => event.id !== id);
-  if (change.type === "trash" || !touches(change.event, snapshot)) {
-    return { ...snapshot, events: others };
-  }
+  const id = changedId(change);
+  // No occurrence of a series with a change on its way can be opened.
+  const waiting = (event: EventView) => (event.id === id ? { ...event, pending: true } : event);
+  if (change.type === "pending") return { ...snapshot, events: snapshot.events.map(waiting) };
+
+  const gone = (event: EventView) => {
+    if (event.id !== id) return false;
+    if (change.type === "cancel") return event.occurrenceDate === change.date;
+    if (change.type === "occurrence") return eventKey(event) === eventKey(change.event);
+    return true;
+  };
+  const events = snapshot.events.filter((event) => !gone(event)).map(waiting);
+  if (!("event" in change) || !touches(change.event, snapshot)) return { ...snapshot, events };
   // Cannot be opened until the server has answered.
   const event = { ...change.event, pending: true };
-  return { ...snapshot, events: inOrder([...others, event], snapshot.timeZone) };
+  return { ...snapshot, events: inOrder([...events, event], snapshot.timeZone) };
 }
 
 /**

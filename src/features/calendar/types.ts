@@ -1,5 +1,6 @@
 // The calendar as the browser gets it. Points in time are ISO 8601 strings.
 import type { PlainDate } from "@/lib/format";
+import type { RuleProblem } from "@/lib/recurrence/rule";
 import type { ChangedVersion } from "@/server/services/history";
 import type { CalendarEvent } from "@/server/services/records";
 import type { InvalidReason } from "@/server/services/results";
@@ -12,8 +13,14 @@ type EventBase = {
   title: string;
   notes: string;
   version: number;
-  /** New, and the server has not answered yet. */
+  /** Its change has not been answered by the server yet. */
   pending?: boolean;
+  /** The date in the series, for one occurrence of a repeating event. */
+  occurrenceDate: PlainDate | null;
+  /** The occurrence differs from its series. */
+  changed: boolean;
+  /** Only of a series itself, never of its occurrences. */
+  recurrenceRule?: string;
 };
 
 export type TimedEventView = EventBase & {
@@ -36,6 +43,10 @@ export type AllDayEventView = EventBase & {
 };
 export type EventView = TimedEventView | AllDayEventView;
 
+/** Occurrences of a series share its ID, so this tells them apart. */
+export const eventKey = ({ id, occurrenceDate }: Pick<EventView, "id" | "occurrenceDate">) =>
+  occurrenceDate ? `${id}@${occurrenceDate}` : id;
+
 export type DueTaskView = DueTask;
 
 /** The days from `from` to `to`, both included, in the zone of the user. */
@@ -44,13 +55,19 @@ export type CalendarSnapshot = {
   from: PlainDate;
   to: PlainDate;
   timeZone: string;
+  /** Single events and the occurrences of repeating ones. */
   events: EventView[];
+  /** What belongs to the series of the occurrences, by their ID. */
+  series: Record<string, EventView>;
+  /** There are too many events in these days to show any. */
+  tooMany?: true;
   tasks: DueTaskView[];
 };
 
 export function toEventView(event: Omit<CalendarEvent, "exceptions">): EventView {
-  const { id, title, notes, version } = event;
-  const base = { id, title, notes, version };
+  const { id, title, notes, version, recurrenceRule } = event;
+  const own = { occurrenceDate: null, changed: false, ...(recurrenceRule && { recurrenceRule }) };
+  const base = { id, title, notes, version, ...own };
   // The database makes sure that the fields of the form are there.
   return event.allDay
     ? {
@@ -82,6 +99,10 @@ export type EventInput = {
   timeZone?: string;
   startDate?: PlainDate;
   endDate?: PlainDate;
+  /** Null ends the repetition. */
+  recurrenceRule?: string | null;
+  /** Removes the changed occurrences that the new series no longer has. */
+  dropExceptions?: boolean;
 };
 
 export type EventResult =
@@ -93,8 +114,15 @@ export type EventResult =
       changeId: string | null;
       versions: ChangedVersion[];
     }
-  | { status: "conflict"; current: EventView }
-  | { status: "invalid"; reason: InvalidReason; fields: string[] }
+  /** `occurrence` is that of an action on one, or null if there is none any more. */
+  | { status: "conflict"; current: EventView; occurrence?: EventView | null }
+  | {
+      status: "invalid";
+      reason: InvalidReason;
+      fields: string[];
+      dates?: PlainDate[];
+      problem?: RuleProblem;
+    }
   | { status: "not_found" };
 
 /** With the range that was on screen, if it could be read. */

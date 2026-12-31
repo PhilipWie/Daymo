@@ -457,6 +457,9 @@ function occurrencesIn(series: CalendarEvent, range: Range): ListedEvent[] {
   });
 }
 
+/** A series without what differs in its occurrences. */
+export type ListedSeries = Omit<CalendarEvent, "exceptions">;
+
 /**
  * Every event and occurrence that touches the days from `from` to `to`, by start.
  * The days of a timed event are those of the given zone, or of the user. An
@@ -467,6 +470,16 @@ export async function listEvents(
   input: unknown,
   db: Database = getDb(),
 ): Promise<ReadResult<ListedEvent[]>> {
+  const result = await listCalendar(by, input, db);
+  return result.status === "ok" ? ok(result.value.events) : result;
+}
+
+/** As `listEvents`, with the series of the listed occurrences, read at the same time. */
+export async function listCalendar(
+  by: Author,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<{ events: ListedEvent[]; series: ListedSeries[] }>> {
   const { data, failure } = parse(listEventsSchema, input);
   if (failure) return failure;
   const { from, to } = data;
@@ -527,17 +540,24 @@ export async function listEvents(
       delete event.exceptions;
       return event;
     });
+    const shown: ListedSeries[] = [];
     for (const found of series) {
       // Stops the work as soon as it is too much.
       if (listed.length > maxListedEntries) break;
-      listed.push(...occurrencesIn(found, range));
+      const occurrences = occurrencesIn(found, range);
+      if (occurrences.length === 0) continue;
+      listed.push(...occurrences);
+      const own: ListedSeries & { exceptions?: EventExceptions } = { ...found };
+      delete own.exceptions;
+      shown.push(own);
     }
     if (listed.length > maxListedEntries) return invalid("too_many_entries");
 
     const start = (event: ListedEvent) =>
       (event.startsAt ?? startOf(event.startDate!)).getTime();
-    return ok(
-      listed
+    return ok({
+      series: shown,
+      events: listed
         .map((event) => ({ event, at: start(event) }))
         .sort(
           (a, b) =>
@@ -546,6 +566,6 @@ export async function listEvents(
             (a.event.occurrenceDate ?? "").localeCompare(b.event.occurrenceDate ?? ""),
         )
         .map(({ event }) => event),
-    );
+    });
   });
 }
