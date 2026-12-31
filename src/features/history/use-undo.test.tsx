@@ -56,6 +56,31 @@ describe("useUndo", () => {
     expect(host.inform).toHaveBeenCalledWith(message);
   });
 
+  it("sends one request per change at a time, which counts as unsaved", async () => {
+    let answer!: (value: { outcome: Outcome }) => void;
+    vi.mocked(sendUndo).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { result } = renderHook(() => useUndo(host), { wrapper });
+
+    await act(async () => result.current.undo("change", "A"));
+    await act(async () => result.current.undo("change", "A"));
+    expect(sendUndo).toHaveBeenCalledTimes(1);
+    expect(result.current.unsaved).toBe(true);
+    await act(async () => answer({ outcome: done("made") }));
+    expect(result.current.unsaved).toBe(false);
+  });
+
+  it("notes the new versions, so that the next change is no conflict", async () => {
+    const undo = await setup();
+    await undo({ status: "ok", changeId: "made", versions: [{ id: "task", from: 1, to: 2 }] });
+    expect(host.record).toHaveBeenCalledWith("task", 1, 2);
+  });
+
+  it("reads the lists again if it does not know what happened", async () => {
+    const undo = await setup();
+    await undo({ status: "timeout" });
+    expect(host.reload).toHaveBeenCalled();
+  });
+
   it("says that a redo did not work", async () => {
     const undo = await setup();
     await undo({ status: "refused", reason: "Grund." }, true);

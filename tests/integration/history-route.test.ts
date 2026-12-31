@@ -277,6 +277,30 @@ describe("/api/history", () => {
     expect(Object.keys(reply.tasks.lists)).toEqual(["inbox"]);
   });
 
+  it("names the agent, and nothing of what was deleted for good", async () => {
+    const one = await task({ title: "Geheim" });
+    await done(tasks.updateTask("mcp", one.id, { priority: "low" }, db()));
+    expect((await read()).entries[0].actor).toBe("Agent");
+
+    await done(tasks.trashTask("ui", one.id, {}, db()));
+    await h.emptyTrash();
+    const page = await read();
+    expect(JSON.stringify(page)).not.toContain("Geheim");
+    expect(page.entries.at(-1)).toMatchObject({
+      text: "Aufgabe angelegt, inzwischen endgültig gelöscht",
+      undo: { state: "never", reason: expect.stringContaining("Endgültig Gelöschtes") },
+    });
+  });
+
+  it("gives as many pages of changes as are asked for", async () => {
+    for (let n = 1; n <= 31; n++) await task({ title: `${n}` });
+    expect(await read()).toMatchObject({ pages: 1, hasMore: true });
+    const { readHistorySnapshot } = await import("@/features/history/snapshot");
+    const two = await readHistorySnapshot({ userId: "" } as never, 2);
+    expect(two.entries).toHaveLength(31);
+    expect(two.hasMore).toBe(false);
+  });
+
   it("says when a list of the answer cannot be read, without failing", async () => {
     const made = await done(projects.createProject("ui", { name: "Haus" }, db()));
     const { id } = made.value as { id: string };
