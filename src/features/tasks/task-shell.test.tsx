@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { useEffect } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
+import { ChangesProvider } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
 
 import { TaskShell } from "./task-shell";
@@ -74,11 +75,13 @@ function Probe() {
 }
 
 const page = (shown: Snapshot) => (
-  <TasksProvider>
-    <TaskShell snapshot={shown}>
-      <Probe />
-    </TaskShell>
-  </TasksProvider>
+  <ChangesProvider>
+    <TasksProvider>
+      <TaskShell snapshot={shown}>
+        <Probe />
+      </TaskShell>
+    </TasksProvider>
+  </ChangesProvider>
 );
 
 beforeEach(() => {

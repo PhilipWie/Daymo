@@ -5,21 +5,22 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pill } from "@/components/ui/pill";
 import { useTasks } from "@/features/tasks/tasks-provider";
-import { useNow } from "@/features/tasks/use-now";
+import { useNow } from "@/lib/use-now";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useReload } from "@/lib/changes/use-reload";
 import { today } from "@/lib/due-date";
 
 import { loadHistory } from "./api";
-import { historyPath } from "./paths";
+import { historyPath } from "@/components/changes/paths";
 import type { ConflictView, EntryView, HistorySnapshot } from "./types";
-import type { Attempt } from "./use-undo";
+import type { Attempt } from "@/components/changes/use-undo";
 
 const anchor = (changeId: string) => `change-${changeId}`;
 const linkClass = "inline-flex min-h-11 items-center underline";
@@ -27,7 +28,7 @@ const linkClass = "inline-flex min-h-11 items-center underline";
 export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot }) {
   const t = useTranslations("History");
   const tasks = useTasks();
-  const { snapshot, receive, attempts, undo, showPages, dismiss } = tasks.history;
+  const { snapshot, receive, attempts, undo, showPages, dismiss } = useChanges().history;
   const { pages } = rendered;
   useEffect(() => receive(rendered), [receive, rendered]);
 

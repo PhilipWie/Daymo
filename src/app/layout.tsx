@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { ReloadAfterLogout } from "@/components/account/reload-after-logout";
+import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PwaSetup } from "@/components/pwa-setup";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { TrashProvider } from "@/features/trash/trash-provider";
@@ -51,9 +52,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <NextIntlClientProvider>
           {/* Also around the login, so that input survives an ended session. */}
-          <TasksProvider>
-            <TrashProvider>{children}</TrashProvider>
-          </TasksProvider>
+          <ChangesProvider>
+            <TasksProvider>
+              <TrashProvider>{children}</TrashProvider>
+            </TasksProvider>
+          </ChangesProvider>
           <PwaSetup />
           <ReloadAfterLogout />
         </NextIntlClientProvider>

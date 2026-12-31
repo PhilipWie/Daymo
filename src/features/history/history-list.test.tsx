@@ -17,8 +17,9 @@ const history = vi.hoisted(() => ({
   showPages: () => {},
   dismiss: () => {},
 }));
+vi.mock("@/components/changes/changes-provider", () => ({ useChanges: () => ({ history }) }));
 vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ history, store: { meta: null } }),
+  useTasks: () => ({ store: { meta: null } }),
 }));
 
 // 00:30 in Berlin on 29 March 2027, the day after the clocks went forward.

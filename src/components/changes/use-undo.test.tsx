@@ -17,8 +17,8 @@ const done = (changeId: string | null): Outcome => ({ status: "ok", changeId, ve
 
 let key = 0;
 const host = {
-  lists: () => [],
-  receive: vi.fn(),
+  ask: () => ({}),
+  take: vi.fn(() => true),
   reload: vi.fn(async () => {}),
   record: vi.fn(),
   report: vi.fn(),

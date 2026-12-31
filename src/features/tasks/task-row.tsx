@@ -18,7 +18,7 @@ import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 
 import { CheckButton } from "./check-button";
-import { fillClasses } from "./color-dot";
+import { fillClasses } from "@/components/ui/color-dot";
 import { tagLabel } from "./draft";
 import { OrderMenu } from "./order-menu";
 import { progressOf, sortItemClass, Subtasks } from "./subtasks";
