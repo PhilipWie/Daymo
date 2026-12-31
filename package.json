@@ -23,6 +23,7 @@
     "db:check": "bash scripts/check-migrations.sh"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.96.0",
     "next": "16.5.3",
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@formatjs/icu-messageformat-parser": "^3.5.23",
+    "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",

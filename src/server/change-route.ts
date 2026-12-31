@@ -4,18 +4,18 @@ import type { z } from "zod";
 import { isSameOrigin } from "@/server/auth/origin";
 
 /** In bytes. Far more than the longest task needs. */
-const MAX_BODY = 200_000;
+export const MAX_BODY = 200_000;
 
-export const json = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+export const json = (body: unknown, status = 200, headers?: Record<string, string>) =>
+  Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
 type Read<T> = { body: T; refused?: never } | { body?: never; refused: Response };
 
-const isJson = (request: Request) =>
+export const isJson = (request: Request) =>
   request.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase() === "application/json";
 
 /** The body as text, or null if it has more than `max` bytes. It stops reading there. */
-async function readText(request: Request, max: number): Promise<string | null> {
+export async function readText(request: Request, max: number): Promise<string | null> {
   if (Number(request.headers.get("content-length")) > max) return null;
   if (!request.body) return "";
   const reader = request.body.getReader();
