@@ -2,6 +2,7 @@
 // one after the other. Dates are far in the past or the future, so that the day
 // of the run does not matter.
 import { query } from "./support/database";
+import { madeUpSession } from "./support/login";
 import { button, fits, holdChanges, measure, open, violations } from "./support/task-views";
 import { expect, test, type Locator, type Page } from "./support/test";
 
@@ -20,9 +21,7 @@ test.afterAll(async () => {
 type Seed = {
   title: string;
   notes?: string;
-  priority?: string;
   date?: string;
-  time?: string;
   completed?: boolean;
 };
 
@@ -33,9 +32,9 @@ let seeded = 0;
 async function seed(...items: Seed[]) {
   for (const item of items) {
     await query(
-      `insert into tasks (title, notes, priority, due_date, due_time, status, completed_at, position)
-       values (${literal(item.title)}, ${literal(item.notes ?? "")}, ${literal(item.priority ?? "none")},
-         ${literal(item.date)}, ${literal(item.time)}, '${item.completed ? "completed" : "open"}',
+      `insert into tasks (title, notes, due_date, status, completed_at, position)
+       values (${literal(item.title)}, ${literal(item.notes ?? "")}, ${literal(item.date)},
+         '${item.completed ? "completed" : "open"}',
          ${item.completed ? "now()" : "null"}, ${++seeded})`,
     );
   }
@@ -92,8 +91,9 @@ test("the route of the list refuses other sites and missing sessions", async ({
   }
 
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-  const own = { Origin: baseURL! };
-  expect((await context.request.get("/api/tasks")).status()).toBe(401);
+  // A cookie, or the proxy would answer instead of the route.
+  const own = { Origin: baseURL!, Cookie: madeUpSession };
+  expect((await context.request.get("/api/tasks", { headers: own })).status()).toBe(401);
   expect((await context.request.post("/api/tasks", { data, headers: own })).status()).toBe(401);
   await context.close();
   expect(await query("select * from tasks")).toEqual([]);

@@ -11,7 +11,7 @@ export async function open(page: Page, path = "/tasks") {
 
 export const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
-export const changes = "**/api/tasks";
+const changes = "**/api/tasks";
 const isChange = (route: Route) => route.request().method() === "POST";
 
 /**

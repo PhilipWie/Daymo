@@ -19,18 +19,12 @@ const literal = (value: string | null) =>
 
 let position = 0;
 
-type Seed = { project?: string; parent?: string; completed?: boolean; tags?: string[] };
-
-async function seed(title: string, { project, parent, completed, tags }: Seed = {}) {
+async function seed(title: string, parent?: string) {
   const [row] = await query(
-    `insert into tasks (title, project_id, parent_id, status, completed_at, position)
-     values (${literal(title)}, ${literal(project ?? null)}, ${literal(parent ?? null)},
-       '${completed ? "completed" : "open"}', ${completed ? "now()" : "null"}, ${++position})
+    `insert into tasks (title, parent_id, position)
+     values (${literal(title)}, ${literal(parent ?? null)}, ${++position})
      returning id`,
   );
-  for (const tag of tags ?? []) {
-    await query(`insert into task_tags (task_id, tag_id) values ('${row.id}', '${tag}')`);
-  }
   return row.id as string;
 }
 const storedSubtasks = async (parent: string) =>
@@ -129,7 +123,7 @@ test("a project is created, edited, archived and moved to the trash", async ({ p
 
 test("subtasks are added one after the other, with their progress", async ({ page }) => {
   const parent = await seed("Umzug");
-  await seed("Planen", { parent });
+  await seed("Planen", parent);
   await open(page);
 
   const field = subtaskField(page, "Umzug");

@@ -34,6 +34,14 @@ test("logging in leads back to the requested page", async ({ page }) => {
   // Already logged in: no form.
   await page.goto("/login?next=/focus");
   await expect(page).toHaveURL("/focus");
+
+  // An address on another site leads into the app, with a session and after logging in.
+  await page.goto("/login?next=https://example.com");
+  await expect(page).toHaveURL("/");
+  await page.context().clearCookies();
+  await page.goto("/login?next=//example.com");
+  await submitLogin(page);
+  await expect(page).toHaveURL("/");
 });
 
 test("logging out ends the session, also for a copy of the cookie", async ({ page }) => {
