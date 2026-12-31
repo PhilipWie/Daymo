@@ -50,6 +50,13 @@
       "when": 1798682226522,
       "tag": "0006_history",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798703808581,
+      "tag": "0007_task_search",
+      "breakpoints": true
     }
   ]
 }

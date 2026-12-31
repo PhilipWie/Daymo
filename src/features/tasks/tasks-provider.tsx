@@ -13,7 +13,15 @@
 // with changes of its own describes each as a `Command` and gives it to `send`.
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
@@ -31,7 +39,15 @@ import { isUnknown, type Command, type Core } from "./core";
 import type { Draft } from "./draft";
 import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
-import { emptyStore, findTask, merge, view, type Change, type Store } from "./state";
+import {
+  emptyStore,
+  findTask,
+  followTask,
+  merge,
+  view,
+  type Change,
+  type Store,
+} from "./state";
 import { TaskDialog } from "./task-dialog";
 import { inbox, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
 import { useNameEditor } from "./use-name-editor";
@@ -39,6 +55,7 @@ import { useSubtaskAdds } from "./use-subtask-adds";
 import { useTaskEditors } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
+export type Watcher = (change: Change, outcome: Outcome) => void;
 
 type Tasks = {
   store: Store;
@@ -49,6 +66,16 @@ type Tasks = {
   /** Says which list is on screen, so that answers bring it. */
   show: (list: ListKey) => void;
   send: Core["send"];
+  /**
+   * Hears every answer to a change, also a late one, for a view that holds tasks
+   * of its own, such as the search. Returns how to stop.
+   */
+  watch: (listener: Watcher) => () => void;
+  /**
+   * Hears that something may have been taken back, which arrives as lists and
+   * not as a change. `ids` are the items that are known to be.
+   */
+  watchUndo: (listener: (ids: string[]) => void) => () => void;
   announce: (text: string) => void;
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
@@ -190,6 +217,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
+  const [watchers] = useState(() => new Set<Watcher>());
+  const [watch] = useState(() => (listener: Watcher) => {
+    watchers.add(listener);
+    return () => void watchers.delete(listener);
+  });
+  const [undoWatchers] = useState(() => new Set<(ids: string[]) => void>());
+  const [watchUndo] = useState(() => (listener: (ids: string[]) => void) => {
+    undoWatchers.add(listener);
+    return () => void undoWatchers.delete(listener);
+  });
+  const publish = (change: Change, outcome: Outcome) => {
+    for (const listener of watchers) listener(change, outcome);
+  };
   // When each next occurrence appeared.
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
@@ -272,6 +312,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       setProblems((all) => [...all, { about, order: nextKey(), text, signedOut, link }]),
     withdraw,
     inform,
+    undone: (ids) => {
+      for (const listener of undoWatchers) listener(ids);
+    },
     stamp: nextKey,
   });
   function undoable(
@@ -338,6 +381,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       // Its lists are of the time after the change, whenever that was.
       if (snapshot) receive(snapshot);
       void reload();
+      publish(change, outcome);
       late?.(outcome);
     };
     void enqueue(attempt, { outcome: { status: "timeout" } }, arrivedLate).then(
@@ -348,6 +392,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           pending: data.pending.filter((other) => other.key !== key),
         }));
         succeeded(outcome);
+        // In the same step as above, so that no view shows the state in between.
+        publish(change, outcome);
         done(outcome, snapshot);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
           void reload(lists);
@@ -381,6 +427,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const subtasks = useSubtaskAdds(core);
   const tasks = useTaskEditors(core, subtasks);
+  // The opened tasks follow their changes too.
+  const follow = useEffectEvent<Watcher>((change, outcome) => {
+    if (outcome.status !== "ok") return;
+    // A new task as the server has it, not as the pending view of it.
+    tasks.follow(
+      change.type === "create" ? { ...change, task: outcome.item as TaskView } : change,
+    );
+  });
+  useEffect(() => watch((change, outcome) => follow(change, outcome)), [watch]);
   const names = useNameEditor(core);
   const quick = useQuickAdd(core, async () => {
     const loaded = await loadSnapshot([], SEND_TIMEOUT);
@@ -531,6 +586,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   const { editor } = tasks;
+  // The task of the dialog, for its subtasks. Of this render, not of the last
+  // one: a list can arrive with the dialog. A completed task may be behind the
+  // newest, which are all that a list has.
+  const base = editor?.base;
+  const opened = base?.status === "completed" ? tasks.opened[base.id] : undefined;
+  const dialogTask =
+    base &&
+    (findTask(state.lists, base.id)?.task ??
+      (opened && pending.reduce((task, { change }) => followTask(task, change), opened)));
   const nameEditor = names.editor;
   const { quickAdd } = quick;
   // One dialog at a time. The others wait, whatever they are about.
@@ -566,6 +630,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     receive,
     show: onScreen.set,
     send,
+    watch,
+    watchUndo,
     announce,
     toggle,
     openTask: (task) => {
@@ -610,7 +676,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       {children}
       <TaskDialog
         editor={isFront(editor?.rank) ? editor : undefined}
-        task={tasks.current}
+        task={dialogTask ?? undefined}
         meta={state.meta}
         onClose={tasks.close}
         onChange={tasks.put}

@@ -9,7 +9,7 @@ import {
   Tag,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -35,6 +35,12 @@ type TaskRowProps = {
   onToggleSubtask: (task: TaskView, subtask: TaskView) => void;
   onOpen: (task: TaskView) => void;
   announce: (text: string) => void;
+  /** Where the task is, for a list of tasks from many places. Without its handle then. */
+  context?: ReactNode;
+  /** Said below the task. */
+  note?: ReactNode;
+  /** The ID of a text that describes the task, for its button. */
+  describedBy?: string;
 };
 
 export function TaskRow({
@@ -50,6 +56,9 @@ export function TaskRow({
   onToggleSubtask,
   onOpen,
   announce,
+  context,
+  note,
+  describedBy,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
@@ -64,7 +73,7 @@ export function TaskRow({
   const progress = progressOf(task);
   const rule = task.recurrenceRule;
   const parts = rule ? describeRule(rule, task.recurrenceStart) : null;
-  const hasDetails = task.priority !== "none" || date || rule || names.length > 0;
+  const hasDetails = task.priority !== "none" || date || rule || names.length > 0 || !!context;
 
   return (
     <li
@@ -93,14 +102,16 @@ export function TaskRow({
             }
           />
         ) : (
-          <span className="w-11 shrink-0" />
+          !context && <span className="w-11 shrink-0" />
         )}
         <CheckButton task={task} onToggle={onToggle} />
         <div className="min-w-0 flex-1">
           <button
             type="button"
             data-title
-            aria-describedby={hasDetails ? detailsId : undefined}
+            aria-describedby={
+              [describedBy, hasDetails && detailsId].filter(Boolean).join(" ") || undefined
+            }
             aria-disabled={task.pending || undefined}
             onClick={() => {
               if (!task.pending) onOpen(task);
@@ -111,6 +122,7 @@ export function TaskRow({
           </button>
           {hasDetails && (
             <p id={detailsId} className="flex flex-wrap gap-x-4 gap-y-1 px-2 pb-1 text-sm text-muted">
+              {context}
               {task.priority !== "none" && (
                 <span className="inline-flex items-center gap-1">
                   <Flag aria-hidden="true" className="size-4" />
@@ -172,6 +184,7 @@ export function TaskRow({
               })}
             </button>
           )}
+          {note}
         </div>
       </div>
       {/* Stays open once it was used, also when its last entry goes. */}

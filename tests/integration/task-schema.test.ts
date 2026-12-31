@@ -86,6 +86,8 @@ describe("upgrading with existing tasks", () => {
           recurrence_rule: null,
           recurrence_start: null,
           previous_id: null,
+          // Added by the search, computed from what the task has.
+          search_text: expect.any(String),
         })),
       );
     } finally {
@@ -127,6 +129,9 @@ describe("upgrading with an existing history", () => {
       expect(await rows("select * from audit_log")).toEqual(
         before.map((row) => ({ ...row, undo_of: null })),
       );
+      expect(await rows("select search_text from tasks")).toEqual([
+        { search_text: "water the plants " },
+      ]);
       const pool = new Pool({ connectionString: old.url });
       try {
         const db = drizzle(pool, { schema, casing: "snake_case" });
@@ -135,6 +140,65 @@ describe("upgrading with an existing history", () => {
       } finally {
         await pool.end();
       }
+    } finally {
+      await old.drop();
+      await rm(earlier, { recursive: true });
+    }
+  });
+});
+
+describe("upgrading with repeating tasks", () => {
+  it.each([
+    ["before the history", 6],
+    ["with the history", 7],
+  ])("adds the search text and leaves all else as it is, %s", async (_, applied) => {
+    const old = await createTestDatabase();
+    const earlier = await mkdtemp(join(tmpdir(), "daymo-migrations-"));
+    try {
+      await cp("drizzle", earlier, { recursive: true });
+      const journalPath = join(earlier, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8"));
+      // Everything before the search.
+      journal.entries = journal.entries.slice(0, applied);
+      await writeFile(journalPath, JSON.stringify(journal));
+      const rows = (text: string) =>
+        withClient(old.url, async (client) => (await client.query(text)).rows);
+      await withClient(old.url, (client) =>
+        migrate(drizzle(client), { migrationsFolder: earlier }),
+      );
+      await rows(`
+        with done as (
+          insert into tasks (title, notes, position, status, completed_at, due_date,
+            recurrence_rule, recurrence_start)
+          values ('Straße fegen', 'Äußerst gründlich', 1, 'completed', now(), '2027-03-01',
+            'FREQ=WEEKLY', '2027-02-01')
+          returning id
+        )
+        insert into tasks (title, position, due_date, recurrence_rule, recurrence_start,
+          previous_id)
+        select 'Straße fegen', 1, '2027-03-08', 'FREQ=WEEKLY', '2027-02-01', id from done`);
+      await rows(`
+        insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+        select '0198a000-0000-7000-8000-000000000002', 'ui', 'create', 'task', id,
+          jsonb_build_object('id', id, 'title', title)
+        from tasks`);
+      const before = await rows("select * from tasks order by id");
+      const log = await rows("select * from audit_log order by seq");
+
+      await migrateDatabase(old.url);
+
+      expect(await rows("select * from audit_log order by seq")).toEqual(
+        log.map((entry) => ({ ...entry, undo_of: entry.undo_of ?? null })),
+      );
+      // Nothing else changes, also not `version` and `updated_at`.
+      const after = await rows("select * from tasks order by id");
+      expect(after).toEqual(
+        before.map((task) => ({ ...task, search_text: expect.any(String) })),
+      );
+      expect(after.map((task) => task.search_text).sort()).toEqual([
+        "strasse fegen ",
+        "strasse fegen äusserst gründlich",
+      ]);
     } finally {
       await old.drop();
       await rm(earlier, { recursive: true });

@@ -347,6 +347,30 @@ esac
 no_secrets_in_logs "$username" "$password" "$token"
 check "DAYMO variables in the app" 0 compose exec -T app sh -c 'env | grep -c ^DAYMO_ || true'
 
+step "No log holds what was searched for"
+# The text is in the address of the page and in the request for the results.
+searched=searched-marker-text
+compose exec -T -e SEARCHED="$searched" -e TOKEN="$token" app node - <<'JS' || fail "the search did not work"
+const base = "http://127.0.0.1:3000";
+const cookie = `__Host-daymo-session=${process.env.TOKEN}`;
+(async () => {
+  const page = await fetch(`${base}/tasks/search?q=${process.env.SEARCHED}`, {
+    headers: { cookie },
+    redirect: "manual",
+  });
+  const results = await fetch(`${base}/api/tasks/search`, {
+    method: "POST",
+    headers: { cookie, origin: base, "content-type": "application/json" },
+    body: JSON.stringify({ type: "search", query: `q=${process.env.SEARCHED}`, shown: [] }),
+  });
+  const { total } = await results.json();
+  if (page.status !== 200 || total !== 0) throw new Error(`answered ${page.status} and ${results.status}`);
+  // Without a session the address goes on to the login.
+  await fetch(`${base}/tasks/search?q=${process.env.SEARCHED}`, { redirect: "manual" });
+})();
+JS
+no_secrets_in_logs "$searched"
+
 step "Changing the initial password later has no effect"
 changed=$(openssl rand -hex 16)
 printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$changed" >>"$env_file"

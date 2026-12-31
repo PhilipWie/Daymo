@@ -24,6 +24,7 @@ const host = {
   report: vi.fn(),
   withdraw: vi.fn(),
   inform: vi.fn(),
+  undone: vi.fn(),
   stamp: () => ++key,
 };
 
@@ -73,6 +74,17 @@ describe("useUndo", () => {
     const undo = await setup();
     await undo({ status: "ok", changeId: "made", versions: [{ id: "task", from: 1, to: 2 }] });
     expect(host.record).toHaveBeenCalledWith("task", 1, 2);
+  });
+
+  it.each<[Outcome, string[][]]>([
+    [{ status: "ok", changeId: "made", versions: [{ id: "task", from: 1, to: 2 }] }, [["task"]]],
+    [{ status: "already" }, [[]]],
+    [{ status: "timeout" }, [[]]],
+    [{ status: "refused", reason: "Grund." }, []],
+  ])("tells what may have been taken back (%#)", async (answer, told) => {
+    const undo = await setup();
+    await undo(answer);
+    expect(host.undone.mock.calls.map(([ids]) => ids)).toEqual(told);
   });
 
   it("reads the lists again if it does not know what happened", async () => {

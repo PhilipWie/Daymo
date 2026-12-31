@@ -46,6 +46,8 @@ type Host = {
   ) => void;
   withdraw: (about: number) => void;
   inform: (text: string) => void;
+  /** Something may have been taken back, of these items or of others. */
+  undone: (ids: string[]) => void;
   stamp: () => number;
 };
 
@@ -160,9 +162,13 @@ export function useUndo(host: Host) {
       }
       return answer;
     };
-    const take = ({ history, tasks }: Answer) => {
+    const take = ({ history, tasks, outcome }: Answer) => {
       receive(history);
       if (tasks) context.current.host.receive(tasks);
+      const { status } = outcome;
+      if (status === "ok") context.current.host.undone(outcome.versions.map(({ id }) => id));
+      // It may have been made, by this attempt or an earlier one.
+      else if (status === "already" || isUnknown(outcome)) context.current.host.undone([]);
     };
     const arrivedLate = (answer: Answer) => {
       take(answer);

@@ -21,10 +21,8 @@ const isChange = (route: Route) => route.request().method() === "POST";
 export async function holdChanges(page: Page) {
   const held: Route[] = [];
   let holding = true;
-  let count = 0;
   await page.route(changes, async (route) => {
     if (!isChange(route)) return route.fallback();
-    count++;
     if (!holding) return route.fallback();
     held.push(route);
   });
@@ -33,30 +31,16 @@ export async function holdChanges(page: Page) {
     return held.shift()!;
   };
   return {
-    /** How many changes the page has sent. */
-    sent: () => count,
     /** The next request, to answer later. */
     next,
     /** The next request fails as without a network. */
     fail: async () => (await next()).abort("internetdisconnected"),
-    pass: async () => (await next()).continue(),
     /** Lets everything through from now on. */
     async release() {
       holding = false;
       for (const route of held.splice(0)) await route.continue();
     },
   };
-}
-
-/** The next change arrives at the server, but its answer gets lost. */
-export async function loseAnswer(page: Page) {
-  let lost = false;
-  await page.route(changes, async (route) => {
-    if (lost || !isChange(route)) return route.fallback();
-    lost = true;
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
 }
 
 export async function violations(page: Page) {

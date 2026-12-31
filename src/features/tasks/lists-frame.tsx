@@ -7,6 +7,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { historyPath } from "@/features/history/paths";
+import { searchPath } from "@/features/search/types";
 
 import { ListsNav, projectPath, tagsPath, trashPath } from "./lists-nav";
 import { useTaskState } from "./tasks-provider";
@@ -18,6 +19,7 @@ import type { Snapshot } from "./types";
  */
 export function ListsFrame({ snapshot, children }: { snapshot: Snapshot; children: ReactNode }) {
   const t = useTranslations("Projects");
+  const searchTitle = useTranslations("Search")("title");
   const { meta } = useTaskState(snapshot);
   const pathname = usePathname();
   const panel = useId();
@@ -26,13 +28,15 @@ export function ListsFrame({ snapshot, children }: { snapshot: Snapshot; childre
   const open = openOn === pathname;
   const project = meta.projects.find((other) => pathname === projectPath(other.id));
   const current =
-    pathname === tagsPath
-      ? t("tags")
-      : pathname === trashPath
-        ? t("trashList")
-        : pathname === historyPath
-          ? t("historyList")
-          : (project?.name ?? t("inbox"));
+    pathname === searchPath
+      ? searchTitle
+      : pathname === tagsPath
+        ? t("tags")
+        : pathname === trashPath
+          ? t("trashList")
+          : pathname === historyPath
+            ? t("historyList")
+            : (project?.name ?? t("inbox"));
 
   return (
     <div data-wide className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">

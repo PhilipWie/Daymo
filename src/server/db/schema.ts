@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -132,6 +132,15 @@ export const projects = pgTable(
   ],
 );
 
+/**
+ * Text as the search compares it: without case and in one Unicode form, so that
+ * "STRASSE" finds "Straße". The built-in collation gives the same result on every
+ * operating system. The column `search_text` uses it, and so must what is searched.
+ */
+export const searchable = (value: SQLWrapper) =>
+  // Folding can take a letter apart, so it is normalised again.
+  sql`normalize(casefold(normalize(${value}, NFC) collate "pg_unicode_fast"), NFC)`;
+
 /** An enum, so that sorting follows the order of the values. */
 export const taskPriority = pgEnum("task_priority", taskPriorities);
 
@@ -170,6 +179,11 @@ export const tasks = pgTable(
     parentIsSubtask: boolean()
       .notNull()
       .generatedAlwaysAs(sql`false`),
+    // Title and notes, folded once when they are written. Folding them in every
+    // search takes several times longer than the search may.
+    searchText: text()
+      .notNull()
+      .generatedAlwaysAs((): SQL => searchable(sql`title || ' ' || notes`)),
   },
   (table) => [
     unique("tasks_id_is_subtask_unique").on(table.id, table.isSubtask),

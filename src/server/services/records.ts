@@ -20,8 +20,9 @@ import { projects, tags, tasks } from "../db/schema";
 export type Reader = Pick<Database, "select">;
 
 export type Project = typeof projects.$inferSelect;
-// The database derives these two from `parentId`.
-const derived = { isSubtask: true, parentIsSubtask: true } as const;
+// The database derives these from other columns: two from `parentId`, and
+// `searchText` from the title and the notes.
+const derived = { isSubtask: true, parentIsSubtask: true, searchText: true } as const;
 export type Task = Omit<typeof tasks.$inferSelect, keyof typeof derived> & { tagIds: string[] };
 const taskColumns = Object.fromEntries(
   Object.entries(getTableColumns(tasks)).filter(([name]) => !(name in derived)),
@@ -50,7 +51,7 @@ export const isAnyOf = (column: PgColumn, ids: string[]) =>
 
 // In the same query, so that a task and its tags are of the same moment. Spelled
 // out, because Drizzle drops the table names of columns in such a field.
-const tagIds = sql<string[]>`array(
+export const tagIds = sql<string[]>`array(
   select tt.tag_id::text from task_tags tt where tt.task_id = tasks.id order by tt.tag_id)`;
 
 /** The tasks that match, with their tags. */
