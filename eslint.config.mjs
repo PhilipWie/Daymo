@@ -87,17 +87,23 @@ const styleRule = {
     "element.style.setProperty().",
 };
 
+// A native list is drawn by the system and does not fit the design.
+const selectRule = {
+  selector: "JSXOpeningElement[name.name='select']",
+  message: "Use Select of @/components/ui/select instead of a native list.",
+};
+
 // Writes to these tables must be recorded in the audit log, so only
 // `services/change.ts` may make them. An integration test checks the result.
 // What this does not see: a table that is kept in another variable first
 // (`const t = tasks`, `const { tasks: t } = schema`), a call like
 // `db["update"](tasks)`, and SQL that is put together from parts. An integration
 // test checks the services, see `tests/integration/audit.test.ts`.
-const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
+const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "focusSessions", "auditLog"];
 const audited = `/^(${auditedNames.join("|")})$/`;
 const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
 // With or without a schema, such as `public.tasks` or `"public"."tasks"`.
-const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|audit_log)\b/i`;
+const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|time_blocks|focus_sessions|audit_log)\b/i`;
 // Renamed, the selectors above would not know the table.
 const renamedImports = auditedNames.map(
   (name) =>
@@ -144,9 +150,24 @@ const featureAreas = [["tasks", "quick-add", "search"]];
 /** The files that a feature offers to other areas. The others offer none. */
 const offered = {
   calendar: ["types"],
+  focus: ["task-focus"],
   tasks: ["tasks-provider", "types", "paths"],
   planning: ["planning-provider", "planned-time", "types"],
   "quick-add": ["shortcut"],
+  search: ["api"],
+};
+
+/**
+ * Today shows the other areas in one place, and only it may also use these, so
+ * that their rows, positions and state are not written a second time.
+ */
+const composed = {
+  today: [
+    "calendar/(agenda|entry|free-place|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
+    "focus/(focus-panel|focus-provider|state|use-remaining)",
+    "search/types",
+    "tasks/(state|task-row|use-task-rows)",
+  ],
 };
 
 const restrictImports = (patterns = []) => ({
@@ -169,7 +190,10 @@ const sharedImports = {
 const featureImports = featureNames.map((feature) => {
   const area = featureAreas.find((names) => names.includes(feature)) ?? [feature];
   const others = featureNames.filter((name) => !area.includes(name));
-  const open = others.flatMap((name) => (offered[name] ?? []).map((file) => `${name}/${file}`));
+  const open = [
+    ...others.flatMap((name) => (offered[name] ?? []).map((file) => `${name}/${file}`)),
+    ...(composed[feature] ?? []),
+  ];
   const allowed = open.length ? String.raw`(?!(${open.join("|")})(\.tsx?)?$)` : "";
   return {
     files: [`src/features/${feature}/**/*.{js,jsx,ts,tsx}`],
@@ -194,13 +218,13 @@ export default defineConfig([
   {
     files: ["src/**/*.{js,jsx,ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", textRule, styleRule, unauditedWrite],
+      "no-restricted-syntax": ["error", textRule, styleRule, selectRule, unauditedWrite],
     },
   },
   {
     // Tests can hold such writes as examples.
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
-    rules: { "no-restricted-syntax": ["error", textRule, styleRule] },
+    rules: { "no-restricted-syntax": ["error", textRule, styleRule, selectRule] },
   },
   // A later `no-restricted-imports` replaces an earlier one, so each repeats the
   // formatter paths.

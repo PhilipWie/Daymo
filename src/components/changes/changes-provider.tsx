@@ -45,13 +45,26 @@ type Changes = {
   settle: (entry: string, key: number) => void;
   /** Takes back an error that turned out to be wrong. */
   withdraw: (about: number) => void;
-  inform: (text: string, link?: NotificationMessage["link"]) => void;
+  /**
+   * `stays` keeps it until it is dismissed or replaced, or a dialog opens,
+   * which removes it. Returns its key.
+   */
+  inform: (
+    text: string,
+    link?: NotificationMessage["link"],
+    action?: NotificationMessage["action"],
+    stays?: boolean,
+    also?: NotificationMessage["also"],
+  ) => number;
+  /** Takes back a message of `inform` that is not true anymore. */
+  retract: (key: number) => void;
   /** A message with "Undo", if the change wrote something. */
   undoable: (
     text: string,
     changeId: string | null | undefined,
     title: string,
     link?: NotificationMessage["link"],
+    also?: NotificationMessage["also"],
   ) => void;
   /** For screen readers. An empty text takes back the last one. */
   announce: (text: string) => void;
@@ -167,7 +180,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const onLogin = usePathname() === "/login";
   // Errors stay until they are dismissed, and nothing replaces them.
   const [problems, setProblems] = useState<Problem[]>([]);
-  const [info, setInfo] = useState<NotificationMessage>();
+  const [info, setInfo] = useState<NotificationMessage & { stays?: boolean }>();
   // While a dialog is open, older errors would only cover its buttons.
   const [quietUntil, setQuietUntil] = useState(0);
   const problemCount = useRef(0);
@@ -203,11 +216,17 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     text: string,
     link?: NotificationMessage["link"],
     action?: NotificationMessage["action"],
+    stays?: boolean,
+    also?: NotificationMessage["also"],
   ) {
-    setInfo({ id: nextKey(), text, link, action });
+    const id = nextKey();
+    setInfo({ id, text, link, action, stays, also });
     // It waits behind the errors, so say it now.
     if (problemCount.current > 0) announce(text);
+    return id;
   }
+  const retract = (key: number) =>
+    setInfo((current) => (current?.id === key ? undefined : current));
   // A dialog of another part of the app is open.
   const [covered, setCovered] = useState(false);
   // How many dialogs hold back the older errors.
@@ -254,11 +273,12 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     changeId: string | null | undefined,
     title: string,
     link?: NotificationMessage["link"],
+    also?: NotificationMessage["also"],
   ) {
     const action = changeId
       ? { text: historyText("undo"), run: () => history.undo(changeId, title) }
       : undefined;
-    inform(text, link, action);
+    inform(text, link, action, undefined, also);
   }
 
   // Leaving the page would lose an undo that is still on its way.
@@ -284,6 +304,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     settle,
     withdraw,
     inform,
+    retract,
     undoable,
     announce,
     cover,
@@ -306,7 +327,9 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       <LiveRegion text={said.text} id={said.id} />
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
-        duration={errors ? undefined : info?.action ? UNDO_DURATION : undefined}
+        duration={
+          errors ? undefined : info?.stays ? null : info?.action || info?.also ? UNDO_DURATION : undefined
+        }
         tone={errors ? "error" : "info"}
         onDismiss={() =>
           errors

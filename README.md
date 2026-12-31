@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks can be used. The calendar, the focus timer, the Today view and MCP follow. There are no backups yet, so do not keep anything important in it.
+**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used. MCP follows. There are no backups yet, so do not keep anything important in it.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 
@@ -22,6 +22,7 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 - Tasks with projects, tags, subtasks and repetition
 - Quick add in German and English, such as "Zahnarzt morgen 14 Uhr"
 - Search with filters and sorting
+- A Today view as the start page, with the day, what is due or planned, and the focus timer
 - Trash, history and undo
 - Login, light and dark mode, German and English, installable as an app
 
@@ -29,7 +30,6 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 
 - A calendar in which tasks can be planned as time blocks
 - A focus timer that shows the same state on every device
-- A Today view that brings all of this together
 - An MCP endpoint for AI agents
 - Daily backups with a tested restore
 
@@ -64,6 +64,8 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
+Copy the database before an update, for example with `docker compose exec -T db pg_dump -U daymo -Fc daymo > daymo.dump`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the copy from before the update.
+
 Once the new version works, this frees the disk space of the old one:
 
 ```bash
@@ -86,11 +88,11 @@ The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `d
 
 ### Trash
 
-Deleted tasks and projects stay in the trash, reachable from the Tasks view, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
+Deleted tasks and projects stay in the trash, reachable from the settings, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
 
 ### History and undo
 
-The history, next to the trash in the Tasks view, lists every change with its time, who made it and the old and new values. Each change can be undone as a whole, and an undo can be redone; some actions also offer "Undo" in their notification. Undoing never overwrites a later change: it shows the conflict and leaves everything as it is. Undoing a creation moves the item to the trash, and nothing that was deleted for good can be brought back. The page shows at most the newest 3,000 changes.
+The history, also reached from the settings, lists every change with its time, who made it and the old and new values. Each change can be undone as a whole, and an undo can be redone; some actions also offer "Undo" in their notification. Undoing never overwrites a later change: it shows the conflict and leaves everything as it is. Undoing a creation moves the item to the trash, and nothing that was deleted for good can be brought back. The page shows at most the newest 3,000 changes.
 
 ### Repeating tasks
 

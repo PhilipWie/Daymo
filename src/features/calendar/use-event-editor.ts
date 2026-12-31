@@ -672,12 +672,20 @@ export function useEventEditor(core: Core) {
         }
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
+        // The form has other IDs by now, so what was sent with them stays.
+        const former = !!waiting && waiting.task!.taskId !== editor.task!.taskId;
+        const again = (other: EventEditor) => (former ? other : sentBefore(other));
+        // As in `finishTask`: the server has what an earlier attempt sent.
+        if (!answer.changed && editor.task!.lost.some((other) => other !== sent)) {
+          if (waiting) put({ ...again(waiting), savedLate });
+          return;
+        }
         const changed =
           !!waiting &&
           (isChanged(editor.draft, waiting.draft) ||
             waiting.task?.projectId !== editor.task!.projectId ||
             waiting.task.minutes !== editor.task!.minutes);
-        if (changed) return put({ ...sentBefore(waiting), savedLate });
+        if (changed) return put({ ...again(waiting), savedLate });
         created(editor, answer);
       },
     );

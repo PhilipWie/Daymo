@@ -35,6 +35,7 @@ export type InvalidReason =
    */
   | "exceptions_without_occurrence"
   | "too_many_exceptions"
+  | "too_much_changed_text"
   /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
   | "series_too_long"
   /** A range with more entries than `listEvents` gives. */
@@ -48,6 +49,12 @@ export type InvalidReason =
   | "task_completed"
   /** A time block is at most 24 hours long. */
   | "block_too_long"
+  /** A break has no task. */
+  | "break_with_task"
+  /** The focus session is completed or cancelled. */
+  | "session_over"
+  /** Only a session that is over can be removed. */
+  | "session_active"
   /** The ID for a new subtask names a task already, or is there twice. */
   | "subtask_id_taken"
   /** Only what is in the trash can be deleted for good. */

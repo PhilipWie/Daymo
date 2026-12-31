@@ -5,6 +5,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 
+import { Select } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
 import { formatWeekdays } from "@/lib/format";
 import { presets, type Repeat } from "@/lib/recurrence/repeat";
@@ -19,9 +20,6 @@ type Props = {
   onChange: (repeat: Repeat) => void;
   children?: ReactNode;
 };
-
-const selectClass =
-  "min-h-11 w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
 const units = { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" } as const;
 
@@ -46,35 +44,26 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
         {errors[field]}
       </p>
     );
-  const invalid = (field: RepeatFieldName) => ({
-    "aria-invalid": errors[field] ? true : undefined,
-    "aria-describedby": errors[field] ? `${id}-${field}-error` : undefined,
-  });
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={id} className="font-medium">
-          {t("field.repeat")}
-        </label>
-        <select
-          id={id}
-          name="repeat"
-          value={repeat.mode}
-          aria-disabled={readOnly || undefined}
-          {...invalid("repeat")}
-          onChange={(event) => choose(event.target.value as Repeat["mode"])}
-          className={selectClass}
-        >
-          {(["never", ...presets, "custom"] as const).map((mode) => (
-            <option key={mode} value={mode}>
-              {t(`repeat.${mode}`)}
-            </option>
-          ))}
-          {repeat.mode === "other" && <option value="other">{t("repeat.other")}</option>}
-        </select>
-        {error("repeat")}
-      </div>
+      <Select<Repeat["mode"]>
+        name="repeat"
+        label={t("field.repeat")}
+        value={repeat.mode}
+        disabled={readOnly}
+        error={errors.repeat}
+        options={[
+          ...(["never", ...presets, "custom"] as const).map((mode) => ({
+            value: mode,
+            label: t(`repeat.${mode}`),
+          })),
+          ...(repeat.mode === "other"
+            ? [{ value: "other" as const, label: t("repeat.other") }]
+            : []),
+        ]}
+        onChange={choose}
+      />
 
       {repeat.mode === "custom" && (
         <fieldset className="flex flex-col gap-3 border-l-2 border-border pl-3">
@@ -90,25 +79,17 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
               readOnly={readOnly}
               onChange={(event) => set({ interval: event.target.value })}
             />
-            <div className="flex flex-col gap-1">
-              <label htmlFor={`${id}-unit`} className="font-medium">
-                {t("repeat.unit")}
-              </label>
-              <select
-                id={`${id}-unit`}
-                name="unit"
-                value={repeat.unit}
-                aria-disabled={readOnly || undefined}
-                onChange={(event) => set({ unit: event.target.value as Frequency })}
-                className={selectClass}
-              >
-                {frequencies.map((frequency) => (
-                  <option key={frequency} value={frequency}>
-                    {t(`repeat.units.${units[frequency]}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select<Frequency>
+              name="unit"
+              label={t("repeat.unit")}
+              value={repeat.unit}
+              disabled={readOnly}
+              options={frequencies.map((frequency) => ({
+                value: frequency,
+                label: t(`repeat.units.${units[frequency]}`),
+              }))}
+              onChange={(unit) => set({ unit })}
+            />
           </div>
 
           {repeat.unit === "WEEKLY" && (
@@ -163,23 +144,17 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
             />
           )}
 
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-end`} className="font-medium">
-              {t("repeat.end")}
-            </label>
-            <select
-              id={`${id}-end`}
-              name="end"
-              value={repeat.end}
-              aria-disabled={readOnly || undefined}
-              onChange={(event) => set({ end: event.target.value as Repeat["end"] })}
-              className={selectClass}
-            >
-              <option value="never">{t("repeat.ends.never")}</option>
-              <option value="until">{t("repeat.ends.until")}</option>
-              <option value="count">{t("repeat.ends.count")}</option>
-            </select>
-          </div>
+          <Select<Repeat["end"]>
+            name="end"
+            label={t("repeat.end")}
+            value={repeat.end}
+            disabled={readOnly}
+            options={(["never", "until", "count"] as const).map((end) => ({
+              value: end,
+              label: t(`repeat.ends.${end}`),
+            }))}
+            onChange={(end) => set({ end })}
+          />
           {repeat.end === "until" && (
             <TextField
               type="date"

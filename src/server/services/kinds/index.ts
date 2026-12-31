@@ -8,6 +8,7 @@
 // A kind comes before the kinds that it refers to: they are deleted for good in
 // this order, and written by an undo in the reverse one.
 import { eventKind } from "./event";
+import { focusSessionKind } from "./focus-session";
 import type { ItemKind, KindDescription } from "./kind";
 import { projectKind } from "./project";
 import { tagKind } from "./tag";
@@ -17,6 +18,7 @@ import { timeBlockKind } from "./time-block";
 export type { ItemKind, KindDescription } from "./kind";
 
 export const kinds = {
+  focus_session: focusSessionKind,
   time_block: timeBlockKind,
   task: taskKind,
   project: projectKind,

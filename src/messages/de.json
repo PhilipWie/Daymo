@@ -24,8 +24,7 @@
     "focus": "Fokus",
     "settings": "Einstellungen",
     "menu": "Menü",
-    "trash": "Papierkorb",
-    "history": "Verlauf"
+    "home": "{name}, zu Heute"
   },
   "Common": {
     "close": "Schließen",
@@ -35,8 +34,24 @@
   },
   "Today": {
     "title": "Heute",
-    "emptyTitle": "Dein Tag ist noch leer",
-    "emptyDescription": "Bald siehst du hier Termine, fällige Aufgaben und deine Fokuszeit. Noch ist das nicht gebaut."
+    "summary": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}}.",
+    "summaryNext": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}} und ein Termin um {time}.",
+    "toDo": "Heute erledigen",
+    "emptyTitle": "Für heute steht nichts an",
+    "emptyDescription": "Fällige und für heute eingeplante Aufgaben erscheinen hier.",
+    "openList": "Offene Aufgaben für heute",
+    "doneList": "Heute erledigt",
+    "tomorrow": "Auf morgen",
+    "tomorrowNamed": "„{title}“ auf morgen verschieben",
+    "partOf": "Teil von „{title}“",
+    "ribbon": "Tagesverlauf",
+    "timeline": "Zeitleiste",
+    "entries": "Einträge des Tages",
+    "noEntries": "Heute keine Termine und keine eingeplante Zeit.",
+    "now": "Jetzt: {time}",
+    "focus": "Fokus",
+    "focusStart": "Fokus starten",
+    "focusTotal": "{count, plural, one {# Minute Fokus heute} other {# Minuten Fokus heute}}"
   },
   "Tasks": {
     "title": "Aufgaben",
@@ -135,7 +150,8 @@
       "subtaskAdded": "Unteraufgabe „{title}“ hinzugefügt",
       "trashed": "Unteraufgabe „{title}“ in den Papierkorb gelegt",
       "archived": "Projekt „{title}“ archiviert",
-      "unarchived": "Projekt „{title}“ zurückgeholt"
+      "unarchived": "Projekt „{title}“ zurückgeholt",
+      "postponed": "Aufgabe „{title}“ auf morgen verschoben"
     },
     "notice": {
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",
@@ -154,10 +170,11 @@
       "seriesEnded": "„{title}“ war die letzte Wiederholung: Die Serie ist beendet.",
       "noNext": "Keine neue Wiederholung für „{title}“: Du hast die nächste früher gelöscht.",
       "nextTaken": "Die nächste Wiederholung von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert wurde.",
+      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert oder eingeplant wurde.",
       "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
-      "saved": "„{title}“ wurde gespeichert."
+      "saved": "„{title}“ wurde gespeichert.",
+      "postponed": "„{title}“ ist auf morgen verschoben."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
@@ -509,7 +526,7 @@
     "due": "Fällig",
     "stepping": "Wird geladen …",
     "repeats": "Wiederholt sich",
-    "tooMany": "In diesem Zeitraum liegen zu viele Termine, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
+    "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
     "scope": {
       "legend": "Was möchtest du ändern?",
       "one": "Nur dieser Termin",
@@ -531,6 +548,7 @@
       "not_recurring": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich nicht mehr.",
       "not_an_occurrence": "„{title}“ wurde nicht gespeichert: An diesem Tag gibt es keinen Termin der Serie mehr.",
       "too_many_exceptions": "„{title}“ wurde nicht gespeichert: Die Serie hat schon zu viele geänderte oder abgesagte Termine. Ändere die ganze Serie.",
+      "too_much_changed_text": "„{title}“ wurde nicht gespeichert: Die geänderten Termine dieser Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen. Kürze sie oder ändere die ganze Serie.",
       "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
       "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
       "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie."
@@ -558,14 +576,155 @@
   },
   "Focus": {
     "title": "Fokus",
-    "emptyTitle": "Der Timer kommt noch",
-    "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
+    "newSession": "Neue Einheit",
+    "kindLabel": "Art",
+    "kind": {
+      "focus": "Fokus",
+      "short_break": "Kurze Pause",
+      "long_break": "Lange Pause"
+    },
+    "heading": {
+      "focus": "Im Fokus",
+      "short_break": "Kurze Pause",
+      "long_break": "Lange Pause"
+    },
+    "paused": "Pausiert",
+    "noTask": "Ohne Aufgabe",
+    "taskInTrash": "Aufgabe im Papierkorb",
+    "start": "Starten",
+    "pause": "Pause",
+    "resume": "Fortsetzen",
+    "finish": "Beenden",
+    "cancel": "Abbrechen",
+    "cancelTitle": "Wirklich abbrechen?",
+    "cancelText": "Die Zeit dieser Einheit zählt dann nicht.",
+    "cancelKeep": "Weitermachen",
+    "cancelConfirm": "Einheit abbrechen",
+    "minutes": "Länge in Minuten",
+    "minutesError": "Gib eine ganze Zahl von 1 bis {max} ein.",
+    "roundThenShort": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} Pause",
+    "roundThenLong": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} lange Pause",
+    "roundsDone": "{count, plural, =0 {Noch keine von vier Runden geschafft} one {Eine von vier Runden geschafft} other {# von vier Runden geschafft}}",
+    "left": "{count, plural, =0 {weniger als eine Minute übrig} one {# Minute übrig} other {# Minuten übrig}}",
+    "leftPaused": "{count, plural, =0 {weniger als eine Minute übrig, pausiert} one {# Minute übrig, pausiert} other {# Minuten übrig, pausiert}}",
+    "tabPaused": "Pausiert {time}",
+    "picker": {
+      "choose": "Aufgabe wählen (freiwillig)",
+      "chosen": "Aufgabe: {title}",
+      "clear": "Ohne Aufgabe",
+      "title": "Aufgabe wählen",
+      "search": "Offene Aufgaben durchsuchen",
+      "loading": "Wird gesucht …",
+      "failed": "Die Suche hat nicht geklappt. Bitte versuche es noch einmal.",
+      "none": "Keine offene Aufgabe gefunden.",
+      "found": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
+      "more": "{count} von {total} Aufgaben. Grenze die Suche ein."
+    },
+    "today": "Heute",
+    "total": "{count, plural, one {# Minute Fokus} other {# Minuten Fokus}}",
+    "noSessions": "Heute noch keine Einheit.",
+    "span": "{from} bis {to}",
+    "since": "Seit {from}",
+    "status": {
+      "running": "Läuft",
+      "paused": "Pausiert",
+      "cancelled": "Abgebrochen"
+    },
+    "duration": "{count, plural, =0 {unter 1 Min.} other {# Min.}}",
+    "remove": "Entfernen: {name}, {time}",
+    "removed": "Einheit entfernt.",
+    "lengths": {
+      "title": "Längen",
+      "change": "Längen ändern",
+      "settings": "Fokus und Pausen",
+      "focus": "Fokus in Minuten",
+      "short_break": "Kurze Pause in Minuten",
+      "long_break": "Lange Pause in Minuten",
+      "save": "Längen speichern",
+      "saved": "Längen gespeichert."
+    },
+    "said": {
+      "startFocus": "Fokus gestartet.",
+      "startBreak": "Pause gestartet.",
+      "pause": "Angehalten.",
+      "resume": "Fortgesetzt.",
+      "finish": "Beendet.",
+      "cancel": "Abgebrochen."
+    },
+    "fullScreen": {
+      "open": "Vollbild",
+      "leave": "Vollbild verlassen",
+      "next": "Nächste Sitzung",
+      "over": "Einheit beendet"
+    },
+    "timeUp": {
+      "focus": "Die Fokuszeit ist um.",
+      "break": "Die Pause ist um.",
+      "start": {
+        "focus": "Nächste Runde starten",
+        "short_break": "Kurze Pause starten",
+        "long_break": "Lange Pause starten"
+      }
+    },
+    "notice": {
+      "conflict": "Inzwischen wurde etwas geändert, vielleicht auf einem anderen Gerät. Du siehst den aktuellen Stand.",
+      "alreadyActive": "Es läuft schon eine Einheit. Du siehst den aktuellen Stand.",
+      "over": "Diese Einheit ist schon beendet.",
+      "task": "Diese Aufgabe gibt es nicht mehr oder sie ist erledigt.",
+      "rejected": "Das wurde nicht angenommen.",
+      "gone": "Diesen Eintrag gibt es nicht mehr.",
+      "noAnswer": "Der Server hat nicht geantwortet. Bitte versuche es noch einmal.",
+      "signedOut": "Du bist abgemeldet.",
+      "busy": "Die letzte Aktion wird noch gesendet. Bitte versuche es gleich noch einmal.",
+      "notSent": "Deine nächste Aktion wurde deshalb nicht gesendet."
+    },
+    "task": {
+      "start": "Fokus starten: {title}",
+      "startShort": "Fokus starten",
+      "active": "Im Fokus: {title}",
+      "activeShort": "Im Fokus",
+      "started": "Fokus für „{title}“ gestartet.",
+      "toTimer": "Zum Timer",
+      "finish": "Fokus beenden",
+      "gone": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet.",
+      "goneForm": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet. „Starten“ beginnt jetzt ohne Aufgabe.",
+      "replacedGone": "Die vorherige Einheit wurde beendet. Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts Neues gestartet.",
+      "startWithout": "Ohne Aufgabe starten",
+      "total": "Fokuszeit: {time}",
+      "totalOfEstimate": "Fokuszeit: {time} von geschätzt {estimate}",
+      "totalRunning": "Gerade läuft eine Einheit. Ihre Zeit kommt dazu, wenn sie beendet ist.",
+      "underMinute": "unter 1 Min.",
+      "minutes": "{minutes} Min.",
+      "hours": "{hours} Std.",
+      "hoursMinutes": "{hours} Std. {minutes} Min.",
+      "question": {
+        "title": "Fokus starten",
+        "focus": "Gerade ist „{current}“ im Fokus.",
+        "noTask": "Gerade läuft eine Fokuszeit ohne Aufgabe.",
+        "break": "Gerade läuft eine Pause.",
+        "ask": "Möchtest du das beenden und mit „{title}“ starten? Die Zeit bisher zählt.",
+        "keep": "Behalten",
+        "replace": "Beenden und starten",
+        "changed": "Inzwischen läuft eine andere Einheit.",
+        "ended": "Die Einheit ist inzwischen beendet.",
+        "startNow": "Starten",
+        "dismiss": "Nicht starten",
+        "already": "„{title}“ ist inzwischen schon im Fokus.",
+        "done": "Schließen"
+      }
+    }
   },
   "Settings": {
     "title": "Einstellungen",
     "appearance": "Darstellung",
     "about": "Über {name}",
-    "license": "Freie Software unter der MIT-Lizenz."
+    "license": "Freie Software unter der MIT-Lizenz.",
+    "back": "Zurück zu den Einstellungen",
+    "records": {
+      "title": "Papierkorb und Verlauf",
+      "trash": "Gelöschtes wiederherstellen oder endgültig löschen",
+      "history": "Alle Änderungen ansehen und rückgängig machen"
+    }
   },
   "ThemeSwitch": {
     "label": "Design",
@@ -574,6 +733,16 @@
     "dark": "Dunkel",
     "system": "System"
   },
+  "ColorSwitch": {
+    "label": "Farbe",
+    "hint": "Gilt nur auf diesem Gerät.",
+    "green": "Grün",
+    "blue": "Blau",
+    "purple": "Lila",
+    "red": "Rot",
+    "orange": "Orange",
+    "grey": "Grau"
+  },
   "TimeZone": {
     "label": "Zeitzone",
     "hint": "Danach richtet sich, was heute und was überfällig ist.",
@@ -581,18 +750,31 @@
     "saved": "Zeitzone gespeichert.",
     "suggestion": "Dein Browser verwendet {zone}.",
     "useSuggestion": "{zone} verwenden",
-    "region": {
-      "Africa": "Afrika",
-      "America": "Amerika",
-      "Antarctica": "Antarktis",
-      "Arctic": "Arktis",
-      "Asia": "Asien",
-      "Atlantic": "Atlantik",
-      "Australia": "Australien",
-      "Europe": "Europa",
-      "Indian": "Indischer Ozean",
-      "Pacific": "Pazifik",
-      "Other": "Sonstige"
+    "city": {
+      "Pacific/Honolulu": "Honolulu",
+      "America/Anchorage": "Anchorage",
+      "America/Los_Angeles": "Los Angeles",
+      "America/Denver": "Denver",
+      "America/Chicago": "Chicago",
+      "America/New_York": "New York",
+      "America/Halifax": "Halifax",
+      "America/Sao_Paulo": "São Paulo",
+      "Atlantic/Azores": "Azoren",
+      "UTC": "Koordinierte Weltzeit",
+      "Europe/London": "London",
+      "Europe/Berlin": "Berlin",
+      "Europe/Athens": "Athen",
+      "Africa/Cairo": "Kairo",
+      "Europe/Moscow": "Moskau",
+      "Asia/Dubai": "Dubai",
+      "Asia/Karachi": "Karatschi",
+      "Asia/Kolkata": "Neu-Delhi",
+      "Asia/Dhaka": "Dhaka",
+      "Asia/Bangkok": "Bangkok",
+      "Asia/Shanghai": "Shanghai",
+      "Asia/Tokyo": "Tokio",
+      "Australia/Sydney": "Sydney",
+      "Pacific/Auckland": "Auckland"
     },
     "rejected": "Diese Zeitzone kennt Daymo nicht. Wähle eine andere."
   },
@@ -834,7 +1016,7 @@
       "agentNamed": "Agent „{name}“",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}}",
+    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} focus_session {Fokus} other {Aufgabe}}",
     "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} event {Termin „{title}“ {action, select, create {angelegt} trash {in den Papierkorb gelegt} restore {wiederhergestellt} delete {gelöscht} other {geändert}}} time_block {Zeitblock für „{title}“ {action, select, create {geplant} delete {entfernt} other {geändert}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
     "untitled": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
     "deletedForGood": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} endgültig gelöscht",
@@ -866,7 +1048,13 @@
       "other": "Weitere Angabe",
       "deletedAt": "Papierkorb",
       "completedAt": "Erledigt am",
-      "archivedAt": "Archiviert"
+      "archivedAt": "Archiviert",
+      "kind": "Art",
+      "plannedSeconds": "Geplante Dauer",
+      "startedAt": "Beginn",
+      "pausedAt": "Pausiert seit",
+      "pausedMs": "Pausen",
+      "endedAt": "Ende"
     },
     "value": {
       "none": "Nichts",
@@ -882,12 +1070,25 @@
       "no": "Nein",
       "notCompleted": "Nicht erledigt",
       "occurrence": "{date}: {what, select, cancelled {abgesagt} reset {folgt wieder der Serie} other {geändert}}",
-      "moreDates": "und {count, plural, one {# weiterer Termin} other {# weitere Termine}}"
+      "moreDates": "und {count, plural, one {# weiterer Termin} other {# weitere Termine}}",
+      "duration": "{minutes} Min.{seconds, plural, =0 {} other { # Sek.}}",
+      "sessionKind": {
+        "focus": "Fokus",
+        "short_break": "Kurze Pause",
+        "long_break": "Lange Pause"
+      },
+      "sessionStatus": {
+        "running": "läuft",
+        "paused": "pausiert",
+        "completed": "beendet",
+        "cancelled": "abgebrochen"
+      }
     },
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
       "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
       "block_removed": "Der Zeitblock wurde entfernt. Mache zuerst das Entfernen rückgängig.",
+      "task_planned": "Eine Aufgabe, die dadurch in den Papierkorb käme, ist inzwischen im Kalender eingeplant. Entferne zuerst ihre Zeitblöcke.",
       "task_in_trash": "Die Aufgabe ist im Papierkorb. Stelle sie dort wieder her und versuche es erneut.",
       "block_times_do_not_fit": "Beginn oder Ende wurden inzwischen geändert, der Zeitblock würde nicht mehr passen. Ändere ihn selbst.",
       "tag_name_taken": "Ein anderes Tag hat inzwischen diesen Namen. Benenne es um und versuche es erneut.",
@@ -911,7 +1112,10 @@
       "event_end_before_start": "Beginn oder Ende wurden inzwischen geändert, sodass das Ende vor dem Beginn läge. Ändere den Termin selbst.",
       "event_exception_without_occurrence": "Die Serie wurde seitdem geändert, ein geänderter Termin würde nicht mehr dazugehören. Ändere den Termin selbst.",
       "event_too_many_exceptions": "Die Serie hätte zu viele geänderte Termine.",
-      "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst."
+      "event_too_much_text": "Die geänderten Termine der Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen.",
+      "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst.",
+      "session_not_undoable": "Nur das Entfernen eines Fokus oder einer Pause lässt sich rückgängig machen.",
+      "session_removed": "Der Fokus wurde inzwischen entfernt."
     },
     "conflict": {
       "title": "Nicht rückgängig gemacht: Inzwischen wurde weiter geändert.",
@@ -955,7 +1159,8 @@
     "detailsLabel": "Details: {text}",
     "today": "Heute",
     "yesterday": "Gestern",
-    "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} other {geändert}}"
+    "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} other {geändert}}",
+    "didSession": "{titled, select, yes {Fokus auf „{title}“ {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}} other {{session, select, short_break {Kurze Pause} long_break {Lange Pause} other {Fokus}} {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}}}"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",

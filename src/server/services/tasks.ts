@@ -1,6 +1,25 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import type { z } from "zod";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 
+import { instantOf, today } from "../../lib/due-date";
 import { listDueTasksSchema } from "../../lib/event-input";
 import {
   createTaskSchema,
@@ -13,11 +32,14 @@ import {
   updateTaskSchema,
   versionSchema,
 } from "../../lib/task-input";
+import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
+import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { parseRule } from "../../lib/recurrence/rule";
 import { getDb, type Database } from "../db/client";
-import { projects, tasks } from "../db/schema";
+import { projects, tasks, timeBlocks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
+import { maxListedEntries } from "./events";
 import {
   knownNext,
   knownNoNext,
@@ -49,6 +71,7 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
+import { readTimeZone } from "./user-settings";
 
 const ids = async (read: Reader, where: ReturnType<typeof and>) =>
   (await read.select({ id: tasks.id }).from(tasks).where(where)).map((row) => row.id);
@@ -224,33 +247,40 @@ export async function updateTask(
   const { data, failure } = parse(updateTaskSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const { expectedVersion, projectId, tagIds, tagNames, restartSeries, ...values } = data;
+  const { expectedVersion, ...rest } = data;
 
   const target = { entity: "task" as const, id: item.data, expectedVersion };
+  return changeItem(by, db, target, (change, task) => writeUpdate(change, task, rest));
+}
 
-  return changeItem(by, db, target, async (change, task) => {
-    const moves = projectId !== undefined && projectId !== task.projectId;
-    if (moves && task.parentId) return invalid("project_differs_from_parent");
-    if (moves && projectId && !(await liveProject(change.read, projectId))) {
-      return invalid("project_not_found");
-    }
-    const dueDate = values.dueDate === undefined ? task.dueDate : values.dueDate;
-    let dueTime = values.dueTime;
-    if (dueTime === undefined) dueTime = dueDate ? task.dueTime : null;
-    if (dueTime && !dueDate) return invalid("due_time_without_date");
-    let allTags: string[] | undefined;
-    if (tagIds || tagNames) {
-      const found = await change.resolveTags(tagIds ?? [], tagNames ?? []);
-      if (!found) return invalid("tag_not_found");
-      if (found.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
-      allTags = found;
-    }
-    const repeats = recurrence(values, { dueDate, parentId: task.parentId }, task, restartSeries);
-    if ("status" in repeats) return repeats;
-    await change.update("update", "task", [task.id], { ...values, ...repeats.values, dueTime });
-    if (moves) await move(change, task, { projectId });
-    if (allTags) await change.setTaskTags("update", task.id, allTags);
-  });
+/** The checks and writes of `updateTask` within a change that other writes can be part of. */
+export async function writeUpdate(
+  change: Change,
+  task: Task,
+  data: Omit<z.output<typeof updateTaskSchema>, "expectedVersion">,
+): Promise<Invalid | void> {
+  const { projectId, tagIds, tagNames, restartSeries, ...values } = data;
+  const moves = projectId !== undefined && projectId !== task.projectId;
+  if (moves && task.parentId) return invalid("project_differs_from_parent");
+  if (moves && projectId && !(await liveProject(change.read, projectId))) {
+    return invalid("project_not_found");
+  }
+  const dueDate = values.dueDate === undefined ? task.dueDate : values.dueDate;
+  let dueTime = values.dueTime;
+  if (dueTime === undefined) dueTime = dueDate ? task.dueTime : null;
+  if (dueTime && !dueDate) return invalid("due_time_without_date");
+  let allTags: string[] | undefined;
+  if (tagIds || tagNames) {
+    const found = await change.resolveTags(tagIds ?? [], tagNames ?? []);
+    if (!found) return invalid("tag_not_found");
+    if (found.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
+    allTags = found;
+  }
+  const repeats = recurrence(values, { dueDate, parentId: task.parentId }, task, restartSeries);
+  if ("status" in repeats) return repeats;
+  await change.update("update", "task", [task.id], { ...values, ...repeats.values, dueTime });
+  if (moves) await move(change, task, { projectId });
+  if (allTags) await change.setTaskTags("update", task.id, allTags);
 }
 
 /**
@@ -597,6 +627,75 @@ export async function listAllTasks(
   return readTopLevel(db, listed, order, data.completedLimit, data.openLimit);
 }
 
+const todaySchema = z.strictObject({ now: z.date().optional() });
+
+/**
+ * The top level of what matters today in the zone of the user, without the trash
+ * and archived projects. Open: the task or one of its subtasks is overdue, due
+ * today or planned today, or a subtask was completed today. Planned today means a
+ * block today that has not ended, or one that has ended with no due date and no
+ * block after today. Completed: those completed today. `more` says that there are
+ * open tasks beyond the limit.
+ */
+export async function listToday(
+  by: Author,
+  input: unknown = {},
+  db: Database = getDb(),
+): Promise<ReadResult<TasksByStatus & { more: boolean }>> {
+  const { data, failure } = parse(todaySchema, input);
+  if (failure) return failure;
+  const now = data.now ?? new Date();
+  // A stored name that this runtime does not know must not fail the read.
+  const zone = parseTimeZone(await readTimeZone(by, db)) ?? defaultTimeZone;
+  const day = today(now, zone);
+  const first = instantOf(day, "00:00", zone);
+  const next = instantOf(addDays(day, 1) ?? lastDate, "00:00", zone);
+  const completedToday = (table: typeof tasks) =>
+    and(gte(table.completedAt, first), lt(table.completedAt, next));
+  // The task itself or one of its subtasks.
+  const item = alias(tasks, "item") as unknown as typeof tasks;
+  const block = (...conditions: SQL[]) =>
+    db
+      .select({ id: timeBlocks.id })
+      .from(timeBlocks)
+      .where(and(eq(timeBlocks.taskId, item.id), ...conditions));
+  const ofToday = [lt(timeBlocks.startsAt, next), gt(timeBlocks.endsAt, first)];
+  const planned = or(
+    exists(block(...ofToday, gt(timeBlocks.endsAt, now))),
+    // Ended: only if nothing later is arranged.
+    and(
+      isNull(item.dueDate),
+      exists(block(...ofToday)),
+      notExists(block(gte(timeBlocks.startsAt, next))),
+    ),
+  );
+  const relevant = db
+    .select({ id: item.id })
+    .from(item)
+    .where(
+      and(
+        or(eq(item.id, tasks.id), eq(item.parentId, tasks.id)),
+        notTrashed(item),
+        or(
+          and(eq(item.status, "open"), or(lte(item.dueDate, day), planned)),
+          completedToday(item),
+        ),
+      ),
+    );
+  const active = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(isNull(projects.archivedAt), notTrashed(projects)));
+  const listed = and(
+    isNull(tasks.parentId),
+    or(isNull(tasks.projectId), inArray(tasks.projectId, active)),
+    notTrashed(tasks),
+    or(and(eq(tasks.status, "open"), exists(relevant)), completedToday(tasks)),
+  );
+  const order = [asc(tasks.dueDate), asc(tasks.dueTime), asc(tasks.createdAt), asc(tasks.id)];
+  return readTopLevel(db, listed, order, 200, 500);
+}
+
 /** One snapshot, so that no task is missing or listed twice. */
 function readTopLevel(
   db: Database,
@@ -687,7 +786,10 @@ export async function listDueTasks(
           isNull(projects.deletedAt),
         ),
       )
-      .orderBy(asc(tasks.dueDate), sql`${tasks.dueTime} asc nulls first`, asc(tasks.id));
+      .orderBy(asc(tasks.dueDate), sql`${tasks.dueTime} asc nulls first`, asc(tasks.id))
+      // One more says that there are too many, without reading them all.
+      .limit(maxListedEntries + 1);
+    if (rows.length > maxListedEntries) return invalid("too_many_entries");
     // The range leaves out tasks without a date.
     return ok(rows as DueTask[]);
   });

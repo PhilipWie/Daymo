@@ -16,6 +16,7 @@ export type TaskRequest =
         | "trash"
         | "complete"
         | "reopen"
+        | "postpone"
         | "project-update"
         | "project-move"
         | "project-trash"

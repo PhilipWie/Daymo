@@ -21,7 +21,7 @@ const Initial = createContext(defaultZoom);
 let chosen: number | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
-const anchors = new Set<(y?: number) => void>();
+const anchors = new Set<(next: number, y?: number) => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -43,8 +43,8 @@ export function useZoom(): number {
   );
 }
 
-/** Called before the size changes, to remember what has to stay in place. */
-export function beforeZoom(anchor: (y?: number) => void) {
+/** Called before the size changes, to keep a place and to move to the new size. */
+export function beforeZoom(anchor: (next: number, y?: number) => void) {
   anchors.add(anchor);
   return () => {
     anchors.delete(anchor);
@@ -70,27 +70,31 @@ function save(zoom: number) {
   });
 }
 
+/** The size asked for, which the grid may not show yet. */
+export const presentZoom = (shown: number) => chosen ?? shown;
+
 /**
- * Changes the size by some steps. `y` is the point of the window whose time
+ * Changes the size by some steps and says whether it did. `y` is the point of the window whose time
  * stays in place, by default the middle of the grid.
  */
 export function zoomBy(steps: number, shown: number, y?: number) {
   // Not under something that is being dragged.
-  if (document.documentElement.hasAttribute("data-dragging-entry")) return;
-  const present = chosen ?? shown;
+  if (document.documentElement.hasAttribute("data-dragging-entry")) return false;
+  const present = presentZoom(shown);
   const next = Math.min(Math.max(present + steps, minZoom), maxZoom);
-  if (next === present) return;
-  anchors.forEach((anchor) => anchor(y));
+  if (next === present) return false;
+  anchors.forEach((anchor) => anchor(next, y));
   chosen = next;
   remember(next);
   listeners.forEach((listener) => listener());
   clearTimeout(timer);
   timer = setTimeout(save, SAVE_AFTER, next);
+  return true;
 }
 
 /** Like `zoomBy`, to a step. Asking twice before the grid is drawn again is safe. */
 export function zoomTo(step: number, shown: number, y?: number) {
-  zoomBy(step - (chosen ?? shown), shown, y);
+  return zoomBy(step - presentZoom(shown), shown, y);
 }
 
 /** For tests, which share the module. */

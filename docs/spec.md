@@ -16,7 +16,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 **Calendar**
 
-- `M-CAL-01` Day, week and month views. The hours of day and week can be zoomed in fixed steps, and each device remembers its size.
+- `M-CAL-01` Day, week and month views. The hours of day and week can be zoomed in fixed steps, which a gesture moves between without jumps, and each device remembers its size.
 - `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
 - `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch. A new entry in the calendar is an event or a task: a task gets its time block in the same step, or without a time the day as its due date.
 - `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
@@ -24,14 +24,14 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **Focus**
 
 - `M-FOCUS-01` Pomodoro timer with configurable focus, short break and long break lengths.
-- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task.
+- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task. The running timer can fill the window, and the screen where the browser allows it.
 - `M-FOCUS-03` The timer survives a page reload and shows the same state on every device. Only one session can be active at a time.
 - `M-FOCUS-04` Record actual focus time per session and show the total on the task.
 
 **Today**
 
-- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far.
-- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view.
+- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day band creates an event or a task at that half hour. The "New entry" button above it does so for the next full hour, as in the calendar.
+- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view. Rescheduling is "Tomorrow": it moves the due date of a task that is due today or overdue, and the blocks of today that have not ended, to tomorrow at the same wall time, also a block that began yesterday, in one change that one undo takes back. For a task that is only planned and whose blocks of today are over, the last one moves.
 
 **MCP**
 
@@ -51,7 +51,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 - `M-PLAT-02` Data survives restarts, rebuilds and upgrades.
 - `M-PLAT-03` Daily database backup with configurable retention, plus a documented and tested restore.
 - `M-PLAT-04` Single-user login for the web UI.
-- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode.
+- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode and a choice of the accent colour, both kept per device.
 - `M-PLAT-06` UI in German (default) and English. No hard-coded UI text.
 
 ### Should have
@@ -97,12 +97,14 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `recurrence_last_day`, `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event: `event_id`, `occurrence_date`, `cancelled`, and what differs in `title`, `notes` or the times |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at`, `version` |
-| `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
+| `focus_sessions` | `task_id` (optional), `kind` (`focus`, `short_break`, `long_break`), `status` (`running`, `paused`, `completed`, `cancelled`), `planned_seconds`, `started_at`, `paused_at`, `paused_ms`, `ended_at`, `version` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
-A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so.
+A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, whose titles and notes together have at most 200,000 characters, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so. A stored time zone that the server does not know is read as that of the user.
 
-A time block belongs to one task, ends after it starts and is at most 24 hours long. A task can have several. Removing one deletes the row, and undo brings it back with the same ID. The blocks of a task in the trash are hidden and come back with it; deleting the task for good removes them and their content in the audit log. The next occurrence of a repeating task starts without blocks. The suggested length is the estimate of the task, otherwise 30 minutes.
+A time block belongs to one task, ends after it starts and is at most 24 hours long. A task can have several. Removing one deletes the row, and undo brings it back with the same ID. The blocks of a task in the trash are hidden and come back with it; deleting the task for good removes them and their content in the audit log. The next occurrence of a repeating task starts without blocks. Undoing the creation or completion of a task is refused if the task that would go was planned since. The suggested length is the estimate of the task, otherwise 30 minutes.
+
+At most one focus session is running or paused. A running one whose time is up is completed at its planned end by the next read or write, as a change of `system`. A finished session counts with its time without pauses, a cancelled one not at all. Only removing a session that is over can be undone. A session stays without its task when the task is deleted for good. After a completed focus session a short break is suggested, after every fourth of a day without a long break a long one. For this a session counts for the day, in the user's time zone, on which it ended, and in the first hour of a day also those of the last hour count, while the list of a day holds those that started on it. The lengths are settings of the user.
 
 The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 

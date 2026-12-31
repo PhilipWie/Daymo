@@ -15,11 +15,14 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function HistoryPage({ searchParams }: PageProps<"/history">) {
   const session = await requireSession();
   const t = await getTranslations("History");
+  const settings = await getTranslations("Settings");
   const snapshot = await readHistorySnapshot(session, parsePages((await searchParams).pages));
 
   return (
     <>
-      <PageHeader subtitle={t("intro")}>{t("title")}</PageHeader>
+      <PageHeader back={{ href: "/settings", text: settings("back") }} subtitle={t("intro")}>
+        {t("title")}
+      </PageHeader>
       <HistoryList snapshot={snapshot} />
     </>
   );

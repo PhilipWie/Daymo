@@ -4,8 +4,10 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
+import { chooseOption } from "@/test/select";
 
 import { loadCalendar, sendChange, type Outcome } from "./api";
 import { CalendarProvider, useCalendarContext } from "./calendar-provider";
@@ -14,7 +16,11 @@ import { occurrence, timed } from "./test-events";
 import { eventKey, type CalendarSnapshot } from "./types";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar" }));
-vi.mock("./api", () => ({ sendChange: vi.fn(), loadCalendar: vi.fn() }));
+// A reload may still be open when the mocks are reset, which brings back these.
+vi.mock("./api", () => ({
+  sendChange: vi.fn(),
+  loadCalendar: vi.fn(async () => ({ status: "offline" })),
+}));
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -24,10 +30,19 @@ beforeAll(() => {
     this.open = false;
   };
 });
+/** Lets the time pass in which the X of a dialog still asks. */
+function settle() {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + DOUBLE_CLICK + 1 });
+}
 beforeEach(() => {
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+});
 
 const { event, series } = occurrence(timed("Kurs", "2026-12-31T10:00", "2026-12-31T11:00"));
 const snapshot: CalendarSnapshot = {
@@ -183,6 +198,19 @@ describe("the dialog of an occurrence", () => {
     expect(screen.getByRole("button", { name: "Speichern" })).toBeDefined();
   });
 
+  it("closes with the X while it asks which to delete", async () => {
+    start();
+    type("Titel", "Neu");
+    await press("In den Papierkorb");
+    settle();
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).not.toHaveBeenCalled();
+    act(() => calendar.events.openEvent(event, series));
+    expect(field("Titel").value).toBe("Kurs");
+    expect(within(dialog()).queryByRole("group", { name: "Was möchtest du löschen?" })).toBeNull();
+  });
+
   it("names the changed dates that no longer fit, and removes them if asked", async () => {
     const dates = [1, 2, 3, 4, 5, 6, 7].map((day) => `2027-01-0${day}`);
     answer({ status: "invalid", reason: "exceptions_without_occurrence", fields: [], dates });
@@ -206,7 +234,7 @@ describe("the dialog of an occurrence", () => {
     });
     start();
     choose("Ganze Serie");
-    fireEvent.change(field("Wiederholen"), { target: { value: "never" } });
+    chooseOption(field("Wiederholen"), "Nie");
     await press("Speichern");
     expect(sent()).toMatchObject({ input: { recurrenceRule: null } });
     await press("Zurück zum Bearbeiten");
@@ -361,8 +389,8 @@ describe("the dialog of a new event", () => {
     act(() => calendar.events.close());
     act(() => calendar.events.openNew({ day: "2026-12-31", minute: 600 }));
     type("Titel", "Probe");
-    fireEvent.change(field("Wiederholen"), { target: { value: "custom" } });
-    fireEvent.change(field("Endet"), { target: { value: "count" } });
+    chooseOption(field("Wiederholen"), "Benutzerdefiniert");
+    chooseOption(field("Endet"), "Nach einer Anzahl");
     type("Anzahl der Wiederholungen", "3");
     expect(within(dialog()).getByText(/insgesamt 3 Mal/)).toBeDefined();
     await press("Speichern");

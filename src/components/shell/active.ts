@@ -1,6 +1,8 @@
 // Which entry of the navigation belongs to an address. Exactly one does.
 
 const inbox = "/tasks/inbox";
+/** Reached from the settings, which have the only entry for them. */
+const inSettings = ["/trash", "/history"];
 const project = /^\/tasks\/projects\/[^/]+/;
 
 /** The entry of the sidebar: search and the tags belong to the tasks. */
@@ -9,6 +11,7 @@ export function activeEntry(pathname: string): string {
   if (pathname === inbox) return inbox;
   const open = project.exec(pathname)?.[0];
   if (open) return open;
+  if (inSettings.includes(pathname)) return "/settings";
   return `/${pathname.split("/")[1]}`;
 }
 

@@ -2,13 +2,11 @@
 
 import {
   Calendar,
-  History,
   ListTodo,
   Menu,
   Settings,
   Sun,
   Timer,
-  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -31,24 +29,16 @@ const areas = [
   { href: "/focus", key: "focus", icon: Timer },
 ] as const;
 
-const more = [
-  { href: "/trash", key: "trash", icon: Trash2 },
-  { href: "/history", key: "history", icon: History },
-  { href: "/settings", key: "settings", icon: Settings },
-] as const;
-
 const icon = (Icon: LucideIcon) => <Icon aria-hidden="true" className="size-5" />;
 
-/** Trash, history and settings, at the end of the menu. */
+/** The settings, at the end of the menu. Trash and history are reached from there. */
 function MoreLinks() {
   const t = useTranslations("Shell");
   return (
     <ul className="mt-auto flex flex-col gap-0.5">
-      {more.map(({ href, key, icon: Icon }) => (
-        <li key={href} className="flex">
-          <MenuLink href={href} icon={icon(Icon)} name={t(key)} />
-        </li>
-      ))}
+      <li className="flex">
+        <MenuLink href="/settings" icon={icon(Settings)} name={t("settings")} />
+      </li>
     </ul>
   );
 }
@@ -73,7 +63,7 @@ function MenuSheet({ children, onCover }: { children: ReactNode; onCover: (on: b
 
   return (
     <>
-      {/* On the green header of a page. Its focus ring is inside, so that it
+      {/* On the coloured header of a page. Its focus ring is inside, so that it
           also shows where a page has no header. */}
       <button
         type="button"
@@ -112,10 +102,12 @@ type AppShellProps = {
    * `--quick-add-space` in `globals.css` keeps the room that it covers on phones free.
    */
   quickAdd?: ReactNode;
+  /** Stands for the name of an area, for a feature that says more there. */
+  names?: Partial<Record<(typeof areas)[number]["key"], ReactNode>>;
 };
 
 /** The frame of every page: a sidebar from `md` up, a tab bar and a menu below that. */
-export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppShellProps) {
+export function AppShell({ children, openTasks, lists, onCover, quickAdd, names }: AppShellProps) {
   const t = useTranslations("Shell");
   const projects = useTranslations("Projects");
   const pathname = usePathname();
@@ -130,10 +122,14 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
       </a>
       {/* The sidebar. On phones only its quick add is left of it. */}
       <div className="contents md:sticky md:top-0 md:flex md:h-dvh md:w-[calc(15.75rem+env(safe-area-inset-left))] md:shrink-0 md:flex-col md:gap-6 md:overflow-y-auto md:bg-nav md:pt-[calc(1.75rem+env(safe-area-inset-top))] md:pr-4 md:pb-[calc(1.25rem+env(safe-area-inset-bottom))] md:pl-[calc(1rem+env(safe-area-inset-left))] md:text-nav-text md:[--focus-ring:var(--accent-ring)]">
-        <p className="hidden items-center gap-2.5 px-3 font-display text-[1.4375rem] font-bold text-on-accent md:flex">
+        <Link
+          href="/"
+          aria-label={t("home", { name: appName })}
+          className="hidden min-h-11 shrink-0 items-center gap-2.5 rounded-item px-3 font-display text-[1.4375rem] font-bold text-on-accent hover:bg-nav-hover md:flex"
+        >
           <Logo />
           {appName}
-        </p>
+        </Link>
         {quickAdd && (
           <div
             data-quick-add
@@ -149,7 +145,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
                 <MenuLink
                   href={href}
                   icon={icon(Icon)}
-                  name={t(key)}
+                  name={names?.[key] ?? t(key)}
                   count={key === "tasks" ? openTasks : undefined}
                   countText={projects("openTasks", { count: openTasks })}
                 />
@@ -173,7 +169,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
                 className="flex min-h-(--bottom-bar-height) flex-col items-center justify-center gap-1 px-1 text-[0.8125rem] font-medium text-muted aria-[current]:font-semibold aria-[current]:text-accent-soft-ink"
               >
                 {icon(Icon)}
-                {t(key)}
+                {names?.[key] ?? t(key)}
               </Link>
             </li>
           ))}

@@ -4,6 +4,7 @@ import { instantOf } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { addDays, lastDate } from "@/lib/recurrence/dates";
 import { newer } from "@/lib/request";
+import { knownZone } from "@/lib/time-zone";
 
 import { eventKey, type CalendarSnapshot, type EventView } from "./types";
 
@@ -80,8 +81,11 @@ function apply(snapshot: CalendarSnapshot, change: Change): CalendarSnapshot {
 
 /**
  * The calendar to show: the newer of what the page was rendered with and what
- * is stored of its range, with the pending changes.
+ * is stored of its range, with the pending changes. In a zone that this browser
+ * knows, as nothing can be calculated in another one.
  */
 export function view(store: Store, rendered: CalendarSnapshot, changes: Change[]) {
-  return changes.reduce(apply, newer(rendered, store[rangeKey(rendered)])!);
+  const newest = newer(rendered, store[rangeKey(rendered)])!;
+  const timeZone = knownZone(newest.timeZone);
+  return changes.reduce(apply, timeZone === newest.timeZone ? newest : { ...newest, timeZone });
 }

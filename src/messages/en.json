@@ -24,8 +24,7 @@
     "focus": "Focus",
     "settings": "Settings",
     "menu": "Menu",
-    "trash": "Trash",
-    "history": "History"
+    "home": "{name}, go to Today"
   },
   "Common": {
     "close": "Close",
@@ -35,8 +34,24 @@
   },
   "Today": {
     "title": "Today",
-    "emptyTitle": "Your day is still empty",
-    "emptyDescription": "Your events, due tasks and focus time will show up here. This is not built yet."
+    "summary": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}}.",
+    "summaryNext": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}} and an event at {time}.",
+    "toDo": "To do today",
+    "emptyTitle": "Nothing is up today",
+    "emptyDescription": "Tasks that are due or planned for today show up here.",
+    "openList": "Open tasks for today",
+    "doneList": "Completed today",
+    "tomorrow": "Tomorrow",
+    "tomorrowNamed": "Move “{title}” to tomorrow",
+    "partOf": "Part of “{title}”",
+    "ribbon": "Your day",
+    "timeline": "Timeline",
+    "entries": "Entries of the day",
+    "noEntries": "No events and no planned time today.",
+    "now": "Now: {time}",
+    "focus": "Focus",
+    "focusStart": "Start focus",
+    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}"
   },
   "Tasks": {
     "title": "Tasks",
@@ -135,7 +150,8 @@
       "subtaskAdded": "Subtask “{title}” added",
       "trashed": "Subtask “{title}” moved to the trash",
       "archived": "Project “{title}” archived",
-      "unarchived": "Project “{title}” brought back"
+      "unarchived": "Project “{title}” brought back",
+      "postponed": "Task “{title}” moved to tomorrow"
     },
     "notice": {
       "trashed": "“{title}” is now in the trash.",
@@ -154,10 +170,11 @@
       "seriesEnded": "“{title}” was the last one: the series has ended.",
       "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
       "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
-      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed.",
+      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed or planned.",
       "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
       "completed": "“{title}” is completed.",
-      "saved": "“{title}” was saved."
+      "saved": "“{title}” was saved.",
+      "postponed": "“{title}” was moved to tomorrow."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
@@ -509,7 +526,7 @@
     "due": "Due",
     "stepping": "Loading …",
     "repeats": "Repeats",
-    "tooMany": "There are too many events in these days to show. Choose a shorter view, or end series that you no longer need.",
+    "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
     "scope": {
       "legend": "What do you want to change?",
       "one": "Only this event",
@@ -531,6 +548,7 @@
       "not_recurring": "“{title}” was not saved: the event no longer repeats.",
       "not_an_occurrence": "“{title}” was not saved: the series no longer has an event on this day.",
       "too_many_exceptions": "“{title}” was not saved: the series already has too many changed or cancelled events. Change the whole series.",
+      "too_much_changed_text": "“{title}” was not saved: the changed dates of this series would hold more than 200,000 characters of title and notes. Shorten them or change the whole series.",
       "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
       "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
       "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
@@ -558,14 +576,155 @@
   },
   "Focus": {
     "title": "Focus",
-    "emptyTitle": "The timer is on the way",
-    "emptyDescription": "You will work on your tasks in focus sessions here. This is not built yet."
+    "newSession": "New session",
+    "kindLabel": "Kind",
+    "kind": {
+      "focus": "Focus",
+      "short_break": "Short break",
+      "long_break": "Long break"
+    },
+    "heading": {
+      "focus": "In focus",
+      "short_break": "Short break",
+      "long_break": "Long break"
+    },
+    "paused": "Paused",
+    "noTask": "No task",
+    "taskInTrash": "Task in the trash",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "finish": "Finish",
+    "cancel": "Cancel",
+    "cancelTitle": "Really cancel?",
+    "cancelText": "The time of this session will not count.",
+    "cancelKeep": "Keep going",
+    "cancelConfirm": "Cancel session",
+    "minutes": "Length in minutes",
+    "minutesError": "Enter a whole number from 1 to {max}.",
+    "roundThenShort": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a break of {count, plural, one {# minute} other {# minutes}}",
+    "roundThenLong": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a long break of {count, plural, one {# minute} other {# minutes}}",
+    "roundsDone": "{count, plural, =0 {None of four rounds done yet} one {One of four rounds done} other {# of four rounds done}}",
+    "left": "{count, plural, =0 {less than a minute left} one {# minute left} other {# minutes left}}",
+    "leftPaused": "{count, plural, =0 {less than a minute left, paused} one {# minute left, paused} other {# minutes left, paused}}",
+    "tabPaused": "Paused {time}",
+    "picker": {
+      "choose": "Choose a task (optional)",
+      "chosen": "Task: {title}",
+      "clear": "No task",
+      "title": "Choose a task",
+      "search": "Search open tasks",
+      "loading": "Searching …",
+      "failed": "The search did not work. Please try again.",
+      "none": "No open task found.",
+      "found": "{count, plural, one {# task} other {# tasks}}",
+      "more": "{count} of {total} tasks. Narrow down the search."
+    },
+    "today": "Today",
+    "total": "{count, plural, one {# minute of focus} other {# minutes of focus}}",
+    "noSessions": "No session today yet.",
+    "span": "{from} to {to}",
+    "since": "Since {from}",
+    "status": {
+      "running": "Running",
+      "paused": "Paused",
+      "cancelled": "Cancelled"
+    },
+    "duration": "{count, plural, =0 {under 1 min} other {# min}}",
+    "remove": "Remove: {name}, {time}",
+    "removed": "Session removed.",
+    "lengths": {
+      "title": "Lengths",
+      "change": "Change lengths",
+      "settings": "Focus and breaks",
+      "focus": "Focus in minutes",
+      "short_break": "Short break in minutes",
+      "long_break": "Long break in minutes",
+      "save": "Save lengths",
+      "saved": "Lengths saved."
+    },
+    "said": {
+      "startFocus": "Focus started.",
+      "startBreak": "Break started.",
+      "pause": "Paused.",
+      "resume": "Resumed.",
+      "finish": "Finished.",
+      "cancel": "Cancelled."
+    },
+    "fullScreen": {
+      "open": "Full screen",
+      "leave": "Leave full screen",
+      "next": "Next session",
+      "over": "Session over"
+    },
+    "timeUp": {
+      "focus": "The focus time is up.",
+      "break": "The break is over.",
+      "start": {
+        "focus": "Start the next round",
+        "short_break": "Start short break",
+        "long_break": "Start long break"
+      }
+    },
+    "notice": {
+      "conflict": "Something has changed in the meantime, maybe on another device. You see the current state.",
+      "alreadyActive": "A session is already active. You see the current state.",
+      "over": "This session is already over.",
+      "task": "This task no longer exists or is completed.",
+      "rejected": "That was not accepted.",
+      "gone": "This entry no longer exists.",
+      "noAnswer": "The server did not answer. Please try again.",
+      "signedOut": "You are signed out.",
+      "busy": "Your last action is still being sent. Please try again in a moment.",
+      "notSent": "So your next action was not sent."
+    },
+    "task": {
+      "start": "Start focus: {title}",
+      "startShort": "Start focus",
+      "active": "In focus: {title}",
+      "activeShort": "In focus",
+      "started": "Focus on “{title}” started.",
+      "toTimer": "Go to the timer",
+      "finish": "Finish focus",
+      "gone": "This task is completed or deleted, so nothing was started.",
+      "goneForm": "This task is completed or deleted, so nothing was started. “Start” now begins without a task.",
+      "replacedGone": "The earlier session was finished. This task is completed or deleted, so nothing new was started.",
+      "startWithout": "Start without a task",
+      "total": "Focus time: {time}",
+      "totalOfEstimate": "Focus time: {time} of an estimated {estimate}",
+      "totalRunning": "A session is running. Its time is added once it is finished.",
+      "underMinute": "under 1 min",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h",
+      "hoursMinutes": "{hours} h {minutes} min",
+      "question": {
+        "title": "Start focus",
+        "focus": "“{current}” is in focus right now.",
+        "noTask": "A focus session without a task is running.",
+        "break": "A break is running.",
+        "ask": "Do you want to finish it and start with “{title}”? Its time so far counts.",
+        "keep": "Keep it",
+        "replace": "Finish and start",
+        "changed": "Another session is running by now.",
+        "ended": "The session has ended by now.",
+        "startNow": "Start",
+        "dismiss": "Don't start",
+        "already": "“{title}” is already in focus by now.",
+        "done": "Close"
+      }
+    }
   },
   "Settings": {
     "title": "Settings",
     "appearance": "Appearance",
     "about": "About {name}",
-    "license": "Free software under the MIT license."
+    "license": "Free software under the MIT license.",
+    "back": "Back to settings",
+    "records": {
+      "title": "Trash and history",
+      "trash": "Restore deleted items or delete them for good",
+      "history": "See every change and undo it"
+    }
   },
   "ThemeSwitch": {
     "label": "Theme",
@@ -574,6 +733,16 @@
     "dark": "Dark",
     "system": "System"
   },
+  "ColorSwitch": {
+    "label": "Colour",
+    "hint": "Applies to this device only.",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "red": "Red",
+    "orange": "Orange",
+    "grey": "Grey"
+  },
   "TimeZone": {
     "label": "Time zone",
     "hint": "It decides what is today and what is overdue.",
@@ -581,18 +750,31 @@
     "saved": "Time zone saved.",
     "suggestion": "Your browser uses {zone}.",
     "useSuggestion": "Use {zone}",
-    "region": {
-      "Africa": "Africa",
-      "America": "America",
-      "Antarctica": "Antarctica",
-      "Arctic": "Arctic",
-      "Asia": "Asia",
-      "Atlantic": "Atlantic",
-      "Australia": "Australia",
-      "Europe": "Europe",
-      "Indian": "Indian Ocean",
-      "Pacific": "Pacific",
-      "Other": "Other"
+    "city": {
+      "Pacific/Honolulu": "Honolulu",
+      "America/Anchorage": "Anchorage",
+      "America/Los_Angeles": "Los Angeles",
+      "America/Denver": "Denver",
+      "America/Chicago": "Chicago",
+      "America/New_York": "New York",
+      "America/Halifax": "Halifax",
+      "America/Sao_Paulo": "São Paulo",
+      "Atlantic/Azores": "Azores",
+      "UTC": "Coordinated Universal Time",
+      "Europe/London": "London",
+      "Europe/Berlin": "Berlin",
+      "Europe/Athens": "Athens",
+      "Africa/Cairo": "Cairo",
+      "Europe/Moscow": "Moscow",
+      "Asia/Dubai": "Dubai",
+      "Asia/Karachi": "Karachi",
+      "Asia/Kolkata": "New Delhi",
+      "Asia/Dhaka": "Dhaka",
+      "Asia/Bangkok": "Bangkok",
+      "Asia/Shanghai": "Shanghai",
+      "Asia/Tokyo": "Tokyo",
+      "Australia/Sydney": "Sydney",
+      "Pacific/Auckland": "Auckland"
     },
     "rejected": "Daymo does not know this time zone. Choose another one."
   },
@@ -834,7 +1016,7 @@
       "agentNamed": "Agent “{name}”",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}}",
+    "kindName": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} focus_session {Focus} other {Task}}",
     "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} event {Event “{title}” {action, select, create {created} trash {moved to the trash} restore {restored} delete {deleted} other {changed}}} time_block {Time block for “{title}” {action, select, create {planned} delete {removed} other {changed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
     "untitled": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
     "deletedForGood": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} deleted for good",
@@ -866,7 +1048,13 @@
       "other": "Other detail",
       "deletedAt": "Trash",
       "completedAt": "Completed on",
-      "archivedAt": "Archived"
+      "archivedAt": "Archived",
+      "kind": "Type",
+      "plannedSeconds": "Planned length",
+      "startedAt": "Start",
+      "pausedAt": "Paused since",
+      "pausedMs": "Pauses",
+      "endedAt": "End"
     },
     "value": {
       "none": "Nothing",
@@ -882,12 +1070,25 @@
       "no": "No",
       "notCompleted": "Not completed",
       "occurrence": "{date}: {what, select, cancelled {cancelled} reset {follows the series again} other {changed}}",
-      "moreDates": "and {count, plural, one {# more event} other {# more events}}"
+      "moreDates": "and {count, plural, one {# more event} other {# more events}}",
+      "duration": "{minutes} min{seconds, plural, =0 {} other { # s}}",
+      "sessionKind": {
+        "focus": "Focus session",
+        "short_break": "Short break",
+        "long_break": "Long break"
+      },
+      "sessionStatus": {
+        "running": "running",
+        "paused": "paused",
+        "completed": "finished",
+        "cancelled": "cancelled"
+      }
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
       "block_removed": "The time block was removed. Undo the removal first.",
+      "task_planned": "A task that this would move to the trash is planned in the calendar by now. Remove its time blocks first.",
       "task_in_trash": "The task is in the trash. Restore it there and try again.",
       "block_times_do_not_fit": "The start or the end has changed since, so the time block would not fit. Change it yourself.",
       "tag_name_taken": "Another tag has this name by now. Rename it and try again.",
@@ -911,7 +1112,10 @@
       "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
       "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
       "event_too_many_exceptions": "The series would have too many changed dates.",
-      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself."
+      "event_too_much_text": "The changed dates of the series would hold more than 200,000 characters of title and notes.",
+      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself.",
+      "session_not_undoable": "Only removing a focus session or break can be undone.",
+      "session_removed": "The focus session has been removed since."
     },
     "conflict": {
       "title": "Not undone: there were further changes since.",
@@ -955,7 +1159,8 @@
     "detailsLabel": "Details: {text}",
     "today": "Today",
     "yesterday": "Yesterday",
-    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}"
+    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}",
+    "didSession": "{titled, select, yes {Focus on “{title}” {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}} other {{session, select, short_break {Short break} long_break {Long break} other {Focus session}} {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}}}"
   },
   "QuickAdd": {
     "open": "Quick add",

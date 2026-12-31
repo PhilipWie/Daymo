@@ -201,3 +201,15 @@ describe("after a change elsewhere", () => {
     });
   });
 });
+
+describe("an event in a zone that this browser does not know", () => {
+  const lost = { ...event, timezone: "Mars/Olympus_Mons" } as typeof event;
+
+  it("shows new times in the zone of the user, without failing", () => {
+    const input = { start: "2026-12-31T21:00", end: "2026-12-31T22:00" };
+    expect(viewOf(input, lost, lost.id, zone)).toMatchObject({
+      timezone: zone,
+      startsAt: "2026-12-31T20:00:00.000Z",
+    });
+  });
+});

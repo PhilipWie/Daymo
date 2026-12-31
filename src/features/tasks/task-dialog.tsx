@@ -4,11 +4,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ColorDot } from "@/components/ui/color-dot";
+import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
+import { Select } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
 import { today } from "@/lib/due-date";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -23,7 +26,7 @@ import { RepeatField } from "./repeat-field";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
-import type { Editor } from "./use-task-editors";
+import { isUnsaved, type Editor } from "./use-task-editors";
 
 type TaskDialogProps = {
   editor: Editor | undefined;
@@ -51,6 +54,7 @@ export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
       key={editor?.key}
       open={!!editor}
       onClose={onClose}
+      onDismiss={editor && (() => actions.onDiscard(editor))}
       title={
         editor?.base
           ? t(editor.base.parentId ? "editSubtask" : "editTask")
@@ -58,12 +62,14 @@ export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
       }
       initialFocus={editor && !editor.base ? titleField : undefined}
     >
-      {editor && <TaskForm editor={editor} titleField={titleField} {...actions} />}
+      {editor && (
+        <TaskForm editor={editor} titleField={titleField} onClose={onClose} {...actions} />
+      )}
     </Dialog>
   );
 }
 
-type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
+type TaskFormProps = Omit<TaskDialogProps, "editor"> & {
   editor: Editor;
   titleField: React.RefObject<HTMLInputElement | null>;
 };
@@ -71,10 +77,9 @@ type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
 function TaskForm(props: TaskFormProps) {
   const { editor, task, meta, titleField, onChange, onSubmit, onTrash, onDiscard, onSaveAsNew } =
     props;
+  const { onClose } = props;
   const t = useTranslations("Tasks");
   const notesId = useId();
-  const priorityId = useId();
-  const projectFieldId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
@@ -95,7 +100,7 @@ function TaskForm(props: TaskFormProps) {
     if (
       asked.current &&
       !asking &&
-      !document.activeElement?.matches("button, input, select, textarea")
+      !document.activeElement?.matches("button, input, textarea")
     ) {
       titleField.current?.focus();
     }
@@ -166,8 +171,17 @@ function TaskForm(props: TaskFormProps) {
     if (Object.keys(found).length === 0) return true;
     onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
-    form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+    // A list is found by `data-field`, as its `name` is on a hidden input.
+    form.current?.querySelector<HTMLElement>(`[data-field="${first}"], [name="${first}"]`)?.focus();
     return false;
+  }
+
+  /** Closes the dialog on the way to the timer, unless input would be lost. */
+  function leave() {
+    if (editor.confirming || !show(halfFilled())) return false;
+    const clean = editor.saving || !isUnsaved(editor);
+    onClose();
+    return clean;
   }
 
   function submit(event: FormEvent) {
@@ -240,49 +254,36 @@ function TaskForm(props: TaskFormProps) {
         )}
       </div>
       {!parentId && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={projectFieldId} className="font-medium">
-            {t("field.project")}
-          </label>
-          <select
-            id={projectFieldId}
-            name="projectId"
-            value={draft.projectId}
-            aria-disabled={saving || undefined}
-            onChange={(event) => set({ projectId: event.target.value })}
-            className={`${inputClass} min-h-11`}
-          >
-            <option value="">{t("inbox")}</option>
-            {options.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-            {draft.projectId && !options.some((project) => project.id === draft.projectId) && (
-              <option value={draft.projectId}>{t("unknownProject")}</option>
-            )}
-          </select>
-        </div>
+        <Select
+          name="projectId"
+          label={t("field.project")}
+          value={draft.projectId}
+          disabled={saving}
+          options={[
+            { value: "", label: t("inbox") },
+            ...options.map((project) => ({
+              value: project.id,
+              label: project.name,
+              icon: <ColorDot color={project.color} />,
+            })),
+            ...(draft.projectId && !options.some((project) => project.id === draft.projectId)
+              ? [{ value: draft.projectId, label: t("unknownProject") }]
+              : []),
+          ]}
+          onChange={(projectId) => set({ projectId })}
+        />
       )}
-      <div className="flex flex-col gap-1">
-        <label htmlFor={priorityId} className="font-medium">
-          {t("field.priority")}
-        </label>
-        <select
-          id={priorityId}
-          name="priority"
-          value={draft.priority}
-          aria-disabled={saving || undefined}
-          onChange={(event) => set({ priority: event.target.value as TaskPriority })}
-          className={`${inputClass} min-h-11`}
-        >
-          {taskPriorities.map((priority) => (
-            <option key={priority} value={priority}>
-              {t(`priority.${priority}`)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select<TaskPriority>
+        name="priority"
+        label={t("field.priority")}
+        value={draft.priority}
+        disabled={saving}
+        options={taskPriorities.map((priority) => ({
+          value: priority,
+          label: t(`priority.${priority}`),
+        }))}
+        onChange={(priority) => set({ priority })}
+      />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           ref={dateField}
@@ -362,6 +363,17 @@ function TaskForm(props: TaskFormProps) {
       {task && !gone && (
         // The form of the block takes this one's place, which drops half filled fields.
         <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+      )}
+
+      {editor.base && task && !gone && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FocusTotal task={task} />
+          {task.status === "open" && !task.pending && (
+            <span className="ml-auto">
+              <FocusButton task={task} leave={leave} labelled />
+            </span>
+          )}
+        </div>
       )}
 
       {!editor.base && (
@@ -449,7 +461,11 @@ function Planning({
           onClick={() => {
             if (!mayLeave()) return;
             const { blockId, ...block } = planned;
-            openBlock({ ...block, id: blockId, taskId: task.id, title: task.title }, timeZone);
+            const completed = task.status === "completed";
+            openBlock(
+              { ...block, id: blockId, taskId: task.id, title: task.title, completed },
+              timeZone,
+            );
           }}
           className="inline-flex min-h-11 min-w-0 cursor-pointer items-center rounded-control text-left text-sm underline"
         >

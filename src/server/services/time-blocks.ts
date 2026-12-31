@@ -3,14 +3,21 @@
 import { and, asc, count, desc, eq, gt, gte, isNull, lt, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { createBlockSchema, listBlocksSchema, updateBlockSchema } from "../../lib/block-input";
+import {
+  createBlockSchema,
+  listBlocksSchema,
+  postponeTaskSchema,
+  updateBlockSchema,
+} from "../../lib/block-input";
 import { maxBlockMinutes } from "../../lib/block-length";
 import { instantOf } from "../../lib/due-date";
 import { timedInstants } from "../../lib/event-time";
 import type { PlainDate } from "../../lib/format";
+import { blocksToMove } from "../../lib/postpone";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { createTaskSchema, itemIdSchema, versionSchema } from "../../lib/task-input";
 import type { TaskPriority } from "../../lib/task-values";
+import { defaultTimeZone, localTimeAt, parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { auditLog, projects, tasks, timeBlocks } from "../db/schema";
 
@@ -27,7 +34,7 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
-import { insertTask } from "./tasks";
+import { insertTask, writeUpdate } from "./tasks";
 import { readTimeZone } from "./user-settings";
 
 export type TimeBlock = Items["time_block"];
@@ -274,6 +281,72 @@ export async function removeBlock(
   return blockAction(by, item.data, data.expectedVersion, db, async (change, block) => {
     await change.remove("time_block", block.id);
     return ok(block);
+  });
+}
+
+/**
+ * Moves an open task to the date `to`, tomorrow, in one change: the due date of
+ * a task that is due before it, and the blocks of the day before, see
+ * `blocksToMove`, to the same wall time. `blocks` are those of that day as the
+ * caller saw them. A repeated request changes nothing.
+ */
+export async function postponeTask(
+  by: Author,
+  id: string,
+  input: unknown,
+  db: Database = getDb(),
+  now = new Date(),
+): Promise<WriteResult<Items["task"]>> {
+  const item = parse(itemIdSchema, id);
+  const { data, failure } = parse(postponeTaskSchema, input);
+  if (item.failure) return item.failure;
+  if (failure) return failure;
+  const { to, expectedVersion, blocks: seen } = data;
+  const day = addDays(to, -1);
+  if (!day) return invalid("invalid_input", { fields: ["to"] });
+
+  return runChange<Items["task"]>(by, db, async (change) => {
+    const task = await loadItem(change.read, "task", item.data);
+    if (!task || task.deletedAt) return notFound;
+    if (task.status !== "open") return invalid("task_completed", { fields: ["id"] });
+    const zone = parseTimeZone(await readTimeZone(by, change.read)) ?? defaultTimeZone;
+    const first = instantOf(day, "00:00", zone);
+    const next = instantOf(to, "00:00", zone);
+    const own = await change.read
+      .select()
+      .from(timeBlocks)
+      .where(eq(timeBlocks.taskId, task.id))
+      .orderBy(asc(timeBlocks.startsAt), asc(timeBlocks.id));
+    const due = task.dueDate !== null && task.dueDate < to;
+    // Done already, as for the same request again.
+    const moved = seen.some((block) =>
+      own.some(({ id, startsAt }) => id === block.id && startsAt >= next),
+    );
+    const changed = task.dueDate === to && task.version !== expectedVersion;
+    if (!due && (seen.length === 0 || moved || changed)) return ok(task);
+
+    const conflict = { status: "conflict" as const, current: task };
+    if (task.version !== expectedVersion) return conflict;
+    const today = own.filter(({ startsAt, endsAt }) => startsAt < next && endsAt > first);
+    const unchanged =
+      today.length === seen.length &&
+      today.every(({ id, version }) =>
+        seen.some((block) => block.id === id && block.version === version),
+      );
+    if (!unchanged) return conflict;
+
+    if (due) {
+      const refused = await writeUpdate(change, task, { dueDate: to });
+      if (refused) return refused;
+    }
+    for (const block of blocksToMove(today, { now, due })) {
+      // Also one that began before the day: it starts tomorrow, so that the task leaves today.
+      const start = `${to}T${localTimeAt(block.startsAt, zone).slice(11)}`;
+      const found = await timesOf(by, change.read, { start, timeZone: zone }, block);
+      if (found.failure) return found.failure;
+      await change.update("update", "time_block", [block.id], found.times!);
+    }
+    return ok((await loadItem(change.read, "task", task.id))!);
   });
 }
 

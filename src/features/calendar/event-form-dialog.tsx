@@ -71,6 +71,7 @@ export function EventFormDialog({ events, hidden }: Props) {
       key={editor?.key}
       open={!!editor}
       onClose={events.close}
+      onDismiss={editor && (() => events.remove(editor))}
       title={t(editor?.base ? "form.edit" : asTask ? "form.newTask" : "form.new")}
       initialFocus={editor && !editor.base ? titleField : undefined}
       returnFocus={returnFocus}
@@ -166,7 +167,7 @@ function EventForm({ editor, events, titleField }: FormProps) {
   // The button that answered a question goes away with it, and had the focus.
   useEffect(() => {
     const open = confirming || !!conflict || !!asking || !!dates;
-    const focused = document.activeElement?.matches("button, input, textarea, select");
+    const focused = document.activeElement?.matches("button, input, textarea");
     if (asked.current && !open && !focused) titleField.current?.focus();
     asked.current = open;
   }, [confirming, conflict, asking, dates, titleField]);
@@ -507,7 +508,7 @@ function Conflict({ ref, editor, onTakeOver, onOverwrite }: ConflictProps) {
   const { current, intent } = editor.conflict!;
   const ruleText = (series: typeof current) => {
     // The weekday that the series has in its own zone.
-    const start = draftOf(series, series.timezone ?? userZone).startDate;
+    const start = draftOf(series, userZone).startDate;
     const parts = describeRule(series.recurrenceRule!, start);
     return parts && recurrenceText(parts, words, locale);
   };

@@ -1,0 +1,85 @@
+// Invented data, so that the accessibility and layout tests check pages with
+// content. All tests share one database, so it is removed again.
+import { query } from "./database";
+import { paths } from "./pages";
+import { expect, type Page } from "./test";
+
+export const longTitle =
+  "Alle Unterlagen für die Steuererklärung des vergangenen Jahres zusammensuchen und sortieren";
+
+/** The pages, and the views of the calendar. */
+export const dataPaths = [
+  ...paths,
+  "/calendar?view=day",
+  "/calendar?view=week",
+  "/calendar?view=month",
+];
+
+export async function clearData() {
+  await query(
+    "truncate focus_sessions, time_blocks, event_exceptions, events, projects, tasks, tags, task_tags, audit_log",
+  );
+  await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
+}
+
+/** Today in the zone of the user. */
+const today = "(now() at time zone 'Europe/Berlin')::date";
+const at = (time: string) => `(${today} + time '${time}') at time zone 'Europe/Berlin'`;
+const calendar = "(select id from calendars limit 1)";
+
+/** `page` is logged in. Its requests make the entry of the history. */
+export async function seedData(page: Page, baseURL: string) {
+  await clearData();
+  await query("insert into projects (name, color, position) values ('Haushalt', '#64748b', 1)");
+  await query(
+    `insert into tasks (title, due_date, position) values ('${longTitle}', ${today}, 1)`,
+  );
+  await query(
+    `insert into tasks (title, position, project_id)
+     values ('Fenster putzen', 2, (select id from projects))`,
+  );
+  await query(
+    `insert into time_blocks (task_id, starts_at, ends_at)
+     select id, ${at("13:00")}, ${at("14:00")} from tasks where title = 'Fenster putzen'`,
+  );
+  for (const [title, from, to] of [
+    ["Zahnreinigung", "09:00", "10:30"],
+    ["Anruf", "11:00", "11:30"],
+  ]) {
+    await query(
+      `insert into events (calendar_id, title, all_day, starts_at, ends_at, timezone)
+       values (${calendar}, '${title}', false, ${at(from!)}, ${at(to!)}, 'Europe/Berlin')`,
+    );
+  }
+  await query(
+    `insert into events (calendar_id, title, all_day, start_date, end_date)
+     values (${calendar}, 'Betriebsausflug', true, ${today}, ${today})`,
+  );
+  await query(
+    "insert into tasks (title, position, deleted_at) values ('Alter Entwurf', 3, now())",
+  );
+  // Through the app, so that the history has what it would have.
+  const response = await page.request.post("/api/tasks", {
+    data: { type: "create", input: { title: "Blumen gießen" } },
+    headers: { Origin: baseURL },
+  });
+  expect((await response.json()).result.status).toBe("ok");
+}
+
+/** Opens a page and waits until its data is there. */
+export async function openWithData(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true }).first();
+  if (path === "/" || path === "/tasks" || path === "/tasks/inbox") {
+    await expect(button(longTitle)).toBeVisible();
+  } else if (path.startsWith("/calendar")) {
+    await expect(button(/Betriebsausflug/)).toBeVisible();
+  } else if (path === "/trash") {
+    await expect(page.getByRole("heading", { name: "Alter Entwurf" })).toBeVisible();
+  } else if (path === "/history") {
+    await expect(page.getByRole("heading", { name: /Blumen gießen/ })).toBeVisible();
+  }
+}

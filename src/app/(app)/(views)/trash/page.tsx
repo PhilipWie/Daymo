@@ -15,12 +15,18 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function TrashPage({ searchParams }: PageProps<"/trash">) {
   const session = await requireSession();
   const t = await getTranslations("Trash");
+  const settings = await getTranslations("Settings");
   const snapshot = await readTrashSnapshot(session, parsePages((await searchParams).pages));
 
   return (
     <>
       {/* Takes the focus when the last entry has left the list. */}
-      <PageHeader data-after-entries tabIndex={-1} subtitle={t("intro")}>
+      <PageHeader
+        data-after-entries
+        tabIndex={-1}
+        back={{ href: "/settings", text: settings("back") }}
+        subtitle={t("intro")}
+      >
         {t("title")}
       </PageHeader>
       <TrashList snapshot={snapshot} />

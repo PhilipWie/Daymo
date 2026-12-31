@@ -1,5 +1,5 @@
 // The only module that writes to projects, tasks, tags, task_tags, events,
-// event_exceptions, time_blocks and audit_log.
+// event_exceptions, time_blocks, focus_sessions and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
@@ -17,7 +17,7 @@ import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 import type { EventException, EventExceptions, ExceptionTimes } from "./series";
-import { same } from "./snapshot";
+import { same, touchedOnly } from "./snapshot";
 
 /** Who makes a change. MCP also names the token that it used. */
 export type Author = Actor | { actor: Actor; tokenId: string };
@@ -57,7 +57,8 @@ export type Change = {
   deleteTag(tagId: string): Promise<void>;
   /**
    * Deletes items for good, and removes their content from the history. The
-   * caller has to leave no reference to them behind.
+   * caller has to leave no reference to them behind, except those of kinds with
+   * `detached`, which are cleared here.
    */
   purge(ids: Partial<Record<AuditedEntity, string[]>>): Promise<void>;
   /** Deletes an item that nothing refers to, and keeps its content in the history. */
@@ -279,6 +280,38 @@ function recorder(tx: Transaction, now: SQL) {
           );
         former.set(entity, known.map((row) => row.id));
       }
+      // Items that stay lose their reference, as a change of this action. It also
+      // must not stay in their history.
+      for (const entity of kindNames()) {
+        const { detached, table } = kindOf(entity);
+        const gone = detached && all[detached.kind];
+        if (!detached || !gone?.length) continue;
+        const { field, column } = detached;
+        const staying = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(isAnyOf(column, gone));
+        const ids = staying.map((item) => item.id as string);
+        await change.update("update", entity, ids, { [field]: null });
+        for (const id of ids) {
+          const item = tracked.get(id)!;
+          item.before = item.before && { ...item.before, [field]: null };
+        }
+        const named = (state: typeof auditLog.before | typeof auditLog.after) =>
+          sql`${state} ->> ${field} = any(${sql.param(gone)}::text[])`;
+        const cleared = (state: typeof auditLog.before | typeof auditLog.after) =>
+          sql`case when ${named(state)}
+            then jsonb_set(${state}, array[${field}], 'null') else ${state} end`;
+        await tx
+          .update(auditLog)
+          .set({ before: cleared(auditLog.before), after: cleared(auditLog.after) })
+          .where(
+            and(
+              eq(auditLog.entityType, entity),
+              or(named(auditLog.before), named(auditLog.after)),
+            ),
+          );
+      }
       const going = kindNames().flatMap((entity) =>
         all[entity]?.length ? [{ entity, ids: all[entity] }] : [],
       );
@@ -335,8 +368,7 @@ function recorder(tx: Transaction, now: SQL) {
       action,
       entityType: entity,
       entityId: id,
-      before,
-      after: after.get(id) ?? null,
+      ...touchedOnly(before, after.get(id) ?? null),
       createdAt: now,
       undoOf,
     }));
@@ -364,10 +396,15 @@ export function runChange<T, F extends { status: string } = never>(
   by: Author,
   db: Database,
   run: (change: Change) => Promise<Outcome<T> | NoInfer<F>>,
+  /** `lockTimeoutMs` shortens the wait for the turn. */
+  { lockTimeoutMs }: { lockTimeoutMs?: number } = {},
 ): Promise<WriteResult<T> | F> {
   return withoutQueryDetails(async () => {
     try {
       return await db.transaction(async (tx) => {
+        if (lockTimeoutMs) {
+          await tx.execute(sql`select set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`);
+        }
         await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
         // Not `now()`: that is the start of the transaction, before the wait.
         const clock = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);

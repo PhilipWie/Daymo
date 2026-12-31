@@ -13,6 +13,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 
 import { Pill } from "@/components/ui/pill";
+import { FocusButton, useInFocus } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { isOverdue } from "@/lib/due-date";
@@ -49,6 +50,8 @@ type TaskRowProps = {
   note?: ReactNode;
   /** The ID of a text that describes the task, for its button. */
   describedBy?: string;
+  /** A button of the view, which goes below the task where there is no room. */
+  action?: ReactNode;
 };
 
 export function TaskRow({
@@ -68,9 +71,11 @@ export function TaskRow({
   context,
   note,
   describedBy,
+  action,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
+  const focusText = useTranslations("Focus.task");
   const locale = useLocale();
   const detailsId = useId();
   const planning = useTranslations("Planning");
@@ -85,14 +90,21 @@ export function TaskRow({
   const rule = task.recurrenceRule;
   const parts = rule ? describeRule(rule, task.recurrenceStart) : null;
   const { planned } = task;
+  const inFocus = useInFocus(task.id);
   const hasDetails =
-    task.priority !== "none" || date || planned || rule || names.length > 0 || !!context;
+    inFocus ||
+    task.priority !== "none" ||
+    date ||
+    planned ||
+    rule ||
+    names.length > 0 ||
+    !!context;
 
   return (
     <li
       data-task={task.id}
       data-sort-id={order ? task.id : undefined}
-      className={`min-h-16 rounded-control py-1 hover:bg-surface-hover ${sortItemClass}`}
+      className={`min-h-16 rounded-control py-1 ${inFocus ? "bg-surface-active" : "hover:bg-surface-hover"} ${sortItemClass}`}
     >
       <div className="flex items-start gap-1">
         {order ? (
@@ -123,7 +135,8 @@ export function TaskRow({
           !context && <span className="w-11 shrink-0" />
         )}
         <CheckButton task={task} color={color} onToggle={onToggle} />
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-1">
+        <div className={`min-w-0 flex-1 ${action ? "basis-44" : ""}`}>
           <button
             type="button"
             data-title
@@ -142,6 +155,7 @@ export function TaskRow({
             <div className="flex flex-wrap items-center gap-x-3 px-2 text-sm text-muted">
             {hasDetails && (
               <p id={detailsId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                {inFocus && <Pill>{focusText("activeShort")}</Pill>}
                 {context}
                 {task.priority === "high" ? (
                   <Pill tone="danger">{t("important")}</Pill>
@@ -221,6 +235,9 @@ export function TaskRow({
           )}
           {note}
         </div>
+        {action}
+        </div>
+        {!done && !task.pending && <FocusButton task={task} />}
       </div>
       {/* Stays open once it was used, also when its last entry goes. */}
       {expanded && (

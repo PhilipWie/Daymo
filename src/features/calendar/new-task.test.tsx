@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PlanningProvider } from "@/features/planning/planning-provider";
@@ -10,6 +11,7 @@ import type { BlockRequest } from "@/features/planning/types";
 import { TasksProvider, useTaskState } from "@/features/tasks/tasks-provider";
 import type { Snapshot } from "@/features/tasks/types";
 import { renderWithMessages } from "@/test/render";
+import { chooseOption, optionsOf } from "@/test/select";
 
 import { loadCalendar, sendChange } from "./api";
 import { CalendarProvider } from "./calendar-provider";
@@ -117,6 +119,7 @@ const answered = () => act(() => new Promise<void>((done) => setTimeout(done, 20
 const dialog = () => screen.getByRole("dialog");
 const field = (name: string) => dialog().querySelector<HTMLInputElement>(`[name="${name}"]`);
 const type = (name: string, value: string) => fireEvent.change(field(name)!, { target: { value } });
+const projectList = () => within(dialog()).getByRole("combobox", { name: "Projekt" });
 const radio = (name: string) => within(dialog()).getByRole<HTMLInputElement>("radio", { name });
 async function choose(name: "Termin" | "Aufgabe") {
   act(() => radio(name).focus());
@@ -154,22 +157,22 @@ describe("the choice of a new entry", () => {
     type("notes", "Belege");
     type("startTime", "16:00");
     type("endTime", "18:00");
-    fireEvent.change(within(dialog()).getByLabelText("Wiederholen"), { target: { value: "daily" } });
+    chooseOption(within(dialog()).getByLabelText("Wiederholen"), "Täglich");
 
     await choose("Aufgabe");
     expect(document.activeElement).toBe(radio("Aufgabe"));
     expect(within(dialog()).getByRole("heading").textContent).toBe("Neue Aufgabe");
     expect([field("title")!.value, field("notes")!.value]).toEqual(["Steuer", "Belege"]);
     expect([field("startTime")!.value, field("minutes")!.value]).toEqual(["16:00", "120"]);
-    const options = [...dialog().querySelectorAll('[name="projectId"] option')];
-    expect(options.map((option) => option.textContent)).toEqual(["Eingang", "Home"]);
-    type("projectId", "Home");
+    fireEvent.click(projectList());
+    expect(optionsOf(projectList()).map((option) => option.textContent)).toEqual(["Eingang", "Home"]);
+    chooseOption(projectList(), "Home");
     await press("45 Min.");
 
     await choose("Termin");
     expect(within(dialog()).getByRole("heading").textContent).toBe("Neuer Termin");
     expect([field("endTime")!.value, field("title")!.value]).toEqual(["16:45", "Steuer"]);
-    expect(within(dialog()).getByLabelText<HTMLSelectElement>("Wiederholen").value).toBe("daily");
+    expect(within(dialog()).getByLabelText<HTMLButtonElement>("Wiederholen").value).toBe("daily");
 
     await choose("Aufgabe");
     expect(field("projectId")!.value).toBe("Home");
@@ -183,6 +186,22 @@ describe("the choice of a new entry", () => {
     type("minutes", "15");
     await press("Abbrechen");
     expect(within(dialog()).getByRole("button", { name: /verwerfen/i })).toBeTruthy();
+  });
+
+  it("closes a task with the X at once, without saving", async () => {
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    type("minutes", "15");
+    await press("Abbrechen");
+    vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendBlock).not.toHaveBeenCalled();
+    expect(sendTask).not.toHaveBeenCalled();
+    await openNew();
+    expect(field("title")!.value).toBe("");
   });
 
   it("names what cannot be sent at its field", async () => {
@@ -361,7 +380,7 @@ describe("an attempt without an answer", () => {
 
     await choose("Aufgabe");
     expect(warning()).toContain("Der Termin wurde vielleicht schon gespeichert.");
-    type("projectId", "Home");
+    chooseOption(projectList(), "Home");
     await press("45 Min.");
     await late(eventSaved);
     expect(warning()).toContain("Der Termin wurde gespeichert.");
@@ -399,6 +418,61 @@ describe("an attempt without an answer", () => {
   });
 });
 
+describe("a late answer to a second attempt", () => {
+  it("keeps the changed input when the server has the first one", async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    await press("Speichern");
+    await timeOut();
+    type("title", "Steuer 2");
+    await press("Speichern");
+    await timeOut();
+
+    await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
+    await answered();
+    expect(field("title")!.value).toBe("Steuer 2");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
+  });
+});
+
+describe("a late answer to an attempt with former IDs", () => {
+  it.each([
+    ["new", true],
+    ["known", false],
+  ])("leaves the newer attempt as it is (%s)", async (_, changed) => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    await press("Speichern");
+    await timeOut();
+    // The server has the first one, so the form takes new IDs.
+    type("title", "Steuer 2");
+    await press("Speichern");
+    await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
+    await answered();
+    await press("Speichern");
+    await timeOut();
+    type("title", "Steuer 3");
+
+    await act(async () => answers[0]!({ outcome: { ...ok.outcome, changed } }));
+    await answered();
+    await press("Speichern");
+    expect(sentBlock(3).input.task.id).toBe(sentBlock(2).input.task.id);
+    // Nothing stays open, which would hold back what comes after.
+    await act(async () => answers.forEach((done) => done({ outcome: { status: "offline" } })));
+    await answered();
+  });
+});
+
 describe("a refused task", () => {
   async function refused(outcome: object) {
     sendBlock.mockResolvedValue({ outcome });
@@ -406,7 +480,7 @@ describe("a refused task", () => {
     await openNew();
     await choose("Aufgabe");
     type("title", "Steuer");
-    type("projectId", "Home");
+    chooseOption(projectList(), "Home");
     await press("Speichern");
     expect(field("title")!.value).toBe("Steuer");
   }
@@ -419,7 +493,7 @@ describe("a refused task", () => {
 
   it("names a project that is gone at its field", async () => {
     await refused({ status: "invalid", reason: "project_not_found", fields: ["projectId"] });
-    expect(field("projectId")!.getAttribute("aria-invalid")).toBe("true");
+    expect(projectList().getAttribute("aria-invalid")).toBe("true");
     expect(field("projectId")!.value).toBe("Home");
   });
 });

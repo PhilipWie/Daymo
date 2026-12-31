@@ -9,9 +9,12 @@ import en from "@/messages/en.json";
 
 const messages = { de, en };
 
+// The page stays green, whatever colour set is chosen.
+const backgrounds = themeColors.green;
+
 /** The tokens of `globals.css` that the page uses. `theme.test.ts` compares them. */
 export const offlineColors = {
-  background: { light: themeColors.light, dark: themeColors.dark },
+  background: backgrounds,
   text: { light: "#14211b", dark: "#eaf2ed" },
   "text-muted": { light: "#55645c", dark: "#a3b4ab" },
   accent: { light: "#1b6b4a", dark: "#217a55" },
@@ -78,7 +81,7 @@ const settings = JSON.stringify({
   themes,
   defaultTheme,
   themeCookieName,
-  themeColors,
+  themeColors: backgrounds,
   appName,
 });
 
@@ -127,8 +130,8 @@ export const offlinePage = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="${themeColors.light}">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${themeColors.dark}">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="${backgrounds.light}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${backgrounds.dark}">
 <title>${escape(messages[defaultLocale].Offline.title)} · ${appName}</title>
 <style>${style}</style>
 </head>

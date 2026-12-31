@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { maxBlockMinutes } from "./block-length";
 import { listEventsSchema, localTime, zone } from "./event-input";
-import { expectedVersion, itemIdSchema } from "./task-input";
+import { dueDateSchema, expectedVersion, itemIdSchema } from "./task-input";
 
 const times = {
   /** A local date and time, `YYYY-MM-DDTHH:MM`. */
@@ -41,6 +41,14 @@ export const createBlockSchema = z
 export const updateBlockSchema = z
   .strictObject({ ...times, expectedVersion })
   .superRefine(oneEnd);
+
+/** To move a task from the day before `to` to it. */
+export const postponeTaskSchema = z.strictObject({
+  to: dueDateSchema,
+  expectedVersion: z.int(),
+  /** The blocks of the task on that day before, as the caller saw them. */
+  blocks: z.array(z.strictObject({ id: itemIdSchema, version: z.int() })).max(200),
+});
 
 /** The days from `from` to `to`, both included, as for events. */
 export const listBlocksSchema = listEventsSchema;

@@ -30,6 +30,7 @@ import {
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
+import { useTaskFocus } from "@/features/focus/task-focus";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
@@ -57,10 +58,20 @@ import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type 
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
-import { useTaskEditors } from "./use-task-editors";
+import { useTaskEditors, type Editor } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
 export type Watcher = (change: Change, outcome: Outcome) => void;
+
+export type Postponement = {
+  /** Tomorrow. */
+  to: string;
+  /** The task is due before it, so its due date moves. */
+  due: boolean;
+  /** The blocks of the task today, and the IDs of those that move. */
+  blocks: { id: string; version: number }[];
+  moved: string[];
+};
 
 type Tasks = {
   store: Store;
@@ -83,6 +94,8 @@ type Tasks = {
    */
   watch: (listener: Watcher) => () => void;
   toggle: (task: TaskView) => void;
+  /** Moves a task to tomorrow. */
+  postpone: (task: TaskView, move: Postponement) => void;
   openTask: (task: TaskView) => void;
   /** A new task in this project, or in the Inbox. */
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
@@ -197,6 +210,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
   const planning = usePlanning();
+  const taskFocus = useTaskFocus();
   const coming: Change[] = [
     ...planning.pending.flatMap(({ change }) =>
       change.type === "create" && change.created
@@ -406,17 +420,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const series = completing ? task : (parent ?? task);
     const title = series.title;
     const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
+    // What is in focus is not ended by itself.
+    const finish = completing && changed ? taskFocus?.offerFinish(task.id) : undefined;
+    const say = (text: string, about: string) =>
+      undoable(text, changeId, about, undefined, finish);
     if (next && completing && next.outcome !== "trashed") {
       if (next.outcome !== "kept") appeared.set(next.id, Date.now());
-      return undoable(t("notice.nextDue", { title, date }), changeId, task.title);
+      return say(t("notice.nextDue", { title, date }), task.title);
     }
     if (next && !completing) return core.reopenedSeries(title, next, changeId);
-    if (seriesEnded) return undoable(t("notice.seriesEnded", { title }), changeId, title);
-    if (ruleUnsupported) return undoable(t("notice.unsupportedRule", { title }), changeId, title);
+    if (seriesEnded) return say(t("notice.seriesEnded", { title }), title);
+    if (ruleUnsupported) return say(t("notice.unsupportedRule", { title }), title);
     if (!completing || !changed) return;
     // Nothing came, and it is not the end: the user has deleted the next one.
     const key = task.recurrenceRule ? "notice.noNext" : "notice.completed";
-    undoable(t(key, { title: task.title }), changeId, task.title);
+    say(t(key, { title: task.title }), task.title);
   }
 
   function toggle(task: TaskView) {
@@ -435,6 +453,31 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       task.title,
       [listKey(task.projectId)],
       (outcome) => tell(task, outcome),
+    );
+  }
+
+  function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {
+    const { id, title } = task;
+    announce(t("announce.postponed", { title }));
+    act(
+      { type: "postpone", id, dueDate: due ? to : undefined, blocks: moved },
+      () => ({
+        type: "postpone",
+        id,
+        input: {
+          to,
+          expectedVersion: latestVersion(id, task.version),
+          blocks: blocks.map((block) => ({
+            id: block.id,
+            version: latestVersion(block.id, block.version),
+          })),
+        },
+      }),
+      title,
+      [listKey(task.projectId)],
+      ({ changed, changeId }) => {
+        if (changed) undoable(t("notice.postponed", { title }), changeId, title);
+      },
     );
   }
 
@@ -521,6 +564,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useHoldErrors(open);
   const isFront = (rank: number | undefined) => turn && !onLogin && rank === front?.rank;
 
+  /** Closes the dialog of a task and drops what was typed, also to add subtasks. */
+  function discard(editor: Editor) {
+    tasks.remove(editor);
+    // What could not be added stays: it reports a failed save.
+    if (editor.base) subtasks.clearText(editor.base.id);
+  }
+
   const value: Tasks = {
     store,
     pending,
@@ -532,6 +582,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     send,
     watch,
     toggle,
+    postpone,
     openTask: (task) => {
       quiet();
       tasks.openTask(task);
@@ -573,7 +624,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onChange={tasks.put}
         onSubmit={tasks.save}
         onTrash={tasks.trash}
-        onDiscard={tasks.remove}
+        onDiscard={discard}
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog

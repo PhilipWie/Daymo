@@ -6,10 +6,12 @@ import { useId, useRef } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
+import { Pill } from "@/components/ui/pill";
+import { useTaskFocus } from "@/features/focus/task-focus";
 import { maxLength } from "@/lib/task-input";
 
 import { CheckButton } from "./check-button";
-import { focusBeside } from "./focus";
+import { focusBeside } from "@/components/focus-beside";
 import { OrderMenu } from "./order-menu";
 import { useTasks } from "./tasks-provider";
 import type { TaskView } from "./types";
@@ -30,6 +32,8 @@ export function Subtasks({
   onToggle?: (subtask: TaskView) => void;
 }) {
   const t = useTranslations("Tasks");
+  const focusText = useTranslations("Focus.task");
+  const focused = useTaskFocus()?.session?.taskId;
   const { toggle, openTask, reorder, trash, subtasks } = useTasks();
   const { announce } = useChanges();
   const id = useId();
@@ -62,7 +66,7 @@ export function Subtasks({
               key={subtask.id}
               data-sort-id={subtask.id}
               data-subtask={subtask.id}
-              className={`flex items-start gap-1 ${sortItemClass}`}
+              className={`flex items-start gap-1 rounded-control ${focused === subtask.id ? "bg-surface-active" : ""} ${sortItemClass}`}
             >
               <OrderMenu
                 id={subtask.id}
@@ -91,6 +95,11 @@ export function Subtasks({
               >
                 {subtask.title}
               </button>
+              {focused === subtask.id && (
+                <span className="flex min-h-11 shrink-0 items-center pr-2 text-sm">
+                  <Pill>{focusText("activeShort")}</Pill>
+                </span>
+              )}
             </li>
           ))}
         </ul>

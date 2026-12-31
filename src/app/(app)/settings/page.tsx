@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
+import { ColorSwitch } from "@/components/color-switch";
 import { LanguageSwitch } from "@/components/language-switch";
 import { PageHeader } from "@/components/page-header";
+import { RecordLinks } from "@/components/record-links";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { Section } from "@/components/ui/card";
+import { LengthSettings } from "@/features/focus/length-settings";
+import { readFocusSnapshot } from "@/features/focus/snapshot";
 import { appName } from "@/lib/app";
-import { timeZoneNames } from "@/lib/time-zone";
+import { timeZoneOptions } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
 import { getUserTimeZone } from "@/server/services/user-settings";
-import { getUserTheme } from "@/theme/theme";
+import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
 import { setTimeZone } from "./actions";
 
@@ -26,7 +30,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const t = await getTranslations("Settings");
   const app = await getTranslations("Metadata");
   const timeZone = await getUserTimeZone(session);
+  const focus = await readFocusSnapshot(session);
   const { logout } = await searchParams;
+  const zones = await getTranslations("TimeZone");
+  // Named here, so that the offsets are the same on server and browser.
+  const timeZones = timeZoneOptions(
+    timeZone,
+    new Date(),
+    (zone) => zones(`city.${zone}`),
+    await getLocale(),
+  );
 
   return (
     <>
@@ -34,9 +47,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <div className="flex flex-col gap-8">
         <Section title={t("appearance")}>
           <ThemeSwitch current={await getUserTheme()} />
+          <ColorSwitch current={await getUserColorSet()} />
           <LanguageSwitch />
-          <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
+          <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>
+        <LengthSettings initial={focus} />
+        <RecordLinks />
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />
         <Section title={t("about", { name: appName })}>

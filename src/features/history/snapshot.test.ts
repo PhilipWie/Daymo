@@ -255,3 +255,49 @@ describe("time blocks in the history", () => {
     expect(entry!.undo).toEqual({ state: "never", reason: "refused.block_removed" });
   });
 });
+
+describe("focus sessions in the history", () => {
+  it("says what happened, with or without a task, and the fields in order", async () => {
+    const item = (action: string, status: string, title: string | null) => ({
+      kind: "focus_session",
+      id: "a",
+      title,
+      action,
+      session: { kind: "focus", status },
+      fields: [
+        { field: "endedAt", before: null, after: "2026-03-05T09:00:00Z" },
+        { field: "status", before: "running", after: status },
+      ],
+    });
+    const change = (changeId: string, found: object) => ({
+      changeId,
+      createdAt: new Date("2026-03-01T12:00:00Z"),
+      actor: "system",
+      tokenName: null,
+      items: [found],
+      totalItems: 1,
+      undo: { possible: false, reason: "session_not_undoable" },
+    });
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          change("a", item("complete", "completed", "Write")),
+          change("b", item("update", "paused", null)),
+          change("c", { ...item("update", "running", null), fields: [] }),
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const [first, second, third] = (await readHistorySnapshot(session, 1)).entries;
+    expect(third!.text).toContain("didSession");
+    expect(first!.text).toContain("didSession");
+    expect(first!.items[0]!.fields.map((field) => field.label)).toEqual([
+      "field.status",
+      "field.endedAt",
+    ]);
+    expect(first!.items[0]!.fields[0]!.after).toBe("value.sessionStatus.completed");
+    expect(second!.title).toContain("kindName");
+    expect(second!.undo).toEqual({ state: "never", reason: "" });
+  });
+});

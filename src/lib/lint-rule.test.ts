@@ -122,6 +122,16 @@ describe("rule against style attributes", () => {
   });
 });
 
+describe("rule against native lists", () => {
+  it("reports a select", async () => {
+    expect(await reported("<select />")).toBe(1);
+  });
+
+  it("accepts the list of the app", async () => {
+    expect(await reported("<Select />")).toBe(0);
+  });
+});
+
 describe("rule against a second way to format", () => {
   it.each([
     'import { useFormatter } from "next-intl";',

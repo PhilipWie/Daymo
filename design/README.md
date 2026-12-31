@@ -41,12 +41,12 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
-- One sidebar holds main navigation, projects, tags, trash, history and settings. There is no second menu inside a page.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. Trash, history and settings must stay reachable there; no screen for that is drawn yet, so propose one.
+- One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
+- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
-- Green is the only accent. It marks primary actions, the active page, today and the running focus session.
+- There is one accent at a time: green by default, or another set that the user chooses in the settings. It marks primary actions, the active page, today and the running focus session.
 - Orange, blue and the other project colours carry meaning only: they identify a project, on checkboxes, labels and calendar blocks.
 - Each project colour has three values: solid for checkboxes, ink for text, soft for block backgrounds. New project colours need all three in both themes.
 - Never rely on colour alone. The project name or the title is always visible as text.
@@ -60,6 +60,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
 - Keep a visible focus ring in the shape of `components.css`, in a colour with a contrast of at least 3:1.
 - Icon-only buttons need an accessible name.
+- Values are chosen from the list of `src/components/ui/select.tsx`, never from a native `select`.
 
 ## Behaviour by screen
 
@@ -75,6 +76,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Calendar** (`M-CAL-*`)
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
+- A pinch or Ctrl with the wheel moves the hours freely and then settles on a step; a button or key slides to the next one, not with reduced motion. With a mouse, the wheel over the grid never scrolls the page.
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
@@ -83,7 +85,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Focus** (`M-FOCUS-*`)
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.
-- With no active session, show the length and a task picker with a start button in the same green panel.
+- With no active session, show the length and a task picker with a start button in the same accent panel.
+- The running timer has a full screen view: the colour of the panel over the whole window, with the task, a very large time, the rounds and the same actions.
 
 **History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
 - Each history row names who made the change: the user, the MCP token by name, or Daymo itself for changes by the system.

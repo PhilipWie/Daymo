@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { loadCalendar } from "@/features/calendar/api";
 import { CalendarProvider } from "@/features/calendar/calendar-provider";
 import { CalendarView } from "@/features/calendar/calendar-view";
@@ -59,6 +60,8 @@ const held = () =>
   new Promise<never>((resolve) => release.push(resolve as (answer: unknown) => void));
 
 const answered = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+/** Lets the time pass in which the X of a dialog still asks. */
+const settle = () => vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
 
 const free = {
   id: "task-1",
@@ -241,6 +244,42 @@ describe("planning from the calendar", () => {
     expect(button("Weiter bearbeiten")).toBeTruthy();
     await click(button("Verwerfen"));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes with the X at once, without saving, and Escape still asks", async () => {
+    showCalendar();
+    await click(unplannedButton());
+    type("Dauer in Minuten", "20");
+    fireEvent.keyDown(dialog(), { key: "Escape" });
+    await answered();
+    expect(button("Weiter bearbeiten")).toBeTruthy();
+    const back = vi.spyOn(window.history, "back");
+    settle();
+    await click(button("Schließen"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The entry in the history goes with the dialog.
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+    expect(sendBlock).not.toHaveBeenCalled();
+    await click(unplannedButton());
+    expect(value("Dauer in Minuten")).toBe("45");
+  });
+
+  it("brings the form back if a save fails that the X did not wait for", async () => {
+    let fail!: (answer: Answer) => void;
+    vi.mocked(sendBlock).mockReturnValueOnce(new Promise((resolve) => (fail = resolve)));
+    showCalendar();
+    await click(unplannedButton());
+    type("Dauer in Minuten", "20");
+    await click(button("Einplanen"));
+    settle();
+    await click(button("Schließen"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fail({ outcome: { status: "server_error" } });
+    await answered();
+    expect(value("Dauer in Minuten")).toBe("20");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("„Ablage“");
   });
 
   it("keeps the input after a lost answer, and finds the block that was saved", async () => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { layoutDay } from "./layout";
 import { timed } from "./test-events";
-import { hourHeight, hourLabelEvery, maxZoom, minPieceMinutes, minZoom, parseZoom } from "./zoom";
+import { hourHeight, hourLabelEvery, maxZoom, minPieceMinutes, minZoom, nearestZoom, parseZoom } from "./zoom";
 
 const steps = Array.from({ length: maxZoom - minZoom + 1 }, (_, index) => minZoom + index);
 const css = readFileSync("src/app/globals.css", "utf8");
@@ -15,15 +15,27 @@ const inCss = (zoom: number) =>
 
 describe("the steps", () => {
   it("are eight, from the whole day to large hours", () => {
-    expect(steps.map(hourHeight)).toEqual([16, 24, 32, 40, 52, 76, 112, 160]);
+    expect(steps.map((zoom) => hourHeight(zoom))).toEqual([16, 24, 32, 40, 52, 76, 112, 160]);
   });
 
   it("have these heights in the styles, never less on a phone", () => {
-    for (const zoom of steps.filter((step) => step !== 0)) {
-      const [phone, desktop] = inCss(zoom);
+    // The default size is that of `--hour` itself.
+    const defaults = [...css.matchAll(/:root \{[^}]*?--hour: (\d+)px/g)].map((match) => Number(match[1]));
+    for (const zoom of steps) {
+      const [phone, desktop] = zoom === 0 ? defaults : inCss(zoom);
       expect(desktop).toBe(hourHeight(zoom));
+      expect(phone).toBe(hourHeight(zoom, false));
       expect(phone).toBeGreaterThanOrEqual(desktop!);
     }
+  });
+
+  it("are chosen by proportion", () => {
+    expect(nearestZoom(1, true)).toBe(minZoom);
+    expect(nearestZoom(1000, true)).toBe(maxZoom);
+    // Between 52 and 76 the middle in proportion is about 62.9.
+    expect(nearestZoom(62, true)).toBe(0);
+    expect(nearestZoom(63.5, true)).toBe(1);
+    expect(nearestZoom(88, false)).toBe(0);
   });
 
   it("draw a short piece at least 24 px high", () => {

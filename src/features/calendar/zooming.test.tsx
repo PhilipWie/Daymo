@@ -44,8 +44,18 @@ vi.mock("@/components/changes/changes-provider", () => ({
 const now = Date.parse("2026-12-31T13:00:00Z");
 const fetched = vi.fn();
 const scrolled = new WeakMap<Element, number>();
-const shownHour = (element: Element) =>
-  hourHeight(Number(element.closest<HTMLElement>("[data-zoom]")!.dataset.zoom));
+/** As the styles have it: what is set on the grid, else its step. */
+const shownHour = (element: Element) => {
+  const grid = element.closest<HTMLElement>("[data-zoom]")!;
+  return parseFloat(grid.style.getPropertyValue("--hour")) || hourHeight(Number(grid.dataset.zoom));
+};
+const inline = () => scroller().style.getPropertyValue("--hour");
+const run = (ms = 500) => act(() => void vi.advanceTimersByTime(ms));
+const frame = () => act(() => void vi.advanceTimersToNextFrame());
+const media = (reduced: boolean, wide = true) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("reduced") ? reduced : wide,
+  }));
 const scroller = () => document.querySelector<HTMLElement>("[data-scrolls]")!;
 const axis = () => document.querySelector<HTMLElement>("[data-axis]")!;
 /** The time at a height of the window, in hours. */
@@ -205,10 +215,83 @@ describe("the buttons", () => {
     show();
     const before = hoursAt(400);
     fireEvent.click(larger());
+    frame();
+    expect(hoursAt(400)).toBeCloseTo(before, 5);
+    run();
     expect(hoursAt(400)).toBeCloseTo(before, 5);
     fireEvent.click(smaller());
     fireEvent.click(smaller());
+    run();
     expect(hoursAt(400)).toBeCloseTo(before, 5);
+  });
+
+  it("slide to the step, and go on from where they are", () => {
+    show();
+    fireEvent.click(larger());
+    expect(size()).toBe(1);
+    expect(inline()).toBe("52px");
+    frame();
+    frame();
+    const between = parseFloat(inline());
+    expect(between).toBeGreaterThan(52);
+    expect(between).toBeLessThan(76);
+    fireEvent.click(larger());
+    fireEvent.click(larger());
+    expect(size()).toBe(3);
+    expect(parseFloat(inline())).toBe(between);
+    run();
+    expect(inline()).toBe("");
+    expect(screen.getByText("Größe 8 von 8")).toBeTruthy();
+  });
+
+  it("jump to the step with reduced motion", () => {
+    media(true);
+    show();
+    const before = hoursAt(400);
+    fireEvent.click(larger());
+    expect(inline()).toBe("76px");
+    expect(hoursAt(400)).toBeCloseTo(before, 5);
+    frame();
+    expect(inline()).toBe("");
+  });
+
+  it("keep the scrolling of the user during a slide", () => {
+    show();
+    fireEvent.click(larger());
+    frame();
+    scroller().scrollTop += 100;
+    const moved = hoursAt(400);
+    run();
+    expect(hoursAt(400)).toBeCloseTo(moved, 5);
+  });
+
+  it("move a grid that is hidden only to the step", () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(0);
+    show();
+    fireEvent.click(larger());
+    expect(size()).toBe(1);
+    expect(inline()).toBe("");
+    frame();
+    expect(inline()).toBe("");
+  });
+
+  it("end a slide when the window crosses to the heights of a phone", () => {
+    media(false);
+    show();
+    fireEvent.click(larger());
+    frame();
+    media(false, false);
+    act(() => void fireEvent(window, new Event("resize")));
+    expect(inline()).toBe("");
+  });
+
+  it("leave nothing behind when the grid goes away during a slide", () => {
+    const { unmount } = show();
+    fireEvent.click(larger());
+    const grid = scroller();
+    unmount();
+    run();
+    expect(grid.style.getPropertyValue("--hour")).toBe("");
   });
 });
 
@@ -256,24 +339,114 @@ describe("the wheel", () => {
     act(() => void target.dispatchEvent(event));
     return event.defaultPrevented;
   };
+  const pinch = (deltaY: number, clientY = 250) =>
+    wheel(axis(), { ctrlKey: true, deltaY, clientY });
 
-  it("zooms over the grid with Ctrl or Cmd, at the pointer", () => {
+  it("goes a whole step for each notch of a mouse, at the pointer", () => {
     show();
     const before = hoursAt(250);
-    expect(wheel(axis(), { ctrlKey: true, deltaY: -100, clientY: 250 })).toBe(true);
+    expect(pinch(-100)).toBe(true);
     expect(size()).toBe(1);
+    pinch(-100);
+    expect(size()).toBe(2);
+    run();
     expect(hoursAt(250)).toBeCloseTo(before, 5);
     wheel(axis(), { metaKey: true, deltaY: 100, clientY: 250 });
+    wheel(axis(), { ctrlKey: true, deltaMode: 1, deltaY: 1, clientY: 250 });
     expect(size()).toBe(0);
   });
 
-  it("adds up the small turns of a trackpad", () => {
+  it("follows a trackpad without steps, and settles on the nearest one", async () => {
+    const written = vi.spyOn(Document.prototype, "cookie", "set");
     show();
-    wheel(axis(), { ctrlKey: true, deltaY: -15 });
-    wheel(axis(), { ctrlKey: true, deltaY: -15 });
+    const before = hoursAt(250);
+    pinch(-10);
+    pinch(-10);
+    frame();
+    expect(parseFloat(inline())).toBeCloseTo(52 * Math.exp(0.2), 5);
+    expect(hoursAt(250)).toBeCloseTo(before, 5);
+    pinch(-15);
+    frame();
     expect(size()).toBe(0);
-    wheel(axis(), { ctrlKey: true, deltaY: -15 });
+    expect(written).not.toHaveBeenCalled();
+    // 52 times e^0.35 is 73.8, closest to 76.
+    run(150);
     expect(size()).toBe(1);
+    run();
+    expect(inline()).toBe("");
+    expect(hoursAt(250)).toBeCloseTo(before, 5);
+    expect(written).toHaveBeenCalledTimes(1);
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER));
+    expect(fetched).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not lose a notch to the small turns after it", () => {
+    show();
+    pinch(-100);
+    frame();
+    pinch(-5);
+    run(1000);
+    expect(size()).toBe(1);
+    expect(inline()).toBe("");
+  });
+
+  it("moves a step for each slow notch, which is only a few pixels on a Mac", () => {
+    show();
+    for (const step of [1, 2]) {
+      pinch(-4);
+      run(1000);
+      expect(size()).toBe(step);
+    }
+    pinch(4);
+    run(1000);
+    expect(size()).toBe(1);
+    expect(inline()).toBe("");
+  });
+
+  it("stays at its size after a turn there and back, or hardly any", () => {
+    show();
+    pinch(-10);
+    pinch(10);
+    run(1000);
+    pinch(-2);
+    run(1000);
+    expect(size()).toBe(0);
+    expect(inline()).toBe("");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("moves one step for a notch in the middle of small turns", () => {
+    show();
+    pinch(-5);
+    pinch(-100);
+    run(1000);
+    expect(size()).toBe(1);
+  });
+
+  it("stays between the smallest and the largest height", () => {
+    show();
+    for (let turn = 0; turn < 20; turn += 1) pinch(-30);
+    frame();
+    expect(inline()).toBe("160px");
+  });
+
+  it("keeps the size of a gesture that the grid does not outlive", () => {
+    const { unmount } = show();
+    pinch(-30);
+    pinch(-15);
+    unmount();
+    expect(document.cookie).toContain("daymo-calendar-zoom=1");
+  });
+
+  it("does not zoom under a drag", () => {
+    show();
+    document.documentElement.setAttribute("data-dragging-entry", "");
+    expect(pinch(-20)).toBe(true);
+    pinch(-100);
+    run();
+    expect(size()).toBe(0);
+    expect(inline()).toBe("");
+    document.documentElement.removeAttribute("data-dragging-entry");
   });
 
   it("scrolls without Ctrl, and is the browser's outside the grid", () => {
@@ -282,32 +455,105 @@ describe("the wheel", () => {
     expect(wheel(larger(), { ctrlKey: true, deltaY: -100 })).toBe(false);
     expect(size()).toBe(0);
   });
+
+  describe("at the ends", () => {
+    const height = (value: number) =>
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(value);
+
+    it("does not go on to the page", () => {
+      height(1000);
+      show();
+      scroller().scrollTop = 400;
+      expect(wheel(axis(), { deltaY: 100 })).toBe(true);
+      expect(wheel(axis(), { deltaY: -100 })).toBe(false);
+      scroller().scrollTop = 0;
+      expect(wheel(axis(), { deltaY: -100 })).toBe(true);
+      expect(wheel(axis(), { deltaY: 100 })).toBe(false);
+    });
+
+    it("also if all hours fit, but sideways it does", () => {
+      height(600);
+      show();
+      scroller().scrollTop = 0;
+      expect(wheel(axis(), { deltaY: 100 })).toBe(true);
+      expect(wheel(axis(), { deltaY: -100 })).toBe(true);
+      expect(wheel(axis(), { deltaX: 100, deltaY: 5 })).toBe(false);
+      expect(wheel(axis(), { deltaX: -100 })).toBe(false);
+      expect(wheel(axis(), { deltaY: 100, shiftKey: true })).toBe(false);
+    });
+
+    it("lets the list above the axis scroll first", () => {
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (
+        this: Element,
+      ) {
+        return this.hasAttribute("data-above") ? 900 : 600;
+      });
+      show();
+      scroller().scrollTop = 0;
+      const list = document.querySelector("[data-above]")!;
+      expect(wheel(list, { deltaY: 100 })).toBe(false);
+      expect(wheel(list, { deltaY: -100 })).toBe(true);
+    });
+  });
 });
 
 describe("two fingers", () => {
-  const fingers = (type: "touchStart" | "touchMove", apart: number, target: Element = axis()) =>
+  const fingers = (
+    type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+    apart: number,
+    target: Element = axis(),
+    middle = 250,
+  ) =>
     fireEvent[type](target, {
-      touches: [
-        { clientX: 100, clientY: 250 - apart / 2, target },
-        { clientX: 100, clientY: 250 + apart / 2, target },
-      ],
+      touches:
+        type === "touchEnd" || type === "touchCancel"
+          ? []
+          : [
+              { clientX: 100, clientY: middle - apart / 2, target },
+              { clientX: 100, clientY: middle + apart / 2, target },
+            ],
     });
 
-  it("zoom by how far they move apart, at their middle", () => {
+  it("zoom by how far they move apart, and keep the time between them", () => {
     show();
     const before = hoursAt(250);
     act(() => void fingers("touchStart", 100));
     act(() => void fingers("touchMove", 185));
+    frame();
+    expect(inline()).toBe(`${52 * 1.85}px`);
+    expect(size()).toBe(0);
+    act(() => void fingers("touchMove", 185, axis(), 300));
+    frame();
+    expect(hoursAt(300)).toBeCloseTo(before, 5);
+    act(() => void fingers("touchEnd", 0));
+    // 96 is closer to 112 than to 76.
     expect(size()).toBe(2);
-    expect(hoursAt(250)).toBeCloseTo(before, 5);
-    act(() => void fingers("touchMove", 50));
-    expect(size()).toBe(-2);
+    run();
+    expect(inline()).toBe("");
+    expect(hoursAt(300)).toBeCloseTo(before, 5);
+  });
+
+  it("settle when the touch is cancelled or a third finger comes", () => {
+    show();
+    fingers("touchStart", 100);
+    fingers("touchMove", 150);
+    act(() => void fingers("touchCancel", 0));
+    expect(size()).toBe(1);
+    run();
+    fingers("touchStart", 100);
+    fingers("touchMove", 150);
+    const three = [1, 2, 3].map((y) => ({ clientX: y, clientY: y, target: axis() }));
+    act(() => void fireEvent.touchStart(axis(), { touches: three }));
+    expect(size()).toBe(2);
+    run();
+    expect(inline()).toBe("");
   });
 
   it("keep the browser from moving the page", () => {
     show();
     fingers("touchStart", 100);
     expect(fingers("touchMove", 105)).toBe(false);
+    frame();
     expect(size()).toBe(0);
   });
 
@@ -327,13 +573,13 @@ describe("two fingers", () => {
     touch("touchStart", second!, 100);
     first!.remove();
     second!.remove();
-    touch("touchMove", first!, 135);
-    expect(size()).toBe(1);
+    touch("touchMove", first!, 150);
     // Both targets hear of the same move.
-    touch("touchMove", second!, 135);
+    touch("touchMove", second!, 150);
+    touch("touchEnd", first!, 150);
     expect(size()).toBe(1);
-    touch("touchEnd", first!, 135);
     touch("touchMove", second!, 300);
+    run();
     expect(size()).toBe(1);
   });
 
@@ -341,18 +587,25 @@ describe("two fingers", () => {
     show();
     fingers("touchStart", 100, larger());
     fingers("touchMove", 300, larger());
+    run();
     expect(size()).toBe(0);
   });
 
   it("zoom with the gesture of Safari on a trackpad", () => {
     show();
     const gesture = (type: string, scale: number) => {
-      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientY: 250 });
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        scale,
+        clientY: 250,
+      });
       act(() => void axis().dispatchEvent(event));
       return event.defaultPrevented;
     };
     expect(gesture("gesturestart", 1)).toBe(true);
     gesture("gesturechange", 1.4);
+    frame();
+    expect(parseFloat(inline())).toBeCloseTo(72.8, 5);
+    gesture("gestureend", 1.4);
     expect(size()).toBe(1);
   });
 });

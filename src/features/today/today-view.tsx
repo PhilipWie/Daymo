@@ -1,0 +1,227 @@
+"use client";
+
+// The start page: the day as a ribbon, what is to do today, and the focus timer.
+import { Plus, Sun } from "lucide-react";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useEffectEvent } from "react";
+
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { cardClass } from "@/components/ui/card";
+import { inkClasses } from "@/components/ui/color-dot";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LoadingState } from "@/components/ui/loading-state";
+import { useCalendarContext } from "@/features/calendar/calendar-provider";
+import type { CalendarSnapshot, EventView } from "@/features/calendar/types";
+import { useCalendar } from "@/features/calendar/use-calendar";
+import { useFollowToday } from "@/features/calendar/use-follow-today";
+import type { FocusSnapshot } from "@/features/focus/state";
+import { usePlanning } from "@/features/planning/planning-provider";
+import { searchPath } from "@/features/search/types";
+import { listOf } from "@/features/tasks/state";
+import { TaskRow } from "@/features/tasks/task-row";
+import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
+import { todayList, type Snapshot } from "@/features/tasks/types";
+import { useTaskRows } from "@/features/tasks/use-task-rows";
+import { isKnownTimeZone, today as todayIn } from "@/lib/due-date";
+import { formatNumber, formatPlainDate, formatTime } from "@/lib/format";
+import { colorName } from "@/lib/project-colors";
+import { knownZone } from "@/lib/time-zone";
+import { useNow } from "@/lib/use-now";
+
+import { postponementOf, todayRows, type TodayRow } from "./model";
+import { Ribbon } from "./ribbon";
+import { TodayFocus } from "./today-focus";
+
+type Props = {
+  /** As the server rendered the page. */
+  tasks: Snapshot;
+  /** Of today alone. */
+  calendar: CalendarSnapshot;
+  focus: FocusSnapshot;
+  /** The server's time, for the first render. */
+  now: number;
+};
+
+export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: Props) {
+  const t = useTranslations("Today");
+  const text = useTranslations("Tasks");
+  const locale = useLocale();
+  const now = useNow(serverNow);
+  const state = useTaskState(tasks, todayList);
+  const calendar = useCalendar(rendered, todayIn(now, rendered.timeZone));
+  const { events, timeZone } = calendar;
+  const day = todayIn(now, timeZone);
+  // If the browser does not know the zone that the server does, their days can
+  // differ for hours, and asking again would not help.
+  const sameZone = knownZone(rendered.timeZone) === rendered.timeZone;
+  const behind = sameZone && rendered.from !== day;
+
+  // The calendar reads again by itself. The tasks do on arriving, when the page
+  // comes to the front, and on a new day.
+  const { reload, openNew, postpone } = useTasks();
+  const again = useEffectEvent(() => void reload());
+  useFollowToday(sameZone, rendered.from, day, () => void reload());
+  useEffect(() => again(), [day]);
+  useEffect(() => {
+    const woken = () => {
+      if (document.visibilityState === "visible") again();
+    };
+    window.addEventListener("focus", woken);
+    document.addEventListener("visibilitychange", woken);
+    return () => {
+      window.removeEventListener("focus", woken);
+      document.removeEventListener("visibilitychange", woken);
+    };
+  }, []);
+
+  const planning = usePlanning();
+  const { events: editing } = useCalendarContext();
+  const open = (event: EventView) => {
+    if (event.block) return planning.openBlock(event.block, timeZone, true);
+    editing.openEvent(event, calendar.series[event.id]);
+  };
+
+  const blocks = events.flatMap((event) => event.block ?? []);
+  const list = listOf(state, todayList);
+  const rows = todayRows(list, blocks, { now, timeZone });
+  const { container, leave, expanded, props } = useTaskRows({
+    shown: {
+      open: rows.open.map(({ task }) => task),
+      completed: rows.done.map(({ task }) => task),
+    },
+    state,
+    now,
+    timeZone,
+  });
+
+  const next = events
+    .flatMap((event) =>
+      !event.block && !event.allDay && Date.parse(event.startsAt) > now.getTime()
+        ? todayIn(new Date(event.startsAt), timeZone) === day
+          ? [event.startsAt]
+          : []
+        : [],
+    )
+    .sort()[0];
+  const count = rows.open.length;
+
+  function row(entry: TodayRow) {
+    const { task, parent } = entry;
+    const project = state.meta.projects.find((other) => other.id === task.projectId);
+    const done = task.status === "completed";
+    return (
+      <TaskRow
+        key={task.id}
+        {...props}
+        task={task}
+        color={project?.color}
+        expanded={expanded(task)}
+        context={
+          <>
+            <span
+              className={`font-semibold break-words ${project ? inkClasses[colorName(project.color)] : ""}`}
+            >
+              {project?.name ?? text("inbox")}
+            </span>
+            {parent && <span className="break-words">{t("partOf", { title: parent.title })}</span>}
+          </>
+        }
+        action={
+          !done &&
+          !task.pending && (
+            <Button
+              variant="soft"
+              data-postpone
+              aria-label={t("tomorrowNamed", { title: task.title })}
+              onClick={() => {
+                leave(task, "[data-postpone]");
+                postpone(task, postponementOf(entry, now, day));
+              }}
+            >
+              {t("tomorrow")}
+            </Button>
+          )
+        }
+      />
+    );
+  }
+
+  return (
+    <div data-wide ref={container}>
+      <PageHeader
+        subtitle={
+          <p>
+            {next
+              ? t("summaryNext", { count, time: formatTime(new Date(next), { locale, timeZone }) })
+              : t("summary", { count })}
+          </p>
+        }
+        actions={
+          <Button className="max-md:hidden" onClick={() => openNew(null, { dueDate: day })}>
+            <Plus aria-hidden="true" className="size-5" />
+            {text("add")}
+          </Button>
+        }
+      >
+        <span className="sr-only">{t("title")}: </span>
+        {formatPlainDate(day, {
+          locale,
+          options: { weekday: "long", day: "numeric", month: "long" },
+        })}
+      </PageHeader>
+      {!isKnownTimeZone(tasks.meta.timeZone) && (
+        <p className="mb-4">{text("unknownZone", { zone: tasks.meta.timeZone })}</p>
+      )}
+      <Ribbon
+        events={events}
+        day={day}
+        timeZone={timeZone}
+        now={now}
+        loading={behind}
+        onOpen={open}
+        onNew={editing.openNew}
+      />
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+        <section aria-labelledby="today-tasks" className="min-w-0">
+          <h2
+            id="today-tasks"
+            data-home
+            tabIndex={-1}
+            className="mb-2.5 px-1 font-display text-xl font-semibold"
+          >
+            {t("toDo")}
+          </h2>
+          {rows.open.length === 0 && rows.done.length === 0 && behind ? (
+            <LoadingState />
+          ) : rows.open.length === 0 && rows.done.length === 0 ? (
+            <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
+          ) : (
+            <div className={cardClass}>
+              {rows.open.length > 0 && (
+                <ul data-section="open" aria-label={t("openList")}>
+                  {rows.open.map(row)}
+                </ul>
+              )}
+              {rows.done.length > 0 && (
+                <ul data-section="completed" aria-label={t("doneList")}>
+                  {rows.done.map(row)}
+                </ul>
+              )}
+            </div>
+          )}
+          {list.more && (
+            <p className="mt-3 text-sm text-muted">
+              {text("openLimit", { count: formatNumber(list.open.length, { locale }) })}{" "}
+              <Link href={searchPath} className="font-semibold underline">
+                {text("openLimitSearch")}
+              </Link>
+            </p>
+          )}
+        </section>
+        <TodayFocus initial={focus} />
+      </div>
+    </div>
+  );
+}

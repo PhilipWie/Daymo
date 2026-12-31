@@ -1,10 +1,14 @@
-import { Sun } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { PageHeader } from "@/components/page-header";
-import { EmptyState } from "@/components/ui/empty-state";
+import { readCalendarSnapshot } from "@/features/calendar/snapshot";
+import { readFocusSnapshot } from "@/features/focus/snapshot";
+import { readSnapshot } from "@/features/tasks/snapshot";
+import { todayList } from "@/features/tasks/types";
+import { TodayView } from "@/features/today/today-view";
+import { today } from "@/lib/due-date";
 import { requireSession } from "@/server/auth/session";
+import { getUserTimeZone } from "@/server/services/user-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Today");
@@ -12,13 +16,17 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TodayPage() {
-  await requireSession();
-  const t = await getTranslations("Today");
+  const session = await requireSession();
+  const now = new Date();
+  // `today` falls back to the default zone for a name that it does not know.
+  const day = today(now, await getUserTimeZone(session));
 
   return (
-    <>
-      <PageHeader>{t("title")}</PageHeader>
-      <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
-    </>
+    <TodayView
+      tasks={await readSnapshot([todayList])}
+      calendar={await readCalendarSnapshot({ from: day, to: day })}
+      focus={await readFocusSnapshot(session, { withDay: true })}
+      now={now.getTime()}
+    />
   );
 }

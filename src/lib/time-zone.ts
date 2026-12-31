@@ -19,9 +19,85 @@ export function parseTimeZone(value: unknown): string | null {
   }
 }
 
-/** All zones to choose from, in order. `current` is included, even if it is an alias. */
-export function timeZoneNames(current: string): string[] {
-  return [...new Set([...Intl.supportedValuesOf("timeZone"), "UTC", current])].sort();
+/**
+ * The zones that the setting offers, about one for each offset. Any other zone
+ * that the runtime knows is still valid.
+ */
+export const importantTimeZones = [
+  "Pacific/Honolulu",
+  "America/Anchorage",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Chicago",
+  "America/New_York",
+  "America/Halifax",
+  "America/Sao_Paulo",
+  "Atlantic/Azores",
+  "UTC",
+  "Europe/London",
+  "Europe/Berlin",
+  "Europe/Athens",
+  "Africa/Cairo",
+  "Europe/Moscow",
+  "Asia/Dubai",
+  "Asia/Karachi",
+  "Asia/Kolkata",
+  "Asia/Dhaka",
+  "Asia/Bangkok",
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+] as const;
+
+export type ImportantTimeZone = (typeof importantTimeZones)[number];
+
+export const isImportantTimeZone = (zone: string): zone is ImportantTimeZone =>
+  (importantTimeZones as readonly string[]).includes(zone);
+
+/** `America/New York`, for a zone without a translated name. */
+export const readableTimeZone = (zone: string) => zone.replaceAll("_", " ");
+
+/** The minutes that a zone is ahead of UTC at an instant, or `null` if it is unknown. */
+function offsetAt(instant: Date, zone: string): number | null {
+  try {
+    const local = Date.parse(`${localTimeAt(instant, zone)}Z`);
+    // The local time has no seconds.
+    return local / 60_000 - Math.floor(instant.getTime() / 60_000);
+  } catch {
+    return null;
+  }
+}
+
+/** `UTC+1` or `UTC-3:30`. */
+function formatOffset(minutes: number): string {
+  const size = Math.abs(minutes);
+  const rest = size % 60 ? `:${String(size % 60).padStart(2, "0")}` : "";
+  return `UTC${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${rest}`;
+}
+
+/**
+ * The choices of the setting, sorted by their offset at `instant` and then by
+ * name. `current` is included, even if it is not one of the important ones.
+ */
+export function timeZoneOptions(
+  current: string,
+  instant: Date,
+  name: (zone: ImportantTimeZone) => string,
+  locale: string,
+): { value: string; label: string }[] {
+  const zones = new Set<string>([...importantTimeZones, current]);
+  return [...zones]
+    .map((zone) => ({
+      value: zone,
+      name: isImportantTimeZone(zone) ? name(zone) : readableTimeZone(zone),
+      offset: offsetAt(instant, zone),
+    }))
+    .sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0) || a.name.localeCompare(b.name, locale))
+    .map(({ value, name, offset }) => ({
+      value,
+      label: offset === null ? name : `${name} (${formatOffset(offset)})`,
+    }));
 }
 
 const maxFormats = 100;
@@ -58,4 +134,20 @@ export function localTimeAt(instant: Date, timeZone: string): string {
   const parts = minutes(timeZone).formatToParts(instant);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
+/**
+ * `timeZone` if this runtime knows it, else `fallback`, else the default zone. A
+ * stored name may be unknown here, and nothing may fail on reading it.
+ */
+export function knownZone(timeZone: string, fallback: string = defaultTimeZone): string {
+  for (const zone of [timeZone, fallback]) {
+    try {
+      minutes(zone);
+      return zone;
+    } catch {
+      // Unknown here.
+    }
+  }
+  return defaultTimeZone;
 }

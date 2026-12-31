@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 
-import { focusBeside } from "./focus";
+import { focusBeside } from "@/components/focus-beside";
 import { findTask } from "./state";
 import { useTasks } from "./tasks-provider";
 import { all, inbox, type ListKey, type State } from "./types";

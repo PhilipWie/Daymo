@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
-import { useTasks } from "@/features/tasks/tasks-provider";
+import { useTasks, type Watcher } from "@/features/tasks/tasks-provider";
 import type { TaskView } from "@/features/tasks/types";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
@@ -16,6 +16,17 @@ import type { CalendarSnapshot, DueTaskView } from "./types";
 
 /** A window that gets the focus again after this long reads again. */
 const STALE_AFTER = 60_000;
+
+function markOf(change: Parameters<Watcher>[0]): TaskMark | undefined {
+  switch (change.type) {
+    case "complete":
+    case "reopen":
+    case "trash":
+      return { id: change.id, type: change.type };
+    case "postpone":
+      return { id: change.id, type: change.type, blocks: change.blocks };
+  }
+}
 
 export function useCalendar(
   rendered: CalendarSnapshot,
@@ -55,9 +66,9 @@ export function useCalendar(
   useEffect(
     () =>
       watch((change, outcome) => {
-        const type = change?.type;
-        if (outcome?.status === "ok" && (type === "complete" || type === "reopen" || type === "trash")) {
-          const mark = { id: (change as { id: string }).id, type, readAt: readAt.current };
+        const found = change && markOf(change);
+        if (outcome?.status === "ok" && found) {
+          const mark = { ...found, readAt: readAt.current };
           setSettled((all) => [...all.filter((other) => other.id !== mark.id), mark]);
         }
         if (outcome?.status === "ok" && change?.type === "create" && change.task.dueDate) {
@@ -120,11 +131,7 @@ export function useCalendar(
 
   const marks: TaskMark[] = [
     ...settled.filter((mark) => mark.readAt === snapshot.readAt),
-    ...taskChanges.flatMap(({ change }) =>
-      change.type === "complete" || change.type === "reopen" || change.type === "trash"
-        ? { type: change.type, id: change.id }
-        : [],
-    ),
+    ...taskChanges.flatMap(({ change }) => markOf(change) ?? []),
   ];
   const created: DueTaskView[] = [
     ...made.filter((entry) => entry.readAt === snapshot.readAt).map(({ task }) => task),

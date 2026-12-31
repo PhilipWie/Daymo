@@ -68,6 +68,15 @@ describe("pending changes on top of a snapshot", () => {
   });
 });
 
+describe("a zone that the browser does not know", () => {
+  it("is replaced, so that a pending change of an event can be shown", () => {
+    const unknown = { ...snapshot([early]), timeZone: "Mars/Olympus" };
+    const shown = view({}, unknown, [{ type: "update", event: early }]);
+    expect(shown.timeZone).toBe("Europe/Berlin");
+    expect(shown.events).toHaveLength(1);
+  });
+});
+
 describe("the stored ranges", () => {
   it("shows the newer of the rendered and the stored state", () => {
     const store = keep({}, snapshot([late], { readAt: 5 }));

@@ -1,0 +1,553 @@
+// @vitest-environment jsdom
+// The Today view with the providers of the app and a mocked server.
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ChangesProvider } from "@/components/changes/changes-provider";
+import { CalendarProvider } from "@/features/calendar/calendar-provider";
+import type { CalendarSnapshot, EventView } from "@/features/calendar/types";
+import { FocusProvider } from "@/features/focus/focus-provider";
+import type { FocusSnapshot } from "@/features/focus/state";
+import { PlanningProvider } from "@/features/planning/planning-provider";
+import type { BlockView } from "@/features/planning/types";
+import { TasksProvider } from "@/features/tasks/tasks-provider";
+import type { Snapshot, TaskView } from "@/features/tasks/types";
+import { instantOf } from "@/lib/due-date";
+import { renderWithMessages } from "@/test/render";
+
+import { TodayView } from "./today-view";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
+// Mocked without imports of them, which only their own features may have.
+const { sendTask, sendEvent, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
+  sendTask: vi.fn(),
+  sendEvent: vi.fn(),
+  loadSnapshot: vi.fn(),
+  loadCalendar: vi.fn(),
+}));
+vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
+vi.mock("@/features/calendar/api", () => ({
+  loadCalendar,
+  sendChange: sendEvent,
+}));
+vi.mock("@/features/planning/api", () => ({
+  // Never answered.
+  sendBlock: vi.fn(() => new Promise(() => {})),
+  loadBlockTask: vi.fn(),
+}));
+vi.mock("@/features/focus/api", () => ({
+  loadFocus: vi.fn(async () => ({ status: "offline" })),
+  loadTotal: vi.fn(async () => ({ total: 0 })),
+  sendFocus: vi.fn(),
+}));
+vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
+
+const zone = "Europe/Berlin";
+const day = "2027-05-03";
+const at = (time: string) => instantOf(day, time, zone).toISOString();
+const now = Date.parse(at("12:00"));
+
+const task = (title: string, values: Partial<TaskView> = {}): TaskView => ({
+  id: title,
+  title,
+  notes: "",
+  priority: "none",
+  status: "open",
+  dueDate: day,
+  dueTime: null,
+  recurrenceRule: null,
+  recurrenceStart: null,
+  projectId: null,
+  parentId: null,
+  tags: [],
+  subtasks: [],
+  position: 1,
+  createdAt: "2027-01-01T00:00:00Z",
+  version: 1,
+  ...values,
+});
+
+const event = (title: string, start: string, end: string): EventView => ({
+  id: title,
+  title,
+  notes: "",
+  version: 1,
+  occurrenceDate: null,
+  changed: false,
+  allDay: false,
+  startsAt: at(start),
+  endsAt: at(end),
+  timezone: zone,
+  startDate: null,
+  endDate: null,
+});
+
+const block: BlockView = {
+  id: "block",
+  taskId: "Planned task",
+  title: "Planned task",
+  startsAt: at("14:00"),
+  endsAt: at("15:00"),
+  version: 1,
+  completed: false,
+  priority: "none",
+  taskVersion: 1,
+  parentId: null,
+  recurrenceRule: null,
+  projectId: null,
+  projectName: null,
+  projectColor: null,
+};
+
+const snapshot = (open: TaskView[], completed: TaskView[] = []): Snapshot => ({
+  readAt: now,
+  meta: { projects: [], tags: [], inboxOpen: 0, timeZone: zone },
+  lists: { today: { open, completed, completedTotal: completed.length } },
+});
+
+const calendar = (events: EventView[] = [], blocks: BlockView[] = []): CalendarSnapshot => ({
+  readAt: now,
+  from: day,
+  to: day,
+  timeZone: zone,
+  series: {},
+  events,
+  tasks: [],
+  blocks,
+});
+
+const focus: FocusSnapshot = {
+  state: {
+    now: new Date(now).toISOString(),
+    session: null,
+    rounds: 0,
+    suggested: "focus",
+    lengths: { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15 },
+    lastTask: null,
+  },
+  day: [],
+  timeZone: zone,
+};
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+// The queue of requests outlives a test, and waits for each answer.
+const unanswered: ((answer: unknown) => void)[] = [];
+beforeEach(() => {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  loadSnapshot.mockResolvedValue({ status: "offline" });
+  sendTask.mockImplementation(() => new Promise((resolve) => unanswered.push(resolve)));
+  loadCalendar.mockResolvedValue({ status: "offline" });
+  // Never answered: what is shown is what was typed.
+  sendEvent.mockImplementation(() => new Promise(() => {}));
+});
+afterEach(async () => {
+  // Each answer lets the next request of the queue go.
+  while (unanswered.length) {
+    await act(async () => unanswered.shift()!({ outcome: { status: "not_found" } }));
+  }
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  loadSnapshot.mockResolvedValue({ status: "offline" });
+  loadCalendar.mockResolvedValue({ status: "offline" });
+});
+
+async function show(tasks: Snapshot, entries: CalendarSnapshot) {
+  renderWithMessages(
+    <ChangesProvider>
+      <PlanningProvider>
+        <TasksProvider>
+          <CalendarProvider>
+            <FocusProvider>
+              <TodayView tasks={tasks} calendar={entries} focus={focus} now={now} />
+            </FocusProvider>
+          </CalendarProvider>
+        </TasksProvider>
+      </PlanningProvider>
+    </ChangesProvider>,
+  );
+  await act(async () => {});
+}
+
+const ribbon = () => screen.getByRole("list", { name: "Einträge des Tages" });
+const openList = () => screen.getByRole("list", { name: "Offene Aufgaben für heute" });
+const hours = () => document.querySelector("[data-ribbon] [data-hours]")!.children.length;
+
+describe("TodayView", () => {
+  it("says the date, the open tasks and the next event", async () => {
+    await show(
+      snapshot([task("One"), task("Two")]),
+      calendar([event("Over", "09:00", "10:00"), event("Dinner", "19:00", "20:00")]),
+    );
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Heute: Montag, 3. Mai",
+    );
+    expect(screen.getByText("Noch 2 Aufgaben und ein Termin um 19:00.")).toBeTruthy();
+  });
+
+  it("lists the entries of the ribbon by time, with full names", async () => {
+    await show(
+      snapshot([task("Planned task", { dueDate: null })]),
+      calendar([event("Late", "16:00", "16:05"), event("Early", "09:00", "10:00")], [block]),
+    );
+
+    const names = within(ribbon())
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual([
+      "Early 09:00 – 10:00",
+      "Geplante Aufgabe: Planned task 14:00 – 15:00",
+      "Late 16:00 – 16:05",
+    ]);
+    // 8 to 21.
+    expect(hours()).toBe(13);
+    expect(screen.getByText("Jetzt: 12:00")).toBeTruthy();
+  });
+
+  it("widens the hours for what is outside them", async () => {
+    await show(
+      snapshot([]),
+      calendar([event("Dawn", "06:30", "07:00"), event("Night", "22:00", "23:30")]),
+    );
+
+    expect(hours()).toBe(18);
+  });
+
+  it("gives overlapping entries lanes of their own", async () => {
+    await show(
+      snapshot([]),
+      calendar([event("A", "09:00", "10:00"), event("B", "09:30", "10:30")]),
+    );
+
+    const items = within(ribbon()).getAllByRole("listitem");
+    expect(items.map((item) => item.style.top)).toEqual(["0%", "50%"]);
+  });
+
+  it("shows completed tasks struck through at the end, and an empty day", async () => {
+    await show(snapshot([], [task("Done", { status: "completed" })]), calendar());
+
+    const done = screen.getByRole("list", { name: "Heute erledigt" });
+    expect(within(done).getByRole("button", { name: "Done" }).className).toContain(
+      "line-through",
+    );
+    expect(within(done).queryByRole("button", { name: /auf morgen/ })).toBeNull();
+    cleanup();
+
+    await show(snapshot([]), calendar());
+    expect(screen.getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fokus starten" })).toBeTruthy();
+  });
+
+  it("moves a task to tomorrow at once, with its block", async () => {
+    await show(
+      snapshot([task("Planned task"), task("Stays")]),
+      calendar([], [block]),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "„Planned task“ auf morgen verschieben" }));
+    await act(async () => {});
+
+    expect(within(openList()).queryByRole("button", { name: "Planned task" })).toBeNull();
+    expect(within(openList()).getByRole("button", { name: "Stays" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
+    expect(sendTask.mock.calls[0]![0]).toEqual({
+      type: "postpone",
+      id: "Planned task",
+      input: {
+        to: "2027-05-04",
+        expectedVersion: 1,
+        blocks: [{ id: "block", version: 1 }],
+      },
+    });
+  });
+
+  const postponeButton = () =>
+    screen.getByRole("button", { name: "„Planned task“ auf morgen verschieben" });
+  const own = (id: string, values: Partial<TaskView> = {}) =>
+    [task("Planned task", { id, ...values }), { ...block, taskId: id }] as const;
+  const planned = () => within(openList()).queryByRole("button", { name: "Planned task" });
+
+  it.each([["conflict"], ["offline"]])(
+    "brings task and block back after %s",
+    async (status) => {
+      const [item, its] = own(status!);
+      sendTask.mockResolvedValue({
+        outcome: status === "conflict" ? { status, current: item } : { status },
+      });
+      await show(snapshot([item, task("Stays")]), calendar([], [its]));
+
+      fireEvent.click(postponeButton());
+      await act(async () => {});
+
+      expect(planned()).toBeTruthy();
+      expect(within(ribbon()).getAllByRole("button")).toHaveLength(1);
+    },
+  );
+
+  it("completes and reopens a task within the list of today", async () => {
+    await show(snapshot([task("One"), task("Two")]), calendar());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /One/ }));
+    await act(async () => {});
+    const done = () => screen.getByRole("list", { name: "Heute erledigt" });
+    expect(within(done()).getByRole("button", { name: "One" })).toBeTruthy();
+    expect(within(openList()).queryByRole("button", { name: "One" })).toBeNull();
+
+    fireEvent.click(within(done()).getByRole("checkbox", { name: /One/ }));
+    await act(async () => {});
+    expect(within(openList()).getByRole("button", { name: "One" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Heute erledigt" })).toBeNull();
+  });
+
+  it("keeps the postponed block away until a newer calendar is read", async () => {
+    const [item, its] = own("kept", { dueDate: null });
+    sendTask.mockResolvedValue({
+      outcome: { status: "ok", item, changed: true, changeId: "change", versions: [] },
+    });
+    loadCalendar.mockResolvedValue({ status: "offline" });
+    await show(snapshot([item, task("Stays")]), calendar([], [its]));
+
+    fireEvent.click(postponeButton());
+    await act(async () => {});
+
+    // The answer is in, the calendar is still the old one.
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
+
+    loadCalendar.mockResolvedValue({ ...calendar([], [its]), readAt: now + 1 });
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(ribbon()).toBeTruthy();
+  });
+
+  it("hides a planned task at once whose earlier block stays behind", async () => {
+    const [item, its] = own("early", { dueDate: null });
+    const early = { ...its, id: "early", startsAt: at("07:00"), endsAt: at("08:00") };
+    const late = { ...its, startsAt: at("09:00"), endsAt: at("10:00") };
+    await show(
+      snapshot([item, task("Stays")]),
+      calendar([], [early, late]),
+    );
+
+    fireEvent.click(postponeButton());
+    await act(async () => {});
+
+    expect(planned()).toBeNull();
+    expect(within(ribbon()).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it.each([
+    ["07:15", 14],
+    ["21:30", 14],
+    ["23:59", 16],
+  ])("keeps the marker of now inside the ribbon at %s", async (time, count) => {
+    vi.setSystemTime(Date.parse(at(time)));
+    await show(snapshot([]), calendar());
+
+    expect(hours()).toBe(count);
+    const marker = document.querySelector<HTMLElement>("[data-now]")!;
+    expect(parseFloat(marker.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(marker.style.left)).toBeLessThan(100);
+  });
+
+  it.each([
+    ["08:05", "left-0"],
+    ["12:00", "-left-6"],
+    ["20:55", "right-0"],
+  ])("keeps the label of the marker inside at %s", async (time, side) => {
+    vi.setSystemTime(Date.parse(at(time)));
+    await show(snapshot([]), calendar());
+
+    expect(document.querySelector("[data-now] > span")!.className.split(" ")).toContain(side);
+  });
+
+  it("has a height for the track from the start, and no empty lists", async () => {
+    await show(snapshot([], [task("Done", { status: "completed" })]), calendar());
+
+    const track = document.querySelector("[data-ribbon]")!.firstElementChild!;
+    expect(track.className).toContain("min-h-36");
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Offene Aufgaben für heute" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Zeitleiste" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Tagesverlauf" })).toBeTruthy();
+  });
+
+  it("shows the page also with a zone that the browser does not know", async () => {
+    const unknown = "Mars/Olympus";
+    const tasks = snapshot([task("Planned task", { dueTime: "15:00" })]);
+    tasks.meta.timeZone = unknown;
+    await show(tasks, {
+      ...calendar([event("Dinner", "19:00", "20:00")], [block]),
+      timeZone: unknown,
+    });
+
+    expect(within(ribbon()).getAllByRole("button")).toHaveLength(2);
+    expect(screen.getByText("Noch eine Aufgabe und ein Termin um 19:00.")).toBeTruthy();
+    expect(screen.getByText(/Mars\/Olympus/)).toBeTruthy();
+  });
+
+  it("does not wait for a day of a zone that the browser does not know", async () => {
+    vi.useFakeTimers({
+      now,
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    // The server is still on the day before there.
+    const other = { ...calendar(), from: "2027-05-02", to: "2027-05-02", timeZone: "Mars/Olympus" };
+    await show(snapshot([]), other);
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(screen.getByText("Heute keine Termine und keine eingeplante Zeit.")).toBeTruthy();
+  });
+
+  it("asks again after midnight while the server is still on the old day", async () => {
+    vi.useFakeTimers({
+      now: Date.parse(at("23:59")),
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    const yesterday = task("Yesterday", { status: "completed", completedAt: at("10:00") });
+    await show(snapshot([], [yesterday]), calendar());
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    // The minute changes, and so does the day. The refresh brings nothing new.
+    await wait(60_000);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Heute keine Termine und keine eingeplante Zeit.")).toBeNull();
+    expect(screen.getAllByText(/Wird geladen|Lädt/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Yesterday" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Für heute steht nichts an" })).toBeNull();
+
+    const loads = loadSnapshot.mock.calls.length;
+    await wait(5_000);
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    expect(loadSnapshot.mock.calls.length).toBeGreaterThan(loads);
+    await wait(15_000);
+    expect(router.refresh).toHaveBeenCalledTimes(3);
+    await wait(60_000);
+    expect(router.refresh).toHaveBeenCalledTimes(4);
+
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await wait(180_000);
+    expect(router.refresh).toHaveBeenCalledTimes(4);
+    hidden.mockRestore();
+  });
+});
+
+describe("new entries in the band", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-ribbon]")!;
+  /** From 8 to 21 at 100 px an hour, scrolled 100 px to the right. */
+  function track() {
+    const element = scroller().firstElementChild as HTMLElement;
+    element.getBoundingClientRect = () => ({ left: -100, width: 1300 }) as DOMRect;
+    return element;
+  }
+  /** Where 10:45 is on it. */
+  const x = -100 + 2.75 * 100;
+  function pointer(target: Element, type: string, clientX = x, pointerType = "mouse") {
+    const init = { bubbles: true, clientX, button: 0 };
+    const event = new MouseEvent(type, init);
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    fireEvent(target, event);
+  }
+  function click(target: Element, from = x) {
+    pointer(target, "pointerdown", from);
+    pointer(target, "click");
+  }
+  const dialog = () => screen.getByRole("dialog");
+  const value = (name: string) =>
+    dialog().querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
+  const times = () => ["startDate", "startTime", "endTime"].map(value);
+  const save = async (title: string) => {
+    fireEvent.change(within(dialog()).getByLabelText("Titel"), { target: { value: title } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Speichern" }));
+    await act(async () => {});
+  };
+  const early = event("Early", "09:00", "10:00");
+
+  it("start at the half hour of a click on a free place, also between entries", async () => {
+    await show(snapshot([]), calendar([early]));
+
+    // The list of the entries lies over the track.
+    track();
+    click(ribbon());
+
+    expect(times()).toEqual([day, "10:30", "11:30"]);
+  });
+
+  it("appear in the band when saved as an event, with the focus on it", async () => {
+    sendEvent.mockImplementation(async ({ input }) => {
+      const item = { ...event(input.id, "10:30", "11:30"), title: input.title };
+      const outcome = { status: "ok", item, changed: true, changeId: "c", versions: [] };
+      return { outcome, snapshot: { ...calendar([item]), readAt: now + 1 } };
+    });
+    await show(snapshot([]), calendar());
+
+    click(track());
+    await save("Lunch");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const made = within(ribbon()).getByRole("button", { name: "Lunch 10:30 – 11:30" });
+    expect(document.activeElement).toBe(made);
+  });
+
+  it("appear in the band when saved as a task", async () => {
+    await show(snapshot([]), calendar());
+
+    click(track());
+    fireEvent.click(within(dialog()).getByRole("radio", { name: "Aufgabe" }));
+    await save("Report");
+
+    expect(
+      within(ribbon()).getByRole("button", { name: /Report 10:30 – 11:30/ }),
+    ).toBeTruthy();
+  });
+
+  it("are not made by a click on an entry, which opens instead", async () => {
+    await show(snapshot([]), calendar([early]));
+
+    track();
+    click(within(ribbon()).getByRole("button", { name: /Early/ }));
+
+    expect(within(dialog()).getByRole("heading").textContent).toBe("Termin bearbeiten");
+    expect(value("startTime")).toBe("09:00");
+  });
+
+  it("are not made by dragging or scrolling the band", async () => {
+    await show(snapshot([]), calendar());
+
+    click(track(), x + 20);
+    pointer(track(), "pointerdown");
+    scroller().scrollLeft += 40;
+    pointer(track(), "click");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("start at the next full hour with the button", async () => {
+    await show(snapshot([]), calendar());
+
+    fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
+
+    expect(times()).toEqual([day, "13:00", "14:00"]);
+  });
+
+  it("show the half hour under the mouse, but not over an entry or for a finger", async () => {
+    await show(snapshot([]), calendar([early]));
+    const hint = () => document.querySelector<HTMLElement>("[data-hint]");
+
+    pointer(track(), "pointermove");
+    expect(parseFloat(hint()!.style.left)).toBeCloseTo((2.5 / 13) * 100);
+    pointer(within(ribbon()).getByRole("button", { name: /Early/ }), "pointermove");
+    expect(hint()).toBeNull();
+    pointer(track(), "pointermove", x, "touch");
+    expect(hint()).toBeNull();
+  });
+});

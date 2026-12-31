@@ -6,12 +6,13 @@ import { ReloadAfterLogout } from "@/components/account/reload-after-logout";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PwaSetup } from "@/components/pwa-setup";
 import { CalendarProvider } from "@/features/calendar/calendar-provider";
+import { FocusProvider } from "@/features/focus/focus-provider";
 import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { TrashProvider } from "@/features/trash/trash-provider";
 import { appName } from "@/lib/app";
 import { themeColors } from "@/lib/theme";
-import { getUserTheme } from "@/theme/theme";
+import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
 import { fontClassName } from "./fonts";
 import "./globals.css";
@@ -29,6 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export async function generateViewport(): Promise<Viewport> {
   const theme = await getUserTheme();
+  const colors = themeColors[await getUserColorSet()];
 
   return {
     // Needed for the safe area insets.
@@ -37,10 +39,10 @@ export async function generateViewport(): Promise<Viewport> {
     themeColor:
       theme === "system"
         ? [
-            { media: "(prefers-color-scheme: light)", color: themeColors.light },
-            { media: "(prefers-color-scheme: dark)", color: themeColors.dark },
+            { media: "(prefers-color-scheme: light)", color: colors.light },
+            { media: "(prefers-color-scheme: dark)", color: colors.dark },
           ]
-        : themeColors[theme],
+        : colors[theme],
   };
 }
 
@@ -49,19 +51,22 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang={await getLocale()}
       data-theme={await getUserTheme()}
+      data-color={await getUserColorSet()}
       className={fontClassName}
     >
       <body>
         <NextIntlClientProvider>
           {/* Also around the login, so that input survives an ended session. */}
           <ChangesProvider>
-            <PlanningProvider>
-              <TasksProvider>
-                <CalendarProvider>
-                  <TrashProvider>{children}</TrashProvider>
-                </CalendarProvider>
-              </TasksProvider>
-            </PlanningProvider>
+            <FocusProvider>
+              <PlanningProvider>
+                <TasksProvider>
+                  <CalendarProvider>
+                    <TrashProvider>{children}</TrashProvider>
+                  </CalendarProvider>
+                </TasksProvider>
+              </PlanningProvider>
+            </FocusProvider>
           </ChangesProvider>
           <PwaSetup />
           <ReloadAfterLogout />

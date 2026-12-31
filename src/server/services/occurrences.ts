@@ -8,7 +8,7 @@ import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
 import { nextDueDate } from "../../lib/recurrence/expand";
 import { parseRule } from "../../lib/recurrence/rule";
 import { defaultTimeZone } from "../../lib/time-zone";
-import { auditLog, tags, tasks, users } from "../db/schema";
+import { auditLog, tags, tasks, users, timeBlocks } from "../db/schema";
 
 import type { Change } from "./change";
 import { positionIn } from "./position";
@@ -398,6 +398,18 @@ async function isUnchanged(read: Reader, previousId: string, next: Task): Promis
   );
   const now = [next, ...(await subtasksOf(read, next.id, notTrashed(tasks)))];
   if (now.length !== then.size) return false;
+  // Time that is planned for it would disappear with it.
+  const [planned] = await read
+    .select({ id: timeBlocks.id })
+    .from(timeBlocks)
+    .where(
+      isAnyOf(
+        timeBlocks.taskId,
+        now.map((task) => task.id),
+      ),
+    )
+    .limit(1);
+  if (planned) return false;
 
   // Deleting a tag removes it from all tasks, which is not an edit of this one.
   const tagIds = [...then.values()].flatMap((task) => task.tagIds);

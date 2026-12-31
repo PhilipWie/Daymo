@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { Meta } from "@/features/tasks/types";
 import { formatNumber, formatPlainDate } from "@/lib/format";
 import {
@@ -31,31 +32,21 @@ type Props = {
 
 const fieldClass = "min-h-11 w-full rounded-control border border-input bg-surface px-3";
 
-function Select<T extends string>(props: {
+/** A filter of the row above the panel. */
+function Filter<T extends string>(props: {
   label: string;
   value: T;
   options: readonly (readonly [T, string])[];
   onChange: (value: T) => void;
 }) {
-  const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {props.label}
-      </label>
-      <select
-        id={id}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value as T)}
-        className={fieldClass}
-      >
-        {props.options.map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Select
+      label={props.label}
+      labelClassName="text-sm font-medium"
+      value={props.value}
+      options={props.options.map(([value, label]) => ({ value, label }))}
+      onChange={props.onChange}
+    />
   );
 }
 
@@ -239,13 +230,13 @@ export function SearchFilters({
     <div className="flex flex-col gap-3">
       {/* The last one has the longest choices. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_1fr_1.35fr]">
-        <Select
+        <Filter
           label={t("status")}
           value={search.status}
           options={searchStatuses.map((value) => [value, t(`statuses.${value}`)] as const)}
           onChange={(status) => onStep({ status })}
         />
-        <Select
+        <Filter
           label={t("due")}
           value={search.due ?? ""}
           options={[
@@ -254,14 +245,14 @@ export function SearchFilters({
           ]}
           onChange={(due) => onStep({ due: due || undefined })}
         />
-        <Select
+        <Filter
           label={t("sort")}
           value={search.sort}
           options={searchSorts.map((value) => [value, t(`sorts.${value}`)] as const)}
           // Each with its usual direction.
           onChange={(sort) => onStep({ sort, order: defaultOrder[sort] })}
         />
-        <Select
+        <Filter
           label={t("order")}
           value={search.order}
           options={sortOrders.map(
