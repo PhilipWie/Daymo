@@ -61,7 +61,7 @@ export function ListsFrame({ snapshot, children }: { snapshot: Snapshot; childre
             )}
           </Button>
           {open && (
-            <div id={panel} className="mt-2 rounded-md border border-border bg-surface">
+            <div id={panel} className="mt-2 rounded-card bg-surface shadow-card">
               <ListsNav meta={meta} onNavigate={() => setOpenOn(undefined)} />
             </div>
           )}

@@ -10,6 +10,7 @@ import { appName } from "@/lib/app";
 import { themeColors } from "@/lib/theme";
 import { getUserTheme } from "@/theme/theme";
 
+import { fontClassName } from "./fonts";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -42,7 +43,11 @@ export async function generateViewport(): Promise<Viewport> {
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang={await getLocale()} data-theme={await getUserTheme()}>
+    <html
+      lang={await getLocale()}
+      data-theme={await getUserTheme()}
+      className={fontClassName}
+    >
       <body>
         <NextIntlClientProvider>
           {/* Also around the login, so that input survives an ended session. */}

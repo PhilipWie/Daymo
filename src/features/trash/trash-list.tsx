@@ -79,7 +79,7 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
         <>
           <Button
             variant="secondary"
-            className="mt-4 text-danger!"
+            className="mt-4 text-danger-ink!"
             onClick={() => {
               focusMove.current = { gone: "[data-entry]", then: afterAll };
               ask({});
@@ -200,7 +200,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
               </Button>
               <Button
                 variant="quiet"
-                className="px-2! text-danger!"
+                className="px-2! text-danger-ink!"
                 aria-label={t("deleteLabel", { title })}
                 onClick={() => onDelete(entry)}
               >

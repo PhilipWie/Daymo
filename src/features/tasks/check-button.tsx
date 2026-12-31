@@ -18,10 +18,10 @@ export function CheckButton({ task, onToggle }: { task: TaskView; onToggle: (tas
       onClick={() => {
         if (!task.pending) onToggle(task);
       }}
-      className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-accent-soft aria-disabled:cursor-default aria-disabled:opacity-60"
+      className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-control hover:bg-surface-hover aria-disabled:cursor-default aria-disabled:opacity-60"
     >
       {done ? (
-        <CircleCheck aria-hidden="true" className="size-6 text-accent" />
+        <CircleCheck aria-hidden="true" className="size-6 text-accent-ink" />
       ) : (
         <Circle aria-hidden="true" className="size-6 text-muted" />
       )}

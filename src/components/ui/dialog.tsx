@@ -83,13 +83,13 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
           if (wanted.current && dialog.isConnected && !dialog.open) dialog.showModal();
         });
       }}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-md border border-border bg-background p-4 text-text backdrop:bg-backdrop"
+      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-panel border border-border bg-surface p-5 text-text shadow-raised backdrop:bg-backdrop"
     >
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2 id={titleId} className="min-w-0 text-lg font-semibold break-words">
+        <h2 id={titleId} className="min-w-0 font-display text-xl font-semibold break-words">
           {title}
         </h2>
-        <Button variant="quiet" aria-label={t("close")} onClick={onClose} className="px-0!">
+        <Button variant="icon" aria-label={t("close")} onClick={onClose}>
           <X aria-hidden="true" className="size-5" />
         </Button>
       </div>

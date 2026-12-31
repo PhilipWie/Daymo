@@ -23,7 +23,7 @@ type OrderMenuProps = {
 };
 
 const itemClass =
-  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-3 text-left whitespace-nowrap hover:bg-accent-soft aria-disabled:cursor-default aria-disabled:opacity-50";
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-control px-3 text-left whitespace-nowrap hover:bg-surface-hover aria-disabled:cursor-default aria-disabled:opacity-50";
 
 /**
  * The handle of an item in a list with an order: it is dragged, and a click or
@@ -102,7 +102,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
         onPointerDown={(event) => startDrag(event, moved)}
-        className="flex size-11 cursor-grab touch-none items-center justify-center rounded-md text-muted select-none hover:bg-accent-soft"
+        className="flex size-11 cursor-grab touch-none items-center justify-center rounded-control text-muted select-none hover:bg-surface-hover"
       >
         <GripVertical aria-hidden="true" className="size-5" />
       </button>
@@ -110,7 +110,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
         <div
           ref={menu}
           id={menuId}
-          className="absolute top-11 left-0 z-20 min-w-52 rounded-md border border-control bg-background p-1"
+          className="absolute top-11 left-0 z-20 min-w-52 rounded-control border border-border bg-surface p-1 shadow-raised"
         >
           <button
             type="button"
@@ -138,7 +138,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
                 close();
                 action.run();
               }}
-              className={`${itemClass} ${action.danger ? "text-danger" : ""}`}
+              className={`${itemClass} ${action.danger ? "text-danger-ink" : ""}`}
             >
               {action.icon}
               {action.label}

@@ -279,7 +279,7 @@ function Conflict({ items, moreItems, redo, onDismiss }: ConflictProps) {
     <div
       role="group"
       aria-labelledby={titleId}
-      className="mt-2 rounded-md border border-danger p-3"
+      className="mt-2 rounded-control border border-danger-ink p-3"
     >
       <p id={titleId} role="alert" className="font-medium">
         {t(redo ? "conflict.redoTitle" : "conflict.title")}

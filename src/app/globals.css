@@ -2,63 +2,152 @@
 /* The reference pages are not part of the app. */
 @source not "../../design";
 
-/* Only the semantic tokens below exist, so components cannot use other colours or shadows. */
+/* Only the semantic tokens below exist, so components cannot use other colours, radii or shadows. */
 @theme {
   --color-*: initial;
   --shadow-*: initial;
   --radius-*: initial;
-  --radius-md: 0.5rem;
+  --radius-chip: 0.5rem;
+  --radius-item: 0.625rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1.125rem;
+  --radius-panel: 1.375rem;
+  --radius-hero: 1.75rem;
 }
 
+/* The variables of the fonts come from `fonts.ts`. */
 @theme inline {
+  --font-sans: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --shadow-card: var(--elevation-card);
+  --shadow-raised: var(--elevation-raised);
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-control: var(--control);
+  --color-control-soft: var(--control-soft);
   --color-text: var(--text);
+  --color-text-strong: var(--text-strong);
   --color-muted: var(--text-muted);
   --color-border: var(--border);
-  --color-control: var(--border-control);
-  --color-accent: var(--accent);
-  --color-accent-text: var(--accent-text);
-  --color-accent-soft: var(--accent-soft);
-  --color-danger: var(--danger);
-  --color-danger-text: var(--danger-text);
+  --color-input: var(--input);
   --color-focus-ring: var(--focus-ring);
+  --color-nav: var(--nav);
+  --color-nav-text: var(--nav-text);
+  --color-nav-muted: var(--nav-muted);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active: var(--nav-active);
+  --color-nav-active-text: var(--nav-active-text);
+  --color-accent: var(--accent);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-on-accent-muted: var(--on-accent-muted);
+  --color-accent-ring: var(--accent-ring);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-ink: var(--accent-soft-ink);
+  --color-selected: var(--selected);
+  --color-on-selected: var(--on-selected);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-on-solid: var(--on-solid);
   --color-backdrop: var(--backdrop);
   --color-project-slate: var(--project-slate);
+  --color-project-slate-ink: var(--project-slate-ink);
+  --color-project-slate-soft: var(--project-slate-soft);
   --color-project-red: var(--project-red);
+  --color-project-red-ink: var(--project-red-ink);
+  --color-project-red-soft: var(--project-red-soft);
   --color-project-orange: var(--project-orange);
+  --color-project-orange-ink: var(--project-orange-ink);
+  --color-project-orange-soft: var(--project-orange-soft);
   --color-project-yellow: var(--project-yellow);
+  --color-project-yellow-ink: var(--project-yellow-ink);
+  --color-project-yellow-soft: var(--project-yellow-soft);
   --color-project-green: var(--project-green);
+  --color-project-green-ink: var(--project-green-ink);
+  --color-project-green-soft: var(--project-green-soft);
   --color-project-teal: var(--project-teal);
+  --color-project-teal-ink: var(--project-teal-ink);
+  --color-project-teal-soft: var(--project-teal-soft);
   --color-project-blue: var(--project-blue);
+  --color-project-blue-ink: var(--project-blue-ink);
+  --color-project-blue-soft: var(--project-blue-soft);
   --color-project-purple: var(--project-purple);
+  --color-project-purple-ink: var(--project-purple-ink);
+  --color-project-purple-soft: var(--project-purple-soft);
 }
 
-/* Contrast ratios are checked in `src/lib/theme.test.ts`. */
+/*
+ * The design is in `design/tokens.css`. Contrast ratios are checked in `src/lib/theme.test.ts`,
+ * which is why some values differ. On `nav`, `accent` and `accent-deep`, the focus ring
+ * has to be `accent-ring`.
+ */
 :root {
   color-scheme: light dark;
-  --background: light-dark(#faf9f7, #171614);
-  --surface: light-dark(#f3f1ed, #201f1c);
-  --text: light-dark(#211f1c, #ebe8e2);
-  --text-muted: light-dark(#5f5a52, #aca69c);
-  --border: light-dark(#e3dfd8, #34322d);
-  --border-control: light-dark(#827c72, #7f796f);
-  --accent: light-dark(#1f5a43, #8fc8ab);
-  --accent-text: light-dark(#ffffff, #0f261c);
-  --accent-soft: light-dark(#e2ebe5, #24332b);
-  --danger: light-dark(#a8261d, #f2978e);
-  --danger-text: light-dark(#ffffff, #38100c);
-  --focus-ring: light-dark(#1f5a43, #8fc8ab);
+  --background: light-dark(#f1f5f2, #0e1613);
+  --surface: light-dark(#ffffff, #17221d);
+  --surface-hover: light-dark(#f6faf7, #1d2a24);
+  --surface-active: light-dark(#e9f5ee, #1b3227);
+  --control: light-dark(#e1eae4, #26352e);
+  --control-soft: light-dark(#edf3ef, #22302a);
+  --text: light-dark(#14211b, #eaf2ed);
+  --text-strong: light-dark(#2b3b33, #d3dfd8);
+  --text-muted: light-dark(#55645c, #a3b4ab);
+  --border: light-dark(#e6ede8, #25332c);
+  --input: light-dark(#718579, #698274);
+  --focus-ring: light-dark(#24805a, #6fbf97);
+  --nav: light-dark(#113528, #0a110e);
+  --nav-text: light-dark(#d5e5dc, #d5e5dc);
+  --nav-muted: light-dark(#a9c6b7, #9db5a9);
+  --nav-hover: light-dark(#1f4a39, #1a2a23);
+  --nav-active: light-dark(#bfe6cf, #bfe6cf);
+  --nav-active-text: light-dark(#113528, #113528);
+  --accent: light-dark(#1b6b4a, #217a55);
+  --accent-deep: light-dark(#115139, #14523a);
+  --accent-ink: light-dark(#1b6b4a, #7fd0a8);
+  --on-accent: light-dark(#ffffff, #ffffff);
+  --on-accent-muted: light-dark(#d3edde, #e6f6ed);
+  --accent-ring: light-dark(#bfe6cf, #bfe6cf);
+  --accent-soft: light-dark(#d8efe2, #1d4433);
+  --accent-soft-ink: light-dark(#0f4d34, #bfe6cf);
+  --selected: light-dark(#14211b, #eaf2ed);
+  --on-selected: light-dark(#ffffff, #14211b);
+  --danger-soft: light-dark(#fbe3dd, #4b221a);
+  --danger-ink: light-dark(#98301a, #ffb9a6);
+  --on-solid: light-dark(#ffffff, #0e1613);
   --backdrop: rgb(0 0 0 / 0.5);
-  /* The colours of projects, as dots next to their names. */
-  --project-slate: light-dark(#64748b, #94a3b8);
-  --project-red: light-dark(#b4483c, #f08a7e);
-  --project-orange: light-dark(#a8601a, #eca55c);
-  --project-yellow: light-dark(#8a7512, #d9c04a);
-  --project-green: light-dark(#3f7d4a, #7fc48a);
-  --project-teal: light-dark(#1f7a7a, #5cc4c4);
-  --project-blue: light-dark(#3566b0, #85b0f0);
-  --project-purple: light-dark(#7a52a8, #c09ae8);
+  /* Solid for dots and checkboxes, ink for text, soft for backgrounds. */
+  --project-slate: light-dark(#63736a, #9fb0a7);
+  --project-slate-ink: light-dark(#4a5a51, #c3d1c9);
+  --project-slate-soft: light-dark(#e8edea, #2a3731);
+  --project-red: light-dark(#b83e34, #f08a7e);
+  --project-red-ink: light-dark(#93291f, #ffbab1);
+  --project-red-soft: light-dark(#fbe0dd, #4c2320);
+  --project-orange: light-dark(#c2600f, #f0a05a);
+  --project-orange-ink: light-dark(#94470a, #ffc48f);
+  --project-orange-soft: light-dark(#fce3cc, #4a2c12);
+  --project-yellow: light-dark(#8a6d00, #dcc04a);
+  --project-yellow-ink: light-dark(#6e5600, #f0da85);
+  --project-yellow-soft: light-dark(#f8edc2, #3f360f);
+  --project-green: light-dark(#1f7a55, #5cc493);
+  --project-green-ink: light-dark(#17603f, #a5e3c2);
+  --project-green-soft: light-dark(#d3ecdd, #1b3b2c);
+  --project-teal: light-dark(#17787a, #5cc4c4);
+  --project-teal-ink: light-dark(#0f5d60, #a2e4e4);
+  --project-teal-soft: light-dark(#d2eded, #143b3d);
+  --project-blue: light-dark(#3b66c9, #8fb0f7);
+  --project-blue-ink: light-dark(#2c50a6, #bfd0ff);
+  --project-blue-soft: light-dark(#dce6fb, #22325c);
+  --project-purple: light-dark(#7c4fb0, #c09ae8);
+  --project-purple-ink: light-dark(#61398f, #dcc4f7);
+  --project-purple-soft: light-dark(#ede2f8, #3a2854);
+  /* `light-dark()` only takes colours, so the dark theme hides a shadow by its colour. */
+  --elevation-card: 0 1px 2px light-dark(rgb(17 53 40 / 0.06), transparent);
+  --elevation-raised:
+    0 1px 2px light-dark(rgb(17 53 40 / 0.06), transparent),
+    0 8px 24px light-dark(rgb(17 53 40 / 0.07), rgb(0 0 0 / 0.3));
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
   /* What the quick add button covers above the bar, see below. */
@@ -104,7 +193,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
 

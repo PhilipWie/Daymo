@@ -42,7 +42,7 @@ export function QuickAddButton() {
       onClick={open}
       aria-keyshortcuts={shortcut ? shortcutKey : undefined}
       title={shortcut ? t("openWithKey", { key: shortcutKey.toUpperCase() }) : undefined}
-      className="size-14 border border-background px-0! md:size-auto md:w-full md:justify-start md:px-3!"
+      className="size-14 border border-background px-0! shadow-raised md:shadow-none md:size-auto md:w-full md:justify-start md:px-3!"
     >
       <Plus aria-hidden="true" className="size-6 shrink-0 md:size-5" />
       {/* The name of the button, also where only the plus is seen. */}
@@ -50,7 +50,7 @@ export function QuickAddButton() {
       {shortcut && (
         <kbd
           aria-hidden="true"
-          className="ml-auto hidden rounded-md border border-accent-text px-2 font-sans text-sm md:inline"
+          className="ml-auto hidden rounded-chip border border-on-accent px-2 font-sans text-sm md:inline"
         >
           {shortcutKey.toUpperCase()}
         </kbd>

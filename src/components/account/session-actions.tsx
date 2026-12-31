@@ -57,7 +57,7 @@ export function SessionActions({ failed = false }: { failed?: boolean }) {
 
   return (
     <section aria-labelledby="sessions-heading">
-      <h2 id="sessions-heading" className="mb-2 font-semibold">
+      <h2 id="sessions-heading" className="mb-2 font-display text-xl font-semibold">
         {t("sessions")}
       </h2>
       <div className="flex flex-wrap gap-2">

@@ -45,10 +45,10 @@ export function OrphanSubtasks({ list, state }: { list: ListKey; state?: State }
         <li
           key={id ?? add.parentId}
           data-failed={id}
-          className="rounded-md border border-danger bg-surface p-3"
+          className="rounded-control border border-danger-ink bg-surface p-3"
         >
           <p role="alert" className="flex gap-2">
-            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
             <span className="min-w-0 break-words">{t("orphan", { parent: add.parentTitle })}</span>
           </p>
           <p className="my-2 font-medium break-words">{title}</p>

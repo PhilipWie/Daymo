@@ -22,7 +22,7 @@ export const tagsPath = "/tasks/tags";
 export const trashPath = "/trash";
 
 const linkClass =
-  "flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-1 hover:bg-accent-soft aria-[current]:bg-accent-soft aria-[current]:font-semibold";
+  "flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-item px-3 py-1 hover:bg-surface-hover aria-[current]:bg-accent-soft aria-[current]:text-accent-soft-ink aria-[current]:font-semibold";
 
 type ItemProps = {
   href: string;
@@ -126,7 +126,7 @@ export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => 
       )}
       {archived.length > 0 && (
         <details open={inArchive || undefined} className="border-t border-border pt-2">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-muted">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 rounded-item px-3 text-muted">
             <Archive aria-hidden="true" className="size-4 shrink-0" />
             {t("archived", { count: archived.length })}
           </summary>

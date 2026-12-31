@@ -32,12 +32,12 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
     <div className="min-h-dvh md:flex">
       <a
         href="#content"
-        className="sr-only rounded-md bg-surface font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-[calc(0.5rem+env(safe-area-inset-left))] focus:z-30 focus:flex focus:min-h-11 focus:items-center focus:px-4"
+        className="sr-only rounded-control bg-surface font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-[calc(0.5rem+env(safe-area-inset-left))] focus:z-30 focus:flex focus:min-h-11 focus:items-center focus:px-4"
       >
         {t("skip")}
       </a>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:h-dvh md:w-[calc(15rem+env(safe-area-inset-left))] md:shrink-0 md:overflow-y-auto md:border-t-0 md:border-r md:pt-[calc(1.5rem+env(safe-area-inset-top))] md:pr-3 md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pl-[calc(0.75rem+env(safe-area-inset-left))]">
-        <p className="mb-6 hidden px-3 text-lg font-semibold md:block">{appName}</p>
+        <p className="mb-6 hidden px-3 font-display text-xl font-bold md:block">{appName}</p>
         {quickAdd && (
           <div
             data-quick-add

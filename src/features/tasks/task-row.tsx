@@ -116,7 +116,7 @@ export function TaskRow({
             onClick={() => {
               if (!task.pending) onOpen(task);
             }}
-            className={`min-h-11 w-full cursor-pointer rounded-md px-2 py-2 text-left break-words hover:bg-accent-soft aria-disabled:cursor-default ${done ? "text-muted line-through" : ""}`}
+            className={`min-h-11 w-full cursor-pointer rounded-control px-2 py-2 text-left break-words hover:bg-surface-hover aria-disabled:cursor-default ${done ? "text-muted line-through" : ""}`}
           >
             {task.title}
           </button>
@@ -131,7 +131,7 @@ export function TaskRow({
               )}
               {date && (
                 <span
-                  className={`inline-flex items-center gap-1 ${overdue ? "font-medium text-danger" : ""}`}
+                  className={`inline-flex items-center gap-1 ${overdue ? "font-medium text-danger-ink" : ""}`}
                 >
                   {overdue ? (
                     <CircleAlert aria-hidden="true" className="size-4" />
@@ -171,7 +171,7 @@ export function TaskRow({
               type="button"
               aria-expanded={expanded}
               onClick={() => onExpand(task, !expanded)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-accent-soft"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-control px-2 text-sm text-muted hover:bg-surface-hover"
             >
               {expanded ? (
                 <ChevronDown aria-hidden="true" className="size-4" />

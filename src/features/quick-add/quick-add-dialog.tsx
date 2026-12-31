@@ -237,7 +237,7 @@ function QuickAddForm(props: FormProps) {
             ))}
           </dl>
           {found.unknownProject && (
-            <p className="text-sm break-words text-danger">
+            <p className="text-sm break-words text-danger-ink">
               {t(found.unknownProject.archived ? "archivedProject" : "unknownProject", {
                 name: found.unknownProject.name,
               })}
@@ -284,9 +284,9 @@ function QuickAddForm(props: FormProps) {
       )}
 
       {failures > 0 && (
-        <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-danger p-3">
+        <div role="alert" className="flex flex-col items-start gap-2 rounded-control border border-danger-ink p-3">
           <p className="flex gap-2">
-            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
             {t("failures", { count: failures })}
           </p>
           <Button variant="secondary" onClick={props.onShowFailure}>

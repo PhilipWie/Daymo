@@ -36,7 +36,7 @@ type TaskDialogProps = {
 };
 
 const inputClass =
-  "w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger";
+  "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
 export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
   const t = useTranslations("Tasks");
@@ -225,7 +225,7 @@ function TaskForm(props: TaskFormProps) {
           className={`${inputClass} py-2`}
         />
         {errors.notes && (
-          <p id={`${notesId}-error`} className="text-sm text-danger">
+          <p id={`${notesId}-error`} className="text-sm text-danger-ink">
             {message("notes")}
           </p>
         )}
@@ -369,15 +369,15 @@ function TaskForm(props: TaskFormProps) {
       )}
 
       {gone && (
-        <p role="alert" className="rounded-md border border-danger bg-surface p-3">
+        <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">
           {t("gone")}
         </p>
       )}
 
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
       {failure && !saving && (
-        <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
-          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+        <p role="alert" className="flex gap-2 rounded-control border border-danger-ink bg-surface p-3">
+          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
           <span className="min-w-0 break-words">
             {failure}
             {editor.signedOut && (
@@ -416,7 +416,7 @@ function TaskForm(props: TaskFormProps) {
             {editor.base && !gone ? (
               <Button
                 variant="quiet"
-                className="text-danger! px-2!"
+                className="text-danger-ink! px-2!"
                 aria-disabled={saving}
                 onClick={() => onTrash(editor)}
               >
@@ -484,7 +484,7 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
       tabIndex={-1}
       role="group"
       aria-labelledby={id}
-      className="flex flex-col gap-3 rounded-md border border-danger bg-surface p-3"
+      className="flex flex-col gap-3 rounded-control border border-danger-ink bg-surface p-3"
     >
       <div role="alert">
         <h3 id={id} className="font-semibold">
@@ -499,7 +499,7 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
             <dd
               // Long notes scroll, also with the keyboard.
               {...(label === notesLabel && { tabIndex: 0, "aria-label": notesLabel })}
-              className="max-h-24 min-w-0 overflow-y-auto rounded-md break-words whitespace-pre-wrap"
+              className="max-h-24 min-w-0 overflow-y-auto rounded-control break-words whitespace-pre-wrap"
             >
               {value}
             </dd>
