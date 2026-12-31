@@ -6,7 +6,7 @@ import { useState } from "react";
 import { maxLength } from "@/lib/task-input";
 
 import type { Core } from "./core";
-import { listKey, type ListKey, type TaskView } from "./types";
+import { inbox, listKey, type ListKey, type TaskView } from "./types";
 
 export type FailedSubtask = { id: string; title: string; reason: string };
 
@@ -79,6 +79,10 @@ export function useSubtaskAdds(core: Core) {
           (outcome.status === "invalid" && outcome.reason === "parent_not_found");
         const reason = gone ? t("notice.parentGone", { title }) : core.explain(outcome, title);
         edit(parent, (current) => ({ failed: [...without(current).failed, { id, title, reason }] }));
+        // It is shown with its task. From another page, say that it is there.
+        const list = listKey(parent.projectId);
+        const path = list === inbox ? "/tasks" : `/tasks/projects/${list}`;
+        if (window.location.pathname !== path) core.report(outcome, title, undefined, id);
       },
       late: (outcome) => {
         if (outcome.status === "ok") edit(parent, without);

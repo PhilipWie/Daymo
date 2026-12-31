@@ -850,6 +850,131 @@ test("the trash and the lists show what was trashed and restored", async ({ page
   await expect.poll(() => titles(openList(page))).toEqual(["Beet"]);
 });
 
+/** Saves a new name for the project on screen and closes the dialog meanwhile. */
+async function saveAndClose(page: Page) {
+  await button(page, "Bearbeiten").click();
+  await dialog(page).getByLabel("Name").fill("Meiner");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+}
+
+/** Opens another dialog of the same kind and types into it. */
+async function typeIntoAnother(page: Page) {
+  await showLists(page);
+  await button(lists(page), "Neues Projekt").click();
+  await dialog(page).getByLabel("Name").fill("Zweites");
+}
+
+async function discard(page: Page) {
+  await button(dialog(page), "Schließen").click();
+  await button(dialog(page), "Verwerfen").click();
+}
+
+for (const how of ["fails", "meets a conflict", "finds it gone"] as const) {
+  test(`a project save that ${how} behind another dialog waits for it`, async ({ page }) => {
+    const garden = await seedProject("Alt");
+    await open(page, `/tasks/projects/${garden}`);
+    const held = await holdChanges(page);
+    await saveAndClose(page);
+    await typeIntoAnother(page);
+
+    if (how === "meets a conflict") await query("update projects set name = 'Anderer'");
+    if (how === "finds it gone") await query("update projects set deleted_at = now()");
+    const answered = page.waitForResponse("**/api/tasks").catch(() => null);
+    if (how === "fails") await held.fail();
+    else {
+      await held.pass();
+      await answered;
+    }
+
+    // The open one is left alone, and the other is not lost.
+    await expect(dialog(page)).toHaveCount(1);
+    await expect(dialog(page).getByLabel("Name")).toHaveValue("Zweites");
+    await expect.poll(() => warnsOnClose(page)).toBe(true);
+    await discard(page);
+
+    await expect(dialog(page).getByLabel("Name")).toHaveValue("Meiner");
+    await expect(dialog(page).getByRole("alert")).toContainText(
+      how === "fails"
+        ? "nicht erreichbar"
+        : how === "meets a conflict"
+          ? "heißt jetzt „Anderer“"
+          : "Dieses Projekt gibt es nicht mehr",
+    );
+    await discard(page);
+    await expect(dialog(page)).toBeHidden();
+    await expect.poll(() => warnsOnClose(page)).toBe(false);
+  });
+}
+
+test("task and project dialogs that fail wait for each other", async ({ page }) => {
+  const garden = await seedProject("Alt");
+  await open(page, `/tasks/projects/${garden}`);
+  const held = await holdChanges(page);
+  await saveAndClose(page);
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Erste");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Zweite");
+
+  await held.fail();
+  await held.fail();
+
+  // Neither covers what is being typed.
+  await expect(dialog(page)).toHaveCount(1);
+  await expect(dialog(page).getByLabel("Titel", { exact: true })).toHaveValue("Zweite");
+  // Back asks about the input of the dialog on top, again after each one.
+  const url = page.url();
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Eingaben verwerfen?");
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page).getByLabel("Name")).toHaveValue("Meiner");
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Eingaben verwerfen?");
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page).getByLabel("Titel", { exact: true })).toHaveValue("Erste");
+  await discard(page);
+  await expect(dialog(page)).toBeHidden();
+  expect(page.url()).toBe(url);
+});
+
+test("a late success takes its waiting dialog away", async ({ page }) => {
+  const garden = await seedProject("Alt");
+  await page.clock.install();
+  await open(page, `/tasks/projects/${garden}`);
+  const held = await holdChanges(page);
+  await saveAndClose(page);
+  const late = await held.next();
+  await typeIntoAnother(page);
+  await page.clock.fastForward(11_000);
+
+  const answered = page.waitForResponse("**/api/tasks");
+  await late.continue();
+  await answered;
+  await expect.poll(() => storedProjects()).toEqual(["Meiner"]);
+  await expect(dialog(page).getByLabel("Name")).toHaveValue("Zweites");
+  await discard(page);
+
+  await expect(dialog(page)).toBeHidden();
+});
+
+test("a subtask that fails while another page is shown is reported there", async ({ page }) => {
+  const parent = await seed("Umzug");
+  await seed("Da", { parent });
+  await open(page);
+  const held = await holdChanges(page);
+  await subtaskField(page, "Umzug").fill("Packen");
+  await subtaskField(page, "Umzug").press("Enter");
+  await nav(page, "Kalender").click();
+  await expect(heading(page, "Kalender")).toBeVisible();
+
+  await held.fail();
+
+  await expect(notice(page, /„Packen“ wurde vielleicht nicht gespeichert/)).toBeVisible();
+});
+
 test("projects and tags work in English", async ({ page }) => {
   await query("update users set locale = 'en'");
   const garden = await seedProject("Garden");

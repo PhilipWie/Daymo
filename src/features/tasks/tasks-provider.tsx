@@ -410,7 +410,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const { editor } = tasks;
   const nameEditor = names.editor;
   const open = !!editor || !!nameEditor;
-  useBackCloses(open && !onLogin, nameEditor ? names.close : tasks.close);
+  // One dialog at a time. The others wait, whatever they are about.
+  const nameFirst = !!nameEditor && (!editor || nameEditor.rank < editor.rank);
+  useBackCloses(open && !onLogin, nameFirst ? names.close : tasks.close);
 
   const shown = open || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
@@ -470,8 +472,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       <TaskDialog
-        // One dialog at a time.
-        editor={onLogin || nameEditor ? undefined : editor}
+        editor={onLogin || nameFirst ? undefined : editor}
         task={tasks.current}
         meta={state.meta}
         onClose={tasks.close}
@@ -482,7 +483,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog
-        editor={onLogin ? undefined : nameEditor}
+        editor={onLogin || !nameFirst ? undefined : nameEditor}
         meta={state.meta}
         onClose={names.close}
         onChange={names.put}

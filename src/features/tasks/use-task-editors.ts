@@ -22,6 +22,8 @@ import { listKey, type TaskView } from "./types";
 
 export type Editor = {
   key: number;
+  /** Of all waiting dialogs, task or name, the lowest is shown. */
+  rank: number;
   /** The ID that a new task gets, so that sending it again creates no second one. */
   newId: string;
   /** The task as the user last saw it, or `null` for a new one. */
@@ -65,20 +67,24 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     latest.current = editors;
   }, [editors]);
 
-  /** Updates the editor, or shows it again if it was closed while saving. */
+  /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: Editor) {
     if (!latest.current.some((other) => other.key === next.key)) core.hush();
+    const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? next : other))
-        : [...all, next],
+        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
+        : [...all, { ...next, rank }],
     );
   }
   const remove = ({ key }: Editor) => setEditors((all) => all.filter((other) => other.key !== key));
 
   function editorFor(base: TaskView | null, draft: Draft): Editor {
+    const key = core.nextKey();
     return {
-      key: core.nextKey(),
+      key,
+      // Before any that still wait, which are kept.
+      rank: -key,
       newId: crypto.randomUUID(),
       base,
       initial: draft,
@@ -90,7 +96,6 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     };
   }
 
-  /** Before any that still wait, which are kept. */
   function show(editor: Editor) {
     setEditors((all) => [editor, ...all]);
   }
