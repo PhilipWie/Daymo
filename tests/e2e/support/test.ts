@@ -8,8 +8,6 @@ export * from "@playwright/test";
 export const test = base.extend<{
   /** The violations so far. */
   violations: string[];
-  /** For a context that `browser` did not create. */
-  watch: (context: BrowserContext) => void;
 }>({
   violations: [
     async ({ browser }, use) => {
@@ -22,9 +20,6 @@ export const test = base.extend<{
     },
     { auto: true },
   ],
-  watch: async ({ violations }, provide) => {
-    await provide((context) => watchContext(context, violations));
-  },
 });
 
 // The policy with a nonce, or the one of the offline page with its hashes.

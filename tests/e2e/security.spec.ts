@@ -36,6 +36,13 @@ test("every kind of response has the security headers", async ({ page, request }
     expect(headers, name).not.toHaveProperty("x-powered-by");
     expect(headers, name).not.toHaveProperty("strict-transport-security");
   }
+
+  const policy = (await request.get("/login")).headers()["content-security-policy"]!;
+  expect(policy.replace(/'nonce-[\w+/=]{24}'/, "'nonce-…'")).toBe(
+    "default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self'; " +
+      "connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; " +
+      "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  );
 });
 
 test.describe("logged in", () => {

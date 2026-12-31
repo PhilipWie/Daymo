@@ -1,6 +1,7 @@
 // The trash. Every test starts with an empty database, so these run one after the
 // other. The times of deletion are fixed.
 import { query } from "./support/database";
+import { madeUpSession } from "./support/login";
 import { expect, test, type Locator, type Page } from "./support/test";
 
 // The worker would answer instead of `page.route`.
@@ -155,12 +156,13 @@ test("the route of the trash refuses other sites and missing sessions", async ({
   await seed({ title: "Fremd", trashed: 1 });
   const data = { type: "empty", mark: "0".repeat(64), pages: 1 };
   const foreign = { Origin: "https://other.example.test" };
-  const own = { Origin: baseURL! };
+  // A cookie, or the proxy would answer instead of the route.
+  const own = { Origin: baseURL!, Cookie: madeUpSession };
 
   expect((await page.request.post("/api/trash", { data, headers: foreign })).status()).toBe(403);
-  expect((await page.request.post("/api/trash", { data: {}, headers: own })).status()).toBe(400);
+  expect((await page.request.post("/api/trash", { data: {}, headers: { Origin: baseURL! } })).status()).toBe(400);
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-  expect((await context.request.get("/api/trash")).status()).toBe(401);
+  expect((await context.request.get("/api/trash", { headers: own })).status()).toBe(401);
   expect((await context.request.post("/api/trash", { data, headers: own })).status()).toBe(401);
   await context.close();
   expect(await count("tasks")).toBe(1);
