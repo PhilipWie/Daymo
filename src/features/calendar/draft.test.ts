@@ -83,6 +83,19 @@ describe("editing the times", () => {
     const fromDays = draftOf(allDay("Trip", "2026-12-30"), zone);
     expect(times(setAllDay(fromDays, false))).toBe("2026-12-30 09:00 - 2026-12-30 10:00");
   });
+
+  it("takes a start whose time and date were cleared before and after switching", () => {
+    const timeless = setAllDay(setStart(draft, { startTime: "" }), true);
+    const empty = setAllDay(setStart(timeless, { startDate: "" }), false);
+    const dated = setStart(empty, { startDate: "2026-12-31" });
+    expect(times(setStart(dated, { startTime: "23:00" }))).toBe(
+      "2026-12-31 23:00 - 2027-01-01 00:30",
+    );
+    // Without any earlier time there is no length to keep.
+    const none = { ...empty, movedFrom: { date: "2026-12-31", time: "" } };
+    const typed = setStart(setStart(none, { startDate: "2026-12-31" }), { startTime: "21:00" });
+    expect(times(typed)).toBe("2026-12-31 21:00 - 2026-12-31 23:30");
+  });
 });
 
 describe("the checks", () => {
