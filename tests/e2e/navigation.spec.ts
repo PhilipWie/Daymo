@@ -53,6 +53,11 @@ test("the skip link is the first stop and leads to the content", async ({ page }
 test("the navigation works with the keyboard and shows the focus", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Tab");
+  // Quick add comes first, as in the sidebar.
+  await page.keyboard.press("Tab");
+  const quickAdd = page.getByRole("button", { name: "Schnell erfassen" });
+  await expect(quickAdd).toBeFocused();
+  await expect(quickAdd).toHaveCSS("outline-style", "solid");
 
   for (const { name } of destinations) {
     await page.keyboard.press("Tab");
