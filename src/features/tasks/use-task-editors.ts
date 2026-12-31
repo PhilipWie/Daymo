@@ -125,9 +125,12 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     return editor.newId;
   }
 
-  /** Shows the first dialog of a failed save before everything else. */
+  /** New tasks whose save failed. What `failures` counts, `showFailed` shows. */
+  const failedNew = editors.filter((other) => !other.base && other.failure && !other.saving);
+
+  /** Shows the first of them before everything else. */
   function showFailed() {
-    const failed = editors.find((other) => other.failure && !other.saving);
+    const failed = failedNew[0];
     if (!failed) return;
     const rank = -core.nextKey();
     setEditors((all) => [{ ...failed, rank }, ...all.filter((other) => other.key !== failed.key)]);
@@ -407,7 +410,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     create,
     showFailed,
     /** How many failed saves of new tasks wait for their dialog. */
-    failures: editors.filter((other) => !other.base && other.failure && !other.saving).length,
+    failures: failedNew.length,
     close,
     put,
     remove,
