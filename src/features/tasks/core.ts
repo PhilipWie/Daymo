@@ -5,7 +5,7 @@ import type { NextOccurrence } from "@/server/services/occurrences";
 
 import type { Outcome, TaskRequest } from "./api";
 import type { Change } from "./state";
-import type { ListKey, State } from "./types";
+import type { ListKey, Snapshot, State } from "./types";
 
 export type Command = {
   /** Shown at once, on top of what the server sent, until the answer is there. */
@@ -15,7 +15,7 @@ export type Command = {
   /** Lists that it touches besides the shown one, which the answer brings too. */
   lists?: ListKey[];
   /** The answer, or `timeout` when the queue has stopped waiting. */
-  done: (outcome: Outcome) => void;
+  done: (outcome: Outcome, snapshot?: Snapshot) => void;
   /** An answer that arrived after all. */
   late?: (outcome: Outcome) => void;
 };

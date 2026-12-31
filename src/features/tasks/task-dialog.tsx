@@ -133,8 +133,9 @@ function TaskForm(props: TaskFormProps) {
 
   /** Checks the input, for every way of saving it. Shows what is wrong. */
   function isValid() {
+    const saved = editor.base ? toDraft(editor.base) : undefined;
     const found: Editor["errors"] = Object.fromEntries(
-      Object.entries(checkDraft(draft, meta.tags, editor.base ? toDraft(editor.base) : undefined)).map(([field, error]) => [
+      Object.entries(checkDraft(draft, meta.tags, saved)).map(([field, error]) => [
         field,
         t(`error.${error}`, {
           max:

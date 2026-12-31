@@ -129,6 +129,23 @@ async function goToList(page: Page, name: string) {
   await listLink(page, name).click();
 }
 
+/**
+ * How many changes were sent and answered, from now on. A state in the database
+ * that was there before a change says nothing about it.
+ */
+function countChanges(page: Page) {
+  const counts = { sent: 0, answered: 0 };
+  const isChange = (method: string, url: string) =>
+    method === "POST" && url.endsWith("/api/tasks");
+  page.on("request", (request) => {
+    if (isChange(request.method(), request.url())) counts.sent++;
+  });
+  page.on("response", (response) => {
+    if (isChange(response.request().method(), response.url())) counts.answered++;
+  });
+  return counts;
+}
+
 test("tasks without a project are in the Inbox, others in their project", async ({ page }) => {
   const garden = await seedProject("Garten");
   await seed("Ohne Projekt");
@@ -249,6 +266,7 @@ test("tags are chosen and created by keyboard without saving by accident", async
   await seedTag("Haushalt");
   await seed("Putzen");
   await open(page);
+  const changed = countChanges(page);
   await button(page, "Putzen").click();
 
   await tagField(page).focus();
@@ -273,7 +291,8 @@ test("tags are chosen and created by keyboard without saving by accident", async
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
-  expect(await query("select * from task_tags")).toEqual([]);
+  // Nothing was saved, and nothing is on its way.
+  expect(changed.sent).toBe(0);
 
   await save(page).click();
   await expect(dialog(page)).toBeHidden();
@@ -397,6 +416,7 @@ test("completing a task completes its subtasks, reopening one reopens it", async
   await seed("Packen", { parent });
   await seed("Fahren", { parent });
   await open(page);
+  const changed = countChanges(page);
   const held = await holdChanges(page);
 
   await checkbox(page, "Umzug").click();
@@ -410,9 +430,11 @@ test("completing a task completes its subtasks, reopening one reopens it", async
   await expect(checkbox(page, "Fahren")).toHaveAttribute("aria-checked", "true");
 
   await held.release();
-  await expect.poll(() => statusOf("Umzug")).toBe("open");
-  await expect.poll(() => statusOf("Packen")).toBe("open");
-  expect(await statusOf("Fahren")).toBe("completed");
+  // All three are open before the first request arrives.
+  await expect.poll(() => statusOf("Fahren")).toBe("completed");
+  await expect.poll(() => changed.answered).toBe(2);
+  expect(await statusOf("Umzug")).toBe("open");
+  expect(await statusOf("Packen")).toBe("open");
 
   // Editing right after these own changes is no conflict.
   await button(page, "Umzug").click();
@@ -529,6 +551,28 @@ async function middle(locator: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+type Point = { x: number; y: number };
+
+/**
+ * Moves a finger from one point to another, in steps with a pause after each.
+ * Touch events as a device sends them: the browser drags or scrolls by itself.
+ */
+async function swipe(page: Page, start: Point, end: Point, steps: number, pause = 0) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  await send("touchStart", start);
+  for (let step = 1; step <= steps; step++) {
+    await send("touchMove", {
+      x: start.x + ((end.x - start.x) * step) / steps,
+      y: start.y + ((end.y - start.y) * step) / steps,
+    });
+    if (pause) await page.waitForTimeout(pause);
+  }
+  await send("touchEnd");
+  await cdp.detach();
+}
+
 /** Drags with the mouse, or on a phone with a finger. */
 async function drag(page: Page, from: Locator, to: Locator, touch: boolean, below = false) {
   const start = await middle(from);
@@ -540,15 +584,7 @@ async function drag(page: Page, from: Locator, to: Locator, touch: boolean, belo
     await page.mouse.move(end.x, end.y, { steps: 8 });
     return page.mouse.up();
   }
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: typeof start) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
-  await send("touchStart", start);
-  for (let step = 1; step <= 8; step++) {
-    await send("touchMove", { x: start.x, y: start.y + ((end.y - start.y) * step) / 8 });
-  }
-  await send("touchEnd");
-  await cdp.detach();
+  await swipe(page, start, end, 8);
 }
 
 const item = (page: Page, title: string) =>
@@ -594,15 +630,21 @@ test("Escape ends a drag without a change", async ({ page, isMobile }) => {
   await seed("Eins");
   await seed("Zwei");
   await open(page);
+  const changed = countChanges(page);
   const start = await middle(handle(page, "Zwei"));
 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x, start.y - 80, { steps: 5 });
+  // The drag has started, so there is something to end.
+  const dragged = openList(page).locator("li[data-dragging]");
+  await expect(dragged).toContainText("Zwei");
   await page.keyboard.press("Escape");
+  await expect(dragged).toHaveCount(0);
   await page.mouse.up();
 
   await expect.poll(() => titles(openList(page))).toEqual(["Eins", "Zwei"]);
+  expect(changed.sent).toBe(0);
   expect((await query("select version from tasks")).map((row) => row.version)).toEqual([1, 1]);
 });
 
@@ -610,18 +652,34 @@ test("a phone still scrolls beside the handles", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Only touch screens scroll with a finger.");
   for (let i = 1; i <= 20; i++) await seed(`Aufgabe ${i}`);
   await open(page);
-  const cdp = await page.context().newCDPSession(page);
+  const scrolled = () => page.evaluate(() => window.scrollY);
+  /** The middle of an element, after checking that a finger there touches it. */
+  async function touchPoint(target: Locator) {
+    const point = await middle(target);
+    const hit = await target.evaluate((element, { x, y }) => {
+      const top = document.elementFromPoint(x, y);
+      return element.contains(top) || `covered by ${top?.outerHTML.slice(0, 200)}`;
+    }, point);
+    expect(hit, `the point ${point.x}, ${point.y}`).toBe(true);
+    return point;
+  }
+  /** A slow swipe upwards, which the browser takes as scrolling where it may. */
+  const swipeUp = (from: Point) => swipe(page, from, { x: from.x, y: from.y - 300 }, 15, 20);
 
-  const { x, y } = await middle(button(page, "Aufgabe 7"));
-  await cdp.send("Input.synthesizeScrollGesture", {
-    x,
-    y,
-    yDistance: -300,
-    gestureSourceType: "touch",
-  });
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(height, "the page is higher than the window").toBeGreaterThan(300);
 
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  expect((await stored())[0]).toBe("Aufgabe 1");
+  // On a handle it drags the task, and the page stays where it is. The new order
+  // shows that the finger arrived.
+  await swipeUp(await touchPoint(handle(page, "Aufgabe 5")));
+  await expect.poll(async () => (await stored()).indexOf("Aufgabe 5")).toBeLessThan(4);
+  expect(await scrolled()).toBe(0);
+  const order = await stored();
+
+  // Beside it, on a title, the same swipe scrolls.
+  await swipeUp(await touchPoint(button(page, "Aufgabe 6")));
+  await expect.poll(scrolled).toBeGreaterThan(100);
+  expect(await stored()).toEqual(order);
 });
 
 test("a failed order is undone and explained", async ({ page }) => {
@@ -656,10 +714,13 @@ test("a failed subtask stays with its text and is created once", async ({ page }
   await nav(page, "Kalender").click();
   await expect(heading(page, "Kalender")).toBeVisible();
   await nav(page, "Aufgaben").click();
+  const changed = countChanges(page);
   await button(failed, "Erneut versuchen").click();
 
   await expect(failed).toHaveCount(0);
   await expect.poll(() => titles(subtaskList(page, "Umzug"))).toEqual(["Da", "Packen"]);
+  // The first attempt has stored it, so the database says nothing before this.
+  await expect.poll(() => changed.answered).toBe(1);
   expect(await storedSubtasks(parent)).toEqual(["Da", "Packen"]);
 });
 
@@ -848,6 +909,344 @@ test("the trash and the lists show what was trashed and restored", async ({ page
   // Without loading a page again.
   await listLink(page, "Garten").click();
   await expect.poll(() => titles(openList(page))).toEqual(["Beet"]);
+});
+
+/** Saves a new name for the project on screen and closes the dialog meanwhile. */
+async function saveAndClose(page: Page) {
+  await button(page, "Bearbeiten").click();
+  await dialog(page).getByLabel("Name").fill("Meiner");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+}
+
+/** Opens another dialog of the same kind and types into it. */
+async function typeIntoAnother(page: Page) {
+  await showLists(page);
+  await button(lists(page), "Neues Projekt").click();
+  await dialog(page).getByLabel("Name").fill("Zweites");
+}
+
+async function discard(page: Page) {
+  await button(dialog(page), "Schließen").click();
+  await button(dialog(page), "Verwerfen").click();
+}
+
+for (const how of ["fails", "meets a conflict", "finds it gone"] as const) {
+  test(`a project save that ${how} behind another dialog waits for it`, async ({ page }) => {
+    const garden = await seedProject("Alt");
+    await open(page, `/tasks/projects/${garden}`);
+    const held = await holdChanges(page);
+    await saveAndClose(page);
+    await typeIntoAnother(page);
+
+    if (how === "meets a conflict") await query("update projects set name = 'Anderer'");
+    if (how === "finds it gone") await query("update projects set deleted_at = now()");
+    const answered = page.waitForResponse("**/api/tasks").catch(() => null);
+    if (how === "fails") await held.fail();
+    else {
+      await held.pass();
+      await answered;
+    }
+
+    // The open one is left alone, and the other is not lost.
+    await expect(dialog(page)).toHaveCount(1);
+    await expect(dialog(page).getByLabel("Name")).toHaveValue("Zweites");
+    await expect.poll(() => warnsOnClose(page)).toBe(true);
+    await discard(page);
+
+    await expect(dialog(page).getByLabel("Name")).toHaveValue("Meiner");
+    await expect(dialog(page).getByRole("alert")).toContainText(
+      how === "fails"
+        ? "nicht erreichbar"
+        : how === "meets a conflict"
+          ? "heißt jetzt „Anderer“"
+          : "Dieses Projekt gibt es nicht mehr",
+    );
+    await discard(page);
+    await expect(dialog(page)).toBeHidden();
+    await expect.poll(() => warnsOnClose(page)).toBe(false);
+  });
+}
+
+test("task and project dialogs that fail wait for each other", async ({ page }) => {
+  const garden = await seedProject("Alt");
+  await open(page, `/tasks/projects/${garden}`);
+  const held = await holdChanges(page);
+  await saveAndClose(page);
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Erste");
+  await save(page).click();
+  await button(dialog(page), "Schließen").click();
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Zweite");
+
+  await held.fail();
+  await held.fail();
+
+  // Neither covers what is being typed.
+  await expect(dialog(page)).toHaveCount(1);
+  await expect(dialog(page).getByLabel("Titel", { exact: true })).toHaveValue("Zweite");
+  // Back asks about the input of the dialog on top, again after each one.
+  const url = page.url();
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Eingaben verwerfen?");
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page).getByLabel("Name")).toHaveValue("Meiner");
+  await page.goBack();
+  await expect(dialog(page)).toContainText("Eingaben verwerfen?");
+  await button(dialog(page), "Verwerfen").click();
+  await expect(dialog(page).getByLabel("Titel", { exact: true })).toHaveValue("Erste");
+  await discard(page);
+  await expect(dialog(page)).toBeHidden();
+  expect(page.url()).toBe(url);
+});
+
+test("a late success takes its waiting dialog away", async ({ page }) => {
+  const garden = await seedProject("Alt");
+  await page.clock.install();
+  await open(page, `/tasks/projects/${garden}`);
+  const held = await holdChanges(page);
+  await saveAndClose(page);
+  const late = await held.next();
+  await typeIntoAnother(page);
+  await page.clock.fastForward(11_000);
+
+  const answered = page.waitForResponse("**/api/tasks");
+  await late.continue();
+  await answered;
+  await expect.poll(() => storedProjects()).toEqual(["Meiner"]);
+  await expect(dialog(page).getByLabel("Name")).toHaveValue("Zweites");
+  await discard(page);
+
+  await expect(dialog(page)).toBeHidden();
+});
+
+test("a subtask that fails while another page is shown is reported there", async ({ page }) => {
+  const parent = await seed("Umzug");
+  await seed("Da", { parent });
+  await open(page);
+  const held = await holdChanges(page);
+  await subtaskField(page, "Umzug").fill("Packen");
+  await subtaskField(page, "Umzug").press("Enter");
+  await nav(page, "Kalender").click();
+  await expect(heading(page, "Kalender")).toBeVisible();
+
+  await held.fail();
+
+  await expect(notice(page, /„Packen“ wurde vielleicht nicht gespeichert/)).toBeVisible();
+});
+
+const failedEntries = (scope: Page | Locator) =>
+  scope.getByRole("list", { name: "Nicht gespeicherte Unteraufgaben" });
+const progressToggle = (page: Page) => main(page).getByRole("button", { name: /erledigt$/ });
+const notSaved = (page: Page) => notice(page, /nicht gespeichert/);
+
+for (const typed of ["sent", "only typed"]) {
+  test(`a subtask that was ${typed} stays when its project is gone`, async ({ page }) => {
+    const garden = await seedProject("Garten");
+    const parent = await seed("Beet", { project: garden });
+    await seed("Da", { parent });
+    await open(page, `/tasks/projects/${garden}`);
+    await subtaskField(page, "Beet").fill("Packen");
+    await query("update projects set deleted_at = now()");
+    await query("update tasks set deleted_at = now()");
+
+    if (typed === "sent") await subtaskField(page, "Beet").press("Enter");
+    // Any answer shows that the project is gone.
+    else await checkbox(page, "Da").click();
+
+    await expect(heading(page, "Projekt nicht gefunden")).toBeAttached();
+    await expect(failedEntries(main(page))).toContainText("Packen");
+
+    // Also after going away and back, and in the Inbox.
+    await main(page).getByRole("link", { name: "Zum Eingang" }).click();
+    await expect(heading(page, "Aufgaben")).toBeVisible();
+    await expect(failedEntries(main(page))).toContainText("Packen");
+    await page.goBack();
+    await expect(failedEntries(main(page))).toContainText("Packen");
+
+    await button(failedEntries(main(page)), "Verwerfen").click();
+    await expect(failedEntries(main(page))).toHaveCount(0);
+    await expect(main(page).getByRole("link", { name: "Zum Eingang" })).toBeFocused();
+    expect(await warnsOnClose(page)).toBe(false);
+  });
+}
+
+test("a failed subtask opens its collapsed task", async ({ page }) => {
+  const parent = await seed("Umzug");
+  await seed("Da", { parent });
+  await open(page);
+  const held = await holdChanges(page);
+  await subtaskField(page, "Umzug").fill("Packen");
+  await subtaskField(page, "Umzug").press("Enter");
+  await progressToggle(page).click();
+  await expect(progressToggle(page)).toHaveAttribute("aria-expanded", "false");
+
+  await held.fail();
+
+  await expect(failedEntries(main(page))).toContainText("Packen");
+  await expect(progressToggle(page)).toHaveAttribute("aria-expanded", "true");
+  // It is on screen, which says enough.
+  await expect(notSaved(page)).toHaveCount(0);
+});
+
+test("a failed subtask in the closed completed section is reported", async ({ page }) => {
+  const parent = await seed("Umzug");
+  await seed("Da", { parent });
+  await open(page);
+  const held = await holdChanges(page);
+  await subtaskField(page, "Umzug").fill("Packen");
+  await subtaskField(page, "Umzug").press("Enter");
+  await checkbox(page, "Umzug").click();
+  await expect(checkbox(page, "Umzug")).toBeHidden();
+
+  await held.fail();
+  await held.release();
+
+  await expect(notice(page, /„Packen“ wurde vielleicht nicht gespeichert/)).toBeVisible();
+});
+
+test("a new task saved again gets new IDs for its subtasks", async ({ page }) => {
+  await open(page);
+  await loseAnswer(page);
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Umzug");
+  await dialog(page).getByRole("textbox", { name: "Unteraufgaben" }).fill("Packen");
+  await save(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
+  await query("update tasks set deleted_at = now()");
+  await save(page).click();
+  await expect(dialog(page)).toContainText("Papierkorb");
+
+  await button(dialog(page), "Als neue Aufgabe speichern").click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => stored()).toEqual(["Umzug"]);
+  await expect.poll(() => titles(subtaskList(page, "Umzug"))).toEqual(["Packen"]);
+});
+
+test("a save that the page repeats adds a typed subtask once", async ({ page }) => {
+  const parent = await seed("Umzug");
+  await open(page);
+  await button(page, "Umzug").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Umzug 2");
+  await loseAnswer(page);
+  await save(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
+  await subtaskField(dialog(page), "Umzug").fill("Packen");
+
+  // A conflict with the own change, so the page sends it once more.
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => storedSubtasks(parent)).toEqual(["Packen"]);
+  await expect.poll(() => titles(subtaskList(page, "Umzug 2"))).toEqual(["Packen"]);
+  expect(await storedSubtasks(parent)).toEqual(["Packen"]);
+});
+
+test("a new tag from a lost answer is no conflict", async ({ page }) => {
+  await seed("Umzug");
+  await open(page);
+  // The lists cannot be read again, so only the next answer knows the tag.
+  await page.route("**/api/tasks?*", (route) => route.abort("internetdisconnected"));
+  await button(page, "Umzug").click();
+  await tagField(page).fill("Neu");
+  await tagField(page).press("Enter");
+  await loseAnswer(page);
+  await save(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
+
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  expect(await tagsOf("Umzug")).toEqual(["Neu"]);
+});
+
+for (const where of ["list", "dialog"]) {
+  test(`the focus stays near a subtask that leaves the ${where}`, async ({ page }) => {
+    const parent = await seed("Umzug");
+    await seed("Packen", { parent });
+    await seed("Fahren", { parent });
+    await open(page);
+    if (where === "dialog") await button(page, "Umzug").click();
+    const scope = where === "dialog" ? dialog(page) : main(page);
+    const trashFromMenu = async (title: string) => {
+      await handle(scope, title).press("Enter");
+      await button(scope, "In den Papierkorb").first().press("Enter");
+    };
+
+    const held = await holdChanges(page);
+    await trashFromMenu("Packen");
+    // Said before the server has answered.
+    await expect(
+      page.getByRole("status").filter({ hasText: "„Packen“ in den Papierkorb gelegt" }),
+    ).toBeAttached();
+    await expect(handle(scope, "Fahren")).toBeFocused();
+    await held.release();
+
+    // The last one: its row stays open, with the field.
+    await trashFromMenu("Fahren");
+    await expect(subtaskField(scope, "Umzug")).toBeFocused();
+  });
+
+  test(`the focus stays near a failed subtask that leaves the ${where}`, async ({ page }) => {
+    await seed("Umzug");
+    await open(page);
+    if (where === "dialog") {
+      await button(page, "Umzug").click();
+    } else {
+      await handle(page, "Umzug").click();
+      await button(page, "Unteraufgabe hinzufügen").click();
+    }
+    const scope = where === "dialog" ? dialog(page) : main(page);
+    const held = await holdChanges(page);
+    for (const title of ["Eins", "Zwei"]) {
+      await subtaskField(scope, "Umzug").fill(title);
+      await subtaskField(scope, "Umzug").press("Enter");
+    }
+    await held.fail();
+    await held.fail();
+    const failed = failedEntries(scope);
+    await expect(failed.getByRole("listitem")).toHaveCount(2);
+
+    await button(failed, "Verwerfen").first().press("Enter");
+    await expect(button(failed, "Erneut versuchen")).toBeFocused();
+    await button(failed, "Erneut versuchen").press("Enter");
+
+    await expect(failed).toHaveCount(0);
+    await expect(subtaskField(scope, "Umzug")).toBeFocused();
+  });
+}
+
+test("a reopened subtask keeps the focus when its task moves", async ({ page }) => {
+  const parent = await seed("Umzug", { completed: true });
+  await seed("Packen", { parent, completed: true });
+  await open(page);
+  await page.locator("summary").filter({ hasText: "Erledigt" }).click();
+
+  await checkbox(page, "Packen").press("Space");
+
+  await expect.poll(() => titles(openList(page))).toEqual(["Umzug", "Packen"]);
+  await expect(checkbox(page, "Packen")).toBeFocused();
+});
+
+test("one press of back closes a dialog, also one opened again", async ({ page }) => {
+  const garden = await seedProject("Garten");
+  await seed("Beet", { project: garden });
+  await open(page);
+  await goToList(page, "Garten");
+  await expect(heading(page, "Garten")).toBeVisible();
+
+  for (const name of ["Bearbeiten", "Beet", "Bearbeiten"]) {
+    await button(main(page), name).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.goBack();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page).toHaveURL(`/tasks/projects/${garden}`);
+  }
+  // No entry is left over.
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
 });
 
 test("projects and tags work in English", async ({ page }) => {

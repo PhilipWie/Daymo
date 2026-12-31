@@ -118,6 +118,11 @@ describe("the list of the trash", () => {
     expect(first.total).toEqual({ projects: 0, tasks: 3 });
     expect(first.mark).toBe((await list()).mark);
     expect((await list({ limit: 3 })).hasMore).toBe(false);
+    // So are the entries that a confirmation compares.
+    expect(first.all).toHaveLength(3);
+    expect(first.all.slice(0, 2).map((root) => root.mark)).toEqual(
+      first.entries.map((found) => found.mark),
+    );
     expect(await trash.listTrash("ui", { limit: 0 }, db())).toMatchObject({ status: "invalid" });
   });
 });
