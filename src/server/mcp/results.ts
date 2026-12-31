@@ -35,6 +35,7 @@ const hints: Partial<Record<InvalidReason, string>> = {
   tag_not_found: "Tag not found. Call list_projects for valid tag IDs.",
   parent_not_found: "Parent task not found. Call search_tasks for valid IDs.",
   task_not_found: "Task not found. Call search_tasks for valid IDs.",
+  too_many_entries: "Too many entries. Ask for fewer days.",
 };
 
 function explain({ reason, fields }: Invalid): string {

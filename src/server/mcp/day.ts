@@ -43,6 +43,7 @@ const taskSchema = z.object({
   project: named.nullable().describe("Null is the Inbox."),
   parent: z.object({ id: z.string(), title: z.string() }).optional().describe("Of a subtask."),
   subtasks: z.array(subtaskSchema).optional(),
+  moreSubtasks: z.int().optional().describe("Further ones, see get_task."),
   version: z.int().describe("Counts the changes of the task."),
 });
 
@@ -51,6 +52,7 @@ type Shown = Pick<Task, "id" | "title" | "priority" | "version" | "projectId" | 
   status: Task["status"];
   parent?: { id: string; title: string };
   subtasks?: z.input<typeof subtaskSchema>[];
+  moreSubtasks?: number;
 };
 
 /** The open and completed tasks that the Today view lists, in its order. */
@@ -95,8 +97,39 @@ async function tasksOfToday(author: Author, date: PlainDate, timeZone: string, n
           .slice(0, MAX_SUBTASKS)
           .map(({ id, title, status, dueDate }) => ({ id, title, status, dueDate }))
       : undefined,
+    ...(task.subtasks.length > MAX_SUBTASKS && {
+      moreSubtasks: task.subtasks.length - MAX_SUBTASKS,
+    }),
   });
-  return { open: rows.open.map(shown), done: rows.done.map(shown), more: list.more };
+  return {
+    open: rows.open.map(shown),
+    done: rows.done.map(shown),
+    // Completed tasks that the service counted and did not list.
+    doneLeftOut: list.completedTotal - list.completed.length,
+    more: list.more,
+  };
+}
+
+/** How to get what was cut. Says nothing about what is complete. */
+function howToGetTheRest(
+  date: PlainDate,
+  isToday: boolean,
+  cut: { entries: boolean; open: boolean; done: boolean; subtasks: boolean },
+) {
+  const range = `list_events with \`from\` and \`to\` = ${date}`;
+  const notes = [
+    cut.entries && `For all entries call ${range}.`,
+    cut.open &&
+      (isToday
+        ? `For open tasks that are overdue or due today call search_tasks with \`dueTo\` = ${date}. ` +
+          `Those that are only planned today have time blocks: see \`taskId\` in ${range}.`
+        : `For all tasks due on this day call search_tasks with \`dueFrom\` and \`dueTo\` = ${date}.`),
+    cut.done &&
+      "The tasks completed today cannot be listed exactly: search_tasks with `status` " +
+        "completed has all completed tasks, also those of other days.",
+    cut.subtasks && "For all subtasks of a task call get_task with its ID.",
+  ].filter(Boolean);
+  if (notes.length) return ["Not everything is here.", ...notes].join(" ");
 }
 
 type View = Omit<Task, "createdAt" | "completedAt"> & {
@@ -116,7 +149,9 @@ const overview = defineTool({
     "`entries` are the events and time blocks (time planned for a task) in order of time,",
     "`openTasks` the open tasks that are overdue, due today or planned today,",
     "`completedTasks` those completed today, and `focus` the focused time so far and the",
-    "running or paused timer.",
+    "running or paused timer. A session whose time is up is completed at its planned end",
+    "by this call, as in the app.",
+    "The entries come without notes, see list_events.",
     "For another date `openTasks` holds only the open tasks and subtasks that are due on",
     "that day, not overdue or planned ones, there are no `completedTasks` and no timer,",
     "and `focus` is the time of the sessions that started on that day.",
@@ -132,8 +167,16 @@ const overview = defineTool({
     openTasks: z.array(taskSchema),
     completedTasks: z.array(taskSchema).optional(),
     totals: z
-      .object({ entries: z.int(), openTasks: z.int(), completedTasks: z.int().optional() })
-      .describe("All of them, also those that did not fit."),
+      .object({
+        entries: z.int(),
+        openTasks: z.int(),
+        completedTasks: z.int().optional(),
+        atLeast: z
+          .boolean()
+          .optional()
+          .describe("There are so many open tasks that the two task counts may be too low."),
+      })
+      .describe("Also counts what is not in the lists."),
     note: z.string().optional().describe("How to get the rest."),
     focus: z.object({
       seconds: z.int().describe("Of completed focus sessions, without pauses."),
@@ -154,8 +197,8 @@ const overview = defineTool({
     // First, as it completes a session whose time is up.
     const timer = isToday ? unwrap(await getFocus(author)).value : undefined;
     const sessions = unwrap(await listFocus(author, { date })).value;
-    const entries = (await readEntries(author, date, date, timeZone)).map(({ entry }) => entry);
-    const found: { open: Shown[]; done?: Shown[]; more?: boolean } = isToday
+    const entries = await readEntries(author, date, date, timeZone);
+    const found: { open: Shown[]; done?: Shown[]; doneLeftOut?: number; more?: boolean } = isToday
       ? await tasksOfToday(author, date, timeZone, now)
       : {
           open: unwrap(await listDueTasks(author, { from: date, to: date })).value.map((task) => ({
@@ -176,28 +219,29 @@ const overview = defineTool({
       overdue: shown.status === "open" && isOverdue(shown, now, timeZone),
       project: (shown.projectId && projects.get(shown.projectId)) || null,
     });
-    const cut =
-      entries.length > MAX_ENTRIES ||
-      found.open.length > MAX_OPEN ||
-      (found.done?.length ?? 0) > MAX_DONE ||
-      !!found.more;
+    const openTasks = found.open.slice(0, MAX_OPEN);
+    const completedTasks = found.done?.slice(0, MAX_DONE);
+    const completed = found.done && found.done.length + found.doneLeftOut!;
+    const note = howToGetTheRest(date, isToday, {
+      entries: entries.length > MAX_ENTRIES,
+      open: found.open.length > MAX_OPEN || !!found.more,
+      done: (completed ?? 0) > MAX_DONE,
+      subtasks: [...openTasks, ...(completedTasks ?? [])].some((shown) => shown.moreSubtasks),
+    });
 
     return {
       date,
       isToday,
-      entries: entries.slice(0, MAX_ENTRIES),
-      openTasks: found.open.slice(0, MAX_OPEN).map(task),
-      completedTasks: found.done?.slice(0, MAX_DONE).map(task),
+      entries: entries.slice(0, MAX_ENTRIES).map(({ entry }) => entry()),
+      openTasks: openTasks.map(task),
+      completedTasks: completedTasks?.map(task),
       totals: {
         entries: entries.length,
         openTasks: found.open.length,
-        completedTasks: found.done?.length,
+        completedTasks: completed,
+        ...(found.more && { atLeast: true }),
       },
-      ...(cut && {
-        note:
-          "Not everything fits. Call list_events with this date as `from` and `to` for all " +
-          "entries, and search_tasks with `dueTo` or `status` for more tasks.",
-      }),
+      ...(note && { note }),
       focus: {
         seconds: focusSeconds(sessions),
         ...(timer && {

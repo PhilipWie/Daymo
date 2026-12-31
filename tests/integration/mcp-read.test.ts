@@ -86,11 +86,20 @@ async function focused(startedAt: Date) {
   );
 }
 
-describe("get_day_overview", () => {
-  const day = () => today(new Date(), "Europe/Berlin");
+/**
+ * Puts the user in a zone where it is about noon now, so that the day does not
+ * change while a test runs. The sign of these names is the other way round.
+ */
+async function atNoon() {
+  const hours = new Date().getUTCHours() - 12;
+  const zone = `Etc/GMT${hours < 0 ? "" : "+"}${hours}`;
+  await mcp.pool.query("update users set timezone = $1", [zone]);
+  return { zone, date: today(new Date(), zone) };
+}
 
+describe("get_day_overview", () => {
   it("has for today what the Today view lists, in its order", async () => {
-    const date = day();
+    const { zone, date } = await atNoon();
     const garden = value(await projects.createProject(mcp.ui, { name: "Garden" }, mcp.db));
     await task({ title: "Overdue", dueDate: "2020-05-01", projectId: garden.id });
     await task({ title: "Due today", dueDate: date, priority: "high" });
@@ -112,7 +121,7 @@ describe("get_day_overview", () => {
     const calendar = await readCalendarSnapshot(mcp.session, { from: date, to: date });
     const rows = todayRows(snapshot.lists[todayList]!, calendar.blocks!, {
       now,
-      timeZone: "Europe/Berlin",
+      timeZone: zone,
     });
     expect(found.openTasks.map(({ id }) => id)).toEqual(rows.open.map((row) => row.task.id));
     expect(found.completedTasks!.map(({ id }) => id)).toEqual(rows.done.map((row) => row.task.id));
@@ -120,7 +129,7 @@ describe("get_day_overview", () => {
     expect(found).toMatchObject({
       date,
       isToday: true,
-      timeZone: "Europe/Berlin",
+      timeZone: zone,
       totals: { entries: 3, openTasks: 4, completedTasks: 1 },
       focus: { seconds: 600, session: null },
     });
@@ -162,14 +171,88 @@ describe("get_day_overview", () => {
     );
   });
 
-  it("limits long lists and says how to get the rest", async () => {
-    for (let n = 0; n < 51; n++) await task({ title: `Task ${n}`, dueDate: "2031-05-05" });
+  it("has the running timer of today", async () => {
+    await atNoon();
+    const work = await task({ title: "Write report" });
+    await focus.startFocus(mcp.ui, { kind: "focus", taskId: work.id }, mcp.db);
+
+    const found = await call<Overview>("get_day_overview");
+
+    expect(found.focus).toMatchObject({
+      seconds: 0,
+      session: { status: "running", taskId: work.id, taskTitle: "Write report" },
+    });
+  });
+
+  it("names the parent of a subtask that is due on another date", async () => {
+    const parent = await task({ title: "Parent" });
+    await task({ title: "Part", parentId: parent.id, dueDate: "2031-05-05" });
 
     const found = await call<Overview>("get_day_overview", { date: "2031-05-05" });
 
+    expect(found.openTasks).toEqual([
+      expect.objectContaining({ title: "Part", parent: { id: parent.id, title: "Parent" } }),
+    ]);
+  });
+
+  const manyTasks = async (count: number, input: Record<string, unknown>) => {
+    const made = [];
+    for (let n = 0; n < count; n++) made.push(await task({ title: `Task ${n}`, ...input }));
+    return made;
+  };
+
+  it("says how to get the rest of another date", async () => {
+    const date = "2031-05-05";
+    await manyTasks(51, { dueDate: date });
+    for (let n = 0; n < 101; n++) {
+      await event({ title: `Event ${n}`, startDate: date, endDate: date });
+    }
+
+    const found = await call<Overview>("get_day_overview", { date });
+
+    expect(found.entries).toHaveLength(100);
     expect(found.openTasks).toHaveLength(50);
-    expect(found.totals.openTasks).toBe(51);
-    expect(found.note).toContain("search_tasks");
+    expect(found.totals).toEqual({ entries: 101, openTasks: 51 });
+    expect(found.note).toBe(
+      "Not everything is here. " +
+        "For all entries call list_events with `from` and `to` = 2031-05-05. " +
+        "For all tasks due on this day call search_tasks with `dueFrom` and `dueTo` = 2031-05-05.",
+    );
+  });
+
+  it("says how to get the rest of today", async () => {
+    const { date } = await atNoon();
+    await manyTasks(51, { dueDate: date });
+    for (const done of await manyTasks(31, {})) await complete(done.id);
+
+    const found = await call<Overview>("get_day_overview");
+
+    expect(found.completedTasks).toHaveLength(30);
+    expect(found.totals).toEqual({ entries: 0, openTasks: 51, completedTasks: 31 });
+    expect(found.note).toBe(
+      "Not everything is here. " +
+        `For open tasks that are overdue or due today call search_tasks with \`dueTo\` = ${date}. ` +
+        "Those that are only planned today have time blocks: see `taskId` in " +
+        `list_events with \`from\` and \`to\` = ${date}. ` +
+        "The tasks completed today cannot be listed exactly: search_tasks with `status` " +
+        "completed has all completed tasks, also those of other days.",
+    );
+  });
+
+  it("says how many subtasks it leaves out", async () => {
+    const { date } = await atNoon();
+    const parent = await task({ title: "Parent", dueDate: date });
+    await manyTasks(21, { parentId: parent.id });
+
+    const found = await call<Overview>("get_day_overview");
+
+    expect(found.openTasks).toEqual([
+      expect.objectContaining({ title: "Parent", moreSubtasks: 1 }),
+    ]);
+    expect(found.openTasks[0]).toHaveProperty("subtasks.length", 20);
+    expect(found.note).toBe(
+      "Not everything is here. For all subtasks of a task call get_task with its ID.",
+    );
   });
 });
 
@@ -258,6 +341,16 @@ describe("list_events", () => {
     const page = await call("list_events", { ...range, limit: 2, offset: 2 });
     expect(page).toMatchObject({ total: 5, nextOffset: 4, note: expect.stringContaining("4") });
     expect(page.entries).toEqual(found.entries.slice(2, 4));
+  });
+
+  it("says to ask for fewer days if there are too many entries", async () => {
+    await mcp.pool.query(`insert into events (calendar_id, title, all_day, start_date, end_date)
+      select (select id from calendars limit 1), 'Demo', true, '2031-05-05', '2031-05-05'
+      from generate_series(1, ${events.maxListedEntries + 1})`);
+
+    expect(await refusal("list_events", { from: "2031-05-05", to: "2031-05-05" })).toBe(
+      "Too many entries. Ask for fewer days.",
+    );
   });
 
   it("takes at most 100 days", async () => {
