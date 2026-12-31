@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ChangesProvider } from "@/components/changes/changes-provider";
 import { sendChange, type Answer } from "@/features/tasks/api";
 import { TasksProvider, useTasks } from "@/features/tasks/tasks-provider";
 import { renderWithMessages } from "@/test/render";
@@ -71,10 +72,12 @@ afterEach(async () => {
 
 const render = (failed?: boolean) =>
   renderWithMessages(
-    <TasksProvider>
-      <Grab />
-      <SessionActions failed={failed} />
-    </TasksProvider>,
+    <ChangesProvider>
+      <TasksProvider>
+        <Grab />
+        <SessionActions failed={failed} />
+      </TasksProvider>
+    </ChangesProvider>,
   );
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));

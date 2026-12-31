@@ -75,7 +75,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Calendar** (`M-CAL-*`)
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
-- Blocks of one hour or less show the title on one line. Blocks under one hour hide the time and keep it in the accessible name.
+- The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
 - "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative.

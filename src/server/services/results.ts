@@ -24,9 +24,30 @@ export type InvalidReason =
   | "has_subtasks"
   /** A subtask belongs to the project of its parent, another one was given. */
   | "project_differs_from_parent"
+  /** An event cannot end before it starts. */
+  | "end_before_start"
+  /** Only a repeating event has occurrences. */
+  | "not_recurring"
+  | "not_an_occurrence"
+  /**
+   * The change would leave changed or cancelled occurrences, named in `dates`,
+   * without an occurrence. Send it again with `dropExceptions` to remove them.
+   */
+  | "exceptions_without_occurrence"
+  | "too_many_exceptions"
+  /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
+  | "series_too_long"
+  /** A range with more entries than `listEvents` gives. */
+  | "too_many_entries"
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"
+  /** The task to plan time for does not exist or is in the trash. */
+  | "task_not_found"
+  /** No new time is planned for a completed task. */
+  | "task_completed"
+  /** A time block is at most 24 hours long. */
+  | "block_too_long"
   /** The ID for a new subtask names a task already, or is there twice. */
   | "subtask_id_taken"
   /** Only what is in the trash can be deleted for good. */
@@ -42,6 +63,8 @@ export type Invalid = {
   reason: InvalidReason;
   fields?: string[];
   existingId?: string;
+  /** Dates of occurrences. */
+  dates?: string[];
   /** Why a recurrence rule was not accepted. */
   problem?: RuleProblem;
 };

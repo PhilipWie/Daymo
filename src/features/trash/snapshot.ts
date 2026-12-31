@@ -1,6 +1,7 @@
 // The trash as the browser gets it, only on the server.
 import { getLocale } from "next-intl/server";
 
+import { eventTimeText } from "@/lib/event-time";
 import { formatDateTime } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import type { Session } from "@/server/services/auth";
@@ -20,10 +21,11 @@ export async function readTrashSnapshot(session: Session, pages: number): Promis
   return {
     readAt,
     pages,
-    entries: entries.map((entry) => ({
+    entries: entries.map(({ when, ...entry }) => ({
       ...entry,
       deletedAt: entry.deletedAt.toISOString(),
       deletedLabel: formatDateTime(entry.deletedAt, { locale, timeZone }),
+      whenLabel: when && eventTimeText(when, { locale, timeZone }),
     })),
     hasMore: hasMore && pages < maxPages,
     total,

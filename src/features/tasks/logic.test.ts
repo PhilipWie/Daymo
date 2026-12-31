@@ -24,7 +24,7 @@ import {
   placeAfter,
   view,
 } from "./state";
-import { ownVersions } from "./own-versions";
+import { ownVersions } from "@/components/changes/own-versions";
 import type { Meta, ProjectView, Snapshot, State, TaskView } from "./types";
 
 const task = (id: string, more: Partial<TaskView> = {}): TaskView => ({

@@ -1,13 +1,13 @@
 // The items as the audit log stores them, and what an undo has to know about
 // them. Without database access.
-import type { AuditAction } from "../../lib/task-values";
+import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 
 /** An item as JSON, the form of `before` and `after`. */
 export type Snapshot = Record<string, unknown>;
 
 /** One audit row, as far as undoing is concerned. */
 export type ChangedItem = {
-  kind: "task" | "project" | "tag";
+  kind: AuditedEntity;
   id: string;
   action: AuditAction;
   before: Snapshot | null;
@@ -27,9 +27,38 @@ export const plain = (item: object): Snapshot => JSON.parse(JSON.stringify(item)
 // Set by the database. Undoing never writes them back.
 const technical = new Set(["id", "version", "createdAt", "updatedAt"]);
 
-/** A column that an older snapshot lacks counts as null. */
-export const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** The fields that hold one value for each key, which change and conflict one by one. */
+export const keyedFields: ReadonlySet<string> = new Set(["exceptions"]);
+export type Keyed = Record<string, unknown>;
+
+// The database stores the keys of an object in another order.
+const ordered = (_: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+// An empty object counts as nothing, as does a column that an older snapshot lacks.
+const text = (value: unknown) => {
+  const written = JSON.stringify(value ?? null, ordered);
+  return written === "{}" ? "null" : written;
+};
+
+export const same = (a: unknown, b: unknown) => text(a) === text(b);
+
+/** The keys whose values differ between the two. */
+export function differingKeys(a: unknown, b: unknown): string[] {
+  const [from, to] = [(a ?? {}) as Keyed, (b ?? {}) as Keyed];
+  const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
+  return [...keys].filter((key) => !same(from[key], to[key])).sort();
+}
+
+/** The values of these keys only. */
+export const onKeys = (value: unknown, keys: string[]): Keyed =>
+  Object.fromEntries(
+    keys.flatMap((key) => {
+      const found = (value as Keyed | null | undefined)?.[key];
+      return found === undefined ? [] : [[key, found]];
+    }),
+  );
 
 /** The names of the fields that differ between the two, without technical ones. */
 export function differences(a: Snapshot, b: Snapshot): string[] {
@@ -65,26 +94,30 @@ export function conflictsOf(
     after = { ...after, tagIds: (after.tagIds as string[]).filter((id) => tagIds.has(id)) };
   }
   const written = after;
-  const names = whole
-    ? differences(written, current)
-    : differences(before!, written).filter((name) => !same(current[name], written[name]));
+  const names = whole ? differences(written, current) : differences(before!, written);
   return names
     .filter((name) => name !== "position")
-    .map((field) => ({
-      field,
-      written: written[field] ?? null,
-      current: current[field] ?? null,
-    }));
+    .flatMap((field) => {
+      let [from, to] = [written[field] ?? null, current[field] ?? null];
+      if (!whole && keyedFields.has(field)) {
+        // Only the keys that this change touched can stand against it.
+        const touched = differingKeys(before![field], from);
+        const later = touched.filter((key) => differingKeys(from, to).includes(key));
+        [from, to] = [onKeys(from, later), onKeys(to, later)];
+      }
+      return same(from, to) ? [] : [{ field, written: from, current: to }];
+    });
 }
 
 /** The tags that undoing the row would give back to a task. */
 export function returningTags(item: ChangedItem): string[] {
-  if (item.kind !== "task" || !item.before || !item.after) return [];
+  // Only items with tags have `tagIds`.
+  if (!item.before || !item.after) return [];
   const after = (item.after.tagIds ?? []) as string[];
   return ((item.before.tagIds ?? []) as string[]).filter((id) => !after.includes(id));
 }
 
-export type Obstacle = "deleted_for_good" | "tag_deleted";
+export type Obstacle = "deleted_for_good" | "tag_deleted" | "block_removed";
 
 /**
  * Why a change can never be undone, as far as the items and tags show it.
@@ -101,6 +134,7 @@ export function obstacleOf(
   for (const item of items) {
     if (returningTags(item).some((id) => !tagIds.has(id) && !back.has(id))) return "tag_deleted";
     if (item.after && !current.has(item.id)) {
+      if (item.kind === "time_block") return "block_removed";
       return item.kind === "tag" ? "tag_deleted" : "deleted_for_good";
     }
   }

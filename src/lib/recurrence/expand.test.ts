@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { addDays, daysBetween, isoWeekday } from "./dates";
-import { nextDueDate, occurrenceFrom } from "./expand";
+import { nextDueDate, occurrenceFrom, occurrencesBetween } from "./expand";
 import { parseRule, weekdayCodes, type RecurrenceRule } from "./rule";
 
 /** The due dates that follow, each completed on its due date. */
@@ -245,5 +245,152 @@ describe("the bounds", () => {
 
   it("does not expand a rule outside the subset", () => {
     expect(() => occurrenceFrom("FREQ=SECONDLY", "2027-01-01", "2027-01-01")).toThrow();
+  });
+});
+
+describe("occurrencesBetween", () => {
+  // The same dates, one after the other.
+  function stepped(rule: string, start: string, from: string, to: string) {
+    const dates: string[] = [];
+    let next = occurrenceFrom(rule, start, from);
+    while (next && next <= to) {
+      dates.push(next);
+      next = occurrenceFrom(rule, start, addDays(next, 1)!);
+    }
+    return dates;
+  }
+
+  it.each([
+    ["FREQ=DAILY;INTERVAL=3", "2026-01-31"],
+    ["FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR", "2026-01-07"],
+    ["FREQ=WEEKLY;BYDAY=MO;COUNT=60", "2026-01-07"],
+    ["FREQ=MONTHLY;BYMONTHDAY=31", "2026-02-10"],
+    ["FREQ=MONTHLY;INTERVAL=5", "2026-01-31"],
+    ["FREQ=MONTHLY;COUNT=20", "2026-01-29"],
+    ["FREQ=YEARLY", "2024-02-29"],
+    ["FREQ=DAILY;UNTIL=20270315", "2027-03-01"],
+  ])("says what stepping says for %s", (rule, start) => {
+    for (const [from, to] of [
+      ["2026-01-01", "2026-04-10"],
+      ["2027-02-01", "2027-05-10"],
+      ["2031-12-01", "2032-03-09"],
+    ] as const) {
+      expect(occurrencesBetween(rule, start, from, to)).toEqual(stepped(rule, start, from, to));
+    }
+  });
+
+  it("counts the start, also one that does not match the rule", () => {
+    const rule = "FREQ=WEEKLY;BYDAY=MO;COUNT=3";
+    // A Wednesday.
+    expect(occurrencesBetween(rule, "2026-06-03", "2026-01-01", "2026-12-31")).toEqual([
+      "2026-06-03",
+      "2026-06-08",
+      "2026-06-15",
+    ]);
+  });
+
+  it("ends a rule that never matches again", () => {
+    const rule = "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=31";
+    expect(occurrencesBetween(rule, "2026-02-28", "2026-01-01", "2026-04-10")).toEqual([
+      "2026-02-28",
+    ]);
+    expect(occurrencesBetween(rule, "2026-02-28", "2999-01-01", "2999-04-10")).toEqual([]);
+  });
+
+  // The limit is far above what it takes, about a millisecond each.
+  it("reads a range long after the start quickly", () => {
+    const cases = [
+      ["FREQ=DAILY", "1900-01-01", 100],
+      ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "1900-01-01", 72],
+      ["FREQ=MONTHLY;BYMONTHDAY=31", "1900-01-31", 2],
+      ["FREQ=DAILY;COUNT=999", "1900-01-01", 0],
+      ["FREQ=MONTHLY;BYMONTHDAY=31;COUNT=999", "1900-01-31", 0],
+      ["FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=31", "1900-02-28", 0],
+    ] as const;
+    occurrencesBetween("FREQ=DAILY", "2026-01-01", "2026-01-01", "2026-01-02");
+    for (const [rule, start, count] of cases) {
+      const before = performance.now();
+      const found = occurrencesBetween(rule, start, "2999-01-01", "2999-04-10");
+      expect(performance.now() - before, rule).toBeLessThan(250);
+      expect(found, rule).toHaveLength(count);
+    }
+  });
+});
+
+describe("long ranges", () => {
+  // The dates of a rule, one period after the other.
+  function calculated(text: string, start: string, to: string) {
+    const { frequency, interval, weekdays, monthDay, count } = (
+      parseRule(text) as { rule: RecurrenceRule }
+    ).rule;
+    const [year, month, day] = start.split("-").map(Number) as [number, number, number];
+    const dayOf = (y: number, m: number, d: number) => {
+      const date = new Date(Date.UTC(2000, 0, 1));
+      date.setUTCFullYear(y, m, d);
+      return date;
+    };
+    const text10 = (date: Date) => date.toISOString().slice(0, 10);
+    const inPeriod = (index: number): { begin: string; dates: string[] } => {
+      const step = index * interval;
+      if (frequency === "DAILY" || frequency === "WEEKLY") {
+        const size = frequency === "DAILY" ? 1 : 7;
+        const offset = frequency === "DAILY" ? 0 : isoWeekday(start) - 1;
+        const begin = addDays(start, step * size - offset)!;
+        const days = weekdays.length > 0 ? weekdays : [offset + 1];
+        const dates =
+          frequency === "DAILY" ? [begin] : days.map((weekday) => addDays(begin, weekday - 1)!);
+        return { begin, dates };
+      }
+      const [y, m] =
+        frequency === "YEARLY" ? [year + step, month - 1] : [year, month - 1 + step];
+      const date = dayOf(y, m, monthDay ?? day);
+      // Such as 31 April: there is no date in this month.
+      const exists = date.getUTCDate() === (monthDay ?? day);
+      return { begin: text10(dayOf(y, m, 1)), dates: exists ? [text10(date)] : [] };
+    };
+    const dates = [start];
+    for (let index = 0; ; index += 1) {
+      const { begin, dates: found } = inPeriod(index);
+      if (begin > to) return dates;
+      for (const date of found) {
+        if (date > start && date <= to && (!count || dates.length < count)) dates.push(date);
+      }
+      if (count && dates.length >= count) return dates;
+    }
+  }
+
+  const rules = [
+    "FREQ=DAILY",
+    "FREQ=WEEKLY",
+    "FREQ=WEEKLY;BYDAY=MO,FR",
+    "FREQ=MONTHLY",
+    "FREQ=MONTHLY;BYMONTHDAY=31",
+    "FREQ=YEARLY",
+  ].flatMap((rule) =>
+    [1, 2, 7, 12, 999].map((interval) => (interval > 1 ? `${rule};INTERVAL=${interval}` : rule)),
+  );
+
+  it.each(rules)("reads all dates of %s", (rule) => {
+    for (const start of ["2024-02-29", "2026-01-31", "2027-12-29"]) {
+      // Far more than one window of days and of weeks.
+      const to = "2130-12-31";
+      const all = calculated(rule, start, to);
+      expect(occurrencesBetween(rule, start, start, to), start).toEqual(all);
+      // Far after the start, as a list and as the next one.
+      const from = "2101-05-17";
+      const later = all.filter((date) => date >= from);
+      expect(occurrencesBetween(rule, start, from, to), start).toEqual(later);
+      const next = later[0] ?? occurrenceFrom(rule, start, addDays(to, 1)!);
+      expect(occurrenceFrom(rule, start, from), start).toBe(next);
+      const counted = `${rule};COUNT=999`;
+      expect(occurrencesBetween(counted, start, start, to), counted).toEqual(
+        calculated(counted, start, to),
+      );
+    }
+  });
+
+  it("does not take the limit of the library for the end of a range", () => {
+    const found = occurrencesBetween("FREQ=DAILY", "2026-01-01", "2026-01-01", "2060-01-01");
+    expect(found).toHaveLength(daysBetween("2026-01-01", "2060-01-01") + 1);
   });
 });

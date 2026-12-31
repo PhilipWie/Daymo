@@ -15,7 +15,7 @@ import { isKnownTimeZone, today } from "@/lib/due-date";
 import { formatNumber } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
 
-import { inkClasses } from "./color-dot";
+import { inkClasses } from "@/components/ui/color-dot";
 import { groupTasks, taskFilters, toFilter, type TaskFilter } from "./groups";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { tasksPath } from "./paths";
@@ -24,7 +24,7 @@ import { listOf } from "./state";
 import { TaskRow } from "./task-row";
 import { useTaskState } from "./tasks-provider";
 import { all, type Snapshot, type TaskView } from "./types";
-import { useNow } from "./use-now";
+import { useNow } from "@/lib/use-now";
 import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type AllTasksProps = {

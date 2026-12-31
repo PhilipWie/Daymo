@@ -4,6 +4,7 @@ import { CircleAlert, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { maxLength } from "@/lib/task-input";
 
@@ -29,7 +30,8 @@ export function Subtasks({
   onToggle?: (subtask: TaskView) => void;
 }) {
   const t = useTranslations("Tasks");
-  const { toggle, openTask, reorder, trash, announce, subtasks } = useTasks();
+  const { toggle, openTask, reorder, trash, subtasks } = useTasks();
+  const { announce } = useChanges();
   const id = useId();
   // The dialog shows the same subtasks as the list behind it.
   const root = useRef<HTMLDivElement>(null);

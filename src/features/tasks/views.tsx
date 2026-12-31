@@ -11,7 +11,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { EmptyState } from "@/components/ui/empty-state";
 import { searchPath } from "@/features/search/types";
 
-import { ColorDot } from "./color-dot";
+import { ColorDot } from "@/components/ui/color-dot";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { inboxPath, trashPath } from "./paths";
 import { SearchLink } from "./search-link";

@@ -7,11 +7,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { activeEntry } from "@/components/shell/active";
+import { useChanges } from "@/components/changes/changes-provider";
 import { MenuLink, useMenuLink } from "@/components/shell/menu-link";
 import { searchPath } from "@/features/search/types";
 import { toSearchParams } from "@/lib/task-search";
 
-import { ColorDot } from "./color-dot";
+import { ColorDot } from "@/components/ui/color-dot";
 import { OrderMenu } from "./order-menu";
 import { inboxPath, projectPath, tagsPath } from "./paths";
 import { sortItemClass } from "./subtasks";
@@ -46,7 +47,8 @@ function ProjectLink({ project }: { project: ProjectView }) {
 /** The Inbox, the projects and the tags, with what manages them. */
 export function SideLists({ meta }: { meta: Meta }) {
   const t = useTranslations("Projects");
-  const { openProject, reorderProject, announce } = useTasks();
+  const { openProject, reorderProject } = useTasks();
+  const { announce } = useChanges();
   const [ordering, setOrdering] = useState(false);
   const entry = activeEntry(usePathname());
   const root = useRef<HTMLDivElement>(null);

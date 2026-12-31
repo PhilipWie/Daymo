@@ -13,13 +13,14 @@ import {
 } from "@/features/trash/types";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
+import * as events from "@/server/services/events";
 import * as projects from "@/server/services/projects";
-import type { Project, Task } from "@/server/services/records";
+import type { CalendarEvent, Project, Task } from "@/server/services/records";
 import type { WriteResult } from "@/server/services/results";
 import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
 
-const kind = z.enum(["task", "project"]);
+const kind = z.enum(["task", "project", "event"]);
 const id = z.string().max(100);
 const mark = z.string().max(100);
 const pages = z.int().min(1);
@@ -33,7 +34,7 @@ const bodySchema = z.discriminatedUnion("type", [
 ]);
 
 function restored(
-  result: WriteResult<Task | Project> & Pick<tasks.CompletionResult, "nextOccurrence">,
+  result: WriteResult<Task | Project | CalendarEvent> & Pick<tasks.CompletionResult, "nextOccurrence">,
 ): RestoreResult {
   switch (result.status) {
     case "ok": {
@@ -72,15 +73,25 @@ function deleted(result: trash.DeleteForGoodResult): DeleteResult {
   }
 }
 
+const removers = {
+  task: trash.deleteTaskForGood,
+  project: trash.deleteProjectForGood,
+  event: trash.deleteEventForGood,
+};
+const restorers = {
+  task: tasks.restoreTask,
+  project: projects.restoreProject,
+  event: events.restoreEvent,
+};
+
 async function write(body: z.output<typeof bodySchema>) {
   if (body.type === "empty") {
     return deleted(await trash.emptyTrash("ui", { mark: body.mark }));
   }
   if (body.type === "delete") {
-    const remove = body.kind === "project" ? trash.deleteProjectForGood : trash.deleteTaskForGood;
-    return deleted(await remove("ui", body.id, { mark: body.mark }));
+    return deleted(await removers[body.kind]("ui", body.id, { mark: body.mark }));
   }
-  const restore = body.kind === "project" ? projects.restoreProject : tasks.restoreTask;
+  const restore = restorers[body.kind];
   return restored(await restore("ui", body.id, { expectedVersion: body.version }));
 }
 

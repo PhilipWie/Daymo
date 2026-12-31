@@ -53,6 +53,19 @@ async function words(session: Session) {
     return { day: date, dayLabel, timeLabel: formatTime(instant, { locale, timeZone }) };
   }
 
+  const date = (value: string) => formatPlainDate(value, { locale });
+
+  /** One line for each date, at most a few and then a count. */
+  function occurrenceLines(found: ReturnType<typeof occurrencesOf>) {
+    const named = found.slice(0, NAMED_DATES);
+    const lines = named.map((one) =>
+      t("value.occurrence", { date: date(one.date), what: one.what }),
+    );
+    const rest = found.length - named.length;
+    if (rest > 0) lines.push(t("value.moreDates", { count: rest }));
+    return lines.join("\n") || t("value.none");
+  }
+
   /** A value of a field, never a raw key or ID. */
   function value(field: string, raw: unknown): string {
     if (raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && !raw.length)) {
@@ -71,9 +84,18 @@ async function words(session: Session) {
         return t(raw === "completed" ? "value.completed" : "value.open");
       case "dueDate":
       case "recurrenceStart":
+      case "startDate":
+      case "endDate":
         return formatPlainDate(String(raw), { locale });
+      case "startsAt":
+      case "endsAt":
+        return time(new Date(String(raw)));
+      case "allDay":
+        return t(raw ? "value.yes" : "value.no");
       case "dueTime":
         return formatPlainTime(String(raw), { locale });
+      case "exceptions":
+        return occurrenceLines(occurrencesOf({}, raw));
       case "recurrenceRule": {
         const rule = describeRule(String(raw), null);
         return rule ? recurrenceText(rule, recurrence, locale) : t("value.ownRule");
@@ -102,6 +124,15 @@ async function words(session: Session) {
     "recurrenceRule",
     "recurrenceStart",
     "color",
+    "allDay",
+    "startsAt",
+    "startsAtYours",
+    "endsAt",
+    "endsAtYours",
+    "startDate",
+    "endDate",
+    "timezone",
+    "exceptions",
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
 
@@ -138,8 +169,8 @@ async function words(session: Session) {
     }
   }
 
-  function conflict({ id, title, fields: changed }: ItemConflict): ConflictView {
-    const lines = changed.flatMap(({ field, written, current }) => {
+  function conflict({ kind, id, title, fields: changed }: ItemConflict): ConflictView {
+    const lines = inOrder(kind, changed).flatMap(({ field, written, current }) => {
       const line = conflictLine(field, written, current);
       // "In the trash" on both sides explains nothing, as of a task that was
       // trashed a second time.
@@ -155,7 +186,43 @@ async function words(session: Session) {
     };
   }
 
-  return { t, locale, timeZone, time, day, actor, value, label, conflict };
+  return { t, locale, timeZone, time, day, actor, value, label, conflict, date, occurrenceLines };
+}
+
+/** As many dates of occurrences as are named before the rest is counted. */
+const NAMED_DATES = 5;
+
+type Exceptions = Record<string, { cancelled?: boolean }>;
+
+/** What a change did to the occurrence on each date that it touched. */
+function occurrencesOf(before: unknown, after: unknown) {
+  const [old, now] = [(before ?? {}) as Exceptions, (after ?? {}) as Exceptions];
+  return [...new Set([...Object.keys(old), ...Object.keys(now)])].sort().map((date) => ({
+    date,
+    what: !now[date] ? "reset" : now[date].cancelled ? "cancelled" : "changed",
+  }));
+}
+
+// The order in which the fields of an event make sense.
+const eventOrder = [
+  "title",
+  "allDay",
+  "startDate",
+  "startsAt",
+  "endDate",
+  "endsAt",
+  "timezone",
+  "notes",
+  "recurrenceRule",
+  "exceptions",
+];
+
+/** The fields of an item as they are listed. Those of other kinds stay as they come. */
+function inOrder<T extends { field: string }>(kind: AuditedEntity, fields: T[]): T[] {
+  if (kind !== "event" && kind !== "time_block") return fields;
+  // What is not named here, such as the trash, comes last.
+  const rank = ({ field }: T) => (eventOrder.indexOf(field) + 1 || eventOrder.length + 1);
+  return [...fields].sort((a, b) => rank(a) - rank(b));
 }
 
 type Words = Awaited<ReturnType<typeof words>>;
@@ -168,7 +235,7 @@ const onlyReordered = (item: HistoryItem) =>
  * What happened to one item, with its title. `items` are those of its change,
  * which tell whether a repeating task made or took back its next occurrence.
  */
-function sentence({ t }: Words, item: HistoryItem, items: HistoryItem[]): string {
+function sentence({ t, date }: Words, item: HistoryItem, items: HistoryItem[]): string {
   const { kind, title, action } = item;
   const along = (other: string) => items.some((one) => one.action === other);
   if (item.occurrence && title !== null) {
@@ -182,6 +249,14 @@ function sentence({ t }: Words, item: HistoryItem, items: HistoryItem[]): string
     return action === "delete"
       ? t("deletedForGood", { kind })
       : t("untitled", { kind, action: what });
+  }
+  // Only one occurrence of a series changed: say which and how.
+  const [only, ...more] = item.fields;
+  if (kind === "event" && action === "update" && only?.field === "exceptions" && !more.length) {
+    const [one, ...others] = occurrencesOf(only.before, only.after);
+    if (one && !others.length) {
+      return t("didOccurrence", { title, date: date(one.date), what: one.what });
+    }
   }
   return t("did", { kind, action: what, title });
 }
@@ -214,12 +289,30 @@ function mainItem({ items, origin }: HistoryEntry): HistoryItem {
   return actedOn(items);
 }
 
-function fieldViews({ value, label }: Words, item: HistoryItem): FieldView[] {
-  return item.fields.map(({ field, before, after }) => ({
-    label: label(field),
+function fieldViews({ value, label, timeZone, occurrenceLines }: Words, item: HistoryItem): FieldView[] {
+  // The own zone goes without saying, where there is nothing to compare it with.
+  const whole = item.action === "create" || item.action === "delete";
+  const fields = item.fields.filter(
+    ({ field, before, after }) =>
+      !(item.kind === "event" && whole && field === "timezone" && (after ?? before) === timeZone),
+  );
+  // The times are those of the user, which an event of another zone has to say.
+  const elsewhere = item.timeZones?.some((zone) => zone !== timeZone);
+  const name = (field: string) =>
+    elsewhere && (field === "startsAt" || field === "endsAt")
+      ? label(`${field}Yours`)
+      : label(field);
+  return inOrder(item.kind, fields).map(({ field, before, after }) => {
+    // Said per date, as what happened, not as two states.
+    if (field === "exceptions") {
+      return { label: name(field), after: occurrenceLines(occurrencesOf(before, after)) };
+    }
+    return {
+    label: name(field),
     ...(item.action !== "create" && { before: value(field, before) }),
     ...(item.action !== "delete" && { after: value(field, after) }),
-  }));
+    };
+  });
 }
 
 function entryView(say: Words, entry: HistoryEntry): EntryView {

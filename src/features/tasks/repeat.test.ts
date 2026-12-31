@@ -11,7 +11,7 @@ import {
   restartable,
   type Draft,
 } from "./draft";
-import { noRepeat, repeatFrom, ruleOf, type Repeat } from "./repeat";
+import { noRepeat, repeatFrom, ruleOf, type Repeat } from "@/lib/recurrence/repeat";
 
 const custom = (values: Partial<Repeat>): Repeat => ({ ...noRepeat, mode: "custom", ...values });
 const draft = (values: Partial<Draft>): Draft => ({

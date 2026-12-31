@@ -168,6 +168,74 @@
   --bottom-bar-height: 3.5rem;
   /* What the quick add button covers above the bar, see below. */
   --quick-add-space: 0px;
+  /* The height of an hour on the time axis of the calendar. */
+  /* Half an hour, the shortest piece, is a target of 44px on a phone. */
+  --hour: 88px;
+}
+
+@media (width >= 48rem) {
+  :root {
+    --hour: 52px;
+  }
+}
+
+/* The other sizes of the calendar, see `features/calendar/zoom.ts`. */
+[data-zoom="-4"] {
+  --hour: 16px;
+}
+
+[data-zoom="-3"] {
+  --hour: 24px;
+}
+
+[data-zoom="-2"] {
+  --hour: 36px;
+}
+
+[data-zoom="-1"] {
+  --hour: 56px;
+}
+
+[data-zoom="1"] {
+  --hour: 112px;
+}
+
+[data-zoom="2"] {
+  --hour: 136px;
+}
+
+[data-zoom="3"] {
+  --hour: 160px;
+}
+
+@media (width >= 48rem) {
+  [data-zoom="-4"] {
+    --hour: 16px;
+  }
+
+  [data-zoom="-3"] {
+    --hour: 24px;
+  }
+
+  [data-zoom="-2"] {
+    --hour: 32px;
+  }
+
+  [data-zoom="-1"] {
+    --hour: 40px;
+  }
+
+  [data-zoom="1"] {
+    --hour: 76px;
+  }
+
+  [data-zoom="2"] {
+    --hour: 112px;
+  }
+
+  [data-zoom="3"] {
+    --hour: 160px;
+  }
 }
 
 /* Only on phones, and only on pages that have the button. */
@@ -223,4 +291,20 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+/* Dragging in the calendar. `data-lifted` is also the sign of a long press. */
+[data-lifted] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+  opacity: 0.6;
+}
+
+[data-drop-over] {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: -2px;
+}
+
+html[data-dragging-entry] * {
+  cursor: grabbing !important;
 }

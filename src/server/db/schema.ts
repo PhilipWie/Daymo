@@ -25,6 +25,7 @@ import { defaultLocale, locales } from "../../lib/locale.ts";
 import {
   auditActions,
   auditedEntities,
+  calendarProviders,
   taskPriorities,
   taskStatuses,
 } from "../../lib/task-values.ts";
@@ -262,6 +263,158 @@ export const taskTags = pgTable(
   (table) => [
     primaryKey({ columns: [table.taskId, table.tagId] }),
     index("task_tags_tag_id_index").on(table.tagId),
+  ],
+);
+
+export const calendars = pgTable(
+  "calendars",
+  {
+    id: id(),
+    name: text().notNull(),
+    color: text().notNull(),
+    provider: text({ enum: calendarProviders }).notNull().default("local"),
+    ...timestamps,
+  },
+  (table) => [
+    check("calendars_name_check", sql`length(btrim(${table.name})) > 0`),
+    check("calendars_color_check", sql`${table.color} ~ '^#[0-9a-f]{6}$'`),
+    check("calendars_provider_check", sql`${table.provider} in (${literals(calendarProviders)})`),
+  ],
+);
+
+/**
+ * An event is either timed, with two points in time and the zone in which they
+ * are meant, or all-day, with its first and its last day.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: id(),
+    calendarId: uuid()
+      .notNull()
+      .references(() => calendars.id),
+    title: text().notNull(),
+    notes: text().notNull().default(""),
+    allDay: boolean().notNull(),
+    startsAt: timestamptz(),
+    endsAt: timestamptz(),
+    timezone: text(),
+    startDate: date(),
+    /** The last day, inclusive. */
+    endDate: date(),
+    /** A rule of `parseRule`. The series counts from the start in `timezone`. */
+    recurrenceRule: text(),
+    /**
+     * The last day that the occurrences of a series reach by its rule, so that
+     * ended series are not expanded. Null without an end. Written by `change.ts`.
+     */
+    recurrenceLastDay: date(),
+    // For a later sync. Empty for now.
+    externalId: text(),
+    externalEtag: text(),
+    deletedAt: timestamptz(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("events_title_check", sql`length(btrim(${table.title})) > 0`),
+    check(
+      "events_form_check",
+      sql`case when ${table.allDay}
+        then num_nulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nonnulls(${table.startDate}, ${table.endDate}) = 2
+        else num_nonnulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nulls(${table.startDate}, ${table.endDate}) = 2
+        end`,
+    ),
+    check("events_ends_at_check", sql`${table.endsAt} >= ${table.startsAt}`),
+    check("events_end_date_check", sql`${table.endDate} >= ${table.startDate}`),
+    // For reading a range. The end first: most events are over by then.
+    index("events_timed_range_index")
+      .on(table.endsAt, table.startsAt)
+      .where(sql`${table.deletedAt} is null`),
+    index("events_day_range_index")
+      .on(table.endDate, table.startDate)
+      .where(sql`${table.deletedAt} is null`),
+    index("events_series_index")
+      .on(table.recurrenceLastDay)
+      .where(sql`${table.recurrenceRule} is not null and ${table.deletedAt} is null`),
+  ],
+);
+
+// What differs from its series in one occurrence, which is named by its date in
+// the series. A null field is as in the series. The times are all of one form.
+export const eventExceptions = pgTable(
+  "event_exceptions",
+  {
+    id: id(),
+    eventId: uuid()
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    occurrenceDate: date().notNull(),
+    cancelled: boolean().notNull().default(false),
+    title: text(),
+    notes: text(),
+    allDay: boolean(),
+    startsAt: timestamptz(),
+    endsAt: timestamptz(),
+    timezone: text(),
+    startDate: date(),
+    endDate: date(),
+    ...timestamps,
+  },
+  (table) => [
+    unique("event_exceptions_occurrence_unique").on(table.eventId, table.occurrenceDate),
+    check("event_exceptions_title_check", sql`length(btrim(${table.title})) > 0`),
+    check(
+      "event_exceptions_content_check",
+      sql`case when ${table.cancelled}
+        then num_nonnulls(${table.title}, ${table.notes}, ${table.allDay}) = 0
+        else num_nonnulls(${table.title}, ${table.notes}, ${table.allDay}) > 0
+        end`,
+    ),
+    check(
+      "event_exceptions_form_check",
+      sql`case
+        when ${table.allDay} is null
+        then num_nonnulls(${table.startsAt}, ${table.endsAt}, ${table.timezone},
+          ${table.startDate}, ${table.endDate}) = 0
+        when ${table.allDay}
+        then num_nulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nonnulls(${table.startDate}, ${table.endDate}) = 2
+        else num_nonnulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nulls(${table.startDate}, ${table.endDate}) = 2
+        end`,
+    ),
+    check("event_exceptions_ends_at_check", sql`${table.endsAt} >= ${table.startsAt}`),
+    check("event_exceptions_end_date_check", sql`${table.endDate} >= ${table.startDate}`),
+  ],
+);
+
+// Time that is planned for a task. It has no content of its own, and it goes
+// when the task is deleted for good. `change.ts` removes it before that, so that
+// the history learns of it.
+export const timeBlocks = pgTable(
+  "time_blocks",
+  {
+    id: id(),
+    taskId: uuid()
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    startsAt: timestamptz().notNull(),
+    endsAt: timestamptz().notNull(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("time_blocks_ends_at_check", sql`${table.endsAt} > ${table.startsAt}`),
+    check(
+      "time_blocks_length_check",
+      sql`${table.endsAt} - ${table.startsAt} <= interval '24 hours'`,
+    ),
+    // For reading a range, the end first as for events.
+    index("time_blocks_range_index").on(table.endsAt, table.startsAt),
+    index("time_blocks_task_index").on(table.taskId, table.endsAt),
   ],
 );
 

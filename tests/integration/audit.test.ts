@@ -1,47 +1,74 @@
 // Every written row must have its audit row. Triggers that only exist here record
 // what each service function really writes.
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "@/server/db/schema";
 import type { AuditAction, AuditedEntity } from "@/lib/task-values";
+import * as events from "@/server/services/events";
 import * as history from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
+import * as blocks from "@/server/services/time-blocks";
 import * as trashService from "@/server/services/trash";
 import * as undo from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { history, projects, tags, tasks, trash: trashService, undo };
+const modules = {
+  events,
+  history,
+  projects,
+  tags,
+  tasks,
+  "time-blocks": blocks,
+  trash: trashService,
+  undo,
+};
 // Reads the audited tables. Its functions get read access only.
-const readers = ["records", "task-search", "undo-links"];
+const readers = [
+  "history-values",
+  "item-states",
+  "queries",
+  "records",
+  "task-search",
+  "undo-links",
+];
 // Parts of an action of another module. They write only through its `Change`.
-const parts = ["occurrences"];
+const parts = [
+  "occurrences",
+  "kinds/index",
+  "kinds/kind",
+  "kinds/event",
+  "kinds/project",
+  "kinds/tag",
+  "kinds/task",
+  "kinds/time-block",
+];
 // The other services. They must not import an audited table: a write of theirs
-// would not be seen here.
+// would not be seen here. Nor the kinds, which hand out their tables.
 const others = [
   "actor",
   "auth",
   "health",
-  "history-values",
   "initial-user",
-  "item-states",
   "login-limit",
   "login-log",
   "position",
   "query-error",
   "recurrence-preview",
   "results",
+  "series",
   "snapshot",
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -57,8 +84,16 @@ function auditedTablesImported(source: string): string[] {
         .filter((name) => auditedImports.includes(name));
     });
 }
-const auditedTables = ["projects", "tasks", "tags", "task_tags"];
-const unauditedTables = ["users", "sessions", "login_failures"];
+const auditedTables = [
+  "projects",
+  "tasks",
+  "tags",
+  "task_tags",
+  "events",
+  "event_exceptions",
+  "time_blocks",
+];
+const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -76,7 +111,10 @@ beforeAll(async () => {
     begin
       insert into test_writes (table_name, operation, item_id) values (
         TG_TABLE_NAME, TG_OP,
-        coalesce(item->>'entity_id', item->>'task_id', item->>'id')::uuid
+        -- A time block is an item of its own, its task is not written with it.
+        case when TG_TABLE_NAME = 'time_blocks' then (item->>'id')::uuid else
+          coalesce(item->>'entity_id', item->>'task_id', item->>'event_id', item->>'id')::uuid
+        end
       );
       return null;
     end $$;
@@ -151,7 +189,178 @@ const markFor = async (id: string) => (await listed()).entries.find((e) => e.id 
 /** Prepares data and returns the call, and the audit rows that it must write. */
 type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
 
+const times = { start: "2027-03-01T09:00", end: "2027-03-01T10:00" };
+const event = async () =>
+  value(await events.createEvent("ui", { title: "Event", ...times }, db()));
+const series = async () =>
+  value(
+    await events.createEvent(
+      "ui",
+      { title: "Event", ...times, recurrenceRule: "FREQ=DAILY" },
+      db(),
+    ),
+  );
+const trashedEvent = async () => {
+  const one = await event();
+  return value(await events.trashEvent("ui", one.id, {}, db()));
+};
+
+const range = { from: "2027-03-01", to: "2027-03-02" };
+/** A task with a block, and another task. */
+async function planned() {
+  const one = await task();
+  const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
+  const block = value(await blocks.createBlock("ui", input, db()));
+  return { one, block };
+}
+
 const scenarios: Record<string, Scenario[]> = {
+  "time-blocks.createBlock": [
+    async () => {
+      const one = await task();
+      const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
+      return [[the("new", "time_block", "create")], () => blocks.createBlock("ui", input, db())];
+    },
+  ],
+  "time-blocks.createTaskWithBlock": [
+    async () => {
+      const taskId = randomUUID();
+      const input = {
+        task: { id: taskId, title: "Plan" },
+        block: { id: randomUUID(), start: "2027-03-01T09:00", minutes: 60 },
+      };
+      return [
+        [the("new", "task", "create"), the("new", "time_block", "create")],
+        () => blocks.createTaskWithBlock("ui", input, db()),
+      ];
+    },
+  ],
+  "time-blocks.updateBlock": [
+    async () => {
+      const { block } = await planned();
+      return [
+        [the(block, "time_block", "update")],
+        () => blocks.updateBlock("ui", block.id, { minutes: 5 }, db()),
+      ];
+    },
+  ],
+  "time-blocks.removeBlock": [
+    async () => {
+      const { block } = await planned();
+      return [[the(block, "time_block", "delete")], () => blocks.removeBlock("ui", block.id, {}, db())];
+    },
+  ],
+  "time-blocks.listBlocks": [
+    async () => {
+      await planned();
+      return [[], () => blocks.listBlocks("ui", range, db())];
+    },
+  ],
+  "time-blocks.listUnplanned": [
+    async () => {
+      await planned();
+      return [[], () => blocks.listUnplanned("ui", {}, db())];
+    },
+  ],
+  "time-blocks.nextBlockEnd": [
+    async () => {
+      await planned();
+      return [[], () => blocks.nextBlockEnd("ui", {}, db())];
+    },
+  ],
+  "time-blocks.plannedTimes": [
+    async () => {
+      const { one } = await planned();
+      return [[], () => blocks.plannedTimes("ui", { taskIds: [one.id] }, db())];
+    },
+  ],
+  "events.createEvent": [
+    async () => [
+      [the("new", "event", "create")],
+      () => events.createEvent("ui", { title: "New", ...times }, db()),
+    ],
+  ],
+  "events.updateEvent": [
+    async () => {
+      const one = await event();
+      const input = { end: "2027-03-01T11:00" };
+      return [[the(one, "event", "update")], () => events.updateEvent("ui", one.id, input, db())];
+    },
+    // The same times again write nothing.
+    async () => {
+      const one = await event();
+      return [[], () => events.updateEvent("ui", one.id, times, db())];
+    },
+  ],
+  "events.updateOccurrence": [
+    async () => {
+      const one = await series();
+      const input = { title: "Other" };
+      return [
+        [the(one, "event", "update")],
+        () => events.updateOccurrence("ui", one.id, "2027-03-02", input, db()),
+      ];
+    },
+  ],
+  "events.cancelOccurrence": [
+    async () => {
+      const one = await series();
+      return [
+        [the(one, "event", "update")],
+        () => events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
+  "events.resetOccurrence": [
+    async () => {
+      const one = await series();
+      await events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db());
+      return [
+        [the(one, "event", "update")],
+        () => events.resetOccurrence("ui", one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
+  "events.trashEvent": [
+    async () => {
+      const one = await event();
+      return [[the(one, "event", "trash")], () => events.trashEvent("ui", one.id, {}, db())];
+    },
+  ],
+  "events.restoreEvent": [
+    async () => {
+      const one = await trashedEvent();
+      return [[the(one, "event", "restore")], () => events.restoreEvent("ui", one.id, {}, db())];
+    },
+  ],
+  "events.getEvent": [
+    async () => {
+      const one = await event();
+      return [[], () => events.getEvent("ui", one.id, db())];
+    },
+  ],
+  "events.listEvents": [
+    async () => [
+      [],
+      () => events.listEvents("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+    ],
+  ],
+  "events.listCalendar": [
+    async () => [
+      [],
+      () => events.listCalendar("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+    ],
+  ],
+  "trash.deleteEventForGood": [
+    async () => {
+      const one = await trashedEvent();
+      const mark = await markFor(one.id);
+      return [
+        [the(one, "event", "delete")],
+        () => trashService.deleteEventForGood("ui", one.id, { mark }, db()),
+      ];
+    },
+  ],
   "tasks.createTask": [
     async () => [[the("new", "task", "create")], () => tasks.createTask("ui", { title: "New" }, db())],
     // A tagged subtask of a completed task, which reopens it.
@@ -266,6 +475,9 @@ const scenarios: Record<string, Scenario[]> = {
     async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
   ],
   "tasks.listAllTasks": [async () => [[], () => tasks.listAllTasks("ui", {}, db())]],
+  "tasks.listDueTasks": [
+    async () => [[], () => tasks.listDueTasks("ui", { from: "2027-03-01", to: "2027-03-02" }, db())],
+  ],
   "tasks.listTasks": [
     async () => {
       await task();
@@ -388,6 +600,16 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "trash.deleteTaskForGood": [
+    // Its block goes with it.
+    async () => {
+      const { one, block } = await planned();
+      await trash(one.id);
+      const input = { mark: await markFor(one.id) };
+      return [
+        [the(one, "task", "delete"), the(block, "time_block", "delete")],
+        () => trashService.deleteTaskForGood("ui", one.id, input, db()),
+      ];
+    },
     // With a subtask that was put into the trash earlier, which stays.
     async () => {
       const { parent, one, two } = await family();
@@ -448,6 +670,8 @@ async function state() {
     ["task", "tasks"],
     ["project", "projects"],
     ["tag", "tags"],
+    ["event", "events"],
+    ["time_block", "time_blocks"],
   ] as const) {
     const ids = (await query<{ id: string }>(`select id from ${table}`)).map((row) => row.id);
     for (const item of await loadItems(db(), entity, ids)) {
@@ -501,13 +725,15 @@ describe("audit log", () => {
         .filter(([, member]) => typeof member === "function")
         .map(([name]) => `${module}.${name}`),
     );
+    // Not an action of its own: it works within the change of its caller.
+    const steps = ["tasks.insertTask"];
 
-    expect(Object.keys(scenarios).sort()).toEqual(functions.sort());
+    expect([...Object.keys(scenarios), ...steps].sort()).toEqual(functions.sort());
   });
 
   it("knows every service module and table", async () => {
-    const files = readdirSync("src/server/services")
-      .filter((file) => !file.endsWith(".test.ts"))
+    const files = readdirSync("src/server/services", { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
       .map((file) => file.replace(/\.ts$/, ""));
     const known = ["change", ...readers, ...parts, ...others, ...Object.keys(modules)];
     expect(files.sort()).toEqual(known.sort());
@@ -526,6 +752,7 @@ describe("audit log", () => {
   it("lets no other service reach the audited tables", () => {
     for (const name of others) {
       expect(auditedTablesImported(source(name)), name).toEqual([]);
+      expect(source(name), name).not.toMatch(/["']\.\/kinds\b/);
     }
     for (const name of parts) {
       // Without these it has no database and no transaction of its own.
@@ -547,7 +774,7 @@ describe("audit log", () => {
     expect(auditedTablesImported(code)).toEqual(found);
   });
 
-  it.each(cases)("records exactly what %s writes", async (_, scenario) => {
+  it.each(cases)("records exactly what %s writes", async (name, scenario) => {
     const [expected, run] = await scenario();
     const changes = expected.length;
     await forget();
@@ -577,8 +804,11 @@ describe("audit log", () => {
       expect(row.change_id).toBe(result.changeId);
       expect(row.actor).toBe("ui");
       expect(row.created_at).toBeInstanceOf(Date);
-      const tagDeletion = row.entity_type === "tag";
-      const kept = purged(row) && !tagDeletion ? undefined : before.get(row.entity_id);
+      // Removing a tag or a time block keeps its content, unlike deleting for good.
+      const removal =
+        row.entity_type === "tag" ||
+        (row.entity_type === "time_block" && !name.startsWith("trash."));
+      const kept = purged(row) && !removal ? undefined : before.get(row.entity_id);
       expect(row.before).toEqual(kept ?? null);
       expect(row.after).toEqual(after.get(row.entity_id) ?? null);
     }

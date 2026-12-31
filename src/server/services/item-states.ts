@@ -1,11 +1,12 @@
 // The present state of changed items, in the form of the audit log.
+import { kindNames } from "./kinds";
 import { loadItems, type Reader } from "./records";
 import { plain, returningTags, type ChangedItem, type Snapshot } from "./snapshot";
 
 /** The items that exist, by ID, and those tags of the rows that exist. */
 export async function statesOf(read: Reader, items: ChangedItem[]) {
   const current = new Map<string, Snapshot>();
-  for (const kind of ["task", "project", "tag"] as const) {
+  for (const kind of kindNames()) {
     const ids = items.filter((item) => item.kind === kind).map((item) => item.id);
     for (const item of await loadItems(read, kind, [...new Set(ids)])) {
       current.set(item.id, plain(item));

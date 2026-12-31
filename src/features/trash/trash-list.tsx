@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ColorDot, inkClasses } from "@/features/tasks/color-dot";
+import { ColorDot, inkClasses } from "@/components/ui/color-dot";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { colorName } from "@/lib/project-colors";
 
@@ -151,7 +151,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
   }, [asking]);
   const { kind, title, parentTitle, projectName, projectColor } = entry;
   const from =
-    kind === "project"
+    kind !== "task"
       ? null
       : parentTitle !== null
         ? t("from.parent", { title: parentTitle })
@@ -178,6 +178,8 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
         </h2>
         <p className="text-sm break-words text-muted">
           {t(`kind.${kind}`)}
+          {entry.whenLabel && <> · {entry.whenLabel}</>}
+          {entry.repeats && <> · {t("repeats")}</>}
           {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
           {from && (
             <>

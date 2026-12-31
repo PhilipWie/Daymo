@@ -1,19 +1,23 @@
-// The only module that writes to projects, tasks, tags, task_tags and audit_log.
+// The only module that writes to projects, tasks, tags, task_tags, events,
+// event_exceptions, time_blocks and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
 
-import { and, eq, sql, SQL } from "drizzle-orm";
+import { and, eq, or, sql, SQL } from "drizzle-orm";
 import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
-import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
+import { auditLog, eventExceptions, events, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
+import { kindNames, kindOf, kinds } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
+import type { EventException, EventExceptions, ExceptionTimes } from "./series";
+import { same } from "./snapshot";
 
 /** Who makes a change. MCP also names the token that it used. */
 export type Author = Actor | { actor: Actor; tokenId: string };
@@ -22,8 +26,7 @@ export type Author = Actor | { actor: Actor; tokenId: string };
 const LOCK_ID = 3_270_003;
 const AUDIT_BATCH = 1_000;
 
-const tables = { task: tasks, project: projects, tag: tags };
-type Table<E extends AuditedEntity> = (typeof tables)[E];
+type Table<E extends AuditedEntity> = (typeof kinds)[E]["table"];
 
 export type Change = {
   read: Reader;
@@ -39,6 +42,12 @@ export type Change = {
     values: PgUpdateSetSource<Table<E>>,
   ): Promise<void>;
   setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
+  /** Makes these the exceptions of the event. Writes only the dates that differ. */
+  setEventExceptions(
+    action: AuditAction,
+    eventId: string,
+    exceptions: EventExceptions,
+  ): Promise<void>;
   /**
    * The IDs for a set of tags, given by ID and by name. Missing names become new
    * tags. Null if an ID does not exist.
@@ -47,13 +56,38 @@ export type Change = {
   /** Removes the tag from all tasks, also from those in the trash, and deletes it. */
   deleteTag(tagId: string): Promise<void>;
   /**
-   * Deletes tasks and projects for good, and removes their content from the
-   * history. The caller has to leave no reference to them behind.
+   * Deletes items for good, and removes their content from the history. The
+   * caller has to leave no reference to them behind.
    */
-  purge(ids: { taskIds: string[]; projectIds: string[] }): Promise<void>;
+  purge(ids: Partial<Record<AuditedEntity, string[]>>): Promise<void>;
+  /** Deletes an item that nothing refers to, and keeps its content in the history. */
+  remove(entity: AuditedEntity, id: string): Promise<void>;
   /** Marks this action as the undo of another change, in its audit rows. */
   undoes(changeId: string): void;
 };
+
+// Two instants are the same value, also as two objects.
+const differs = (a: unknown, b: unknown) =>
+  a instanceof Date && b instanceof Date ? a.getTime() !== b.getTime() : a !== b;
+
+function exceptionRow(eventId: string, occurrenceDate: string, exception: EventException) {
+  if (exception.cancelled) return { eventId, occurrenceDate, cancelled: true };
+  const times = exception as Partial<ExceptionTimes>;
+  return {
+    eventId,
+    occurrenceDate,
+    cancelled: false,
+    title: exception.title,
+    notes: exception.notes,
+    allDay: times.allDay,
+    ...(times.allDay === false && {
+      startsAt: new Date(times.startsAt!),
+      endsAt: new Date(times.endsAt!),
+      timezone: times.timezone,
+    }),
+    ...(times.allDay === true && { startDate: times.startDate, endDate: times.endDate }),
+  };
+}
 
 type Tracked = {
   entity: AuditedEntity;
@@ -99,10 +133,17 @@ function recorder(tx: Transaction, now: SQL) {
     },
 
     async insert(entity, values) {
-      const table = tables[entity] as typeof tags;
+      // Typed as one of them: they share the columns that are used here.
+      const table = kindOf(entity).table as typeof tags;
+      const derived = kindOf(entity).derive?.(values as Record<string, unknown>);
       const [row] = await tx
         .insert(table)
-        .values({ createdAt: now, ...(values as typeof tags.$inferInsert), updatedAt: now })
+        .values({
+          createdAt: now,
+          ...(values as typeof tags.$inferInsert),
+          ...derived,
+          updatedAt: now,
+        })
         .returning({ id: table.id });
       const { id } = row!;
       tracked.set(id, { entity, id, action: "create", before: null });
@@ -115,21 +156,53 @@ function recorder(tx: Transaction, now: SQL) {
         wanted.some(
           ([key, value]) =>
             value !== undefined &&
-            (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
+            (value instanceof SQL || differs((item as Record<string, unknown>)[key], value)),
         ),
       );
       if (changed.length === 0) return;
       remember(action, entity, changed);
-      const table = tables[entity] as typeof tags;
+      // Typed as one of them: they share the columns that are used here.
+      const table = kindOf(entity).table as typeof tags;
+      const write = (ids: string[], more?: Record<string, unknown>) =>
+        tx
+          .update(table)
+          .set({ ...(values as PgUpdateSetSource<typeof tags>), ...more })
+          .where(isAnyOf(table.id, ids));
+      const { derive } = kindOf(entity);
+      if (!derive) {
+        await write(changed.map((item) => item.id));
+        return;
+      }
+      // Each item has its own values, from what it will be.
+      for (const item of changed) {
+        const given = Object.fromEntries(wanted.filter(([, value]) => value !== undefined));
+        await write([item.id], derive({ ...item, ...given }));
+      }
+    },
+
+    async setEventExceptions(action, eventId, exceptions) {
+      const event = (await loadItem(tx, "event", eventId))!;
+      const dates = [
+        ...new Set([...Object.keys(event.exceptions), ...Object.keys(exceptions)]),
+      ].filter((date) => !same(event.exceptions[date], exceptions[date]));
+      if (dates.length === 0) return;
+      await track(action, "event", [eventId]);
       await tx
-        .update(table)
-        .set(values as PgUpdateSetSource<typeof tags>)
+        .delete(eventExceptions)
         .where(
-          isAnyOf(
-            table.id,
-            changed.map((item) => item.id),
+          and(
+            eq(eventExceptions.eventId, eventId),
+            sql`${eventExceptions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
           ),
         );
+      const rows = dates.flatMap((date) =>
+        exceptions[date] ? [exceptionRow(eventId, date, exceptions[date])] : [],
+      );
+      if (rows.length > 0) await tx.insert(eventExceptions).values(rows);
+      // An event that this action created keeps its first version.
+      if (tracked.get(eventId)!.before) {
+        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
+      }
     },
 
     async setTaskTags(action, taskId, tagIds) {
@@ -178,28 +251,64 @@ function recorder(tx: Transaction, now: SQL) {
       await tx.delete(tags).where(eq(tags.id, tagId));
     },
 
-    async purge({ taskIds, projectIds }) {
-      if (taskIds.length > 0) {
-        await tx.delete(taskTags).where(isAnyOf(taskTags.taskId, taskIds));
+    async purge(ids) {
+      // What is part of these items goes with them.
+      const all = { ...ids };
+      const former = new Map<AuditedEntity, string[]>();
+      for (const entity of kindNames()) {
+        const { owner, table } = kindOf(entity);
+        if (!owner) continue;
+        const owners = ids[owner.kind];
+        if (!owners?.length) continue;
+        const parts = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(isAnyOf(owner.column, owners));
+        all[entity] = [...new Set([...(all[entity] ?? []), ...parts.map((part) => part.id as string)])];
+        // Also those that were removed earlier: only the history knows them.
+        const named = (state: typeof auditLog.before | typeof auditLog.after) =>
+          sql`${state} ->> ${owner.field} = any(${sql.param(owners)}::text[])`;
+        const known = await tx
+          .selectDistinct({ id: auditLog.entityId })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.entityType, entity),
+              or(named(auditLog.before), named(auditLog.after)),
+            ),
+          );
+        former.set(entity, known.map((row) => row.id));
+      }
+      const going = kindNames().flatMap((entity) =>
+        all[entity]?.length ? [{ entity, ids: all[entity] }] : [],
+      );
+      // In the order of the registry: what refers goes first.
+      for (const { entity, ids } of going) {
+        const { table, links } = kindOf(entity);
+        for (const link of links ?? []) {
+          await tx.delete(link.table).where(isAnyOf(link.column, ids));
+        }
         // In one statement, so that parents and subtasks can go together.
-        await tx.delete(tasks).where(isAnyOf(tasks.id, taskIds));
+        await tx.delete(table).where(isAnyOf(table.id, ids));
       }
-      if (projectIds.length > 0) {
-        await tx.delete(projects).where(isAnyOf(projects.id, projectIds));
-      }
-      for (const [entity, ids] of [
-        ["task", taskIds],
-        ["project", projectIds],
-      ] as const) {
-        if (ids.length === 0) continue;
-        // The text must not stay in the database, so only the facts remain.
-        await tx
+      // The text must not stay in the database, so only the facts remain.
+      const forget = (entity: AuditedEntity, ids: string[]) =>
+        tx
           .update(auditLog)
           .set({ before: null, after: null })
           .where(and(eq(auditLog.entityType, entity), isAnyOf(auditLog.entityId, ids)));
+      for (const [entity, ids] of former) await forget(entity, ids);
+      for (const { entity, ids } of going) {
+        await forget(entity, ids);
         // Its own row has no content either: there is no state before or after.
         for (const id of ids) tracked.set(id, { entity, id, action: "delete", before: null });
       }
+    },
+
+    async remove(entity, id) {
+      await track("delete", entity, [id]);
+      const { table } = kindOf(entity);
+      await tx.delete(table).where(eq(table.id, id));
     },
   };
 
@@ -209,7 +318,7 @@ function recorder(tx: Transaction, now: SQL) {
     const author = typeof by === "string" ? { actor: by, tokenId: null } : by;
     const changeId = randomUUID();
     const after = new Map<string, Items[AuditedEntity]>();
-    for (const entity of ["task", "project", "tag"] as const) {
+    for (const entity of kindNames()) {
       const ids = [...tracked.values()].filter((item) => item.entity === entity);
       for (const item of await loadItems(
         tx,

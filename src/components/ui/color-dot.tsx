@@ -37,6 +37,18 @@ export const inkClasses: Record<ProjectColor, string> = {
   purple: "text-project-purple-ink",
 };
 
+/** A chip in the colour of a project, with its text. */
+export const softClasses: Record<ProjectColor, string> = {
+  slate: "bg-project-slate-soft text-project-slate-ink",
+  red: "bg-project-red-soft text-project-red-ink",
+  orange: "bg-project-orange-soft text-project-orange-ink",
+  yellow: "bg-project-yellow-soft text-project-yellow-ink",
+  green: "bg-project-green-soft text-project-green-ink",
+  teal: "bg-project-teal-soft text-project-teal-ink",
+  blue: "bg-project-blue-soft text-project-blue-ink",
+  purple: "bg-project-purple-soft text-project-purple-ink",
+};
+
 /** The border of a check box, and what fills it once it is checked. */
 export const checkClasses: Record<ProjectColor, [border: string, filled: string]> = {
   slate: ["border-project-slate", "bg-project-slate"],

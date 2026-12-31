@@ -50,7 +50,11 @@ test.describe("logged in", () => {
 
   test("every page works within its policy and has no style attribute", async ({ page }) => {
     const pages = [
-      ...destinations.map(({ path, name }) => ({ path, heading: name, status: 200 })),
+      ...destinations.map(({ path, name, heading }) => ({
+        path,
+        heading: heading ?? name,
+        status: 200,
+      })),
       { path: "/does-not-exist", heading: "Seite nicht gefunden", status: 404 },
       { path: "/offline", heading: "Keine Verbindung", status: 200 },
     ];

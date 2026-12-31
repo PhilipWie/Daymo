@@ -3,7 +3,7 @@
 // Everything about the trash that must survive navigation inside the app, like
 // `TasksProvider` for the tasks: restores and deletions on their way, what the
 // server last sent, and the confirmation. It shares the queue and the
-// notification with the tasks, and survives the login the same way.
+// notification with the other changes, and survives the login the same way.
 //
 // A restore leaves the list at once and comes back if it did not work or if
 // that is unknown. Deleting for good leaves the list only with the answer.
@@ -20,6 +20,7 @@ import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
 import { inboxPath, projectPath } from "@/features/tasks/paths";
@@ -73,7 +74,7 @@ const reasons = {
 
 type FailureStatus = keyof typeof reasons;
 
-const isEmpty = ({ total }: TrashSnapshot) => total.projects === 0 && total.tasks === 0;
+const isEmpty = ({ total }: TrashSnapshot) => total.projects + total.tasks + total.events === 0;
 
 /**
  * Whether the server's trash no longer holds the entry. In a list that is only
@@ -97,6 +98,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     translate.current = t;
   }, [t]);
   const tasks = useTasks();
+  const changes = useChanges();
   const onLogin = usePathname() === "/login";
   const [store, setStore] = useState<{ snapshot: TrashSnapshot | null; pending: Pending[] }>({
     snapshot: null,
@@ -120,7 +122,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   function show(next: Question | undefined) {
     current.current = next;
     setQuestion(next);
-    if (!next) tasks.cover(false);
+    if (!next) changes.cover(false);
   }
   const isShown = (key: number) => current.current?.key === key;
 
@@ -141,7 +143,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     settled.current.add(asked.key);
     show(undefined);
     const say = translate.current;
-    tasks.inform(entry ? say("notice.notInTrash", { title: entry.title }) : say("notice.isEmpty"));
+    changes.inform(entry ? say("notice.notInTrash", { title: entry.title }) : say("notice.isEmpty"));
   }
 
   const reload = useReload(async () => {
@@ -248,6 +250,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   /** Where a restored item is now. */
   function where(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
     const title = entry.title;
+    if (entry.kind === "event") return t("restored.event", { title });
     if (entry.kind === "project") {
       return t("restored.project", { title, count: entry.tasks });
     }
@@ -276,11 +279,11 @@ export function TrashProvider({ children }: { children: ReactNode }) {
 
   /** For an error about an entry, or about emptying the trash. */
   const reportFor = (id: string, about: number, text: string, outcome?: Outcome) =>
-    tasks.report(text, about, id, outcome?.status === "signed_out");
+    changes.report(text, about, id, outcome?.status === "signed_out");
 
   function restore(entry: TrashEntryView) {
     const { id, kind, title, version } = entry;
-    const key = tasks.stamp();
+    const key = changes.stamp();
     // Where it was. The server adds where it is now, if that is elsewhere.
     const home = kind === "project" ? id : listKey(entry.projectId);
     restores.current.last.set(id, ++restores.current.count);
@@ -295,26 +298,29 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       switch (outcome.status) {
         case "restored":
           closeQuestion();
-          tasks.settle(id, key);
-          return tasks.undoable(
+          changes.settle(id, key);
+          return changes.undoable(
             [where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(),
             outcome.changeId,
             title,
-            {
-              href:
-                entry.kind === "project"
-                  ? projectPath(id)
-                  : outcome.projectId
-                    ? projectPath(outcome.projectId)
-                    : inboxPath,
-              text: t("show"),
-              here: true,
-            },
+            // There is no page for events yet.
+            entry.kind === "event"
+              ? undefined
+              : {
+                  href:
+                    entry.kind === "project"
+                      ? projectPath(id)
+                      : outcome.projectId
+                        ? projectPath(outcome.projectId)
+                        : inboxPath,
+                  text: t("show"),
+                  here: true,
+                },
           );
         case "already":
           closeQuestion();
-          tasks.settle(id, key);
-          return tasks.inform(t("notice.already", { title }));
+          changes.settle(id, key);
+          return changes.inform(t("notice.already", { title }));
         case "changed":
         case "gone":
         case "rejected":
@@ -329,7 +335,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     function late(outcome: Outcome) {
       // Only a definite answer says more than what the user was told.
       if (outcome.status === "signed_out" || isUnknown(outcome)) return;
-      tasks.withdraw(key);
+      changes.withdraw(key);
       setDoubtful((all) => all.filter((doubt) => doubt.id !== id));
       explain(outcome);
     }
@@ -339,7 +345,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   function ask(asked: Asked) {
     // The reading that lifts the block may have stopped, for example at a login.
     if (doubtful.length > 0) void reload();
-    tasks.cover(true);
+    changes.cover(true);
     // Just restored, so not part of what is asked, even if back in the list.
     const unsettled = [...store.pending, ...doubtful].flatMap(({ id, title }) =>
       id ? { id, title: title! } : [],
@@ -349,7 +355,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       ? [asked.entry]
       : all.filter((root) => unsettled.every((other) => other.id !== root.id));
     const hidden = asked.entry ? [] : unsettled;
-    show({ ...asked, key: tasks.stamp(), covers, restoring: hidden, pending: false });
+    show({ ...asked, key: changes.stamp(), covers, restoring: hidden, pending: false });
   }
 
   const restoring = new Set(store.pending.flatMap((pending) => pending.id ?? []));
@@ -387,15 +393,15 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     if (asked.pending || blocked || changeOf(asked) || !list) return;
     const ids = asked.covers.map((root) => root.id);
     // One for each attempt, so that a later one settles the earlier ones.
-    const about = tasks.stamp();
+    const about = changes.stamp();
     show({ ...asked, pending: true });
 
     // These close the dialog of this question only, never one that was opened since.
     function succeeded() {
       settled.current.add(key);
       if (isShown(key)) show(undefined);
-      for (const each of entry ? [id] : [id, ...ids]) tasks.settle(each, about);
-      tasks.inform(entry ? t("notice.deleted", { title }) : t("notice.emptied"));
+      for (const each of entry ? [id] : [id, ...ids]) changes.settle(each, about);
+      changes.inform(entry ? t("notice.deleted", { title }) : t("notice.emptied"));
     }
     function refused(status: "changed" | "not_in_trash" | "gone" | "rejected") {
       settled.current.add(key);
@@ -426,7 +432,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
           settled.current.add(key);
           if (isShown(key)) show(undefined);
           // Not about the entry, whose restore would settle it unread.
-          return tasks.report(t("notice.deleteDropped"), about);
+          return changes.report(t("notice.deleteDropped"), about);
       }
       const reason = reasons[outcome.status as FailureStatus];
       const failure = entry
@@ -440,7 +446,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     function late(outcome: Outcome) {
       // Only a definite answer says more than what the user was told.
       if (outcome.status === "signed_out" || isUnknown(outcome)) return;
-      tasks.withdraw(about);
+      changes.withdraw(about);
       answered(outcome);
     }
 

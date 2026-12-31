@@ -8,6 +8,7 @@ import type { Task } from "@/server/services/records";
 import type { TagWithCount } from "@/server/services/tags";
 import type { RuleProblem } from "@/lib/recurrence/rule";
 import type { TaskPriority, TaskStatus } from "@/lib/task-values";
+import type { PlannedView } from "@/features/planning/types";
 
 /** The parts of a task that the lists and the dialog show. */
 export type TaskView = {
@@ -32,6 +33,9 @@ export type TaskView = {
   /** ISO 8601. */
   createdAt: string;
   version: number;
+  estimateMinutes?: number | null;
+  /** The next time block of the task, else the last one. */
+  planned?: PlannedView;
   /** A new task that the server has not confirmed yet. */
   pending?: boolean;
 };
@@ -92,6 +96,10 @@ export type State = { meta: Meta; lists: Record<ListKey, TaskLists> };
 /** Parts of the state as the server had them at `readAt`. A newer one replaces an older one. */
 export type Snapshot = State & { readAt: number };
 
+/** What the tasks ask of an undo, and their part of its answer. */
+export type UndoAsked = { lists: ListKey[] };
+export type UndoPart = { tasks?: Snapshot };
+
 /** What the server answers to a change. */
 export type TaskReply = { result: TaskResult; snapshot?: Snapshot };
 
@@ -136,6 +144,7 @@ export function toTaskView(task: Task, subtasks: Task[] = []): TaskView {
     position: Number(task.position),
     createdAt: task.createdAt.toISOString(),
     version: task.version,
+    estimateMinutes: task.estimateMinutes,
   };
 }
 

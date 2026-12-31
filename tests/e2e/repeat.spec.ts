@@ -9,7 +9,7 @@ import { expect, test, type Page } from "./support/test";
 test.use({ serviceWorkers: "block" });
 
 async function clear() {
-  await query("truncate projects, tasks, tags, task_tags, audit_log");
+  await query("truncate time_blocks, projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }
 test.beforeEach(clear);
@@ -39,7 +39,7 @@ test("a task that repeats weekly gets its next date", async ({ page }) => {
   await expect(
     page
       .locator("p:not([role])")
-      .filter({ hasText: "„Blumen gießen“ wiederholt sich: Nächster Termin am 07.02.2031." }),
+      .filter({ hasText: "„Blumen gießen“ wiederholt sich: Nächste Wiederholung am 07.02.2031." }),
   ).toBeVisible();
   await expect(openList(page)).toContainText("Fällig am 07.02.2031");
   await expect(openList(page).getByRole("checkbox")).toHaveCount(1);

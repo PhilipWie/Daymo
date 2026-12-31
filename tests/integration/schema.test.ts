@@ -168,3 +168,57 @@ describe("sessions", () => {
     expect(updated!.updatedAt.getTime()).toBeGreaterThan(past.getTime());
   });
 });
+
+describe("event_exceptions", () => {
+  let eventId: string;
+  beforeEach(async () => {
+    await pool.query("truncate events, event_exceptions");
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into events (calendar_id, title, notes, all_day, start_date, end_date, recurrence_rule)
+       select id, 'Course', '', true, '2026-03-02', '2026-03-02', 'FREQ=WEEKLY'
+       from calendars limit 1 returning id`,
+    );
+    eventId = rows[0]!.id;
+  });
+
+  const insert = (columns: Partial<typeof schema.eventExceptions.$inferInsert>) =>
+    db.insert(schema.eventExceptions).values({ eventId, occurrenceDate: "2026-03-09", ...columns });
+  const days = { allDay: true, startDate: "2026-03-10", endDate: "2026-03-10" };
+  const times = {
+    allDay: false,
+    startsAt: new Date("2026-03-10T08:00:00Z"),
+    endsAt: new Date("2026-03-10T09:00:00Z"),
+    timezone: "Europe/Berlin",
+  };
+
+  it.each([
+    ["a cancelled date", { cancelled: true }],
+    ["a new title", { title: "Exam" }],
+    ["other days", days],
+    ["other times", times],
+  ])("takes %s", async (_, columns) => {
+    await expect(insert(columns)).resolves.toBeDefined();
+  });
+
+  it.each([
+    ["a blank title", { title: " " }, "title_check"],
+    ["nothing that differs", {}, "content_check"],
+    ["a cancelled date with a title", { cancelled: true, title: "Exam" }, "content_check"],
+    ["times without their form", { title: "Exam", startDate: "2026-03-10" }, "form_check"],
+    ["days with an instant", { ...days, startsAt: times.startsAt }, "form_check"],
+    ["times without a zone", { ...times, timezone: null }, "form_check"],
+    ["a last day before the first", { ...days, endDate: "2026-03-09" }, "end_date_check"],
+    ["an end before the start", { ...times, endsAt: new Date(0) }, "ends_at_check"],
+  ])("refuses %s", async (_, columns, constraint) => {
+    await expect(insert(columns)).rejects.toMatchObject(
+      violates(`event_exceptions_${constraint}`),
+    );
+  });
+
+  it("has one row for each date", async () => {
+    await insert({ cancelled: true });
+    await expect(insert({ title: "Exam" })).rejects.toMatchObject(
+      violates("event_exceptions_occurrence_unique"),
+    );
+  });
+});

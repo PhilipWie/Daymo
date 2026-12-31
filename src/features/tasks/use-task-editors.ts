@@ -19,7 +19,7 @@ import {
   type Draft,
   type FieldName,
 } from "./draft";
-import { fieldOfProblem } from "./repeat";
+import { fieldOfProblem } from "@/lib/recurrence/repeat";
 import { followTask, type Change } from "./state";
 import { listKey, type TagView, type TaskView } from "./types";
 

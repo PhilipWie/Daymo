@@ -4,6 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ChangesProvider } from "@/components/changes/changes-provider";
 import { QuickAddButton } from "@/features/quick-add/quick-add-button";
 import { renderWithMessages } from "@/test/render";
 
@@ -63,8 +64,10 @@ beforeEach(() => {
   api.loadSnapshot.mockResolvedValue({ status: "offline" });
   api.sendChange.mockReturnValue(new Promise(() => {}));
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // A closed dialog steps back in the history, which would reach the next test.
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 });
 
 const garden: ProjectView = {
@@ -127,9 +130,11 @@ function Page({ shown }: { shown: Snapshot }) {
 
 const show = (shown = snapshot([today, someday])) =>
   renderWithMessages(
-    <TasksProvider>
-      <Page shown={shown} />
-    </TasksProvider>,
+    <ChangesProvider>
+      <TasksProvider>
+        <Page shown={shown} />
+      </TasksProvider>
+    </ChangesProvider>,
   );
 
 const headings = () => screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);

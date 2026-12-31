@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { listHistory } from "@/server/services/history";
 
-import { readHistorySnapshot } from "./snapshot";
+import { readHistorySnapshot, undoView } from "./snapshot";
 import { maxPages } from "./types";
 
 vi.mock("next-intl/server", () => ({
@@ -66,5 +66,192 @@ describe("readHistorySnapshot", () => {
   it("is complete at the end of the history", async () => {
     page(null);
     expect(await readHistorySnapshot(session, 1)).toMatchObject({ hasMore: false, cutOff: false });
+  });
+});
+
+describe("events in the history", () => {
+  type Change = { field: string; before?: unknown; after?: unknown };
+
+  async function shown(action: string, fields: Change[], timeZones?: string[]) {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [{ kind: "event", id: "a", title: "A", action, fields, timeZones }],
+            totalItems: 1,
+            undo: { possible: true },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const { entries } = await readHistorySnapshot(session, 1);
+    return entries[0]!.items[0]!.fields;
+  }
+
+  it("says times in the zone of the user and dates as they are, in order", async () => {
+    const fields = await shown("update", [
+      { field: "notes", before: "", after: "Room 2" },
+      { field: "timezone", before: "Europe/Berlin", after: null },
+      // The clocks go forward between these two.
+      { field: "endsAt", before: "2026-03-29T01:30:00.000Z", after: null },
+      { field: "startsAt", before: "2026-03-29T00:30:00.000Z", after: null },
+      { field: "endDate", before: null, after: "2026-03-30" },
+      { field: "startDate", before: null, after: "2026-03-29" },
+      { field: "allDay", before: false, after: true },
+    ]);
+
+    expect(fields.map(({ label, before, after }) => [label, before, after])).toEqual([
+      ["field.allDay", "value.no", "value.yes"],
+      ["field.startDate", "value.none", "29.03.2026"],
+      ["field.startsAt", "29.03.2026, 01:30", "value.none"],
+      ["field.endDate", "value.none", "30.03.2026"],
+      ["field.endsAt", "29.03.2026, 03:30", "value.none"],
+      ["field.timezone", "Europe/Berlin", "value.none"],
+      ["field.notes", "value.none", "Room 2"],
+    ]);
+  });
+
+  it("says whose time it is if the event has another zone", async () => {
+    const change = { field: "startsAt", before: "2026-06-01T07:00:00.000Z", after: null };
+    const labels = async (zone: string) =>
+      (await shown("update", [change], [zone, zone])).map((field) => field.label);
+
+    expect(await labels("Europe/Berlin")).toEqual(["field.startsAt"]);
+    expect(await labels("Asia/Tokyo")).toEqual(["field.startsAtYours"]);
+  });
+
+  it("leaves out the own zone of a new or deleted event only", async () => {
+    const labels = async (action: string, change: Change) =>
+      (await shown(action, [change])).map((field) => field.label);
+    const zone = (name: string) => ({ field: "timezone", after: name });
+
+    expect(await labels("create", zone("Europe/Berlin"))).toEqual([]);
+    expect(await labels("delete", { field: "timezone", before: "Europe/Berlin" })).toEqual([]);
+    expect(await labels("create", zone("Asia/Tokyo"))).toEqual(["field.timezone"]);
+    expect(await labels("update", zone("Europe/Berlin"))).toEqual(["field.timezone"]);
+  });
+
+  it("says the lines of a conflict in the same words", async () => {
+    const view = await undoView(session, {
+      status: "conflict",
+      total: 1,
+      conflicts: [
+        {
+          kind: "event",
+          id: "a",
+          title: "A",
+          fields: [
+            { field: "allDay", written: false, current: true },
+            { field: "startsAt", written: "2026-03-12T08:00:00.000Z", current: null },
+          ],
+        },
+      ],
+    });
+
+    expect(view).toMatchObject({
+      items: [
+        {
+          fields: [
+            { label: "field.allDay", written: "value.no", current: "value.yes" },
+            { label: "field.startsAt", written: "12.03.2026, 09:00", current: "value.none" },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("occurrences in the history", () => {
+  async function shown(before: object, after: object) {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [
+              {
+                kind: "event",
+                id: "a",
+                title: "A",
+                action: "update",
+                fields: [{ field: "exceptions", before, after }],
+              },
+            ],
+            totalItems: 1,
+            undo: { possible: true },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const { entries } = await readHistorySnapshot(session, 1);
+    return { text: entries[0]!.text, field: entries[0]!.items[0]!.fields[0]! };
+  }
+
+  it("names the one date in the entry", async () => {
+    const { text, field } = await shown({}, { "2026-03-05": { cancelled: true } });
+    expect(text).toContain("didOccurrence");
+    expect(field.before).toBeUndefined();
+    expect(field.after).toContain("value.occurrence");
+  });
+
+  it("names a few dates and counts the rest", async () => {
+    const dates = [1, 2, 3, 4, 5, 6, 7].map((day) => [`2026-03-0${day}`, { title: "x" }]);
+    const { text, field } = await shown(Object.fromEntries(dates), {});
+    expect(text).not.toContain("didOccurrence");
+    const lines = field.after!.split("\n");
+    expect(lines).toHaveLength(6);
+    expect(lines[5]).toContain("value.moreDates");
+  });
+});
+
+describe("time blocks in the history", () => {
+  it("names them after their task and says their times in order", async () => {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [
+              {
+                kind: "time_block",
+                id: "a",
+                title: "Write",
+                action: "update",
+                // As the database orders the keys.
+                fields: [
+                  { field: "endsAt", before: "2026-03-05T09:00:00Z", after: "2026-03-05T10:00:00Z" },
+                  { field: "startsAt", before: "2026-03-05T08:00:00Z", after: "2026-03-05T09:00:00Z" },
+                ],
+              },
+            ],
+            totalItems: 1,
+            undo: { possible: false, reason: "block_removed" },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const [entry] = (await readHistorySnapshot(session, 1)).entries;
+    expect(entry!.items[0]!.fields.map((field) => field.label)).toEqual([
+      "field.startsAt",
+      "field.endsAt",
+    ]);
+    expect(entry!.items[0]!.fields[0]!.after).toContain("10:00");
+    expect(entry!.undo).toEqual({ state: "never", reason: "refused.block_removed" });
   });
 });

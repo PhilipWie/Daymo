@@ -1,15 +1,15 @@
 // The trash: what the user put into it, and deleting it for good. Restoring is
-// done by `restoreTask` and `restoreProject`.
-import { and, asc, isNotNull, or, sql } from "drizzle-orm";
-
+// done by `restoreTask`, `restoreProject` and `restoreEvent`.
+import type { EventWhen } from "../../lib/event-time";
 import { deleteForGoodSchema, itemIdSchema, listTrashSchema } from "../../lib/task-input";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
 import { runChange, type Author, type Change } from "./change";
-import { positionIn } from "./position";
+import { kindNames, kindOf, type ItemKind, type TrashKind } from "./kinds";
+import type { TrashedItem } from "./kinds/kind";
 import { withoutQueryDetails } from "./query-error";
-import { isAnyOf, loadItem, taskList, type Reader } from "./records";
+import { isAnyOf, loadItem, type Reader } from "./records";
 import {
   invalid,
   notFound,
@@ -23,7 +23,7 @@ import {
 import { alongIndex, isEntry, isWithdrawn, markOf, takenAlong } from "./trash-content";
 
 export type TrashEntry = {
-  kind: "task" | "project";
+  kind: TrashKind;
   id: string;
   title: string;
   deletedAt: Date;
@@ -39,13 +39,17 @@ export type TrashEntry = {
   withdrawn: boolean;
   /** Pass it to delete this entry for good. */
   mark: string;
-  /** Where it belonged. Always null for a project. */
+  /** Where it belonged. Always null for a project and an event. */
   projectId: string | null;
   projectName: string | null;
   /** Of that project, or of the project that the entry is. Null in the Inbox. */
   projectColor: string | null;
   parentId: string | null;
   parentTitle: string | null;
+  /** When an event is. Null for others. */
+  when: EventWhen | null;
+  /** A repeating event, which goes into the trash as a whole. */
+  repeats: boolean;
 };
 
 /** An entry as far as telling whether what it covers has changed. */
@@ -57,7 +61,7 @@ export type Trash = {
   /** There are more entries than the limit. */
   hasMore: boolean;
   /** Everything that emptying the trash would delete. */
-  total: { projects: number; tasks: number };
+  total: { projects: number; tasks: number; events: number };
   /** Pass it to empty the trash. */
   mark: string;
   /** Every entry, also those beyond the limit. */
@@ -65,58 +69,62 @@ export type Trash = {
 };
 
 /** What was deleted for good, or what would be if the caller confirms again. */
-export type Deleted = { projects: number; tasks: number; mark: string };
+export type Deleted = { projects: number; tasks: number; events: number; mark: string };
 
 export type DeleteForGoodResult = WriteResult<Deleted> | Forbidden;
 
-async function readTrash(read: Reader) {
-  const trashedProjects = await read
-    .select({
-      id: projects.id,
-      title: projects.name,
-      color: projects.color,
-      version: projects.version,
-      deletedAt: projects.deletedAt,
-    })
-    .from(projects)
-    .where(isNotNull(projects.deletedAt));
-  const trashedTasks = await read
-    .select({
-      id: tasks.id,
-      title: tasks.title,
-      version: tasks.version,
-      deletedAt: tasks.deletedAt,
-      projectId: tasks.projectId,
-      parentId: tasks.parentId,
-      trashedWith: tasks.trashedWith,
-      previousId: tasks.previousId,
-    })
-    .from(tasks)
-    .where(isNotNull(tasks.deletedAt));
-  return { projects: trashedProjects, tasks: trashedTasks };
+type Item = TrashedItem & { kind: TrashKind };
+
+/** Every item in the trash. */
+async function readTrash(read: Reader): Promise<Item[]> {
+  const found: Item[] = [];
+  for (const kind of kindNames()) {
+    const { trash } = kindOf(kind);
+    if (!trash) continue;
+    // `kindOf` loses which kinds have a trash. This one does.
+    const trashed = kind as TrashKind;
+    const items = await trash.read(read);
+    found.push(...items.map((item) => ({ ...item, kind: trashed })));
+  }
+  return found;
 }
 
-type Contents = Awaited<ReturnType<typeof readTrash>>;
-
-/** The tasks that are entries of their own. */
-function taskEntries(trash: Contents) {
-  const trashed = new Set(trash.tasks.map((task) => task.id));
-  return trash.tasks.filter((task) => isEntry(task, trashed));
+/** The items that are entries of their own. */
+function entriesOf(trash: Item[]) {
+  const trashed = new Set(trash.map((item) => item.id));
+  return trash.filter((item) => isEntry(item, trashed));
 }
 
 /**
  * All entries and what went with them. A task that something else than the user
  * put there, along with an item that is not in the trash, is not part of it.
  */
-function everything(trash: Contents) {
-  const own = taskEntries(trash);
-  const roots = [...trash.projects, ...own].map((item) => item.id);
-  const all = [...own, ...takenAlong(trash.tasks, roots)];
-  return {
-    projects: trash.projects,
-    tasks: all,
-    mark: markOf([...trash.projects, ...all]),
-  };
+function everything(trash: Item[]) {
+  const own = entriesOf(trash);
+  const items = [
+    ...own,
+    ...takenAlong(
+      trash,
+      own.map((item) => item.id),
+    ),
+  ];
+  return { items, mark: markOf(items) };
+}
+
+const idsOf = (items: Item[], kind: ItemKind) =>
+  items.filter((item) => item.kind === kind).map((item) => item.id);
+
+/** The name of each count in the results. A new kind with a trash needs one. */
+const countNames = {
+  task: "tasks",
+  project: "projects",
+  event: "events",
+} as const satisfies Record<TrashKind, string>;
+
+function countsOf(items: Item[]) {
+  const counts = { projects: 0, tasks: 0, events: 0 };
+  for (const item of items) counts[countNames[item.kind]]++;
+  return counts;
 }
 
 export async function listTrash(
@@ -133,19 +141,14 @@ export async function listTrash(
       async (tx) => {
         const trash = await readTrash(tx);
         const all = everything(trash);
-        const roots = [
-          ...trash.projects.map((item) => ({ kind: "project" as const, item })),
-          ...taskEntries(trash).map((item) => ({ kind: "task" as const, item })),
-        ].sort(
+        const roots = entriesOf(trash).sort(
           (a, b) =>
-            b.item.deletedAt!.getTime() - a.item.deletedAt!.getTime() ||
-            b.item.id.localeCompare(a.item.id),
+            b.deletedAt!.getTime() - a.deletedAt!.getTime() || b.id.localeCompare(a.id),
         );
         const page = roots.slice(0, data.limit);
 
-        const places = page.flatMap((root) => (root.kind === "task" ? [root.item] : []));
-        const parentIds = places.flatMap((task) => task.parentId ?? []);
-        const projectIds = places.flatMap((task) => task.projectId ?? []);
+        const parentIds = page.flatMap((item) => item.parentId ?? []);
+        const projectIds = page.flatMap((item) => item.projectId ?? []);
         const parents = parentIds.length
           ? await tx
               .select({ id: tasks.id, title: tasks.title })
@@ -161,42 +164,42 @@ export async function listTrash(
         const parentTitle = new Map(parents.map((row) => [row.id, row.title]));
         const home = new Map(homes.map((row) => [row.id, row]));
 
-        const takenWith = alongIndex(trash.tasks);
-        const covered = roots.map(({ kind, item }): TrashRoot => {
+        const takenWith = alongIndex(trash);
+        const covered = roots.map((item): TrashRoot => {
           const along = takenWith([item.id]);
           const restored = along.filter(
             (other) => other.trashedWith === item.id && !isWithdrawn(other),
           ).length;
           return {
-            kind,
+            kind: item.kind,
             id: item.id,
             tasks: restored,
             alsoDeleted: along.length - restored,
             mark: markOf([item, ...along]),
           };
         });
-        const entries = page.map(({ kind, item }, index): TrashEntry => {
-          const task = kind === "task" ? (item as Contents["tasks"][number]) : null;
+        const entries = page.map((item, index): TrashEntry => {
+          const inProject = home.get(item.projectId ?? "");
           return {
             ...covered[index]!,
-            kind,
             title: item.title,
             deletedAt: item.deletedAt!,
             version: item.version,
-            withdrawn: !!task && isWithdrawn(task),
-            projectId: task?.projectId ?? null,
-            projectName: home.get(task?.projectId ?? "")?.name ?? null,
-            projectColor: task
-              ? (home.get(task.projectId ?? "")?.color ?? null)
-              : (item as Contents["projects"][number]).color,
-            parentId: task?.parentId ?? null,
-            parentTitle: parentTitle.get(task?.parentId ?? "") ?? null,
+            withdrawn: isWithdrawn(item),
+            projectId: item.projectId ?? null,
+            projectName: inProject?.name ?? null,
+            // A project has its own color.
+            projectColor: item.color ?? inProject?.color ?? null,
+            parentId: item.parentId ?? null,
+            parentTitle: parentTitle.get(item.parentId ?? "") ?? null,
+            when: item.when ?? null,
+            repeats: !!item.repeats,
           };
         });
         return ok({
           entries,
           hasMore: roots.length > page.length,
-          total: { projects: all.projects.length, tasks: all.tasks.length },
+          total: countsOf(all.items),
           mark: all.mark,
           all: covered,
         });
@@ -208,42 +211,14 @@ export async function listTrash(
 
 /**
  * Deletes the items for good. What else refers to one of them stays, without the
- * reference: a task that was put into the trash on its own earlier becomes a
- * normal task, or one of the Inbox, and a later occurrence follows none.
+ * reference.
  */
-async function deleteAll(change: Change, projectIds: string[], taskIds: string[]) {
-  const { read } = change;
-  const goingProjects = new Set(projectIds);
-  const goingTasks = new Set(taskIds);
-  const staying = await read
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(
-      and(
-        or(isAnyOf(tasks.parentId, taskIds), isAnyOf(tasks.projectId, projectIds)),
-        sql`not (${isAnyOf(tasks.id, taskIds)})`,
-      ),
-    )
-    .orderBy(asc(tasks.position), asc(tasks.id));
-  for (const { id } of staying) {
-    const task = (await loadItem(read, "task", id))!;
-    const parentId = task.parentId && goingTasks.has(task.parentId) ? null : task.parentId;
-    const projectId = task.projectId && goingProjects.has(task.projectId) ? null : task.projectId;
-    const position = (await positionIn(read, tasks, taskList(parentId, projectId), { id }))!;
-    await change.update("move", "task", [id], { parentId, projectId, position });
-  }
-  // Here and not by the foreign key, so that the history has it.
-  const followers = await read
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(and(isAnyOf(tasks.previousId, taskIds), sql`not (${isAnyOf(tasks.id, taskIds)})`));
-  await change.update(
-    "update",
-    "task",
-    followers.map((task) => task.id),
-    { previousId: null },
-  );
-  await change.purge({ taskIds, projectIds });
+async function deleteAll(change: Change, items: Item[]) {
+  const going = Object.fromEntries(
+    kindNames().map((kind) => [kind, idsOf(items, kind)]),
+  ) as Record<ItemKind, string[]>;
+  for (const kind of kindNames()) await kindOf(kind).trash?.detach?.(change, going);
+  await change.purge(going);
 }
 
 // Only the user in the web UI may do this, whatever an adapter allows.
@@ -254,25 +229,21 @@ async function deleteNow(
   by: Author,
   db: Database,
   seen: string,
-  choose: (change: Change, trash: Contents) => Promise<Outcome<ReturnType<typeof everything>>>,
+  choose: (change: Change, trash: Item[]) => Promise<Outcome<ReturnType<typeof everything>>>,
 ): Promise<WriteResult<Deleted>> {
   return runChange<Deleted>(by, db, async (change) => {
     const chosen = await choose(change, await readTrash(change.read));
     if (chosen.status !== "ok") return chosen as Outcome<Deleted>;
-    const { projects: goingProjects, tasks: goingTasks, mark } = chosen.value;
-    const deleted = { projects: goingProjects.length, tasks: goingTasks.length, mark };
+    const { items, mark } = chosen.value;
+    const deleted = { ...countsOf(items), mark };
     if (mark !== seen) return { status: "conflict", current: deleted };
-    await deleteAll(
-      change,
-      goingProjects.map((item) => item.id),
-      goingTasks.map((item) => item.id),
-    );
+    await deleteAll(change, items);
     return ok(deleted);
   });
 }
 
 async function deleteEntry(
-  entity: "task" | "project",
+  entity: TrashKind,
   by: Author,
   id: string,
   input: unknown,
@@ -287,15 +258,14 @@ async function deleteEntry(
   return deleteNow(by, db, data.mark, async (change, trash) => {
     const found = await loadItem(change.read, entity, item.data);
     if (!found) return notFound;
-    if (!found.deletedAt) return invalid("not_in_trash");
-    const own = entity === "task" ? taskEntries(trash).filter((task) => task.id === found.id) : [];
-    if (entity === "task" && own.length === 0) return invalid("part_of_another_entry");
-    const along = takenAlong(trash.tasks, [found.id]);
-    const chosen = {
-      projects: trash.projects.filter((project) => project.id === found.id),
-      tasks: [...own, ...along],
-    };
-    return ok({ ...chosen, mark: markOf([...chosen.projects, ...chosen.tasks]) });
+    if (!("deletedAt" in found) || !found.deletedAt) return invalid("not_in_trash");
+    // Clients choose IDs, so items of two kinds can have the same one.
+    const own = entriesOf(trash).filter(
+      (entry) => entry.kind === entity && entry.id === found.id,
+    );
+    if (own.length === 0) return invalid("part_of_another_entry");
+    const items = [...own, ...takenAlong(trash, [found.id])];
+    return ok({ items, mark: markOf(items) });
   });
 }
 
@@ -317,6 +287,16 @@ export async function deleteProjectForGood(
   db: Database = getDb(),
 ): Promise<DeleteForGoodResult> {
   return deleteEntry("project", by, id, input, db);
+}
+
+/** Deletes an event in the trash for good. */
+export async function deleteEventForGood(
+  by: Author,
+  id: string,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<DeleteForGoodResult> {
+  return deleteEntry("event", by, id, input, db);
 }
 
 /** Deletes everything in the trash for good, if it is still what the user saw. */

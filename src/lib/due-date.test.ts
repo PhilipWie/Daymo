@@ -51,6 +51,21 @@ describe("instantOf", () => {
   });
 });
 
+describe("instantOf in other zones", () => {
+  it.each([
+    // Midnight is skipped.
+    ["America/Santiago", "2026-09-06", "00:00", "2026-09-06T04:00:00.000Z"],
+    ["Africa/Cairo", "2026-04-24", "00:00", "2026-04-23T22:00:00.000Z"],
+    // The clock changes by half an hour.
+    ["Australia/Lord_Howe", "2026-10-04", "02:15", "2026-10-03T15:45:00.000Z"],
+    ["Australia/Lord_Howe", "2026-04-05", "01:45", "2026-04-04T14:45:00.000Z"],
+    // Two changes within a month.
+    ["Africa/Cairo", "2010-08-11", "00:00", "2010-08-10T22:00:00.000Z"],
+  ])("reads %s %s %s", (zone, date, time, expected) => {
+    expect(instantOf(date, time, zone).toISOString()).toBe(expected);
+  });
+});
+
 describe("isOverdue", () => {
   const due = (dueDate: string | null, dueTime: string | null = null) => ({ dueDate, dueTime });
 

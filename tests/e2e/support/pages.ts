@@ -1,8 +1,11 @@
-/** The five destinations, with their German names. */
-export const destinations = [
+/**
+ * The five destinations, with their German names. `heading` is for a page whose
+ * title is not its name.
+ */
+export const destinations: { path: string; name: string; heading?: RegExp }[] = [
   { path: "/", name: "Heute" },
   { path: "/tasks", name: "Aufgaben" },
-  { path: "/calendar", name: "Kalender" },
+  { path: "/calendar", name: "Kalender", heading: /\d{1,2}\. \p{L}+/u },
   { path: "/focus", name: "Fokus" },
   { path: "/settings", name: "Einstellungen" },
 ];

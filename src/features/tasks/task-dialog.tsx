@@ -1,11 +1,14 @@
 "use client";
 
-import { CircleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { PlannedTime } from "@/features/planning/planned-time";
+import { usePlanning } from "@/features/planning/planning-provider";
 import { Dialog } from "@/components/ui/dialog";
+import { DiscardQuestion } from "@/components/ui/discard-question";
+import { FailureMessage } from "@/components/ui/failure-message";
 import { TextField } from "@/components/ui/text-field";
 import { today } from "@/lib/due-date";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -15,7 +18,7 @@ import { taskPriorities, type TaskPriority } from "@/lib/task-values";
 
 import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./draft";
 import { NewSubtasks } from "./new-subtasks";
-import { noRepeat, type Repeat } from "./repeat";
+import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
 import { RepeatField } from "./repeat-field";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
@@ -74,7 +77,6 @@ function TaskForm(props: TaskFormProps) {
   const projectFieldId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
-  const keepButton = useRef<HTMLButtonElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
@@ -87,9 +89,6 @@ function TaskForm(props: TaskFormProps) {
   // Whether the date had a value when its field got the focus, or since.
   const hadDate = useRef(false);
 
-  useEffect(() => {
-    if (confirming) keepButton.current?.focus();
-  }, [confirming]);
   // The button that answered a question goes away with it, and had the focus.
   useEffect(() => {
     const asking = confirming || !!conflict;
@@ -149,11 +148,21 @@ function TaskForm(props: TaskFormProps) {
         }),
       ]),
     );
+    return show({ ...found, ...halfFilled() });
+  }
+
+  /** A half filled date or time field has no value, which would remove the date. */
+  function halfFilled() {
+    const found: Editor["errors"] = {};
     const until = form.current?.querySelector<HTMLInputElement>('[name="until"]');
     if (until?.validity.badInput) found.until = t("error.invalidDate");
-    // A half filled date field has no value, which would remove the date.
     if (dateField.current?.validity.badInput) found.dueDate = t("error.invalidDate");
     if (timeField.current?.validity.badInput) found.dueTime = t("error.invalidTime");
+    return found;
+  }
+
+  /** Says whether there is nothing to show. */
+  function show(found: Editor["errors"]) {
     if (Object.keys(found).length === 0) return true;
     onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
@@ -350,6 +359,11 @@ function TaskForm(props: TaskFormProps) {
         onChange={(tags, tagText) => set({ tags, tagText })}
       />
 
+      {task && !gone && (
+        // The form of the block takes this one's place, which drops half filled fields.
+        <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+      )}
+
       {!editor.base && (
         <NewSubtasks draft={draft} error={message("subtasks")} readOnly={saving} onChange={set} />
       )}
@@ -378,41 +392,13 @@ function TaskForm(props: TaskFormProps) {
       )}
 
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
-      {failure && !saving && (
-        <p role="alert" className="flex gap-2 rounded-control border border-danger-ink bg-surface p-3">
-          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
-          <span className="min-w-0 break-words">
-            {failure}
-            {editor.signedOut && (
-              <>
-                {" "}
-                <a href="/login" target="_blank" rel="noopener" className="font-semibold underline">
-                  {t("loginAgain")}
-                </a>
-              </>
-            )}
-          </span>
-        </p>
-      )}
+      {failure && !saving && <FailureMessage failure={failure} signedOut={editor.signedOut} />}
 
       {confirming ? (
-        <div role="group" aria-labelledby={`${notesId}-discard`} className="flex flex-col gap-2">
-          <p id={`${notesId}-discard`} role="alert" className="font-semibold">
-            {t("discardQuestion")}
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              ref={keepButton}
-              variant="secondary"
-              onClick={() => onChange({ ...editor, confirming: false })}
-            >
-              {t("keepEditing")}
-            </Button>
-            <Button variant="danger" onClick={() => onDiscard(editor)}>
-              {t("discard")}
-            </Button>
-          </div>
-        </div>
+        <DiscardQuestion
+          onKeep={() => onChange({ ...editor, confirming: false })}
+          onDiscard={() => onDiscard(editor)}
+        />
       ) : (
         !conflict && (
           <div className="flex flex-wrap justify-between gap-2">
@@ -435,6 +421,50 @@ function TaskForm(props: TaskFormProps) {
         )
       )}
     </form>
+  );
+}
+
+/** When the task is planned, and the way to plan it. Its input stays meanwhile. */
+function Planning({
+  task,
+  timeZone,
+  mayLeave,
+}: {
+  task: TaskView;
+  timeZone: string;
+  mayLeave: () => boolean;
+}) {
+  const t = useTranslations("Planning");
+  const { planTask, openBlock } = usePlanning();
+  const { planned } = task;
+  const open = task.status === "open" && !task.pending;
+  if (!planned && !open) return null;
+  const time = planned && <PlannedTime planned={planned} timeZone={timeZone} now={new Date()} />;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {planned && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!mayLeave()) return;
+            const { blockId, ...block } = planned;
+            openBlock({ ...block, id: blockId, taskId: task.id, title: task.title }, timeZone);
+          }}
+          className="inline-flex min-h-11 min-w-0 cursor-pointer items-center rounded-control text-left text-sm underline"
+        >
+          {time}
+        </button>
+      )}
+      {open && (
+        <Button variant="secondary" className="ml-auto" onClick={() => {
+            if (mayLeave()) planTask(task, timeZone);
+          }}
+        >
+          {t("plan")}
+        </Button>
+      )}
+    </div>
   );
 }
 
