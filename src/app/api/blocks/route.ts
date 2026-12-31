@@ -31,6 +31,11 @@ const bodySchema = z.discriminatedUnion("type", [
     ...asked,
   }),
   z.strictObject({
+    type: z.literal("createWithTask"),
+    input: z.strictObject({ task: z.looseObject({ id }), block: z.looseObject({ id }) }),
+    ...asked,
+  }),
+  z.strictObject({
     type: z.enum(["update", "remove"]),
     id,
     // Without a version, a change of another device would be overwritten.
@@ -43,6 +48,8 @@ function write(body: z.output<typeof bodySchema>) {
   switch (body.type) {
     case "create":
       return blocks.createBlock("ui", body.input);
+    case "createWithTask":
+      return blocks.createTaskWithBlock("ui", body.input);
     case "update":
       return blocks.updateBlock("ui", body.id, body.input);
     case "remove":

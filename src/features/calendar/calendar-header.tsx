@@ -97,7 +97,7 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
           // Only the plus on phones, where the title needs the room.
           <Button data-new-event onClick={onNew} className="shrink-0 max-md:w-11 max-md:px-0!">
             <Plus aria-hidden="true" className="size-5" />
-            <span className="max-md:sr-only">{t("form.new")}</span>
+            <span className="max-md:sr-only">{t("newEntry")}</span>
           </Button>
         }
       >

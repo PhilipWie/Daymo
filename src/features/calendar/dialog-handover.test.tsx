@@ -108,7 +108,7 @@ function show() {
   );
 }
 
-const openEvent = () => fireEvent.click(screen.getByRole("button", { name: "Neuer Termin" }));
+const openEvent = () => fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
 const openTask = () => act(() => tasks.openNew());
 
 /** Saves what the dialog in front has and closes it, without an answer yet. */

@@ -550,3 +550,87 @@ describe("the history", () => {
     expect(filtered.entries).toHaveLength(1);
   });
 });
+
+describe("createTaskWithBlock", () => {
+  const taskId = "0198a000-0000-7000-8000-0000000000a1";
+  const blockId = "0198a000-0000-7000-8000-0000000000b1";
+  const input = (more: { task?: object; block?: object } = {}) => ({
+    task: { id: taskId, title: "Plan", ...more.task },
+    block: { id: blockId, start: "2027-05-03T09:00", minutes: 45, ...more.block },
+  });
+  const make = (more: Parameters<typeof input>[0] = {}) =>
+    blocks.createTaskWithBlock("ui", input(more), db());
+  const nothing = async () => {
+    expect(await get(blockId)).toBeUndefined();
+    expect(await loadItem(db(), "task", taskId)).toBeUndefined();
+    expect(await auditCount()).toBe(0);
+  };
+
+  it("creates both in one change, without a due date", async () => {
+    const made = await make({ task: { notes: "n" } });
+    expect(made).toMatchObject({ status: "ok", value: { id: blockId, taskId } });
+    expect(await getTask(taskId)).toMatchObject({ title: "Plan", notes: "n", dueDate: null });
+    expect(await stored(blockId)).toEqual(["2027-05-03T07:00:00.000Z", "2027-05-03T07:45:00.000Z"]);
+    const rows = await query<{ change_id: string }>("select distinct change_id from audit_log");
+    expect(rows).toEqual([{ change_id: made.status === "ok" && made.changeId }]);
+    expect((await history()).entries).toHaveLength(1);
+  });
+
+  it("takes back both with one undo, and brings both back", async () => {
+    const made = await done(make());
+    const changeId = (await history()).entries[0]!.changeId;
+    const reverted = await undone(changeId);
+    expect(await get(blockId)).toBeUndefined();
+    expect((await loadItem(db(), "task", taskId))?.deletedAt).toBeInstanceOf(Date);
+    // The same request again brings nothing back.
+    expect(await make()).toEqual({ status: "not_found" });
+    expect(await get(blockId)).toBeUndefined();
+
+    await undone((await history()).entries[0]!.changeId);
+    expect(reverted).toBeDefined();
+    expect(made).toBeDefined();
+    expect(await get(blockId)).toMatchObject({ taskId });
+    expect((await getTask(taskId))?.deletedAt).toBeNull();
+  });
+
+  it("creates nothing twice, and nothing that was removed since", async () => {
+    await done(make());
+    const count = await auditCount();
+    expect(await make()).toMatchObject({ status: "ok", changeId: null });
+    expect(await auditCount()).toBe(count);
+
+    await done(remove(blockId));
+    expect(await make()).toEqual({ status: "not_found" });
+    expect(await listedIds()).toEqual([]);
+
+    await trashTask(taskId);
+    await h.emptyTrash();
+    expect(await make()).toEqual({ status: "not_found" });
+    expect(await loadItem(db(), "task", taskId)).toBeUndefined();
+  });
+
+  it("creates neither on input that one of them refuses", async () => {
+    expect(await make({ task: { projectId: unknownId } })).toMatchObject({
+      reason: "project_not_found",
+    });
+    expect(await make({ task: { title: " " } })).toMatchObject({ status: "invalid" });
+    expect(await make({ block: { minutes: 1441 } })).toMatchObject({ status: "invalid" });
+    expect(await make({ block: { id: undefined } })).toMatchObject({ status: "invalid" });
+    expect(await make({ task: { id: undefined } })).toMatchObject({ status: "invalid" });
+    expect(await make({ task: { parentId: unknownId } })).toMatchObject({ status: "invalid" });
+    expect(await make({ block: { id: "nope" } })).toMatchObject({ status: "invalid" });
+    await nothing();
+  });
+
+  it("does not take the ID of the block of another task", async () => {
+    const other = await task({ title: "Other" });
+    await plan(other.id, { id: blockId });
+    expect(await make()).toMatchObject({ status: "invalid", fields: ["id"] });
+    expect(await loadItem(db(), "task", taskId)).toBeUndefined();
+  });
+
+  it("lasts as long as it says over a clock change", async () => {
+    await done(make({ block: { start: "2027-03-28T01:30", minutes: 60 } }));
+    expect(await stored(blockId)).toEqual(["2027-03-28T00:30:00.000Z", "2027-03-28T01:30:00.000Z"]);
+  });
+});

@@ -76,6 +76,42 @@ describe("/api/blocks", () => {
     expect(await stored()).toHaveLength(1);
   });
 
+  it("creates a task with its block, and checks who asks and what", async () => {
+    const [taskId, blockId] = [randomUUID(), randomUUID()];
+    const input = {
+      task: { id: taskId, title: "New", notes: "", projectId: null },
+      block: { id: blockId, start: "2027-05-03T09:00", minutes: 30 },
+    };
+    const body = {
+      type: "createWithTask",
+      input,
+      range: { from: "2027-05-03", to: "2027-05-09" },
+      lists: ["inbox"],
+    };
+    app.loggedIn = false;
+    expect((await post(body)).status).toBe(401);
+    app.loggedIn = true;
+    expect((await post(body, "http://other.test")).status).toBe(403);
+    for (const wrong of [
+      { ...body, more: 1 },
+      { ...body, input: { ...input, more: 1 } },
+      { ...body, input: { ...input, task: { title: "New" } } },
+      { ...body, input: { ...input, block: { start: "2027-05-03T09:00", minutes: 30 } } },
+    ]) {
+      expect((await post(wrong)).status).toBe(400);
+    }
+    expect(await result({ ...body, input: { ...input, task: { ...input.task, more: 1 } } })).toMatchObject({
+      status: "invalid",
+    });
+    expect(await stored()).toEqual([]);
+
+    const reply = await (await post(body)).json();
+    expect(reply.result).toMatchObject({ status: "ok", changed: true, item: { id: blockId } });
+    expect(reply.calendar.blocks).toMatchObject([{ id: blockId, title: "New" }]);
+    expect(reply.tasks.lists.inbox.open).toMatchObject([{ id: taskId, planned: { blockId } }]);
+    expect(await result(body)).toMatchObject({ status: "ok", changed: false, changeId: null });
+  });
+
   it("gives the task of a block with its list and planned time", async () => {
     const { id } = await task();
     await post(create(id, randomUUID(), { start: "2099-05-03T09:00" }));

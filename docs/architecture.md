@@ -65,7 +65,7 @@ The calendar in the browser gets the occurrences of a range with their date, and
 
 Focus timer, Today view and MCP follow in later milestones.
 
-Planning a task is a feature of its own, `src/features/planning`: the form of a time block and its changes on their way, for the task dialog, the task rows and the calendar. It is mounted around the tasks and the calendar and knows neither. They join it, as they join undoing: each says what its answer should bring, and takes its part. The calendar shows a block as a timed event of its own kind, so that it has one layout for both.
+Planning a task is a feature of its own, `src/features/planning`: the form of a time block and its changes on their way, for the task dialog, the task rows and the calendar. It is mounted around the tasks and the calendar and knows neither. They join it, as they join undoing: each says what its answer should bring, and takes its part. The calendar shows a block as a timed event of its own kind, so that it has one layout for both. A new task from the calendar is created together with its block by one service call, `createTaskWithBlock`, in one change, so that one undo takes back both; the task lists show it from the pending block change.
 
 The hours of day and week have fixed sizes, set by `data-zoom` on the grid, because the policy allows no inline style. Each device keeps its size in a cookie, which `/api/calendar/zoom` writes, so that the server renders it at once; the shortest piece that is drawn depends on the size.
 
