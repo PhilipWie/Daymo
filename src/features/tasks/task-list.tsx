@@ -13,7 +13,7 @@ import { listOf } from "./state";
 import { TaskRow } from "./task-row";
 import { useTasks } from "./tasks-provider";
 import { inbox, type ListKey, type State } from "./types";
-import { useNow } from "./use-now";
+import { useNow } from "@/lib/use-now";
 import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type TaskListProps = {

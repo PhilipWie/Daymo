@@ -92,6 +92,10 @@ export type State = { meta: Meta; lists: Record<ListKey, TaskLists> };
 /** Parts of the state as the server had them at `readAt`. A newer one replaces an older one. */
 export type Snapshot = State & { readAt: number };
 
+/** What the tasks ask of an undo, and their part of its answer. */
+export type UndoAsked = { lists: ListKey[] };
+export type UndoPart = { tasks?: Snapshot };
+
 /** What the server answers to a change. */
 export type TaskReply = { result: TaskResult; snapshot?: Snapshot };
 

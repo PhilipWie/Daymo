@@ -25,17 +25,20 @@ const app = vi.hoisted(() => {
     // The same object in every render, as the provider's functions are stable.
     tasks: {
       watch: subscribe(changes),
-      watchUndo: subscribe(undos),
       pending: [],
       receive: () => {},
+      openTask: () => {},
+    },
+    shared: {
+      watchUndo: subscribe(undos),
       report: () => {},
       settle: () => {},
       stamp: () => ++key,
-      openTask: () => {},
     },
   };
 });
 vi.mock("@/features/tasks/tasks-provider", () => ({ useTasks: () => app.tasks }));
+vi.mock("@/components/changes/changes-provider", () => ({ useChanges: () => app.shared }));
 vi.mock("./api", () => ({ ask: vi.fn() }));
 
 const hit = (id: string, values: Partial<TaskHit> = {}) =>

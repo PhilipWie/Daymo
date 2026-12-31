@@ -4,10 +4,10 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
-import { isUnknown } from "@/features/tasks/core";
+import { useChanges } from "@/components/changes/changes-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { useReload } from "@/lib/changes/use-reload";
-import type { Failure } from "@/lib/request";
+import { isUnknown, type Failure } from "@/lib/request";
 import { searchLimits } from "@/lib/task-search";
 
 import { ask } from "./api";
@@ -43,7 +43,8 @@ const message = "search";
 
 export function useResults(query: string) {
   const t = useTranslations("Search");
-  const { watch, watchUndo, pending, receive, report, settle, stamp, openTask } = useTasks();
+  const { watch, pending, receive, openTask } = useTasks();
+  const { watchUndo, report, settle, stamp } = useChanges();
   // Counts up to run the same search again.
   const [attempt, setAttempt] = useState(0);
   const key = `${attempt} ${query}`;

@@ -135,6 +135,51 @@ describe("rule against a second way to format", () => {
   });
 });
 
+describe("rule about the direction of imports", () => {
+  const reportedImports = async (code: string, filePath: string) => {
+    const [result] = await eslint.lintText(`${code}\n`, { filePath });
+    return result!.messages.filter((message) => message.ruleId === "no-restricted-imports").length;
+  };
+
+  it.each([
+    ["src/components/sample.tsx", 'import { x } from "@/features/tasks/tasks-provider";'],
+    ["src/components/ui/sample.tsx", 'import { x } from "../../features/tasks/types";'],
+    ["src/lib/sample.ts", 'export { x } from "@/features/tasks/paths";'],
+    ["src/server/services/sample.ts", 'import type { X } from "@/features/tasks/types";'],
+    ["src/features/history/sample.ts", 'import { x } from "@/features/tasks/state";'],
+    ["src/features/history/sample.ts", 'import { x } from "../tasks/state";'],
+    ["src/features/history/sample.ts", 'import type { X } from "../../features/tasks/state";'],
+    ["src/features/trash/sample.ts", 'import { x } from "@/features/history/types";'],
+    ["src/features/tasks/sample.ts", 'import { x } from "../trash/types";'],
+    ["src/features/history/sample.test.ts", 'import { x } from "@/features/tasks/state";'],
+  ])("reports in %s: %s", async (file, code) => {
+    expect(await reportedImports(code, file)).toBe(1);
+  });
+
+  it.each([
+    ["src/features/trash/sample.ts", 'import { x } from "@/features/tasks/tasks-provider";'],
+    ["src/features/history/sample.ts", 'import type { X } from "../tasks/types";'],
+    ["src/features/history/sample.ts", 'import { x } from "../../lib/locale";'],
+    ["src/features/search/sample.ts", 'import { x } from "@/features/tasks/state";'],
+    ["src/features/tasks/sample.ts", 'import { x } from "../quick-add/preview";'],
+    ["src/app/sample.tsx", 'import { x } from "@/features/tasks/state";'],
+    ["src/components/sample.test.tsx", 'import { x } from "@/features/tasks/api";'],
+  ])("accepts in %s: %s", async (file, code) => {
+    expect(await reportedImports(code, file)).toBe(0);
+  });
+
+  it.each([
+    "src/app/sample.tsx",
+    "src/components/sample.tsx",
+    "src/components/sample.test.tsx",
+    "src/server/services/sample.ts",
+    "src/features/tasks/sample.ts",
+    "src/features/history/sample.ts",
+  ])("keeps the rule against a second way to format in %s", async (file) => {
+    expect(await reportedImports('import { useFormatter } from "next-intl";', file)).toBe(1);
+  });
+});
+
 describe("rule against writes that skip the audit log", () => {
   const reportedInService = async (code: string, file = "src/server/services/sample.ts") => {
     const [result] = await eslint.lintText(`${code}\n`, { filePath: file });
@@ -146,6 +191,8 @@ describe("rule against writes that skip the audit log", () => {
     "await tx.update(projects).set({});",
     "await db.delete(tags);",
     "await db.delete(schema.taskTags);",
+    "await db.delete(description.table);",
+    "await tx.update(kindOf(kind).table).set({});",
     "await db.insert(auditLog).values([]);",
     "await db.update(auditLog).set({ before: null, after: null });",
     "await db.delete(projects);",

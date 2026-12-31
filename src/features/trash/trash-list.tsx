@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ColorDot, inkClasses } from "@/features/tasks/color-dot";
+import { ColorDot, inkClasses } from "@/components/ui/color-dot";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { colorName } from "@/lib/project-colors";
 

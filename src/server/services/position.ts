@@ -4,9 +4,9 @@ import { and, asc, eq, ne, sql, type SQL } from "drizzle-orm";
 
 import type { projects, tasks } from "../db/schema";
 
-import { notTrashed, type Reader } from "./records";
+import { notTrashed, type Reader } from "./queries";
 
-type Ordered = typeof tasks | typeof projects;
+export type Ordered = typeof tasks | typeof projects;
 
 /**
  * The position for an item in the list that `list` selects: after the sibling

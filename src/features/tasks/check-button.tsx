@@ -3,7 +3,7 @@ import { useTranslations } from "next-intl";
 
 import { colorName } from "@/lib/project-colors";
 
-import { checkClasses } from "./color-dot";
+import { checkClasses } from "@/components/ui/color-dot";
 import type { TaskView } from "./types";
 
 type CheckButtonProps = {

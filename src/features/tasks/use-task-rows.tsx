@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
@@ -29,7 +30,8 @@ const lastResort = "[data-add], [data-home]";
 const SHOWN_SUBTASKS = 5;
 
 export function useTaskRows({ shown, state, now, timeZone }: Options) {
-  const { toggle, openTask, reorder, announce, subtasks } = useTasks();
+  const { toggle, openTask, reorder, subtasks } = useTasks();
+  const { announce } = useChanges();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
   const focusMove = useRef<FocusMove>(null);

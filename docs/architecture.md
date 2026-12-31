@@ -37,6 +37,8 @@ flowchart TD
 - **Services:** contain all business logic. They are told who acts (`ui`, `mcp` or `system`), so the UI and later the AI agent follow the same rules.
 - **`src/lib`:** schemas and helpers shared by browser and server, such as input validation, quick add and recurrence rules.
 
+A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src/server` import no feature, and a feature uses of another one only what that one offers, listed in `eslint.config.mjs`. Tasks, quick add and search are one area and import each other freely; `src/app` may import everything.
+
 ## Example: completing a task
 
 1. The browser shows the task as completed and sends the change to `/api/tasks`.
@@ -55,6 +57,7 @@ flowchart TD
 | Search | `src/features/search` | `task-search.ts` |
 | Trash | `src/features/trash` | `trash.ts` |
 | History and undo | `src/features/history` | `history.ts`, `undo.ts` |
+| Messages, undo and sending changes | `src/components/changes`, shared by the features | none of its own |
 | Login and settings | `src/app/login`, `src/app/(app)/settings` | `auth.ts`, `user-settings.ts` |
 
 Calendar, focus timer, Today view and MCP follow in later milestones.
@@ -62,6 +65,7 @@ Calendar, focus timer, Today view and MCP follow in later milestones.
 ## Decisions that shape the code
 
 - **One place for writes:** only `services/change.ts` writes tasks, projects, tags and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.
+- **One description per kind of item:** `services/kinds` says for tasks, projects and tags how to read, name, restore and delete them. The history, undo and the trash work from these descriptions, so a new kind is described there and not added to each of them. Only for the trash is there more to do: counting, restoring and the route of the trash are added separately, and the compiler asks for the count.
 - **One change at a time:** changes run one after the other. Edits carry the version they are based on, so that they do not silently overwrite an edit from another device.
 - **Trash first:** deleting tasks and projects only marks them. Only the user can delete them for good.
 - **Dates and times:** due dates are plain dates, points in time are exact instants, shown in the time zone of the user.

@@ -1,4 +1,4 @@
-// Undoing a change, from the history or from a message. Part of `TasksProvider`,
+// Undoing a change, from the history or from a message. Part of `ChangesProvider`,
 // so that it survives navigation, shares the queue and the notification with the
 // other changes, and can be offered by every message.
 //
@@ -8,7 +8,6 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
-import type { ListKey, Snapshot } from "@/features/tasks/types";
 import { sharedQueue } from "@/lib/changes/send-queue";
 import { isUnknown, newer } from "@/lib/request";
 
@@ -34,9 +33,11 @@ type Message =
   | (typeof reasons)[keyof typeof reasons];
 
 type Host = {
-  lists: () => ListKey[];
-  receive: (snapshot: Snapshot) => void;
-  reload: (lists?: ListKey[]) => Promise<void>;
+  /** What the participants add to the request. */
+  ask: () => object;
+  /** Hands them their parts of an answer. Says whether each one found its own. */
+  take: (parts: Record<string, unknown>) => boolean;
+  reload: () => Promise<void>;
   record: (id: string, from: number, to: number) => void;
   report: (
     text: string,
@@ -150,7 +151,7 @@ export function useUndo(host: Host) {
       const answer = await sendUndo(
         { type: "undo", changeId },
         pages.current,
-        context.current.host.lists(),
+        context.current.host.ask(),
         controller.signal,
       );
       if (requests.get(changeId) === controller) requests.delete(changeId);
@@ -162,13 +163,15 @@ export function useUndo(host: Host) {
       }
       return answer;
     };
-    const take = ({ history, tasks, outcome }: Answer) => {
+    /** Says whether the participants got all of their parts. */
+    const take = ({ history, parts = {}, outcome }: Answer) => {
       receive(history);
-      if (tasks) context.current.host.receive(tasks);
+      const complete = context.current.host.take(parts);
       const { status } = outcome;
       if (status === "ok") context.current.host.undone(outcome.versions.map(({ id }) => id));
       // It may have been made, by this attempt or an earlier one.
       else if (status === "already" || isUnknown(outcome)) context.current.host.undone([]);
+      return complete;
     };
     const arrivedLate = (answer: Answer) => {
       take(answer);
@@ -182,10 +185,10 @@ export function useUndo(host: Host) {
     void sharedQueue(request, { outcome: { status: "timeout" } } as Answer, arrivedLate).then(
       (answer) => {
         waiting.delete(changeId);
-        take(answer);
-        const { outcome, tasks } = answer;
+        const complete = take(answer);
+        const { outcome } = answer;
         settle(asked, outcome);
-        if (isUnknown(outcome) || (outcome.status === "ok" && !tasks)) {
+        if (isUnknown(outcome) || (outcome.status === "ok" && !complete)) {
           void context.current.host.reload();
         }
       },

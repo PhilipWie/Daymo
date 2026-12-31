@@ -8,9 +8,10 @@ import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
-import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
+import { auditLog, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
+import { kindNames, kindOf, kinds } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
@@ -22,8 +23,7 @@ export type Author = Actor | { actor: Actor; tokenId: string };
 const LOCK_ID = 3_270_003;
 const AUDIT_BATCH = 1_000;
 
-const tables = { task: tasks, project: projects, tag: tags };
-type Table<E extends AuditedEntity> = (typeof tables)[E];
+type Table<E extends AuditedEntity> = (typeof kinds)[E]["table"];
 
 export type Change = {
   read: Reader;
@@ -47,10 +47,12 @@ export type Change = {
   /** Removes the tag from all tasks, also from those in the trash, and deletes it. */
   deleteTag(tagId: string): Promise<void>;
   /**
-   * Deletes tasks and projects for good, and removes their content from the
-   * history. The caller has to leave no reference to them behind.
+   * Deletes items for good, and removes their content from the history. The
+   * caller has to leave no reference to them behind.
    */
-  purge(ids: { taskIds: string[]; projectIds: string[] }): Promise<void>;
+  purge(ids: Partial<Record<AuditedEntity, string[]>>): Promise<void>;
+  /** Deletes an item that nothing refers to, and keeps its content in the history. */
+  remove(entity: AuditedEntity, id: string): Promise<void>;
   /** Marks this action as the undo of another change, in its audit rows. */
   undoes(changeId: string): void;
 };
@@ -99,7 +101,8 @@ function recorder(tx: Transaction, now: SQL) {
     },
 
     async insert(entity, values) {
-      const table = tables[entity] as typeof tags;
+      // Typed as one of them: they share the columns that are used here.
+      const table = kindOf(entity).table as typeof tags;
       const [row] = await tx
         .insert(table)
         .values({ createdAt: now, ...(values as typeof tags.$inferInsert), updatedAt: now })
@@ -120,7 +123,8 @@ function recorder(tx: Transaction, now: SQL) {
       );
       if (changed.length === 0) return;
       remember(action, entity, changed);
-      const table = tables[entity] as typeof tags;
+      // Typed as one of them: they share the columns that are used here.
+      const table = kindOf(entity).table as typeof tags;
       await tx
         .update(table)
         .set(values as PgUpdateSetSource<typeof tags>)
@@ -178,20 +182,20 @@ function recorder(tx: Transaction, now: SQL) {
       await tx.delete(tags).where(eq(tags.id, tagId));
     },
 
-    async purge({ taskIds, projectIds }) {
-      if (taskIds.length > 0) {
-        await tx.delete(taskTags).where(isAnyOf(taskTags.taskId, taskIds));
+    async purge(ids) {
+      const going = kindNames().flatMap((entity) =>
+        ids[entity]?.length ? [{ entity, ids: ids[entity] }] : [],
+      );
+      // In the order of the registry: what refers goes first.
+      for (const { entity, ids } of going) {
+        const { table, links } = kindOf(entity);
+        for (const link of links ?? []) {
+          await tx.delete(link.table).where(isAnyOf(link.column, ids));
+        }
         // In one statement, so that parents and subtasks can go together.
-        await tx.delete(tasks).where(isAnyOf(tasks.id, taskIds));
+        await tx.delete(table).where(isAnyOf(table.id, ids));
       }
-      if (projectIds.length > 0) {
-        await tx.delete(projects).where(isAnyOf(projects.id, projectIds));
-      }
-      for (const [entity, ids] of [
-        ["task", taskIds],
-        ["project", projectIds],
-      ] as const) {
-        if (ids.length === 0) continue;
+      for (const { entity, ids } of going) {
         // The text must not stay in the database, so only the facts remain.
         await tx
           .update(auditLog)
@@ -201,6 +205,12 @@ function recorder(tx: Transaction, now: SQL) {
         for (const id of ids) tracked.set(id, { entity, id, action: "delete", before: null });
       }
     },
+
+    async remove(entity, id) {
+      await track("delete", entity, [id]);
+      const { table } = kindOf(entity);
+      await tx.delete(table).where(eq(table.id, id));
+    },
   };
 
   /** Writes one audit row for each changed item and returns their shared ID. */
@@ -209,7 +219,7 @@ function recorder(tx: Transaction, now: SQL) {
     const author = typeof by === "string" ? { actor: by, tokenId: null } : by;
     const changeId = randomUUID();
     const after = new Map<string, Items[AuditedEntity]>();
-    for (const entity of ["task", "project", "tag"] as const) {
+    for (const entity of kindNames()) {
       const ids = [...tracked.values()].filter((item) => item.entity === entity);
       for (const item of await loadItems(
         tx,

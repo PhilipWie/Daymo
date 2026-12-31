@@ -12,6 +12,7 @@ import type { Actor } from "./actor";
 import type { Author } from "./change";
 import { shower } from "./history-values";
 import { statesOf } from "./item-states";
+import { kindNames, kindOf } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf } from "./records";
 import { ok, parse, type ReadResult } from "./results";
@@ -160,13 +161,14 @@ type Row = {
   purged: boolean;
 };
 
-// Of each change the items to show: projects and tags first, and before all of
-// them the item whose history it is.
+// Of each change the items to show: the kinds that are listed last after the
+// others, and before all of them the item whose history it is.
 async function itemsOf(
   read: Pick<Database, "execute">,
   changeIds: string[],
   item: ItemFilter,
 ) {
+  const last = kindNames().filter((kind) => kindOf(kind).history?.listedLast);
   const result = await read.execute<Row>(sql`
     select * from (
       select change_id, actor, token_id, action, entity_type, entity_id, undo_of,
@@ -176,7 +178,7 @@ async function itemsOf(
         row_number() over (
           partition by change_id
           order by ${item ? sql`(entity_id = ${item.id}) desc,` : sql``}
-            (entity_type = 'task'), seq
+            (entity_type = any(${sql.param(last)}::text[])), seq
         ) as place
       from audit_log
       where ${isAnyOf(auditLog.changeId, changeIds)}
@@ -207,44 +209,41 @@ async function firstChanges(read: Pick<Database, "selectDistinct">, undone: stri
  * list, and they are in another one by now.
  */
 function writesNothing(items: ChangedItem[], current: ReadonlyMap<string, Snapshot>) {
-  return items.every(({ id, before, after }) => {
+  return items.every(({ kind, id, before, after }) => {
+    const fields = kindOf(kind).list?.fields ?? [];
     const now = current.get(id);
     if (!before || !after || !now) return false;
     return (
       differences(before, after).every((name) => name === "position") &&
-      !(same(now.parentId, after.parentId) && same(now.projectId, after.projectId))
+      !fields.every((name) => same(now[name], after[name]))
     );
   });
 }
 
-// Not shown as differences: set by the database, or said by the action.
-const hidden = new Set([
-  "position",
-  "trashedWith",
-  "previousId",
-  "completedAt",
-  "deletedAt",
-  "archivedAt",
-]);
-// What a new item has if nothing was chosen.
-const defaults: Record<string, unknown> = { status: "open", priority: "none" };
-const empty = (field: string, value: unknown) =>
-  value === null ||
-  value === "" ||
-  value === defaults[field] ||
-  (Array.isArray(value) && value.length === 0);
+// Not shown as differences, for every kind: set by the database, or said by the
+// action.
+const hidden = ["position", "deletedAt"];
 
 /** The names of the fields to show for a row. */
-function shownFields({ before, after }: ChangedItem): string[] {
-  const names = differences(before ?? {}, after ?? {}).filter((name) => !hidden.has(name));
+function shownFields({ kind, before, after }: ChangedItem): string[] {
+  const rules = kindOf(kind).history;
+  const names = differences(before ?? {}, after ?? {}).filter(
+    (name) => !hidden.includes(name) && !rules?.hidden?.includes(name),
+  );
   if (before && after) return names;
   const whole = (after ?? before)!;
-  // A new series starts on its due date, which says it already.
-  return names.filter((name) => !empty(name, whole[name]) && name !== "recurrenceStart");
+  const empty = (field: string, value: unknown) =>
+    value === null ||
+    value === "" ||
+    value === rules?.defaults?.[field] ||
+    (Array.isArray(value) && value.length === 0);
+  return names.filter(
+    (name) => !empty(name, whole[name]) && !rules?.hiddenWhenNew?.includes(name),
+  );
 }
 
-const titleOf = (snapshot: Snapshot | null) =>
-  (snapshot?.title ?? snapshot?.name ?? null) as string | null;
+const titleOf = ({ kind, before, after }: ChangedItem) =>
+  ((after ?? before)?.[kindOf(kind).titleField] ?? null) as string | null;
 
 export async function listHistory(
   _by: Author,
@@ -297,9 +296,9 @@ export async function listHistory(
         const show = await shower(
           tx,
           changed.flatMap((row) =>
-            shownFields(row).flatMap((field): [string, unknown][] => [
-              [field, row.before?.[field]],
-              [field, row.after?.[field]],
+            shownFields(row).flatMap((field): Parameters<typeof shower>[1] => [
+              [row.kind, field, row.before?.[field]],
+              [row.kind, field, row.after?.[field]],
             ]),
           ),
         );
@@ -322,20 +321,20 @@ export async function listHistory(
         };
 
         const toItem = (row: Row & ChangedItem): HistoryItem => {
-          const title = titleOf(row.after ?? row.before);
+          const title = titleOf(row);
           return {
             kind: row.kind,
             id: row.id,
             action: row.action,
-            title: title === null ? null : (show("title", title).value as string),
+            title: title === null ? null : (show(row.kind, "title", title).value as string),
             purged: isPurged(row),
             subtask: !!(row.after ?? row.before)?.parentId,
             occurrence: !!(row.after ?? row.before)?.previousId,
             reordered:
               !!row.before && !!row.after && !same(row.before.position, row.after.position),
             fields: shownFields(row).map((field) => {
-              const from = show(field, row.before?.[field]);
-              const to = show(field, row.after?.[field]);
+              const from = show(row.kind, field, row.before?.[field]);
+              const to = show(row.kind, field, row.after?.[field]);
               const cut = from.truncated || to.truncated;
               return {
                 field,
@@ -423,11 +422,10 @@ export async function changedLists(
       .select({ kind: auditLog.entityType, before: auditLog.before, after: auditLog.after })
       .from(auditLog)
       .where(eq(auditLog.changeId, changeId));
-    const lists = rows.flatMap(({ kind, before, after }) =>
-      kind === "task"
-        ? [before, after].flatMap((item) => (item ? [item.projectId as string | null] : []))
-        : [],
-    );
+    const lists = rows.flatMap(({ kind, before, after }) => {
+      const listOf = kindOf(kind).history?.taskList;
+      return listOf ? [before, after].flatMap((item) => (item ? [listOf(item)] : [])) : [];
+    });
     return ok([...new Set(lists)]);
   });
 }

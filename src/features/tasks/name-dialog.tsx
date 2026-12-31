@@ -10,7 +10,7 @@ import { TextField } from "@/components/ui/text-field";
 import { colorName, projectColors } from "@/lib/project-colors";
 import { maxLength } from "@/lib/task-input";
 
-import { ColorDot } from "./color-dot";
+import { ColorDot } from "@/components/ui/color-dot";
 import type { Meta } from "./types";
 import type { NameEditor, Values } from "./use-name-editor";
 
