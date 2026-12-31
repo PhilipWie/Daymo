@@ -235,10 +235,10 @@ describe("tomorrow", () => {
   });
 
   it.each([
-    ["an ordinary night", "2027-05-02", "2027-05-03", "2027-05-03T21:00:00.000Z"],
-    ["the night of a clock change", "2027-03-27", "2027-03-28", "2027-03-28T21:00:00.000Z"],
-    ["the night after one", "2027-10-31", "2027-11-01", "2027-11-01T22:00:00.000Z"],
-  ])("moves a block over midnight by one day, %s", async (_name, from, day, expected) => {
+    ["an ordinary night", "2027-05-02", "2027-05-03", "2027-05-04T21:00:00.000Z"],
+    ["the night of a clock change", "2027-03-27", "2027-03-28", "2027-03-29T21:00:00.000Z"],
+    ["the night after one", "2027-10-31", "2027-11-01", "2027-11-02T22:00:00.000Z"],
+  ])("moves a block that runs over midnight to tomorrow, %s", async (_name, from, day, expected) => {
     const item = await task();
     const block = await plan(item.id, `${from}T23:00`, 120);
     const before = await getBlock(block.id);
