@@ -40,7 +40,11 @@ afterAll(async () => {
 
 async function ask(body: object) {
   const { POST } = await import("@/app/api/tasks/search/route");
-  const headers = { origin: "http://app.test", host: "app.test" };
+  const headers = {
+    origin: "http://app.test",
+    host: "app.test",
+    "content-type": "application/json",
+  };
   return POST(
     new Request("http://app.test/api/tasks/search", {
       method: "POST",
