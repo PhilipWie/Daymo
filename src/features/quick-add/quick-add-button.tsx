@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useTasks } from "@/features/tasks/tasks-provider";
 
+import { visibleInlineField } from "./inline-field";
 import { loadParser } from "./load-parser";
 import { isShortcut, shortcutKey, useShortcut } from "./shortcut";
 
@@ -17,7 +18,12 @@ export function QuickAddButton() {
   const { openQuickAdd } = useTasks();
   const pathname = usePathname();
   const shortcut = useShortcut();
-  const open = () => openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
+  function open() {
+    // The tasks page has its own field, which phones do not show.
+    const inline = visibleInlineField();
+    if (inline) return inline.focus();
+    openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
+  }
   const openByKey = useEffectEvent((event: KeyboardEvent) => {
     if (!isShortcut(event)) return;
     // Else the key lands in the field that gets the focus.
@@ -42,7 +48,7 @@ export function QuickAddButton() {
       onClick={open}
       aria-keyshortcuts={shortcut ? shortcutKey : undefined}
       title={shortcut ? t("openWithKey", { key: shortcutKey.toUpperCase() }) : undefined}
-      className="size-14 border border-background px-0! md:size-auto md:w-full md:justify-start md:px-3!"
+      className="size-15 rounded-panel! px-0! shadow-raised md:size-auto md:w-full md:justify-start md:rounded-control! md:px-3! md:shadow-none"
     >
       <Plus aria-hidden="true" className="size-6 shrink-0 md:size-5" />
       {/* The name of the button, also where only the plus is seen. */}
@@ -50,7 +56,7 @@ export function QuickAddButton() {
       {shortcut && (
         <kbd
           aria-hidden="true"
-          className="ml-auto hidden rounded-md border border-accent-text px-2 font-sans text-sm md:inline"
+          className="ml-auto hidden rounded-chip border border-on-accent px-2 font-sans text-sm md:inline"
         >
           {shortcutKey.toUpperCase()}
         </kbd>

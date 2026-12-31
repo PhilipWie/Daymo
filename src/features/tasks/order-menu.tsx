@@ -20,16 +20,26 @@ type OrderMenuProps = {
   onMove: (after: string | null) => void;
   announce: (text: string) => void;
   actions?: MenuAction[];
+  /** In the dark navigation. */
+  onNav?: boolean;
 };
 
 const itemClass =
-  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-3 text-left whitespace-nowrap hover:bg-accent-soft aria-disabled:cursor-default aria-disabled:opacity-50";
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-control px-3 text-left whitespace-nowrap aria-disabled:cursor-default aria-disabled:opacity-50";
 
 /**
  * The handle of an item in a list with an order: it is dragged, and a click or
  * the keyboard opens a menu to move it without dragging.
  */
-export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: OrderMenuProps) {
+export function OrderMenu({
+  id,
+  title,
+  ids,
+  onMove,
+  announce,
+  actions = [],
+  onNav,
+}: OrderMenuProps) {
   const t = useTranslations("Order");
   const locale = useLocale();
   const menuId = useId();
@@ -38,6 +48,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
   const handle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const index = ids.indexOf(id);
+  const hover = onNav ? "hover:bg-nav" : "hover:bg-surface-hover";
 
   useEffect(() => {
     if (!open) return;
@@ -102,7 +113,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
         onPointerDown={(event) => startDrag(event, moved)}
-        className="flex size-11 cursor-grab touch-none items-center justify-center rounded-md text-muted select-none hover:bg-accent-soft"
+        className={`flex size-11 cursor-grab touch-none items-center justify-center rounded-control select-none ${onNav ? "text-nav-muted hover:bg-nav-hover" : "text-muted hover:bg-surface-hover"}`}
       >
         <GripVertical aria-hidden="true" className="size-5" />
       </button>
@@ -110,13 +121,13 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
         <div
           ref={menu}
           id={menuId}
-          className="absolute top-11 left-0 z-20 min-w-52 rounded-md border border-control bg-background p-1"
+          className={`absolute top-11 left-0 z-20 min-w-52 rounded-control border p-1 shadow-raised ${onNav ? "border-nav-muted bg-nav-hover text-nav-text" : "border-border bg-surface"}`}
         >
           <button
             type="button"
             aria-disabled={index <= 0 || undefined}
             onClick={() => index > 0 && step(-1)}
-            className={itemClass}
+            className={`${itemClass} ${hover}`}
           >
             <ArrowUp aria-hidden="true" className="size-5" />
             {t("up")}
@@ -125,7 +136,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
             type="button"
             aria-disabled={index >= ids.length - 1 || undefined}
             onClick={() => index < ids.length - 1 && step(1)}
-            className={itemClass}
+            className={`${itemClass} ${hover}`}
           >
             <ArrowDown aria-hidden="true" className="size-5" />
             {t("down")}
@@ -138,7 +149,7 @@ export function OrderMenu({ id, title, ids, onMove, announce, actions = [] }: Or
                 close();
                 action.run();
               }}
-              className={`${itemClass} ${action.danger ? "text-danger" : ""}`}
+              className={`${itemClass} ${hover} ${action.danger ? "text-danger-ink" : ""}`}
             >
               {action.icon}
               {action.label}

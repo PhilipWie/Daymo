@@ -118,7 +118,7 @@ test("a task can be created with all its fields", { tag: "@phone" }, async ({ pa
   await expect(dialog(page)).toBeHidden();
   await expect(addButton(page)).toBeFocused();
   await expect(announced(page, "Aufgabe „Blumen gießen“ angelegt")).toBeAttached();
-  await expect(item(page, "Blumen gießen")).toContainText("Hohe Priorität");
+  await expect(item(page, "Blumen gießen")).toContainText("Wichtig");
   await expect(item(page, "Blumen gießen")).toContainText("Fällig am 04.03.2999 um 08:30");
   await expect(checkbox(page, "Blumen gießen")).not.toHaveAttribute("aria-disabled");
   expect(await one("Blumen gießen")).toMatchObject({
@@ -195,7 +195,7 @@ test("a change elsewhere is shown and not overwritten silently", async ({ page, 
     storageState: await page.context().storageState(),
   });
   const other = await context.newPage();
-  await open(other, new URL("/tasks", page.url()).href);
+  await open(other, new URL("/tasks/inbox", page.url()).href);
   await button(other, "Geteilt").click();
   await field(other, "Titel").fill("Andere Fassung");
   await field(other, "Notizen").fill("von dort");

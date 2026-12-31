@@ -49,7 +49,7 @@ export function LoginForm({ next }: { next: string }) {
         autoComplete="current-password"
       />
       {message && (
-        <p id={errorId} className="text-danger">
+        <p id={errorId} className="text-danger-ink">
           {message}
         </p>
       )}

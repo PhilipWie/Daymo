@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { HistoryList } from "@/features/history/history-list";
 import { readHistorySnapshot } from "@/features/history/snapshot";
 import { parsePages } from "@/features/history/types";
@@ -19,7 +19,7 @@ export default async function HistoryPage({ searchParams }: PageProps<"/history"
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
+      <PageHeader subtitle={t("intro")}>{t("title")}</PageHeader>
       <HistoryList snapshot={snapshot} />
     </>
   );

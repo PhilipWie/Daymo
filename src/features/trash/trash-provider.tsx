@@ -22,10 +22,11 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
-import { projectPath } from "@/features/tasks/lists-nav";
+import { inboxPath, projectPath } from "@/features/tasks/paths";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { inbox, listKey, type ListKey } from "@/features/tasks/types";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
+import { useUnsaved } from "@/lib/changes/unsaved";
 import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, newer } from "@/lib/request";
 
@@ -173,14 +174,8 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     };
   }, [unread, reload]);
 
-  // Closing the tab would lose what is still on its way.
-  const unsaved = store.pending.length > 0;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  // Leaving the page would lose what is still on its way.
+  useUnsaved(store.pending.length > 0);
 
   /** Sends the change in its turn, after those of the tasks before it. */
   function send(
@@ -311,7 +306,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
                   ? projectPath(id)
                   : outcome.projectId
                     ? projectPath(outcome.projectId)
-                    : "/tasks",
+                    : inboxPath,
               text: t("show"),
               here: true,
             },

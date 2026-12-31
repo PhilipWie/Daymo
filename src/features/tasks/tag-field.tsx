@@ -63,7 +63,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
           {chosen.map((tag) => (
             <li
               key={tag.key}
-              className="flex max-w-full items-center rounded-md border border-border bg-surface pl-3"
+              className="flex max-w-full items-center rounded-chip border border-border bg-surface pl-3"
             >
               <span className="min-w-0 break-words">{tag.name}</span>
               <Button
@@ -129,14 +129,14 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
             setOpen(false);
           }
         }}
-        className="min-h-11 w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger"
+        className="min-h-11 w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink"
       />
       <ul
         id={`${id}-list`}
         role="listbox"
         aria-label={t("field.tags")}
         hidden={!shown}
-        className="max-h-48 overflow-y-auto rounded-md border border-control p-1"
+        className="max-h-48 overflow-y-auto rounded-control border border-input p-1"
       >
         {options.map((option, index) => (
           <li
@@ -150,7 +150,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
             ref={(element) => {
               if (index === current) element?.scrollIntoView({ block: "nearest" });
             }}
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 break-all hover:bg-accent-soft aria-selected:bg-accent-soft"
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 break-all hover:bg-surface-hover aria-selected:bg-accent-soft"
           >
             {option.create && <Plus aria-hidden="true" className="size-4 shrink-0" />}
             {option.label}
@@ -158,7 +158,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
         ))}
       </ul>
       {error ? (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger-ink">
           {error}
         </p>
       ) : (

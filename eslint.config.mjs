@@ -161,6 +161,7 @@ export default defineConfig([
       ],
     },
   },
-  // `.claude/` can hold worktrees with their own copy of the project.
-  globalIgnores([".claude/**", "playwright-report/**", "test-results/**"]),
+  // `.claude/` can hold worktrees with their own copy of the project, and `design/`
+  // is a reference.
+  globalIgnores([".claude/**", "design/**", "playwright-report/**", "test-results/**"]),
 ]);

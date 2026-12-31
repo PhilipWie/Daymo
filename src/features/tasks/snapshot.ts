@@ -3,11 +3,13 @@ import { z } from "zod";
 
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
-import { countInbox, listTasksByStatus } from "@/server/services/tasks";
+import { countInbox, listAllTasks, listTasksByStatus } from "@/server/services/tasks";
 import { readTimeZone } from "@/server/services/user-settings";
 
 import {
+  all,
   inbox,
+  maxLists,
   toProjectView,
   toTagView,
   toTaskView,
@@ -22,10 +24,11 @@ function value<T>(result: { status: "ok"; value: T } | { status: string }): T {
 }
 
 async function readList(key: ListKey): Promise<TaskLists> {
-  const projectId = key === inbox ? null : key;
-  const { open, completed, completedTotal, subtasks } = value(
-    await listTasksByStatus("ui", { projectId }),
-  );
+  const read =
+    key === all
+      ? await listAllTasks("ui")
+      : await listTasksByStatus("ui", { projectId: key === inbox ? null : key });
+  const { open, completed, completedTotal, subtasks, ...rest } = value(read);
   const views = (tasks: typeof open) =>
     tasks.map((task) =>
       toTaskView(
@@ -33,11 +36,13 @@ async function readList(key: ListKey): Promise<TaskLists> {
         subtasks.filter((subtask) => subtask.parentId === task.id),
       ),
     );
-  return { open: views(open), completed: views(completed), completedTotal };
+  return { open: views(open), completed: views(completed), completedTotal, ...rest };
 }
 
 /** The lists that a change asks to have back with its answer. */
-export const listsSchema = z.array(z.union([z.literal(inbox), z.uuid()])).max(4);
+export const listsSchema = z
+  .array(z.union([z.literal(inbox), z.literal(all), z.uuid()]))
+  .max(maxLists);
 
 /** The projects, tags and counts, and the lists with these keys. */
 export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {

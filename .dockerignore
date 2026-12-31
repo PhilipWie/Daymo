@@ -9,6 +9,9 @@
 .vscode
 **/.DS_Store
 
+# The design reference
+design
+
 # Dependencies and build output
 **/node_modules
 .next

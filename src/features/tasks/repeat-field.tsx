@@ -29,7 +29,7 @@ type RepeatFieldProps = {
 const SETTLED = 800;
 
 const selectClass =
-  "min-h-11 w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger";
+  "min-h-11 w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
 const units = { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" } as const;
 
@@ -107,7 +107,7 @@ export function RepeatField(props: RepeatFieldProps) {
 
   const error = (field: FieldName) =>
     errors[field] && (
-      <p id={`${id}-${field}-error`} className="text-sm text-danger">
+      <p id={`${id}-${field}-error`} className="text-sm text-danger-ink">
         {errors[field]}
       </p>
     );

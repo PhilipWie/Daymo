@@ -1,0 +1,97 @@
+/* Daymo design tokens. Components use these names only, never raw colours. */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --ground: #F1F5F2;
+  --surface: #FFFFFF;
+  --surface-hover: #F6FAF7;
+  --surface-active: #E9F5EE;
+  --control: #E1EAE4;
+  --control-soft: #EDF3EF;
+
+  /* Text */
+  --ink: #14211B;
+  --ink-2: #2B3B33;
+  --muted: #55645C;
+
+  /* Lines */
+  --line: #E6EDE8;
+  --line-strong: #BCCFC3;
+
+  /* Navigation */
+  --nav-bg: #113528;
+  --nav-ink: #D5E5DC;
+  --nav-muted: #A9C6B7;
+  --nav-hover: #1F4A39;
+  --nav-active: #BFE6CF;
+  --nav-active-ink: #113528;
+
+  /* Accent */
+  --accent: #1B6B4A;
+  --accent-deep: #115139;
+  --on-accent: #FFFFFF;
+  --on-accent-muted: #D3EDDE;
+  --accent-ring: #BFE6CF;
+  --accent-soft: #D8EFE2;
+  --accent-soft-ink: #0F4D34;
+
+  /* States */
+  --selected: #14211B;
+  --on-selected: #FFFFFF;
+  --danger-soft: #FBE3DD;
+  --danger-ink: #98301A;
+  --focus-ring: #6FBF97;
+
+  /* Project colours: solid = checkbox and dot, ink = text, soft = block background */
+  --green: #1F7A55;   --green-ink: #17603F;   --green-soft: #D3ECDD;
+  --orange: #C2600F;  --orange-ink: #94470A;  --orange-soft: #FCE3CC;
+  --blue: #3B66C9;    --blue-ink: #2C50A6;    --blue-soft: #DCE6FB;
+  --grey: #63736A;    --grey-ink: #4A5A51;    --grey-soft: #E8EDEA;
+  --on-solid: #FFFFFF;
+
+  --shadow-card: 0 1px 2px rgba(17, 53, 40, .06);
+  --shadow-raised: 0 1px 2px rgba(17, 53, 40, .06), 0 8px 24px rgba(17, 53, 40, .07);
+
+  /* Type */
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-body: 'Instrument Sans', system-ui, sans-serif;
+
+  /* Calendar: height of one hour */
+  --hour: 52px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0E1613;
+  --surface: #17221D;
+  --surface-hover: #1D2A24;
+  --surface-active: #1B3227;
+  --control: #26352E;
+  --control-soft: #22302A;
+  --ink: #EAF2ED;
+  --ink-2: #D3DFD8;
+  --muted: #A3B4AB;
+  --line: #25332C;
+  --line-strong: #4A6055;
+  --nav-bg: #0A110E;
+  --nav-ink: #D5E5DC;
+  --nav-muted: #9DB5A9;
+  --nav-hover: #1A2A23;
+  --accent: #217A55;
+  --accent-deep: #14523A;
+  --on-accent-muted: #E6F6ED;
+  --accent-soft: #1D4433;
+  --accent-soft-ink: #BFE6CF;
+  --selected: #EAF2ED;
+  --on-selected: #14211B;
+  --danger-soft: #4B221A;
+  --danger-ink: #FFB9A6;
+  --green: #5CC493;   --green-ink: #A5E3C2;   --green-soft: #1B3B2C;
+  --orange: #F0A05A;  --orange-ink: #FFC48F;  --orange-soft: #4A2C12;
+  --blue: #8FB0F7;    --blue-ink: #BFD0FF;    --blue-soft: #22325C;
+  --grey: #9FB0A7;    --grey-ink: #C3D1C9;    --grey-soft: #2A3731;
+  --on-solid: #0E1613;
+  --shadow-card: none;
+  --shadow-raised: 0 8px 24px rgba(0, 0, 0, .3);
+}

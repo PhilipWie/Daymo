@@ -90,7 +90,7 @@ function NameForm(props: NameFormProps) {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {conflict && (
-        <p role="alert" className="rounded-md border border-danger bg-surface p-3 break-words">
+        <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3 break-words">
           {t("conflict", { name: conflict.name })}
           {"color" in conflict && ` ${t("conflictColor", { color: t(`color.${colorName(conflict.color)}`) })}`}
         </p>
@@ -119,7 +119,7 @@ function NameForm(props: NameFormProps) {
               return (
                 <label
                   key={color.name}
-                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-2 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-focus-ring"
+                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-border px-2 has-checked:border-accent-ink has-checked:bg-accent-soft has-focus-visible:outline-3 has-focus-visible:outline-focus-ring"
                 >
                   <input
                     type="radio"
@@ -140,13 +140,13 @@ function NameForm(props: NameFormProps) {
       )}
 
       {gone && (
-        <p role="alert" className="rounded-md border border-danger bg-surface p-3">
+        <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">
           {t(project ? "gone" : "tagGone")}
         </p>
       )}
       {editor.failure && !saving && (
-        <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
-          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+        <p role="alert" className="flex gap-2 rounded-control border border-danger-ink bg-surface p-3">
+          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
           <span className="min-w-0 break-words">
             {editor.failure}
             {editor.signedOut && (
@@ -190,7 +190,7 @@ function NameForm(props: NameFormProps) {
           {base && !gone ? (
             <Button
               variant="quiet"
-              className="px-2! text-danger!"
+              className="px-2! text-danger-ink!"
               aria-disabled={saving}
               onClick={() => onChange({ ...editor, confirming: "remove" })}
             >

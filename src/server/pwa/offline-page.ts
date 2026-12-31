@@ -12,11 +12,11 @@ const messages = { de, en };
 /** The tokens of `globals.css` that the page uses. `theme.test.ts` compares them. */
 export const offlineColors = {
   background: { light: themeColors.light, dark: themeColors.dark },
-  text: { light: "#211f1c", dark: "#ebe8e2" },
-  "text-muted": { light: "#5f5a52", dark: "#aca69c" },
-  accent: { light: "#1f5a43", dark: "#8fc8ab" },
-  "accent-text": { light: "#ffffff", dark: "#0f261c" },
-  "focus-ring": { light: "#1f5a43", dark: "#8fc8ab" },
+  text: { light: "#14211b", dark: "#eaf2ed" },
+  "text-muted": { light: "#55645c", dark: "#a3b4ab" },
+  accent: { light: "#1b6b4a", dark: "#217a55" },
+  "on-accent": { light: "#ffffff", dark: "#ffffff" },
+  "focus-ring": { light: "#24805a", dark: "#6fbf97" },
 };
 
 const escape = (text: string) =>
@@ -61,14 +61,14 @@ button {
   min-height: 2.75rem;
   padding: 0 1rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   background: var(--accent);
-  color: var(--accent-text);
+  color: var(--on-accent);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
-:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 `;
 
 const settings = JSON.stringify({

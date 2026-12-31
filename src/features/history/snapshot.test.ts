@@ -9,7 +9,9 @@ vi.mock("next-intl/server", () => ({
   getLocale: async () => "de",
   getTranslations: async () => (key: string) => key,
 }));
-vi.mock("@/server/services/user-settings", () => ({ getUserTimeZone: async () => "UTC" }));
+vi.mock("@/server/services/user-settings", () => ({
+  getUserTimeZone: async () => "Europe/Berlin",
+}));
 vi.mock("@/server/services/history", () => ({ listHistory: vi.fn() }));
 
 const page = (nextBefore: number | null) => {
@@ -25,6 +27,40 @@ describe("readHistorySnapshot", () => {
       hasMore: false,
       cutOff: true,
     });
+  });
+
+  it("says the day of each change as the user has it, also around a clock change", async () => {
+    const item = { kind: "task", id: "a", title: "A", action: "update", fields: [] };
+    const entry = (createdAt: string) => ({
+      changeId: createdAt,
+      createdAt: new Date(createdAt),
+      actor: "mcp",
+      tokenName: null,
+      items: [item],
+      totalItems: 1,
+      undo: { possible: true },
+    });
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          "2027-03-28T22:10:00Z",
+          "2027-03-27T23:10:00Z",
+          "2027-03-27T22:10:00Z",
+        ].map(entry) as never,
+        nextBefore: null,
+      },
+    });
+
+    const { entries, timeZone } = await readHistorySnapshot(session, 1);
+
+    expect(entries.map(({ day, dayLabel, timeLabel }) => [day, dayLabel, timeLabel])).toEqual([
+      ["2027-03-29", "Montag, 29. März 2027", "00:10"],
+      ["2027-03-28", "Sonntag, 28. März 2027", "00:10"],
+      ["2027-03-27", "Samstag, 27. März 2027", "23:10"],
+    ]);
+    expect(entries[0]).toMatchObject({ actorKind: "mcp" });
+    expect(timeZone).toBe("Europe/Berlin");
   });
 
   it("is complete at the end of the history", async () => {

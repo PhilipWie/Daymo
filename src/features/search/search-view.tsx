@@ -8,8 +8,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -296,14 +297,14 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
-      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-3">
+      <PageHeader>{t("title")}</PageHeader>
+      <form role="search" onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <label htmlFor={fieldId} className="text-sm font-medium">
             {t("label")}
           </label>
           <div className="relative">
-            <Search aria-hidden="true" className="absolute top-3 left-3 size-5 text-muted" />
+            <Search aria-hidden="true" className="absolute top-3.5 left-3.5 size-5 text-muted" />
             <input
               ref={input}
               id={fieldId}
@@ -320,7 +321,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
               }}
               // Before a link or another field takes over.
               onBlur={field.flush}
-              className="min-h-11 w-full rounded-md border border-control bg-background pr-3 pl-11"
+              className="min-h-12 w-full rounded-card border border-input bg-surface pr-3 pl-11 text-lg font-medium shadow-card"
             />
           </div>
           {tooManyWords && (
@@ -341,7 +342,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
         />
       </form>
 
-      {left && <p className="mt-3 rounded-md border border-control bg-surface p-3">{left}</p>}
+      {left && <p className="mt-3 rounded-control border border-input bg-surface p-3">{left}</p>}
       {!isKnownTimeZone(timeZone) && (
         <p className="mt-3">{tasksT("unknownZone", { zone: timeZone })}</p>
       )}
@@ -351,7 +352,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
           {shown && stale ? (
             <>
               {failure ? (
-                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
               ) : (
                 <Spinner />
               )}
@@ -419,7 +420,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             ref={list}
             aria-label={t("results")}
             aria-busy={stale || undefined}
-            className={stale ? "rounded-md border border-dashed border-control" : undefined}
+            className={`${cardClass} ${stale ? "border border-dashed border-input" : ""}`}
           >
             {shown.rows.map((row) => (
               <ResultRow
@@ -489,6 +490,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       now={now}
       timeZone={timeZone}
       tags={state.meta.tags}
+      color={project?.color}
       expanded={false}
       onExpand={() => {}}
       onMove={() => {}}
@@ -521,7 +523,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
               {note}
             </p>
           )}
-          {stored && <Subtasks task={stored} />}
+          {stored && <Subtasks task={stored} color={project?.color} />}
         </>
       }
     />

@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 
 import { changePassword, type PasswordState } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/card";
 import { Notification } from "@/components/ui/notification";
 import { TextField } from "@/components/ui/text-field";
 import { useAnnouncement } from "@/components/ui/use-announcement";
@@ -30,11 +31,8 @@ export function PasswordForm({ username }: { username: string }) {
   const changed = result?.kind === "changed" && dismissed !== state.attempt;
 
   return (
-    <section aria-labelledby="password-heading">
-      <h2 id="password-heading" className="mb-2 font-semibold">
-        {t("changePassword")}
-      </h2>
-      <form action={action} className="flex max-w-sm flex-col items-start gap-4">
+    <Section title={t("changePassword")}>
+      <form action={action} className="flex max-w-sm flex-col items-start gap-4 p-3.5">
         {/* Tells password managers which account the new password belongs to. */}
         <input type="text" autoComplete="username" value={username} readOnly className="hidden" />
         <div className="flex w-full flex-col gap-4">
@@ -64,7 +62,7 @@ export function PasswordForm({ username }: { username: string }) {
             error={mismatch}
           />
         </div>
-        {limited && <p className="text-danger">{limited}</p>}
+        {limited && <p className="text-danger-ink">{limited}</p>}
         <p role="alert" className="sr-only">
           {announcement}
         </p>
@@ -76,6 +74,6 @@ export function PasswordForm({ username }: { username: string }) {
         message={changed ? { id: state.attempt, text: t("passwordChanged") } : null}
         onDismiss={() => setDismissed(state.attempt)}
       />
-    </section>
+    </Section>
   );
 }
