@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { cardClass } from "@/components/ui/card";
@@ -15,13 +16,13 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Spinner } from "@/components/ui/spinner";
-import { ColorDot } from "@/features/tasks/color-dot";
+import { ColorDot } from "@/components/ui/color-dot";
 import { findTask } from "@/features/tasks/state";
 import { Subtasks } from "@/features/tasks/subtasks";
 import { TaskRow } from "@/features/tasks/task-row";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
 import type { Snapshot, State } from "@/features/tasks/types";
-import { useNow } from "@/features/tasks/use-now";
+import { useNow } from "@/lib/use-now";
 import { isKnownTimeZone } from "@/lib/due-date";
 import { formatNumber } from "@/lib/format";
 import {
@@ -473,7 +474,8 @@ type ResultRowProps = {
 function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProps) {
   const t = useTranslations("Search");
   const tasksT = useTranslations("Tasks");
-  const { toggle, announce, subtasks } = useTasks();
+  const { toggle, subtasks } = useTasks();
+  const { announce } = useChanges();
   const task = toView(row);
   const noteId = useId();
   const project = state.meta.projects.find((other) => other.id === task.projectId);

@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { useEffect } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ChangesProvider } from "@/components/changes/changes-provider";
 import de from "@/messages/de.json";
 
 import { TasksProvider, useTasks } from "./tasks-provider";
@@ -33,9 +34,11 @@ function Grab() {
 
 const tree = () => (
   <NextIntlClientProvider locale="de" messages={de} timeZone="Europe/Berlin">
-    <TasksProvider>
-      <Grab />
-    </TasksProvider>
+    <ChangesProvider>
+      <TasksProvider>
+        <Grab />
+      </TasksProvider>
+    </ChangesProvider>
   </NextIntlClientProvider>
 );
 
