@@ -22,7 +22,10 @@
     "tasks": "Aufgaben",
     "calendar": "Kalender",
     "focus": "Fokus",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "menu": "Menü",
+    "trash": "Papierkorb",
+    "history": "Verlauf"
   },
   "Common": {
     "close": "Schließen",
@@ -230,7 +233,21 @@
       "countAgain": "Die Anzahl von {count} beginnt ab diesem Fälligkeitsdatum neu.",
       "blockedDeleted": "Du hast den nächsten Termin gelöscht, deshalb entsteht beim Erledigen keiner. Mit einer anderen Regel beginnt eine neue Serie.",
       "blockedExists": "Den nächsten Termin gibt es schon. Beim Erledigen entsteht kein weiterer."
-    }
+    },
+    "important": "Wichtig",
+    "openCount": "{count} offen",
+    "openLimit": "Nur die ersten {count} offenen Aufgaben werden angezeigt.",
+    "openLimitSearch": "Alle offenen in der Suche ansehen",
+    "emptyAll": "Hier erscheinen die Aufgaben aus dem Eingang und allen Projekten.",
+    "nothingHere": "Hier ist gerade nichts offen.",
+    "filter": {
+      "label": "Zeitraum",
+      "all": "Alle",
+      "today": "Heute",
+      "upcoming": "Demnächst",
+      "none": "Ohne Datum"
+    },
+    "openAtLeast": "mindestens {count} offen"
   },
   "Trash": {
     "title": "Papierkorb",
@@ -330,10 +347,13 @@
     "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
   },
   "Settings": {
-    "title": "Einstellungen"
+    "title": "Einstellungen",
+    "appearance": "Darstellung",
+    "about": "Über {name}",
+    "license": "Freie Software unter der MIT-Lizenz."
   },
   "ThemeSwitch": {
-    "label": "Darstellung",
+    "label": "Design",
     "hint": "„System“ folgt den Einstellungen deines Geräts.",
     "light": "Hell",
     "dark": "Dunkel",
@@ -403,8 +423,6 @@
     "moved": "„{title}“ ist jetzt an Position {position} von {total}."
   },
   "Projects": {
-    "lists": "Listen",
-    "listsButton": "Listen: {name}",
     "inbox": "Eingang",
     "projects": "Projekte",
     "tags": "Tags",
@@ -459,10 +477,11 @@
     "backToInbox": "Zum Eingang",
     "noTags": "Noch keine Tags",
     "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an.",
-    "trashList": "Papierkorb",
     "toTrash": "Zum Papierkorb",
-    "historyList": "Verlauf",
-    "search": "Suchen"
+    "search": "Suchen",
+    "project": "Projekt",
+    "manageTags": "Tags verwalten",
+    "allTags": "Alle {count} Tags"
   },
   "Search": {
     "title": "Suche",
@@ -700,7 +719,9 @@
       "serverError": "Ob „{title}“ wiederholt wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten. Prüfe den Verlauf.",
       "signedOut": "„{title}“ wurde nicht wiederholt: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
     },
-    "detailsLabel": "Details: {text}"
+    "detailsLabel": "Details: {text}",
+    "today": "Heute",
+    "yesterday": "Gestern"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",
@@ -727,6 +748,8 @@
     "unavailable": "Die Vorschau kann nicht geladen werden. Dein Text bleibt stehen.",
     "signedOut": "Deine Sitzung ist beendet. Dein Text bleibt stehen.",
     "failures": "{count, plural, one {Eine Aufgabe wurde nicht gespeichert.} other {# Aufgaben wurden nicht gespeichert.}}",
-    "showFailure": "Ansehen"
+    "showFailure": "Ansehen",
+    "placeholder": "Was steht an? Zum Beispiel: Zahnarzt morgen 14 Uhr",
+    "found": "Erkannt:"
   }
 }

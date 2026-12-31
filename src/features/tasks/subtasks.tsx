@@ -14,14 +14,17 @@ import { useTasks } from "./tasks-provider";
 import type { TaskView } from "./types";
 
 export const sortItemClass =
-  "relative data-dragging:z-10 data-dragging:bg-surface data-[drop=after]:after:absolute data-[drop=after]:after:inset-x-0 data-[drop=after]:after:bottom-0 data-[drop=after]:after:border-b-2 data-[drop=after]:after:border-accent data-[drop=before]:before:absolute data-[drop=before]:before:inset-x-0 data-[drop=before]:before:top-0 data-[drop=before]:before:border-t-2 data-[drop=before]:before:border-accent";
+  "relative data-dragging:z-10 data-dragging:bg-surface data-[drop=after]:after:absolute data-[drop=after]:after:inset-x-0 data-[drop=after]:after:bottom-0 data-[drop=after]:after:border-b-2 data-[drop=after]:after:border-accent-ink data-[drop=before]:before:absolute data-[drop=before]:before:inset-x-0 data-[drop=before]:before:top-0 data-[drop=before]:before:border-t-2 data-[drop=before]:before:border-accent-ink";
 
 /** The subtasks of a task in their order, and the field to add more. */
 export function Subtasks({
   task,
   onToggle,
+  color,
 }: {
   task: TaskView;
+  /** The colour of the project. */
+  color?: string;
   /** For a list that moves the task when a subtask changes. */
   onToggle?: (subtask: TaskView) => void;
 }) {
@@ -74,7 +77,7 @@ export function Subtasks({
                   },
                 ]}
               />
-              <CheckButton task={subtask} onToggle={onToggle ?? toggle} />
+              <CheckButton task={subtask} color={color} onToggle={onToggle ?? toggle} />
               <button
                 type="button"
                 data-title
@@ -82,7 +85,7 @@ export function Subtasks({
                 onClick={() => {
                   if (!subtask.pending) openTask(subtask);
                 }}
-                className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-md px-2 py-2 text-left break-words hover:bg-accent-soft aria-disabled:cursor-default ${subtask.status === "completed" ? "text-muted line-through" : ""}`}
+                className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-control px-2 py-2 text-left break-words hover:bg-surface-hover aria-disabled:cursor-default ${subtask.status === "completed" ? "text-muted line-through" : ""}`}
               >
                 {subtask.title}
               </button>
@@ -97,10 +100,10 @@ export function Subtasks({
             <li
               key={failed.id}
               data-failed={failed.id}
-              className="rounded-md border border-danger bg-surface p-3"
+              className="rounded-control border border-danger-ink bg-surface p-3"
             >
               <p role="alert" className="flex gap-2">
-                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
                 <span className="min-w-0 break-words">{failed.reason}</span>
               </p>
               <p className="my-2 font-medium break-words">{failed.title}</p>
@@ -148,7 +151,7 @@ export function Subtasks({
               event.preventDefault();
               subtasks.submit(task);
             }}
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-control bg-background px-3 aria-invalid:border-danger"
+            className="min-h-11 min-w-0 flex-1 rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink"
           />
           <Button
             variant="secondary"
@@ -163,7 +166,7 @@ export function Subtasks({
         </div>
       )}
       {add?.tooLong && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger-ink">
           {t("error.subtaskTooLong", { max: maxLength.title })}
         </p>
       )}

@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { expect, type Locator, type Page, type Route } from "./test";
 
-export async function open(page: Page, path = "/tasks") {
+export async function open(page: Page, path = "/tasks/inbox") {
   await page.goto(path);
   // Without hydration the buttons do nothing yet.
   await page.waitForLoadState("networkidle");

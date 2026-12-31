@@ -24,8 +24,10 @@ export function ErrorState({
 
   return (
     <div className="flex flex-col items-center gap-2 py-16 text-center md:py-24">
-      <Icon aria-hidden="true" strokeWidth={1.5} className="mb-2 size-10 text-danger" />
-      <Heading ref={headingRef} tabIndex={-1} className="text-xl font-semibold focus:outline-none">
+      <span className="mb-2 rounded-card bg-danger-soft p-3 text-danger-ink">
+        <Icon aria-hidden="true" strokeWidth={1.5} className="size-8" />
+      </span>
+      <Heading ref={headingRef} tabIndex={-1} className="font-display text-xl font-semibold focus:outline-none">
         {title}
       </Heading>
       <p className="max-w-sm text-balance text-muted">{description}</p>

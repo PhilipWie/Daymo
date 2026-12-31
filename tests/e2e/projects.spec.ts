@@ -50,22 +50,13 @@ const projectSelect = (page: Page) => dialog(page).getByRole("combobox", { name:
 const save = (page: Page) => button(dialog(page), "Speichern");
 const notice = (page: Page, text: string | RegExp) =>
   page.locator("p:not([role])").filter({ hasText: text });
-const lists = (page: Page) => page.getByRole("navigation", { name: "Listen" });
-const listsButton = (page: Page) => page.getByRole("button", { name: /^Listen:/ });
-
-/** On narrow screens the lists are behind a button. */
-async function showLists(page: Page) {
-  if ((await listsButton(page).isVisible()) && !(await lists(page).isVisible())) {
-    await listsButton(page).click();
-  }
-  return lists(page);
-}
+// The projects are in the sidebar.
+const lists = (page: Page) => page.getByRole("navigation", { name: "Hauptmenü" });
 const listLink = (page: Page, name: string) =>
   lists(page).getByRole("link", { name: new RegExp(`^${name}( ,|$)`) });
 
 test("a project is created, edited, archived and moved to the trash", async ({ page }) => {
   await open(page);
-  await showLists(page);
   await button(lists(page), "Neues Projekt").click();
   await expect(dialog(page).getByLabel("Name")).toBeFocused();
   await save(page).click();
@@ -74,7 +65,6 @@ test("a project is created, edited, archived and moved to the trash", async ({ p
   await dialog(page).getByText("Grün", { exact: true }).click();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeHidden();
-  await showLists(page);
   await expect(listLink(page, "Garten")).toBeVisible();
   await expect
     .poll(() => query("select name, color from projects"))
@@ -95,7 +85,6 @@ test("a project is created, edited, archived and moved to the trash", async ({ p
 
   await button(page, "Archivieren").click();
   await expect(main(page)).toContainText("Dieses Projekt ist archiviert.");
-  await showLists(page);
   await expect(listLink(page, "Balkon")).toBeVisible();
   await expect(lists(page).getByText("Archiviert (1)")).toBeVisible();
   await expect

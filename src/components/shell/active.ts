@@ -1,0 +1,24 @@
+// Which entry of the navigation belongs to an address. Exactly one does.
+
+const inbox = "/tasks/inbox";
+const project = /^\/tasks\/projects\/[^/]+/;
+
+/** The entry of the sidebar: search and the tags belong to the tasks. */
+export function activeEntry(pathname: string): string {
+  if (pathname === "/") return "/";
+  if (pathname === inbox) return inbox;
+  const open = project.exec(pathname)?.[0];
+  if (open) return open;
+  return `/${pathname.split("/")[1]}`;
+}
+
+/** The entry of the tab bar, which has no lists of its own. */
+export function activeTab(pathname: string): string {
+  return pathname.startsWith("/tasks/") ? "/tasks" : activeEntry(pathname);
+}
+
+/** For `aria-current`: "page" is the page itself, "true" the section of a page below it. */
+export function currentOf(href: string, pathname: string, entry = activeEntry) {
+  if (entry(pathname) !== href) return undefined;
+  return pathname === href ? "page" : "true";
+}

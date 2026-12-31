@@ -115,6 +115,15 @@ export const listTasksByStatusSchema = z.strictObject({
   completedLimit: z.int().min(1).max(200).default(50),
 });
 
+/**
+ * The top level of the Inbox and of all projects that are not archived. The
+ * limits are the numbers of open and of newest completed tasks to return.
+ */
+export const listAllTasksSchema = z.strictObject({
+  openLimit: z.int().min(1).max(500).default(500),
+  completedLimit: z.int().min(1).max(200).default(50),
+});
+
 /** The top level of a project or of the Inbox (`null`), or the subtasks of a task. */
 export const listTasksSchema = z.union([
   z.strictObject({ projectId: id.nullable() }),

@@ -15,7 +15,12 @@ const unusedImageLibraries = [
 const nextConfig: NextConfig = {
   // Stop `next dev` from writing instruction blocks into AGENTS.md and CLAUDE.md.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // How much of a body Next.js keeps in memory for `proxy.ts`. Above the
+    // largest limit of our routes, so that a cut body is still over it and gets 413.
+    proxyClientMaxBodySize: "1mb",
+  },
   // `page.fixture.tsx` files are pages for the browser tests. Only their build has them,
   // which `scripts/check-fixtures.ts` verifies for a normal build.
   pageExtensions: [

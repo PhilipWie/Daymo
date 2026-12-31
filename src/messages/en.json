@@ -22,7 +22,10 @@
     "tasks": "Tasks",
     "calendar": "Calendar",
     "focus": "Focus",
-    "settings": "Settings"
+    "settings": "Settings",
+    "menu": "Menu",
+    "trash": "Trash",
+    "history": "History"
   },
   "Common": {
     "close": "Close",
@@ -230,7 +233,21 @@
       "countAgain": "The count of {count} begins again from this due date.",
       "blockedDeleted": "You deleted the next occurrence, so completing this task creates none. Choosing another rule starts a new series.",
       "blockedExists": "The next occurrence already exists. Completing this task creates no further one."
-    }
+    },
+    "important": "Important",
+    "openCount": "{count} open",
+    "openLimit": "Only the first {count} open tasks are shown.",
+    "openLimitSearch": "See all open tasks in the search",
+    "emptyAll": "The tasks of the Inbox and of all projects appear here.",
+    "nothingHere": "Nothing is open here right now.",
+    "filter": {
+      "label": "Time",
+      "all": "All",
+      "today": "Today",
+      "upcoming": "Upcoming",
+      "none": "No date"
+    },
+    "openAtLeast": "at least {count} open"
   },
   "Trash": {
     "title": "Trash",
@@ -330,10 +347,13 @@
     "emptyDescription": "You will work on your tasks in focus sessions here. This is not built yet."
   },
   "Settings": {
-    "title": "Settings"
+    "title": "Settings",
+    "appearance": "Appearance",
+    "about": "About {name}",
+    "license": "Free software under the MIT license."
   },
   "ThemeSwitch": {
-    "label": "Appearance",
+    "label": "Theme",
     "hint": "“System” follows the settings of your device.",
     "light": "Light",
     "dark": "Dark",
@@ -403,8 +423,6 @@
     "moved": "“{title}” is now at position {position} of {total}."
   },
   "Projects": {
-    "lists": "Lists",
-    "listsButton": "Lists: {name}",
     "inbox": "Inbox",
     "projects": "Projects",
     "tags": "Tags",
@@ -459,10 +477,11 @@
     "backToInbox": "Go to the Inbox",
     "noTags": "No tags yet",
     "noTagsDescription": "You create tags while editing a task.",
-    "trashList": "Trash",
     "toTrash": "Go to the trash",
-    "historyList": "History",
-    "search": "Search"
+    "search": "Search",
+    "project": "Project",
+    "manageTags": "Manage tags",
+    "allTags": "All {count} tags"
   },
   "Search": {
     "title": "Search",
@@ -700,7 +719,9 @@
       "serverError": "It is unknown whether “{title}” was redone: something went wrong in Daymo. Check the history.",
       "signedOut": "“{title}” was not redone: your session has ended. Sign in in a new tab and try again here."
     },
-    "detailsLabel": "Details: {text}"
+    "detailsLabel": "Details: {text}",
+    "today": "Today",
+    "yesterday": "Yesterday"
   },
   "QuickAdd": {
     "open": "Quick add",
@@ -727,6 +748,8 @@
     "unavailable": "The preview cannot be loaded. Your text stays.",
     "signedOut": "Your session has ended. Your text stays.",
     "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
-    "showFailure": "Show"
+    "showFailure": "Show",
+    "placeholder": "What is on your mind? For example: Dentist tomorrow 2pm",
+    "found": "Recognised:"
   }
 }
