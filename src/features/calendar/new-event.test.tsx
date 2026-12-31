@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useDialogTurn } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
@@ -326,6 +327,7 @@ describe.each(scenarios)("a second change of $name", (scenario) => {
 
     await answer({ outcome: { status: "server_error" } });
     // The input comes back. Without it, the event is as it was.
+    vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
     await press("Schließen");
     expect(anyEntry(title).getAttribute("aria-disabled")).toBeNull();
     activate(anyEntry(title));

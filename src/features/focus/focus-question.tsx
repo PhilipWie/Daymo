@@ -8,9 +8,9 @@ import { useLayoutEffect, useRef } from "react";
 import { useHoldErrors } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import type { ListedSessionView } from "@/lib/focus";
 
-import { DOUBLE_CLICK } from "./state";
 import type { FocusTask } from "./task-focus";
 
 type Props = {

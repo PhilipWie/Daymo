@@ -4,6 +4,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
 
@@ -28,10 +29,15 @@ beforeAll(() => {
     this.open = false;
   };
 });
+/** Lets the time pass in which the X of a dialog still asks. */
+function settle() {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + DOUBLE_CLICK + 1 });
+}
 beforeEach(() => {
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.resetAllMocks();
   // Reading is tried again after a pause, which may end after the last test.
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
@@ -195,6 +201,7 @@ describe("the dialog of an occurrence", () => {
     start();
     type("Titel", "Neu");
     await press("In den Papierkorb");
+    settle();
     await press("Schließen");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(sendChange).not.toHaveBeenCalled();
