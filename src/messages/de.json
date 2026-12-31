@@ -150,7 +150,8 @@
       "seriesEnded": "„{title}“ war der letzte Termin: Die Serie ist beendet.",
       "noNext": "Kein neuer Termin für „{title}“: Du hast den nächsten früher gelöscht.",
       "nextTaken": "Der nächste Termin von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Der nächste Termin von „{title}“ am {date} bleibt, weil er geändert wurde."
+      "nextKept": "Der nächste Termin von „{title}“ am {date} bleibt, weil er geändert wurde.",
+      "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist kein nächster Termin entstanden."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
@@ -198,9 +199,9 @@
         "yearly": "Jahre"
       },
       "weekdays": "Wochentage",
-      "weekdaysHint": "Keiner gewählt: der Wochentag des Fälligkeitsdatums.",
+      "weekdaysHint": "Keiner gewählt: der Wochentag, an dem die Serie beginnt.",
       "monthDay": "Tag im Monat",
-      "monthDayHint": "Leer: der Tag des Fälligkeitsdatums.",
+      "monthDayHint": "Leer: der Tag im Monat, an dem die Serie beginnt.",
       "end": "Endet",
       "ends": {
         "never": "Nie",
@@ -220,7 +221,12 @@
       "unsupported": "Diese Aufgabe hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
       "scope": "Änderungen gelten für diese Aufgabe und alle, die aus ihr folgen.",
       "scopeDone": "Diese ist erledigt. Änderungen hier ändern keine schon vorhandenen Termine.",
-      "notForSubtasks": "Unteraufgaben wiederholen sich nicht einzeln. Sie kommen mit, wenn sich ihre Aufgabe wiederholt."
+      "notForSubtasks": "Unteraufgaben wiederholen sich nicht einzeln. Sie kommen mit, wenn sich ihre Aufgabe wiederholt.",
+      "restart": "Serie ab diesem Datum neu beginnen",
+      "restartHint": "Sonst bleibt der Rhythmus wie bisher und nur diese Aufgabe verschiebt sich.",
+      "countAgain": "Die Anzahl von {count} beginnt ab diesem Fälligkeitsdatum neu.",
+      "blockedDeleted": "Du hast den nächsten Termin gelöscht, deshalb entsteht beim Erledigen keiner. Mit einer anderen Regel beginnt eine neue Serie.",
+      "blockedExists": "Den nächsten Termin gibt es schon. Beim Erledigen entsteht kein weiterer."
     }
   },
   "Trash": {

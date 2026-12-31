@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { maxLength } from "@/lib/task-input";
+import type { NextOccurrence } from "@/server/services/occurrences";
 
 import type { Core } from "./core";
 import { listKey, type ListKey, type TaskView } from "./types";
@@ -50,6 +51,8 @@ export function useSubtaskAdds(core: Core) {
       failed: current.failed.filter((other) => other.id !== id),
     });
     edit(parent, without);
+    // A new subtask reopens a completed parent.
+    const told = (next?: NextOccurrence) => next && core.reopenedSeries(parent.title, next);
     core.send({
       change: {
         type: "create",
@@ -75,7 +78,7 @@ export function useSubtaskAdds(core: Core) {
       request: () => ({ type: "create", input: { id, title, parentId: parent.id } }),
       lists: [listKey(parent.projectId)],
       done: (outcome) => {
-        if (outcome.status === "ok") return;
+        if (outcome.status === "ok") return told(outcome.nextOccurrence);
         const gone =
           outcome.status === "not_found" ||
           (outcome.status === "invalid" && outcome.reason === "parent_not_found");
@@ -83,7 +86,9 @@ export function useSubtaskAdds(core: Core) {
         edit(parent, (current) => ({ failed: [...without(current).failed, { id, title, reason }] }));
       },
       late: (outcome) => {
-        if (outcome.status === "ok") edit(parent, without);
+        if (outcome.status !== "ok") return;
+        edit(parent, without);
+        told(outcome.nextOccurrence);
       },
     });
     core.announce(t("announce.subtaskAdded", { title }));

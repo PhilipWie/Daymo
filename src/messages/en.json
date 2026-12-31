@@ -150,7 +150,8 @@
       "seriesEnded": "“{title}” was the last one: the series has ended.",
       "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
       "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
-      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed."
+      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed.",
+      "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
@@ -198,9 +199,9 @@
         "yearly": "Years"
       },
       "weekdays": "Weekdays",
-      "weekdaysHint": "None chosen: the weekday of the due date.",
+      "weekdaysHint": "None chosen: the weekday on which the series starts.",
       "monthDay": "Day of the month",
-      "monthDayHint": "Empty: the day of the due date.",
+      "monthDayHint": "Empty: the day of the month on which the series starts.",
       "end": "Ends",
       "ends": {
         "never": "Never",
@@ -220,7 +221,12 @@
       "unsupported": "This task has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
       "scope": "Changes apply to this task and those that follow from it.",
       "scopeDone": "This one is done. Changes here do not change occurrences that already exist.",
-      "notForSubtasks": "Subtasks do not repeat on their own. They come along when their task repeats."
+      "notForSubtasks": "Subtasks do not repeat on their own. They come along when their task repeats.",
+      "restart": "Start the series again from this date",
+      "restartHint": "Otherwise the rhythm stays as before, and only this task moves.",
+      "countAgain": "The count of {count} begins again from this due date.",
+      "blockedDeleted": "You deleted the next occurrence, so completing this task creates none. Choosing another rule starts a new series.",
+      "blockedExists": "The next occurrence already exists. Completing this task creates no further one."
     }
   },
   "Trash": {

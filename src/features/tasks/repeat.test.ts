@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { parseRule } from "@/lib/recurrence/rule";
 
-import { changedValues, checkDraft, emptyDraft, isChanged, rebase, type Draft } from "./draft";
+import {
+  changedValues,
+  checkDraft,
+  emptyDraft,
+  isChanged,
+  rebase,
+  restartable,
+  type Draft,
+} from "./draft";
 import { noRepeat, repeatFrom, ruleOf, type Repeat } from "./repeat";
 
 const custom = (values: Partial<Repeat>): Repeat => ({ ...noRepeat, mode: "custom", ...values });
@@ -93,5 +101,52 @@ describe("the repetition in the draft", () => {
     const theirs = { ...stored, title: "Water the garden" };
     expect(rebase(stored, mine, theirs)).toEqual({ ...theirs, repeat: mine.repeat });
     expect(rebase(stored, mine, { ...theirs, dueDate: "" }).repeat).toEqual(noRepeat);
+  });
+});
+
+describe("an end before the start", () => {
+  const repeat = custom({ unit: "DAILY", end: "until", until: "2031-02-10" });
+  const saved = draft({ repeat });
+
+  it("is found before asking the server", () => {
+    expect(checkDraft(draft({ repeat, dueDate: "2031-03-01" }))).toEqual({
+      until: "endsBeforeStart",
+    });
+  });
+
+  it("is fine for a saved task that is only postponed", () => {
+    const postponed = { ...saved, dueDate: "2031-03-01" };
+    expect(checkDraft(postponed, [], saved)).toEqual({});
+    expect(checkDraft({ ...postponed, restart: true }, [], saved)).toEqual({
+      until: "endsBeforeStart",
+    });
+  });
+});
+
+describe("starting the series again", () => {
+  const saved = draft({ repeat: repeatFrom("FREQ=YEARLY") });
+  const corrected = { ...saved, dueDate: "2031-02-01" };
+
+  it("is offered when the date changes and the rule stays", () => {
+    expect(restartable(saved, corrected)).toBe(true);
+    expect(restartable(saved, saved)).toBe(false);
+    expect(restartable(saved, { ...corrected, repeat: repeatFrom("FREQ=DAILY") })).toBe(false);
+    expect(restartable({ ...saved, repeat: noRepeat }, { ...corrected, repeat: noRepeat })).toBe(
+      false,
+    );
+  });
+
+  it("is sent only when chosen and offered", () => {
+    expect(changedValues(saved, corrected).input).not.toHaveProperty("restartSeries");
+    expect(changedValues(saved, { ...corrected, restart: true })).toMatchObject({
+      input: { dueDate: "2031-02-01", restartSeries: true },
+      view: { recurrenceStart: "2031-02-01" },
+    });
+    expect(changedValues(saved, { ...saved, restart: true }).input).toEqual({});
+  });
+
+  it("stays chosen over a change elsewhere", () => {
+    const mine = { ...corrected, restart: true };
+    expect(rebase(saved, mine, { ...saved, title: "Water the garden" }).restart).toBe(true);
   });
 });

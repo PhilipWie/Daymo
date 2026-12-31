@@ -1,6 +1,7 @@
 // What the trash sends to the browser and gets back. Imported by server and
 // client code.
 import type { Snapshot } from "@/features/tasks/types";
+import type { NextOccurrence } from "@/server/services/occurrences";
 import type { TrashEntry } from "@/server/services/trash";
 
 export type TrashEntryView = Omit<TrashEntry, "deletedAt"> & {
@@ -39,7 +40,13 @@ export type TrashRequest =
 
 export type RestoreResult =
   /** Where a task is now. Both are null for a project and for the Inbox. */
-  | { status: "restored"; projectId: string | null; parentId: string | null }
+  | {
+      status: "restored";
+      projectId: string | null;
+      parentId: string | null;
+      /** The restored subtask reopened its parent, which took this back or kept it. */
+      nextOccurrence?: NextOccurrence;
+    }
   | { status: "already" }
   | { status: "changed" }
   | { status: "gone" }

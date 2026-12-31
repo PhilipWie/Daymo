@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 
 import { ABORT_AFTER, endingAfter, request } from "@/lib/request";
 
-export type NextDates = "loading" | "failed" | string[];
+import type { Preview } from "@/server/services/recurrence-preview";
+
+export type NextDates = "loading" | "failed" | Preview;
 
 /** Long enough that typing a number asks once. */
 const DELAY = 250;
@@ -15,12 +17,12 @@ export function useNextDates(query: string | null): NextDates | null {
     if (query === null) return;
     const leave = new AbortController();
     const timer = setTimeout(async () => {
-      const reply = await request<{ dates: string[] }>(`/api/tasks/preview?${query}`, {
+      const reply = await request<Preview>(`/api/tasks/preview?${query}`, {
         cache: "no-store",
         signal: endingAfter(ABORT_AFTER, leave.signal),
       });
       if (leave.signal.aborted) return;
-      setAnswer({ query, dates: "status" in reply ? "failed" : reply.dates });
+      setAnswer({ query, dates: "status" in reply ? "failed" : reply });
     }, DELAY);
     return () => {
       clearTimeout(timer);
