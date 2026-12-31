@@ -37,6 +37,8 @@ flowchart TD
 - **Services:** contain all business logic. They are told who acts (`ui`, `mcp` or `system`), so the UI and later the AI agent follow the same rules.
 - **`src/lib`:** schemas and helpers shared by browser and server, such as input validation, quick add and recurrence rules.
 
+A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src/server` import no feature, and a feature uses of another one only what that one offers, listed in `eslint.config.mjs`. Tasks, quick add and search are one area and import each other freely; `src/app` may import everything.
+
 ## Example: completing a task
 
 1. The browser shows the task as completed and sends the change to `/api/tasks`.

@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypeScript from "eslint-config-next/typescript";
@@ -123,6 +125,62 @@ const formatterImports = [
   message: "Format with @/lib/format, so that there is only one way.",
 }));
 
+// The direction of imports: components, lib and server know no feature, and a
+// feature uses of another one only what that one offers. `src/app` may import
+// everything. Only `import` and `export ... from` are seen, with types, but
+// dynamic `import()`, also in a type, and `vi.mock` are not.
+
+const featureNames = readdirSync(new URL("./src/features", import.meta.url), {
+  withFileTypes: true,
+})
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+
+/** Features of one area import each other freely. */
+const featureAreas = [["tasks", "quick-add", "search"]];
+
+/** The files that a feature offers to other areas. The others offer none. */
+const offered = { tasks: ["tasks-provider", "types", "paths"] };
+
+const restrictImports = (patterns = []) => ({
+  "no-restricted-imports": ["error", { paths: formatterImports, patterns }],
+});
+
+const sharedImports = {
+  files: ["src/{components,lib,server}/**/*.{js,jsx,ts,tsx}"],
+  ignores: ["src/**/*.test.{ts,tsx}"],
+  rules: restrictImports([
+    {
+      regex: String.raw`^(@/|(\.\./)+)features(/|$)`,
+      message:
+        "Shared code knows no feature, so move what it needs to src/components or " +
+        "src/lib, or let the feature hand it in.",
+    },
+  ]),
+};
+
+const featureImports = featureNames.map((feature) => {
+  const area = featureAreas.find((names) => names.includes(feature)) ?? [feature];
+  const others = featureNames.filter((name) => !area.includes(name));
+  const open = others.flatMap((name) => (offered[name] ?? []).map((file) => `${name}/${file}`));
+  const allowed = open.length ? String.raw`(?!(${open.join("|")})(\.tsx?)?$)` : "";
+  return {
+    files: [`src/features/${feature}/**/*.{js,jsx,ts,tsx}`],
+    rules: restrictImports(
+      others.length
+        ? [
+            {
+              regex: String.raw`^(@/features/|(\.\./)+(features/)?)${allowed}(${others.join("|")})(/|$)`,
+              message:
+                "Import only what another feature offers (see `offered` in eslint.config.mjs), " +
+                "or move the shared part to src/components or src/lib.",
+            },
+          ]
+        : [],
+    ),
+  };
+});
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
@@ -137,11 +195,11 @@ export default defineConfig([
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", textRule, styleRule] },
   },
-  {
-    rules: {
-      "no-restricted-imports": ["error", { paths: formatterImports }],
-    },
-  },
+  // A later `no-restricted-imports` replaces an earlier one, so each repeats the
+  // formatter paths.
+  { rules: restrictImports() },
+  sharedImports,
+  ...featureImports,
   {
     files: ["tests/e2e/**/*.{spec,setup}.ts"],
     // Starts a server without a browser, so there is nothing to watch.
