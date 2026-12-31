@@ -1,5 +1,5 @@
 {
-  "id": "5c16b1b6-fa1d-4d58-ae1a-e10a72252827",
+  "id": "639ef416-dbc0-4dcf-ab27-ccea9dc04dee",
   "prevId": "5e051b30-acb1-4862-b235-8d0563ba6c3a",
   "version": "7",
   "dialect": "postgresql",
@@ -68,6 +68,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "undo_of": {
+          "name": "undo_of",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "before": {
           "name": "before",
           "type": "jsonb",
@@ -100,6 +106,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_log_undo_of_index": {
+          "name": "audit_log_undo_of_index",
+          "columns": [
+            {
+              "expression": "undo_of",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"audit_log\".\"undo_of\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -720,16 +742,6 @@
           "notNull": true,
           "generated": {
             "as": "false",
-            "type": "stored"
-          }
-        },
-        "search_text": {
-          "name": "search_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "generated": {
-            "as": "normalize(casefold(normalize(title || ' ' || notes, NFC) collate \"pg_unicode_fast\"), NFC)",
             "type": "stored"
           }
         }

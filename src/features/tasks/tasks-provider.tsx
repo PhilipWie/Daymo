@@ -25,6 +25,10 @@ import {
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
+import { useQuickAdd } from "@/features/quick-add/use-quick-add";
+import { useUndo, type Attempt } from "@/features/history/use-undo";
+import type { HistorySnapshot } from "@/features/history/types";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
@@ -32,6 +36,7 @@ import { useReload } from "@/lib/changes/use-reload";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
+import type { Draft } from "./draft";
 import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
 import {
@@ -66,11 +71,18 @@ type Tasks = {
    * of its own, such as the search. Returns how to stop.
    */
   watch: (listener: Watcher) => () => void;
+  /**
+   * Hears that something may have been taken back, which arrives as lists and
+   * not as a change. `ids` are the items that are known to be.
+   */
+  watchUndo: (listener: (ids: string[]) => void) => () => void;
   announce: (text: string) => void;
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
   /** A new task in this project, or in the Inbox. */
-  openNew: (projectId?: string | null, input?: { title: string }) => void;
+  openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
+  /** `projectId` is the project that is open, if one is. */
+  openQuickAdd: (projectId: string | null) => void;
   /** Moves a task or subtask behind `after`, or to the first place with `null`. */
   reorder: (task: TaskView, after: string | null) => void;
   /** Moves a task to the trash, without the dialog. */
@@ -93,6 +105,22 @@ type Tasks = {
   /** Takes back an error that turned out to be wrong. */
   withdraw: (about: number) => void;
   inform: (text: string, link?: NotificationMessage["link"]) => void;
+  /** A message with "Undo", if the change wrote something. */
+  undoable: (
+    text: string,
+    changeId: string | null | undefined,
+    title: string,
+    link?: NotificationMessage["link"],
+  ) => void;
+  /** The history and undoing, see `useUndo`. */
+  history: {
+    snapshot: HistorySnapshot | null;
+    receive: (snapshot: HistorySnapshot) => void;
+    attempts: Record<string, Attempt>;
+    undo: (changeId: string, title: string, redo?: boolean) => void;
+    showPages: (pages: number) => void;
+    dismiss: (changeId: string) => void;
+  };
   /** For a dialog elsewhere: what is shown already would cover its buttons. */
   cover: (open: boolean) => void;
 };
@@ -130,7 +158,11 @@ type Problem = {
   item?: string;
   text: string;
   signedOut: boolean;
+  link?: { href: string; text: string };
 };
+
+/** A message with a button stays longer, so that there is time to use it. */
+const UNDO_DURATION = 10_000;
 
 /**
  * For this long, a next occurrence that just appeared is not completed: a double
@@ -165,6 +197,7 @@ function itemOf(change: Change): string {
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
+  const historyText = useTranslations("History");
   const onLogin = usePathname() === "/login";
   const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
     store: emptyStore,
@@ -188,6 +221,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [watch] = useState(() => (listener: Watcher) => {
     watchers.add(listener);
     return () => void watchers.delete(listener);
+  });
+  const [undoWatchers] = useState(() => new Set<(ids: string[]) => void>());
+  const [watchUndo] = useState(() => (listener: (ids: string[]) => void) => {
+    undoWatchers.add(listener);
+    return () => void undoWatchers.delete(listener);
   });
   const publish = (change: Change, outcome: Outcome) => {
     for (const listener of watchers) listener(change, outcome);
@@ -245,8 +283,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   /** A success settles what went wrong with this item up to the change `key`. */
   const settle = (item: string, key: number) =>
     setProblems((all) => all.filter((p) => p.item !== item || p.about > key));
-  function inform(text: string, link?: NotificationMessage["link"]) {
-    setInfo({ id: nextKey(), text, link });
+  function inform(
+    text: string,
+    link?: NotificationMessage["link"],
+    action?: NotificationMessage["action"],
+  ) {
+    setInfo({ id: nextKey(), text, link, action });
     // It waits behind the errors, so say it now.
     if (problemCount.current > 0) announce(text);
   }
@@ -260,6 +302,31 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   function quiet() {
     setQuietUntil(nextKey());
     setInfo(undefined);
+  }
+  const history = useUndo({
+    lists: () => listsFor(),
+    receive,
+    reload,
+    record: versions.record,
+    report: (text, about, signedOut, link) =>
+      setProblems((all) => [...all, { about, order: nextKey(), text, signedOut, link }]),
+    withdraw,
+    inform,
+    undone: (ids) => {
+      for (const listener of undoWatchers) listener(ids);
+    },
+    stamp: nextKey,
+  });
+  function undoable(
+    text: string,
+    changeId: string | null | undefined,
+    title: string,
+    link?: NotificationMessage["link"],
+  ) {
+    const action = changeId
+      ? { text: historyText("undo"), run: () => history.undo(changeId, title) }
+      : undefined;
+    inform(text, link, action);
   }
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
@@ -343,11 +410,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     state: () => latest.current,
     announce,
     inform,
-    reopenedSeries(title, next) {
+    undoable,
+    reopenedSeries(title, next, changeId) {
       if (next.outcome !== "trashed" && next.outcome !== "kept") return;
       const date = next.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
       const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
-      inform(t(key, { title, date }));
+      undoable(t(key, { title, date }), changeId, title);
     },
     report(outcome, title, about, item) {
       report(explain(outcome, title), about, item, outcome.status === "signed_out");
@@ -369,9 +437,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => watch((change, outcome) => follow(change, outcome)), [watch]);
   const names = useNameEditor(core);
+  const quick = useQuickAdd(core, async () => {
+    const loaded = await loadSnapshot([], SEND_TIMEOUT);
+    if ("status" in loaded) return loaded;
+    receive(loaded);
+  });
 
   // Closing the tab would lose input and changes that are still on their way.
-  const unsaved = pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved;
+  const unsaved =
+    pending.length > 0 ||
+    tasks.unsaved ||
+    names.unsaved ||
+    subtasks.unsaved ||
+    quick.unsaved ||
+    history.unsaved;
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -404,9 +483,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  /** What completing or reopening did to the series of a repeating task. */
-  function tellSeries(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
-    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed } = outcome;
+  /**
+   * Says what completing or reopening did. Completing always offers to undo it:
+   * the task leaves the list, and reopening it would not take back the subtasks
+   * completed along with it. Reopening offers it only where it did more than the
+   * check box takes back.
+   */
+  function tell(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
+    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed, changeId } = outcome;
     const completing = task.status === "open";
     // A subtask that is reopened reopens its parent, which is what repeats.
     const parent = findTask(latest.current.lists, task.id)?.parent;
@@ -415,13 +499,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
     if (next && completing && next.outcome !== "trashed") {
       if (next.outcome !== "kept") appeared.set(next.id, Date.now());
-      return inform(t("notice.nextDue", { title, date }));
+      return undoable(t("notice.nextDue", { title, date }), changeId, task.title);
     }
-    if (next && !completing) return core.reopenedSeries(title, next);
-    if (seriesEnded) return inform(t("notice.seriesEnded", { title }));
-    if (ruleUnsupported) return inform(t("notice.unsupportedRule", { title }));
+    if (next && !completing) return core.reopenedSeries(title, next, changeId);
+    if (seriesEnded) return undoable(t("notice.seriesEnded", { title }), changeId, title);
+    if (ruleUnsupported) return undoable(t("notice.unsupportedRule", { title }), changeId, title);
+    if (!completing || !changed) return;
     // Nothing came, and it is not the end: the user has deleted the next one.
-    if (completing && changed && task.recurrenceRule) inform(t("notice.noNext", { title }));
+    const key = task.recurrenceRule ? "notice.noNext" : "notice.completed";
+    undoable(t(key, { title: task.title }), changeId, task.title);
   }
 
   function toggle(task: TaskView) {
@@ -439,7 +525,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }),
       task.title,
       [listKey(task.projectId)],
-      (outcome) => tellSeries(task, outcome),
+      (outcome) => tell(task, outcome),
     );
   }
 
@@ -464,7 +550,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       lists: [listKey(task.projectId)],
       done: (outcome) => {
         if (outcome.status === "ok") {
-          return core.inform(t("notice.trashed", { title: task.title }));
+          const text = t("notice.trashed", { title: task.title });
+          return undoable(text, outcome.changeId, task.title);
         }
         announce("");
         core.report(outcome, task.title, key, task.id);
@@ -509,10 +596,18 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     (findTask(state.lists, base.id)?.task ??
       (opened && pending.reduce((task, { change }) => followTask(task, change), opened)));
   const nameEditor = names.editor;
-  const open = !!editor || !!nameEditor;
+  const { quickAdd } = quick;
   // One dialog at a time. The others wait, whatever they are about.
-  const nameFirst = !!nameEditor && (!editor || nameEditor.rank < editor.rank);
-  useBackCloses(open && !onLogin, nameFirst ? names.close : tasks.close);
+  const front = [
+    { rank: editor?.rank, close: tasks.close },
+    { rank: nameEditor?.rank, close: names.close },
+    { rank: quickAdd?.rank, close: quick.close },
+  ]
+    .filter((dialog) => dialog.rank !== undefined)
+    .sort((a, b) => a.rank! - b.rank!)[0];
+  const open = !!front;
+  useBackCloses(open && !onLogin, () => front?.close());
+  const isFront = (rank: number | undefined) => !onLogin && rank === front?.rank;
 
   const shown = open || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
@@ -525,7 +620,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         text: lines.join("\n"),
         link: shown.some((problem) => problem.signedOut)
           ? { href: "/login", text: t("loginAgain") }
-          : undefined,
+          : shown.map(({ link }) => link && { ...link, here: true }).findLast((link) => link),
       }
     : null;
 
@@ -536,6 +631,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     show: onScreen.set,
     send,
     watch,
+    watchUndo,
     announce,
     toggle,
     openTask: (task) => {
@@ -545,6 +641,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     openNew: (projectId, input) => {
       quiet();
       tasks.openNew(projectId, input);
+    },
+    openQuickAdd: (projectId) => {
+      quiet();
+      quick.open(projectId);
     },
     reorder,
     trash,
@@ -566,6 +666,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     stamp: nextKey,
     withdraw,
     inform,
+    undoable,
+    history,
     cover,
   };
 
@@ -573,7 +675,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       <TaskDialog
-        editor={onLogin || nameFirst ? undefined : editor}
+        editor={isFront(editor?.rank) ? editor : undefined}
         task={dialogTask ?? undefined}
         meta={state.meta}
         onClose={tasks.close}
@@ -584,7 +686,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog
-        editor={onLogin || !nameFirst ? undefined : nameEditor}
+        editor={isFront(nameEditor?.rank) ? nameEditor : undefined}
         meta={state.meta}
         onClose={names.close}
         onChange={names.put}
@@ -593,11 +695,30 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onDiscard={names.remove}
         onSaveAsNew={names.saveAsNew}
       />
+      <QuickAddDialog
+        quickAdd={isFront(quickAdd?.rank) ? quickAdd : undefined}
+        // Not before the server has sent them: the time zone decides what "today" is.
+        meta={store.meta ? state.meta : undefined}
+        failures={tasks.failures}
+        onClose={quick.close}
+        onDiscard={quick.discard}
+        onKeep={quick.keep}
+        onType={quick.type}
+        onRemove={quick.remove}
+        onSubmit={(draft) => quick.submit(draft, tasks.create)}
+        onDetails={(draft) => {
+          quick.discard();
+          tasks.openNew(draft.projectId || null, draft);
+        }}
+        onRetry={quick.refresh}
+        onShowFailure={tasks.showFailed}
+      />
       <p role="status" className="sr-only">
         {announcement}
       </p>
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
+        duration={errors ? undefined : info?.action ? UNDO_DURATION : undefined}
         tone={errors ? "error" : "info"}
         onDismiss={() =>
           errors

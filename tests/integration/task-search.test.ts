@@ -5,6 +5,7 @@ import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
 import { recheckTasks, searchTasks, type TaskSearchPage } from "@/server/services/task-search";
 import * as tasks from "@/server/services/tasks";
+import { undoChange } from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
 
@@ -42,6 +43,25 @@ const search = async (input: object = {}, at = now): Promise<TaskSearchPage> =>
 const titles = async (input: object = {}, at = now) =>
   (await search(input, at)).items.map((item) => item.title);
 const found = async (input: object = {}, at = now) => (await titles(input, at)).sort();
+
+describe("an undone change", () => {
+  it("is searched as it was before, and the log never holds the search text", async () => {
+    const { id } = await task("Gartenschlauch");
+    const renamed = await tasks.updateTask("ui", id, { title: "Rasensprenger" }, db());
+    if (renamed.status !== "ok" || !renamed.changeId) throw new Error("not renamed");
+    expect(await titles({ text: "sprenger" })).toEqual(["Rasensprenger"]);
+
+    expect(await undoChange("ui", renamed.changeId, db())).toMatchObject({ status: "ok" });
+
+    expect(await titles({ text: "schlauch" })).toEqual(["Gartenschlauch"]);
+    expect(await titles({ text: "sprenger" })).toEqual([]);
+    const { rows } = await database.pool.query(
+      "select 1 from audit_log where before ?| $1 or after ?| $1",
+      [["searchText", "search_text"]],
+    );
+    expect(rows).toEqual([]);
+  });
+});
 
 describe("text search", () => {
   beforeEach(async () => {

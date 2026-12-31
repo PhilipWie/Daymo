@@ -5,9 +5,12 @@ import { join } from "node:path";
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { migrateDatabase } from "@/server/db/migrate";
+import * as schema from "@/server/db/schema";
+import { undoChange } from "@/server/services/undo";
 
 import { createTestDatabase, withClient } from "./support/database";
 
@@ -94,8 +97,61 @@ describe("upgrading with existing tasks", () => {
   });
 });
 
+describe("upgrading with an existing history", () => {
+  it("keeps it, and its changes can be undone", async () => {
+    const old = await createTestDatabase();
+    const earlier = await mkdtemp(join(tmpdir(), "daymo-migrations-"));
+    try {
+      await cp("drizzle", earlier, { recursive: true });
+      const journalPath = join(earlier, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8"));
+      // Before the column for undoing.
+      journal.entries = journal.entries.slice(0, 6);
+      await writeFile(journalPath, JSON.stringify(journal));
+      const rows = (text: string) =>
+        withClient(old.url, async (client) => (await client.query(text)).rows);
+      await withClient(old.url, (client) =>
+        migrate(drizzle(client), { migrationsFolder: earlier }),
+      );
+      await rows(`
+        with made as (
+          insert into tasks (title, position) values ('Water the plants', 1) returning *
+        )
+        insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+        select '0198a000-0000-7000-8000-000000000001', 'ui', 'create', 'task', id,
+          jsonb_build_object('id', id, 'title', title, 'notes', '', 'status', 'open',
+            'priority', 'none', 'position', '1', 'tagIds', '[]'::jsonb)
+        from made`);
+      const before = await rows("select * from audit_log");
+
+      await migrateDatabase(old.url);
+
+      expect(await rows("select * from audit_log")).toEqual(
+        before.map((row) => ({ ...row, undo_of: null })),
+      );
+      expect(await rows("select search_text from tasks")).toEqual([
+        { search_text: "water the plants " },
+      ]);
+      const pool = new Pool({ connectionString: old.url });
+      try {
+        const db = drizzle(pool, { schema, casing: "snake_case" });
+        const change = "0198a000-0000-7000-8000-000000000001";
+        expect(await undoChange("ui", change, db)).toMatchObject({ status: "ok" });
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      await old.drop();
+      await rm(earlier, { recursive: true });
+    }
+  });
+});
+
 describe("upgrading with repeating tasks", () => {
-  it("adds the search text and leaves every series as it is", async () => {
+  it.each([
+    ["before the history", 6],
+    ["with the history", 7],
+  ])("adds the search text and leaves all else as it is, %s", async (_, applied) => {
     const old = await createTestDatabase();
     const earlier = await mkdtemp(join(tmpdir(), "daymo-migrations-"));
     try {
@@ -103,7 +159,7 @@ describe("upgrading with repeating tasks", () => {
       const journalPath = join(earlier, "meta", "_journal.json");
       const journal = JSON.parse(await readFile(journalPath, "utf8"));
       // Everything before the search.
-      journal.entries = journal.entries.slice(0, 6);
+      journal.entries = journal.entries.slice(0, applied);
       await writeFile(journalPath, JSON.stringify(journal));
       const rows = (text: string) =>
         withClient(old.url, async (client) => (await client.query(text)).rows);
@@ -121,10 +177,19 @@ describe("upgrading with repeating tasks", () => {
         insert into tasks (title, position, due_date, recurrence_rule, recurrence_start,
           previous_id)
         select 'Straße fegen', 1, '2027-03-08', 'FREQ=WEEKLY', '2027-02-01', id from done`);
+      await rows(`
+        insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+        select '0198a000-0000-7000-8000-000000000002', 'ui', 'create', 'task', id,
+          jsonb_build_object('id', id, 'title', title)
+        from tasks`);
       const before = await rows("select * from tasks order by id");
+      const log = await rows("select * from audit_log order by seq");
 
       await migrateDatabase(old.url);
 
+      expect(await rows("select * from audit_log order by seq")).toEqual(
+        log.map((entry) => ({ ...entry, undo_of: entry.undo_of ?? null })),
+      );
       // Nothing else changes, also not `version` and `updated_at`.
       const after = await rows("select * from tasks order by id");
       expect(after).toEqual(

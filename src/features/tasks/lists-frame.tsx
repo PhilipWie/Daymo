@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { historyPath } from "@/features/history/paths";
 import { searchPath } from "@/features/search/types";
 
 import { ListsNav, projectPath, tagsPath, trashPath } from "./lists-nav";
@@ -30,10 +31,12 @@ export function ListsFrame({ snapshot, children }: { snapshot: Snapshot; childre
     pathname === searchPath
       ? searchTitle
       : pathname === tagsPath
-      ? t("tags")
-      : pathname === trashPath
-        ? t("trashList")
-        : (project?.name ?? t("inbox"));
+        ? t("tags")
+        : pathname === trashPath
+          ? t("trashList")
+          : pathname === historyPath
+            ? t("historyList")
+            : (project?.name ?? t("inbox"));
 
   return (
     <div data-wide className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">

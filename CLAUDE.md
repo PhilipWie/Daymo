@@ -229,14 +229,14 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
 | `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
 | `projects` | `name`, `color`, `position`, `archived_at`, `version` |
-| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `version` |
+| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
 | `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
-| `audit_log` | `seq`, `change_id`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+| `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
 **Conventions**
 
@@ -347,7 +347,7 @@ bash scripts/test-compose.sh   # check the deployment stack as a throwaway proje
 - Run integration tests against a real PostgreSQL instance, not a mock.
 - Always cover: recurrence, daylight saving changes, timer pause and resume, token scopes, audit and undo, trash and restore, German and English quick add.
 - Test MCP tools through a real MCP client, including missing, revoked and read-only tokens.
-- Use Playwright for the main flow: quick add, plan as a time block, run a focus session, complete, check Today.
+- Playwright covers only the main flow of each area, plus login, security headers, the offline page, accessibility and narrow screens. A new area gets one or two browser tests. Special cases are tested without a browser where possible. The owner tests by hand in the browser before accepting a milestone. The goal is this main flow: quick add, plan as a time block, run a focus session, complete, check Today.
 - GitHub Actions runs lint, type checks, tests and the Docker build on every pull request.
 
 ## Milestones

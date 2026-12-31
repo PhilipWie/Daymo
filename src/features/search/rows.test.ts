@@ -128,3 +128,18 @@ describe("going back", () => {
     expect(sameEntry(null, shown)).toBe(false);
   });
 });
+
+describe("a task that was just created", () => {
+  const reply = (ids: string[]) =>
+    ({ items: ids.map((id) => hit(id)), matching: ids }) as unknown as RecheckReply;
+
+  it("comes first if the search finds it", () => {
+    const result = applyRecheck(rows, ["new"], reply(["new"]), new Set(["new"]));
+    expect(result.map((row) => row.hit.id)).toEqual(["new", "parent", "child", "other"]);
+  });
+
+  it("is not added twice, or for another reason than that it is new", () => {
+    expect(applyRecheck(rows, ["new"], reply(["new"]))).toHaveLength(3);
+    expect(applyRecheck(rows, ["other"], reply(["other"]), new Set(["other"]))).toHaveLength(3);
+  });
+});

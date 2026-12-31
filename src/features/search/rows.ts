@@ -143,12 +143,12 @@ export const lostFilter = (now: Dropped, before: Dropped) =>
   now.projects > before.projects || now.tags > before.tags;
 
 /**
- * The rows to ask about after a change that touched `ids`. A reopening without
- * answer may have taken back the next occurrence, and nothing says which row that
- * is: then all of them, up to `limit`.
+ * The rows to ask about after a change that touched `ids`. If nothing says which
+ * other rows it changed, as after an undo, or a reopening without answer, which
+ * may have taken back the next occurrence: then `all` of them, up to `limit`.
  */
-export function toAsk(rows: Row[], ids: string[], unknownReopen: boolean, limit: number) {
-  if (!unknownReopen) return ids;
+export function toAsk(rows: Row[], ids: string[], all: boolean, limit: number) {
+  if (!all) return ids;
   return [...new Set([...ids, ...rows.map((row) => row.hit.id)])].slice(0, limit);
 }
 
@@ -163,12 +163,24 @@ export type Entry = { query: string; mark: unknown };
 export const sameEntry = (before: Entry | null, now: Entry) =>
   before?.query === now.query && before.mark === now.mark;
 
-/** The rows of `ids` as the server has them now. */
-export function applyRecheck(rows: Row[], ids: string[], reply: RecheckReply): Row[] {
+/**
+ * The rows of `ids` as the server has them now. Of the tasks just `created`, the
+ * ones that the search finds come first, where they are seen.
+ */
+export function applyRecheck(
+  rows: Row[],
+  ids: string[],
+  reply: RecheckReply,
+  created: ReadonlySet<string> = new Set(),
+): Row[] {
   const asked = new Set(ids);
   const matching = new Set(reply.matching);
   const hits = new Map(reply.items.map((hit) => [hit.id, hit]));
-  return rows.map((row) => {
+  const shown = new Set(rows.map((row) => row.hit.id));
+  const added = reply.items.filter(
+    ({ id }) => asked.has(id) && created.has(id) && matching.has(id) && !shown.has(id),
+  );
+  const known = rows.map((row) => {
     const { id } = row.hit;
     if (!asked.has(id)) return row;
     const hit = hits.get(id);
@@ -176,6 +188,7 @@ export function applyRecheck(rows: Row[], ids: string[], reply: RecheckReply): R
       ? { hit, matches: matching.has(id), gone: false, unsure: false }
       : { ...row, matches: false, gone: true, unsure: false };
   });
+  return [...added.map(toRow), ...known];
 }
 
 /** For the task row of the lists. Notes and subtasks are not part of a result. */

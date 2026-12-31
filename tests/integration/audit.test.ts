@@ -6,18 +6,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "@/server/db/schema";
 import type { AuditAction, AuditedEntity } from "@/lib/task-values";
+import * as history from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 import * as trashService from "@/server/services/trash";
+import * as undo from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { projects, tags, tasks, trash: trashService };
+const modules = { history, projects, tags, tasks, trash: trashService, undo };
 // Reads the audited tables. Its functions get read access only.
-const readers = ["history", "records", "task-search"];
+const readers = ["records", "task-search", "undo-links"];
 // Parts of an action of another module. They write only through its `Change`.
 const parts = ["occurrences"];
 // The other services. They must not import an audited table: a write of theirs
@@ -26,13 +28,16 @@ const others = [
   "actor",
   "auth",
   "health",
+  "history-values",
   "initial-user",
+  "item-states",
   "login-limit",
   "login-log",
   "position",
   "query-error",
   "recurrence-preview",
   "results",
+  "snapshot",
   "trash-content",
   "user-settings",
 ];
@@ -136,6 +141,8 @@ function the(
 ): Expected {
   return `${item === "new" ? item : item.id} ${entity} ${action}`;
 }
+
+type Done = { changeId: string };
 
 // What the user saw of the trash.
 const listed = async () => value(await trashService.listTrash("ui", {}, db()));
@@ -336,6 +343,42 @@ const scenarios: Record<string, Scenario[]> = {
   ],
   "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
   "tags.listTagsWithCounts": [async () => [[], () => tags.listTagsWithCounts("ui", db())]],
+  "history.changedVersions": [
+    async () => {
+      const one = await task();
+      const { changeId } = (await tasks.completeTask("ui", one.id, {}, db())) as Done;
+      return [[], () => history.changedVersions("ui", changeId, db())];
+    },
+  ],
+  "history.changedLists": [
+    async () => {
+      const one = await task();
+      const { changeId } = (await tasks.completeTask("ui", one.id, {}, db())) as Done;
+      return [[], () => history.changedLists("ui", changeId, db())];
+    },
+  ],
+  "history.listHistory": [
+    async () => {
+      await family();
+      return [[], () => history.listHistory("ui", {}, db())];
+    },
+  ],
+  "undo.undoChange": [
+    async () => {
+      const { parent, one, two } = await family();
+      const { changeId } = (await tasks.completeTask("ui", parent.id, {}, db())) as Done;
+      return [[parent, one, two].map((item) => the(item, "task", "reopen")), () => undo.undoChange("ui", changeId, db())];
+    },
+    // Bringing a deleted tag back.
+    async () => {
+      const { label, parent, one } = await family();
+      const { changeId } = (await tags.deleteTag("ui", label.id, {}, db())) as Done;
+      return [
+        [the("new", "tag", "create"), the(parent, "task", "update"), the(one, "task", "update")],
+        () => undo.undoChange("ui", changeId, db()),
+      ];
+    },
+  ],
   "trash.listTrash": [
     async () => {
       const { parent } = await family();

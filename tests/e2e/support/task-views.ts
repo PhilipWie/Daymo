@@ -11,7 +11,7 @@ export async function open(page: Page, path = "/tasks") {
 
 export const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
-export const changes = "**/api/tasks";
+const changes = "**/api/tasks";
 const isChange = (route: Route) => route.request().method() === "POST";
 
 /**
@@ -21,10 +21,8 @@ const isChange = (route: Route) => route.request().method() === "POST";
 export async function holdChanges(page: Page) {
   const held: Route[] = [];
   let holding = true;
-  let count = 0;
   await page.route(changes, async (route) => {
     if (!isChange(route)) return route.fallback();
-    count++;
     if (!holding) return route.fallback();
     held.push(route);
   });
@@ -33,13 +31,10 @@ export async function holdChanges(page: Page) {
     return held.shift()!;
   };
   return {
-    /** How many changes the page has sent. */
-    sent: () => count,
     /** The next request, to answer later. */
     next,
     /** The next request fails as without a network. */
     fail: async () => (await next()).abort("internetdisconnected"),
-    pass: async () => (await next()).continue(),
     /** Lets everything through from now on. */
     async release() {
       holding = false;
@@ -47,21 +42,6 @@ export async function holdChanges(page: Page) {
     },
   };
 }
-
-/** The next change arrives at the server, but its answer gets lost. */
-export async function loseAnswer(page: Page) {
-  let lost = false;
-  await page.route(changes, async (route) => {
-    if (lost || !isChange(route)) return route.fallback();
-    lost = true;
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
-}
-
-/** Whether the browser would ask before closing the tab. */
-export const warnsOnClose = (page: Page) =>
-  page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
 export async function violations(page: Page) {
   const result = await new AxeBuilder({ page })
@@ -91,13 +71,3 @@ export function measure(page: Page) {
   });
 }
 export const fits = { overflow: 0, inside: 0, small: [] };
-
-/** To another list, the tags or the trash. Narrow screens have them behind a button. */
-export async function toList(page: Page, name: string) {
-  const lists = page.getByRole("navigation", { name: "Listen" });
-  const toggle = page.getByRole("button", { name: /^Listen:/ });
-  // Not before one of the two is there, after a navigation.
-  await expect(lists.or(toggle).first()).toBeVisible();
-  if ((await toggle.isVisible()) && !(await lists.isVisible())) await toggle.click();
-  await lists.getByRole("link", { name: new RegExp(`^${name}( ,|$)`) }).click();
-}

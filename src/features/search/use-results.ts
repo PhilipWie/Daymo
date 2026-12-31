@@ -43,7 +43,7 @@ const message = "search";
 
 export function useResults(query: string) {
   const t = useTranslations("Search");
-  const { watch, pending, receive, report, settle, stamp, openTask } = useTasks();
+  const { watch, watchUndo, pending, receive, report, settle, stamp, openTask } = useTasks();
   // Counts up to run the same search again.
   const [attempt, setAttempt] = useState(0);
   const key = `${attempt} ${query}`;
@@ -59,6 +59,9 @@ export function useResults(query: string) {
   const mounted = useRef(true);
   /** Tasks to ask about, with the time of their last change. */
   const changed = useRef(new Map<string, number>());
+
+  /** New tasks that are not among the rows yet. */
+  const created = useRef(new Set<string>());
 
   function update(change: (current: Results | undefined) => Results | undefined) {
     latest.current = change(latest.current);
@@ -93,10 +96,11 @@ export function useResults(query: string) {
     for (const id of answered) changed.current.delete(id);
     update((shown) => {
       if (!shown) return shown;
-      const rows = applyRecheck(shown.rows, answered, reply);
+      const rows = applyRecheck(shown.rows, answered, reply, created.current);
       const more = moreAfterRecheck(shown.more, rows, reply.total);
       return { ...shown, rows, total: reply.total, more };
     });
+    for (const { id } of reply.items) created.current.delete(id);
     return changed.current.size === 0;
   });
 
@@ -129,6 +133,8 @@ export function useResults(query: string) {
       }));
       // A change that was answered while the search was on its way may be missing.
       for (const [id, time] of changed.current) if (time < sent) changed.current.delete(id);
+      // What this search found or left out is settled.
+      for (const id of created.current) if (!changed.current.has(id)) created.current.delete(id);
       if (changed.current.size > 0) void recheck();
     };
   });
@@ -156,6 +162,7 @@ export function useResults(query: string) {
   useEffect(() => {
     follow.current = (change, outcome) => {
       const rows = latest.current?.rows ?? [];
+      if (change.type === "create" && !change.task.parentId) created.current.add(change.task.id);
       const next = outcome.status === "ok" ? outcome.nextOccurrence?.id : undefined;
       const ids = [...affectedBy(rows, change), ...occurrenceRows(rows, next)];
       const unknownReopen = change.type === "reopen" && isUnknown(outcome);
@@ -171,6 +178,20 @@ export function useResults(query: string) {
     };
   });
   useEffect(() => watch((change, outcome) => follow.current!(change, outcome)), [watch]);
+
+  // An undo does not say which rows it touched, such as the subtasks of a task:
+  // ask about all of them.
+  const followUndo = useRef<(ids: string[]) => void>(null);
+  useEffect(() => {
+    followUndo.current = (ids) => {
+      const rows = latest.current?.rows ?? [];
+      for (const id of toAsk(rows, ids, true, searchLimits.recheck)) {
+        changed.current.set(id, stamp());
+      }
+      void recheck();
+    };
+  });
+  useEffect(() => watchUndo((ids) => followUndo.current!(ids)), [watchUndo]);
 
   // Changes that are still on their way show at once, as in the lists.
   const rows = results && pending.reduce((all, { change }) => applyToRows(all, change), results.rows);

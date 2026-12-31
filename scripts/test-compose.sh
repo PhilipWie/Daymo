@@ -361,7 +361,7 @@ const cookie = `__Host-daymo-session=${process.env.TOKEN}`;
   const results = await fetch(`${base}/api/tasks/search`, {
     method: "POST",
     headers: { cookie, origin: base, "content-type": "application/json" },
-    body: JSON.stringify({ type: "search", query: `q=${process.env.SEARCHED}`, offset: 0 }),
+    body: JSON.stringify({ type: "search", query: `q=${process.env.SEARCHED}`, shown: [] }),
   });
   const { total } = await results.json();
   if (page.status !== 200 || total !== 0) throw new Error(`answered ${page.status} and ${results.status}`);

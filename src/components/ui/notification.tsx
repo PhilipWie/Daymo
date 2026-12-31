@@ -22,6 +22,8 @@ export type NotificationMessage = {
    * to another page of the app and closes the message.
    */
   link?: { href: string; text: string; here?: boolean };
+  /** A button that does something and closes the message. */
+  action?: { text: string; run: () => void };
 };
 
 type NotificationProps = {
@@ -97,7 +99,7 @@ export function Notification({
   if (!target) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
+    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
       <p role="status" className="sr-only">
         {announcement}
       </p>
@@ -127,6 +129,19 @@ export function Notification({
           )}
           <div className="min-w-0 flex-1 py-2 break-words">
             <p className="whitespace-pre-line">{message.text}</p>
+            {message.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (focused) previousFocus.current?.focus();
+                  onDismiss();
+                  message.action!.run();
+                }}
+                className={`${linkClass} mr-4 min-w-11`}
+              >
+                {message.action.text}
+              </button>
+            )}
             {message.link &&
               (message.link.here ? (
                 <Link href={message.link.href} onClick={onDismiss} className={linkClass}>

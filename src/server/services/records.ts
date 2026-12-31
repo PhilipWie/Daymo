@@ -89,7 +89,7 @@ export async function loadItem<E extends AuditedEntity>(
   return (await loadItems(read, entity, [id]))[0];
 }
 
-// The same expression as the unique index of the tags.
+/** The same expression as the unique index of the tags. */
 export const tagNameKey = (name: SQLWrapper) =>
   sql`normalize(casefold(normalize(${name}, NFC) collate "pg_unicode_fast"), NFC)`;
 

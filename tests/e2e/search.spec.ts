@@ -2,6 +2,7 @@
 // the other, see `playwright.config.ts`. Dates are far in the past or the future,
 // so that the day of the run does not matter.
 import { query } from "./support/database";
+import { madeUpSession } from "./support/login";
 import { button, open } from "./support/task-views";
 import { expect, test, type Page } from "./support/test";
 
@@ -173,7 +174,7 @@ test("the route of the search refuses other sites and missing sessions", async (
   browser,
   baseURL,
 }) => {
-  const data = { type: "search", query: "", offset: 0 };
+  const data = { type: "search", query: "", shown: [] };
   const foreign = await request.post("/api/tasks/search", {
     data,
     headers: { origin: "https://other.example.test" },
@@ -182,7 +183,8 @@ test("the route of the search refuses other sites and missing sessions", async (
   const nobody = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const refused = await nobody.request.post(`${baseURL}/api/tasks/search`, {
     data,
-    headers: { origin: baseURL! },
+    // Past the proxy, so that the route itself refuses.
+    headers: { origin: baseURL!, cookie: madeUpSession },
   });
   expect(refused.status()).toBe(401);
   await nobody.close();
