@@ -2,7 +2,7 @@ import { Calendar } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requireSession } from "@/server/auth/session";
 
@@ -17,7 +17,7 @@ export default async function CalendarPage() {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
+      <PageHeader>{t("title")}</PageHeader>
       <EmptyState icon={Calendar} title={t("emptyTitle")} description={t("emptyDescription")} />
     </>
   );

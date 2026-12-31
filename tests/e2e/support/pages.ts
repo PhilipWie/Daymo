@@ -10,6 +10,7 @@ export const destinations = [
 /** Every page that can be visited, including the one for unknown addresses. */
 export const paths = [
   ...destinations.map(({ path }) => path),
+  "/tasks/inbox",
   "/trash",
   "/history",
   "/tasks/search",

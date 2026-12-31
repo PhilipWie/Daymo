@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
 import { LanguageSwitch } from "@/components/language-switch";
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { timeZoneNames } from "@/lib/time-zone";
@@ -26,8 +26,8 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
-      <div className="mt-8 flex flex-col gap-8">
+      <PageHeader>{t("title")}</PageHeader>
+      <div className="flex flex-col gap-8">
         <ThemeSwitch current={await getUserTheme()} />
         <LanguageSwitch />
         <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />

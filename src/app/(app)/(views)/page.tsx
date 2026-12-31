@@ -2,7 +2,7 @@ import { Sun } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requireSession } from "@/server/auth/session";
 
@@ -17,7 +17,7 @@ export default async function TodayPage() {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
+      <PageHeader>{t("title")}</PageHeader>
       <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
     </>
   );

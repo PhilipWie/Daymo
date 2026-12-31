@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Core } from "@/features/tasks/core";
 import type { Draft } from "@/features/tasks/draft";
+import { inboxPath, projectPath } from "@/features/tasks/paths";
 import type { Quiet } from "@/features/tasks/use-task-editors";
 import type { QuickAddRemoval } from "@/lib/quick-add";
 import type { Failure } from "@/lib/request";
@@ -37,8 +38,7 @@ export type QuickAdd = Typed & {
 
 type Create = (draft: Draft, quiet: Quiet) => string;
 
-export const listPath = (projectId: string) =>
-  projectId ? `/tasks/projects/${projectId}` : "/tasks";
+export const listPath = (projectId: string) => (projectId ? projectPath(projectId) : inboxPath);
 
 export function useQuickAdd(core: Core, load: () => Promise<Failure | undefined>) {
   const t = useTranslations("QuickAdd");

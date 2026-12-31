@@ -22,7 +22,10 @@
     "tasks": "Tasks",
     "calendar": "Calendar",
     "focus": "Focus",
-    "settings": "Settings"
+    "settings": "Settings",
+    "menu": "Menu",
+    "trash": "Trash",
+    "history": "History"
   },
   "Common": {
     "close": "Close",
@@ -398,8 +401,6 @@
     "moved": "“{title}” is now at position {position} of {total}."
   },
   "Projects": {
-    "lists": "Lists",
-    "listsButton": "Lists: {name}",
     "inbox": "Inbox",
     "projects": "Projects",
     "tags": "Tags",
@@ -454,10 +455,11 @@
     "backToInbox": "Go to the Inbox",
     "noTags": "No tags yet",
     "noTagsDescription": "You create tags while editing a task.",
-    "trashList": "Trash",
     "toTrash": "Go to the trash",
-    "historyList": "History",
-    "search": "Search"
+    "search": "Search",
+    "project": "Project",
+    "manageTags": "Manage tags",
+    "allTags": "All {count} tags"
   },
   "Search": {
     "title": "Search",

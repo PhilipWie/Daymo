@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { readTrashSnapshot } from "@/features/trash/snapshot";
 import { TrashList } from "@/features/trash/trash-list";
 import { parsePages } from "@/features/trash/types";
@@ -20,9 +20,9 @@ export default async function TrashPage({ searchParams }: PageProps<"/trash">) {
   return (
     <>
       {/* Takes the focus when the last entry has left the list. */}
-      <PageTitle data-after-entries tabIndex={-1}>
+      <PageHeader data-after-entries tabIndex={-1}>
         {t("title")}
-      </PageTitle>
+      </PageHeader>
       <TrashList snapshot={snapshot} />
     </>
   );
