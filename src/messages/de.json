@@ -1193,7 +1193,7 @@
   },
   "ApiTokens": {
     "title": "Zugang für Agenten",
-    "hint": "Mit einem Token greift ein Agent auf deine Daten zu.",
+    "hint": "Mit einem Token greift ein Agent auf deine Daten zu. Der Zugang bleibt auch nach einer Passwortänderung bestehen, bis du ihn widerrufst.",
     "empty": "Noch kein Zugang angelegt.",
     "new": "Neuer Zugang",
     "name": "Name",

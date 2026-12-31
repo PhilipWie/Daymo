@@ -1193,7 +1193,7 @@
   },
   "ApiTokens": {
     "title": "Access for agents",
-    "hint": "With a token, an agent gets to your data.",
+    "hint": "With a token, an agent gets to your data. Access stays when the password is changed, until you revoke it.",
     "empty": "No access yet.",
     "new": "New access",
     "name": "Name",

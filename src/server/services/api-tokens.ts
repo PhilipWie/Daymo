@@ -123,8 +123,9 @@ export type TokenCheck =
   | { status: "limited" };
 
 // Failed checks, apart from the login limit, so that wrong tokens cannot lock out
-// the login. With 256 bits there is nothing to guess: this only keeps down load
-// and noise, so a count in memory for all callers is enough.
+// the login. With 256 bits there is nothing to guess: this limits the answers and
+// the log lines, so a count in memory for all callers is enough. It does not save
+// work, as a well-formed wrong token still costs one query.
 let windowEnds = 0;
 let failures = 0;
 let logged = false;

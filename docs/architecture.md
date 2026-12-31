@@ -59,7 +59,7 @@ A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src
 | Trash | `src/features/trash` | `trash.ts` |
 | History and undo | `src/features/history` | `history.ts`, `undo.ts` |
 | Messages, undo and sending changes | `src/components/changes`, shared by the features | none of its own |
-| Login and settings | `src/app/login`, `src/app/(app)/settings` | `auth.ts`, `user-settings.ts` |
+| Login and settings | `src/app/login`, `src/app/(app)/settings` | `auth.ts`, `user-settings.ts`, `api-tokens.ts` |
 
 The calendar in the browser gets the occurrences of a range with their date, and what belongs to each series once. It does not expand rules itself: a change of one occurrence is shown at once, a change of a whole series is marked as pending until the server has answered with the new range.
 
@@ -85,6 +85,6 @@ Dragging in the calendar is a second way to the same changes as the forms, never
 
 - **Network:** the app is meant to be reachable only inside a private Tailscale network, and the database only from the other containers.
 - **Login:** everything checks the session on the server, except a short public list: the login, the health check, the offline page and the files for installing the app. A test fails if something new neither checks it nor is on the list.
-- **Secrets:** passwords are hashed with Argon2id, and session tokens are stored only as hashes.
+- **Secrets:** passwords are hashed with Argon2id, and session and API tokens are stored only as hashes.
 - **Browser:** all responses of the app carry security headers, including a strict content security policy. The few redirects that Next.js sends itself are the exception.
 - **Containers:** `app` and `migrate` run without root rights and with a read-only file system.

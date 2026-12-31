@@ -4,13 +4,15 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createToken, revokeToken } from "@/app/(app)/settings/actions";
+import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { renderWithMessages } from "@/test/render";
 import { chooseOption } from "@/test/select";
 
 import { ApiTokens, type ApiTokenView } from "./api-tokens";
 
 vi.mock("@/app/(app)/settings/actions", () => ({ createToken: vi.fn(), revokeToken: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -36,8 +38,10 @@ const revoked: ApiTokenView = { ...active, id: "revoked", name: "Old agent", rev
 beforeEach(() => {
   vi.mocked(createToken).mockReset().mockResolvedValue({ status: "ok", token });
   vi.mocked(revokeToken).mockReset().mockResolvedValue(true);
+  refresh.mockReset();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, "clipboard");
 });
@@ -111,7 +115,10 @@ describe("access for agents", () => {
 
     type("Demo");
     await press("Anlegen");
-    act(() => void window.dispatchEvent(new Event("pagehide")));
+    // No `act`: the token has to be gone before the event is over, as the browser
+    // may freeze the page then. React warns about that here.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    window.dispatchEvent(new Event("pagehide"));
     expect(tokenField()).toBeNull();
     expect(document.body.innerHTML).not.toContain(token);
     expect(sessionStorage.length + localStorage.length).toBe(0);
@@ -165,5 +172,123 @@ describe("access for agents", () => {
 
     expect(screen.getByRole("alert").textContent).toContain("nicht geklappt");
     expect(screen.getByRole("dialog")).not.toBeNull();
+  });
+});
+
+/** A request whose answer the test gives. */
+function held<Result>(mock: { mockImplementation: (run: () => Promise<Result>) => unknown }) {
+  const answers: ((result: Result) => Promise<void>)[] = [];
+  mock.mockImplementation(
+    () =>
+      new Promise<Result>((resolve) => {
+        answers.push((result) => act(async () => resolve(result)));
+      }),
+  );
+  return answers;
+}
+
+const wait = () => act(async () => void vi.advanceTimersByTime(SEND_TIMEOUT));
+const dialog = () => screen.queryByRole("dialog");
+const disabled = (name: string) => button(name).getAttribute("aria-disabled");
+const other: ApiTokenView = { ...active, id: "other", name: "Other agent" };
+const created = { status: "ok", token } as const;
+
+describe("a slow answer about access for agents", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("cannot be left while revoking, until it takes too long", async () => {
+    const answers = held<boolean>(vi.mocked(revokeToken));
+    renderWithMessages(<ApiTokens tokens={[active]} />);
+    await press("Demo agent: Widerrufen");
+    await press("Widerrufen");
+
+    expect(disabled("Abbrechen")).toBe("true");
+    await press("Abbrechen");
+    await press("Schließen");
+    expect(dialog()).not.toBeNull();
+
+    await wait();
+    expect(screen.getByRole("alert").textContent).toContain("nicht geklappt");
+    expect(disabled("Abbrechen")).toBeNull();
+    await press("Widerrufen");
+    expect(revokeToken).toHaveBeenCalledTimes(2);
+
+    // The first answer is out of date by now.
+    await answers[0]!(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(disabled("Abbrechen")).toBe("true");
+    await answers[1]!(true);
+    expect(dialog()).toBeNull();
+  });
+
+  it("does not let a late revocation close another dialog", async () => {
+    const answers = held<boolean>(vi.mocked(revokeToken));
+    renderWithMessages(<ApiTokens tokens={[active, other]} />);
+    await press("Demo agent: Widerrufen");
+    await press("Widerrufen");
+    await wait();
+    await press("Abbrechen");
+    await press("Other agent: Widerrufen");
+    refresh.mockReset();
+
+    await answers[0]!(true);
+    expect(dialog()!.textContent).toContain("Other agent");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a late token while its dialog is open", async () => {
+    const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    expect(disabled("Abbrechen")).toBe("true");
+
+    await wait();
+    expect(screen.getByRole("alert").textContent).toContain("Das hat nicht geklappt");
+    expect(disabled("Abbrechen")).toBeNull();
+    await answers[0]!(created);
+
+    expect(tokenField()!.value).toBe(token);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ignores the answer of an earlier attempt", async () => {
+    const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    await wait();
+    await press("Anlegen");
+
+    await answers[0]!(created);
+    expect(tokenField()).toBeNull();
+    expect(disabled("Abbrechen")).toBe("true");
+  });
+
+  it("opens nothing for a token that arrives after closing", async () => {
+    const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    await wait();
+    await press("Abbrechen");
+    await press("Neuer Zugang");
+    refresh.mockReset();
+
+    await answers[0]!(created);
+    expect(tokenField()).toBeNull();
+    expect(document.body.innerHTML).not.toContain(token);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves no timer behind", async () => {
+    held<boolean>(vi.mocked(revokeToken));
+    const { unmount } = renderWithMessages(<ApiTokens tokens={[active]} />);
+    await press("Demo agent: Widerrufen");
+    await press("Widerrufen");
+    refresh.mockReset();
+    unmount();
+    await wait();
+
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

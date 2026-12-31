@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { createToken, revokeToken } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import {
   newApiTokenSchema,
   type ApiTokenScope,
 } from "@/lib/api-token";
+import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 
 /** A token as the list shows it, with its times already written out. */
 export type ApiTokenView = {
@@ -119,6 +121,53 @@ export function ApiTokens({ tokens }: { tokens: ApiTokenView[] }) {
 }
 
 /**
+ * Locks a dialog while its request is on the way, but never for longer than
+ * `SEND_TIMEOUT`, after which it can be closed or the request sent again.
+ */
+function useSending() {
+  const [pending, setPending] = useState(false);
+  // At once, before the next render, against a double submit.
+  const locked = useRef(false);
+  const attempt = useRef(0);
+  const open = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+
+  function unlock() {
+    clearTimeout(timer.current);
+    locked.current = false;
+    setPending(false);
+  }
+
+  /**
+   * Returns what the answer calls first. It is false if the dialog is closed or
+   * a newer request was sent, so that the answer is not shown.
+   */
+  function lock(onTimeout: () => void) {
+    const mine = ++attempt.current;
+    locked.current = true;
+    setPending(true);
+    timer.current = setTimeout(() => {
+      unlock();
+      onTimeout();
+    }, SEND_TIMEOUT);
+    return () => {
+      if (!open.current || mine !== attempt.current) return false;
+      unlock();
+      return true;
+    };
+  }
+
+  return { pending, locked, lock };
+}
+
+/**
  * The form, and after it the new token. The token is only held here, so it is
  * gone once the dialog closes or the page is left.
  */
@@ -135,7 +184,7 @@ function NewToken({
   const [scope, setScope] = useState<ApiTokenScope>("read");
   const [nameWrong, setNameWrong] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const [pending, setPending] = useState(false);
+  const { pending, locked, lock } = useSending();
   const [token, setToken] = useState<string>();
   const [copied, setCopied] = useState<{ count: number; ok?: boolean }>({ count: 0 });
   const announcement = useAnnouncement(
@@ -145,38 +194,41 @@ function NewToken({
   );
   const nameField = useRef<HTMLInputElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
-  // At once, before the next render, against a double submit.
-  const sending = useRef(false);
 
   useEffect(() => tokenField.current?.focus(), [token]);
   // Also not kept in the copy of the page that the browser may show again.
   useEffect(() => {
-    window.addEventListener("pagehide", onClose);
-    return () => window.removeEventListener("pagehide", onClose);
+    // At once: the browser may freeze the page before React renders by itself.
+    const leave = () => flushSync(onClose);
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
   }, [onClose]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending.current) return;
+    if (locked.current) return;
     setFailure(undefined);
     const input = newApiTokenSchema.safeParse({ name, scope });
     setNameWrong(!input.success);
     if (!input.success) return nameField.current?.focus();
     if (!navigator.onLine) return setFailure(t("offline"));
-    sending.current = true;
-    setPending(true);
+    // It may have been created all the same.
+    const failed = () => {
+      setFailure(t("createFailed"));
+      router.refresh();
+    };
+    const answered = lock(failed);
     try {
       const result = await createToken(input.data);
+      // Nothing opens late, but the list shows what was created.
+      if (!answered()) return router.refresh();
+      setFailure(undefined);
       if (result.status === "ok") setToken(result.token);
       else if (result.status === "full") setFailure(t("full", { max: maxActiveApiTokens }));
       else setNameWrong(true);
     } catch {
-      // It may have been created all the same.
-      setFailure(t("createFailed"));
-      router.refresh();
-    } finally {
-      sending.current = false;
-      setPending(false);
+      if (answered()) failed();
+      else router.refresh();
     }
   }
 
@@ -198,7 +250,7 @@ function NewToken({
       open
       // Not while it is on its way: the token would be lost.
       onClose={() => {
-        if (!sending.current) onClose();
+        if (!locked.current) onClose();
       }}
       title={t(token ? "createdTitle" : "new")}
       initialFocus={nameField}
@@ -270,32 +322,39 @@ type RevokeProps = {
 
 function Revoke({ token, onClose, onRevoked, returnFocus }: RevokeProps) {
   const t = useTranslations("ApiTokens");
+  const router = useRouter();
   const [failure, setFailure] = useState<string>();
-  const [pending, setPending] = useState(false);
+  const { pending, locked, lock } = useSending();
   const cancel = useRef<HTMLButtonElement>(null);
-  const sending = useRef(false);
 
   async function revoke() {
-    if (sending.current) return;
+    if (locked.current) return;
     setFailure(undefined);
     if (!navigator.onLine) return setFailure(t("offline"));
-    sending.current = true;
-    setPending(true);
+    const failed = () => {
+      setFailure(t("revokeFailed"));
+      router.refresh();
+    };
+    const answered = lock(failed);
     try {
-      if (await revokeToken(token.id)) return onRevoked();
-      setFailure(t("revokeFailed"));
+      const revoked = await revokeToken(token.id);
+      // A late answer must not close the dialog of another token.
+      if (!answered()) return router.refresh();
+      if (revoked) onRevoked();
+      else failed();
     } catch {
-      setFailure(t("revokeFailed"));
-    } finally {
-      sending.current = false;
-      setPending(false);
+      if (answered()) failed();
+      else router.refresh();
     }
   }
 
   return (
     <Dialog
       open
-      onClose={onClose}
+      // Not while it is on its way, so that a failure is not lost.
+      onClose={() => {
+        if (!locked.current) onClose();
+      }}
       title={t("revokeTitle")}
       initialFocus={cancel}
       returnFocus={returnFocus}
@@ -304,7 +363,7 @@ function Revoke({ token, onClose, onRevoked, returnFocus }: RevokeProps) {
         <p className="break-words">{t("revokeQuestion", { name: token.name })}</p>
         {failure && <FailureMessage failure={failure} />}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button ref={cancel} variant="secondary" onClick={onClose}>
+          <Button ref={cancel} variant="secondary" onClick={onClose} aria-disabled={pending}>
             {t("cancel")}
           </Button>
           <Button variant="danger" pending={pending} onClick={revoke}>

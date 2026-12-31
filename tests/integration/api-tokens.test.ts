@@ -1,5 +1,6 @@
 // The tokens for agents against a real database (M-MCP-02, M-MCP-03).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -278,6 +279,49 @@ describe("authenticating", () => {
       expect((await listApiTokens(session, db))[0]!.lastUsedAt).toBeNull();
     } finally {
       await query("drop function refuse_write cascade");
+    }
+  });
+});
+
+describe("a failing database", () => {
+  /** Everything that a log of the error could show. */
+  async function thrown(run: Promise<unknown>) {
+    const error = await run.then(
+      () => expect.fail("It did not fail."),
+      (reason: Error) => reason,
+    );
+    return [error.message, String(error.cause), error.stack, inspect(error, { depth: 10 })].join();
+  }
+
+  it("names neither the token nor its hash when the lookup fails", async () => {
+    const { token } = await create();
+    await query("alter table api_tokens rename to api_tokens_away");
+    try {
+      const text = await thrown(check(token));
+      expect(text).toContain("Database query failed (42P01).");
+      expect(text).not.toContain(token);
+      expect(text).not.toContain(createHash("sha256").update(token).digest("hex"));
+    } finally {
+      await query("alter table api_tokens_away rename to api_tokens");
+    }
+  });
+
+  it("names neither a token nor a hash when the insert fails", async () => {
+    // The worst case: the database quotes the hash itself.
+    await query(
+      `create function refuse_insert() returns trigger language plpgsql
+       as $$ begin raise exception 'no %', new.token_hash; end $$`,
+    );
+    await query(
+      "create trigger refuse_insert before insert on api_tokens for each row execute function refuse_insert()",
+    );
+    try {
+      const text = await thrown(createApiToken(session, { name: "Agent", scope: "read" }, db));
+      expect(text).toContain("Database query failed (P0001).");
+      expect(text).not.toMatch(/[0-9a-f]{64}|daymo_[A-Za-z0-9_-]{43}/);
+      expect(logged).toEqual([]);
+    } finally {
+      await query("drop function refuse_insert cascade");
     }
   });
 });
