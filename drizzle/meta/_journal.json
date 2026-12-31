@@ -113,6 +113,20 @@
       "when": 1798738184691,
       "tag": "0015_focus_session_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798749050632,
+      "tag": "0016_api_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798749050928,
+      "tag": "0017_api_token_triggers",
+      "breakpoints": true
     }
   ]
 }

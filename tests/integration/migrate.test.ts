@@ -58,6 +58,7 @@ describe("migrations", () => {
     const result = await state(database.url);
     const tables = new Set(result.columns.map((column) => column.table_name));
     expect([...tables]).toEqual([
+      "api_tokens",
       "audit_log",
       "calendars",
       "event_exceptions",
@@ -222,6 +223,46 @@ describe("migrations", () => {
       expect((await client.query("select 1 from audit_log")).rowCount).toBe(2);
       const users = await client.query("select focus_minutes from users");
       expect(users.rows).toEqual([{ focus_minutes: 25 }]);
+    });
+  });
+
+  it("adds API tokens to a database with a user, tasks and history", async () => {
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0016_api_tokens"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await client.query("insert into users (username, password_hash) values ('demo', 'x')");
+        await client.query("insert into tasks (title, position) values ('Water the plants', 1)");
+        await client.query(
+          `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+           select uuidv7(), 'ui', 'create', 'task', id, to_jsonb(tasks) from tasks`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      const kept = await client.query(
+        `select (select username from users) as username, title, actor
+         from tasks join audit_log on entity_id = tasks.id`,
+      );
+      expect(kept.rows).toEqual([{ username: "demo", title: "Water the plants", actor: "ui" }]);
+      const added = await client.query(
+        `insert into api_tokens (user_id, name, token_hash, scope)
+         select id, 'Agent', 'hash', 'read' from users returning revoked_at`,
+      );
+      expect(added.rows).toEqual([{ revoked_at: null }]);
     });
   });
 
