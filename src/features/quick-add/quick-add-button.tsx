@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useTasks } from "@/features/tasks/tasks-provider";
 
+import { inlineFieldSelector } from "./inline-quick-add";
 import { loadParser } from "./load-parser";
 import { isShortcut, shortcutKey, useShortcut } from "./shortcut";
 
@@ -17,7 +18,12 @@ export function QuickAddButton() {
   const { openQuickAdd } = useTasks();
   const pathname = usePathname();
   const shortcut = useShortcut();
-  const open = () => openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
+  function open() {
+    // The tasks page has its own field, which phones do not show.
+    const inline = document.querySelector<HTMLInputElement>(inlineFieldSelector);
+    if (inline?.checkVisibility?.()) return inline.focus();
+    openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
+  }
   const openByKey = useEffectEvent((event: KeyboardEvent) => {
     if (!isShortcut(event)) return;
     // Else the key lands in the field that gets the focus.
