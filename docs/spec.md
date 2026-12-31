@@ -30,7 +30,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 **Today**
 
-- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day band, or the "New entry" button above it, creates an event or a task there.
+- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day band creates an event or a task at that half hour. The "New entry" button above it does so for the next full hour, as in the calendar.
 - `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view. Rescheduling is "Tomorrow": it moves the due date of a task that is due today or overdue, and the blocks of today that have not ended, to tomorrow at the same wall time, also a block that began yesterday, in one change that one undo takes back. For a task that is only planned and whose blocks of today are over, the last one moves.
 
 **MCP**
