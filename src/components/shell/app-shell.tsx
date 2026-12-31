@@ -170,7 +170,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
               <Link
                 href={href}
                 aria-current={currentOf(href, pathname, activeTab)}
-                className="flex min-h-(--bottom-bar-height) flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted aria-[current]:font-semibold aria-[current]:text-accent-soft-ink"
+                className="flex min-h-(--bottom-bar-height) flex-col items-center justify-center gap-1 px-1 text-[0.8125rem] font-medium text-muted aria-[current]:font-semibold aria-[current]:text-accent-soft-ink"
               >
                 {icon(Icon)}
                 {t(key)}

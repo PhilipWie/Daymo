@@ -65,7 +65,10 @@ export function ProjectNotFound() {
   return (
     <>
       <h1 className="sr-only">{t("notFoundTitle")}</h1>
-      <OrphanSubtasks list={id} />
+      {/* Beside the menu button of the phone. */}
+      <div className="max-md:pr-16">
+        <OrphanSubtasks list={id} />
+      </div>
       <EmptyState
         icon={FolderX}
         title={t("notFoundTitle")}

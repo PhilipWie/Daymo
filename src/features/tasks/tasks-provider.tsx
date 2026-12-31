@@ -23,8 +23,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { LiveRegion } from "@/components/ui/live-region";
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
-import { useAnnouncement } from "@/components/ui/use-announcement";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdd } from "@/features/quick-add/use-quick-add";
 import { useUndo, type Attempt } from "@/features/history/use-undo";
@@ -213,7 +213,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     problemCount.current = problems.length;
   }, [problems]);
   const [said, setSaid] = useState({ id: 0, text: "" });
-  const announcement = useAnnouncement(said.text, said.id);
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
@@ -713,9 +712,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onRetry={quick.refresh}
         onShowFailure={tasks.showFailed}
       />
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
+      <LiveRegion text={said.text} id={said.id} />
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
         duration={errors ? undefined : info?.action ? UNDO_DURATION : undefined}
