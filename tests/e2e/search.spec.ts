@@ -12,13 +12,14 @@ import {
   open,
   violations,
 } from "./support/task-views";
-import { expect, test, type Page, type Route } from "./support/test";
+import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
 test.use({ serviceWorkers: "block" });
 
 const reset = async () => {
-  await query("truncate projects, tasks, tags, task_tags, audit_log");
+  // Again, if a request of the page of the test before is still reading.
+  await expect(() => query("truncate projects, tasks, tags, task_tags, audit_log")).toPass();
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 };
 test.beforeEach(reset);
@@ -83,6 +84,8 @@ async function garden() {
   return { project, tag, bed };
 }
 
+const handle = (scope: Page | Locator, title: string) =>
+  button(scope, `„${title}“ verschieben`);
 const endpoint = "**/api/tasks/search";
 const main = (page: Page) => page.getByRole("main");
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -219,8 +222,8 @@ test("all filters combine, survive a reload, and can be taken away", async ({ pa
   await choose(page, "Hoch");
   await choose(page, "Garten");
   await choose(page, "Draußen");
-  await page.getByLabel("Von").fill("2020-01-01");
-  await page.getByLabel("Bis").fill("2020-12-31");
+  await from(page).fill("2020-01-01");
+  await to(page).fill("2020-12-31");
   await field(page).fill("beet");
 
   const expected =
@@ -238,7 +241,7 @@ test("all filters combine, survive a reload, and can be taken away", async ({ pa
   await expect(moreFilters(page)).toHaveAccessibleName("Weitere Filter (5)");
   await moreFilters(page).click();
   await expect(page.getByRole("checkbox", { name: "Hoch" })).toBeChecked();
-  await expect(page.getByLabel("Bis")).toHaveValue("2020-12-31");
+  await expect(to(page)).toHaveValue("2020-12-31");
   await expect.poll(() => titles(page)).toEqual(["Beet umgraben"]);
   await expect(chips(page).getByRole("button")).toHaveCount(7);
 
@@ -258,25 +261,158 @@ test("all filters combine, survive a reload, and can be taken away", async ({ pa
   await expect(field(page)).toHaveValue("beet");
 });
 
-test("sorting by each key, and filtering by date and priority", async ({ page }) => {
-  await garden();
+test("each sort key and direction gives its own order", async ({ page }) => {
+  // Seeded as C, A, D, B, one day apart.
+  for (const [day, title, priority, due] of [
+    [1, "C Cello", "medium", "2030-03-01"],
+    [2, "A Anker", "none", "2030-04-01"],
+    [3, "D Dose", "low", "2030-01-01"],
+    [4, "B Boot", "high", "2030-02-01"],
+  ] as const) {
+    const id = await seed(title, { priority, due });
+    await query(`update tasks set created_at = '2020-01-0${day}' where id = '${id}'`);
+  }
   await open(page, "/tasks/search");
-  await expect.poll(() => titles(page)).toEqual(["Beet umgraben", "Ölwechsel", "Saat bestellen"]);
-  for (const [sort, order, found] of [
-    ["Priorität", "Höchste zuerst", ["Beet umgraben", "Saat bestellen", "Ölwechsel"]],
-    ["Titel", "A bis Z", ["Beet umgraben", "Ölwechsel", "Saat bestellen"]],
-    ["Erstellt", "Neueste zuerst", ["Ölwechsel", "Saat bestellen", "Beet umgraben"]],
+  const letters = async () => (await titles(page)).map((title) => title[0]).join("");
+  await expect.poll(letters).toBe("DBCA");
+  for (const [sort, order, expected] of [
+    ["Fälligkeit", "Späteste zuerst", "ACBD"],
+    ["Priorität", "Höchste zuerst", "BCDA"],
+    ["Priorität", "Niedrigste zuerst", "ADCB"],
+    ["Titel", "A bis Z", "ABCD"],
+    ["Titel", "Z bis A", "DCBA"],
+    ["Erstellt", "Neueste zuerst", "BDAC"],
+    ["Erstellt", "Älteste zuerst", "CADB"],
+    ["Fälligkeit", "Früheste zuerst", "DBCA"],
   ] as const) {
     await select(page, "Sortieren nach").selectOption(sort);
-    await expect(select(page, "Reihenfolge").locator("option:checked")).toHaveText(order);
-    await expect.poll(async () => (await titles(page)).sort()).toEqual([...found].sort());
+    await select(page, "Reihenfolge").selectOption(order);
+    await expect.poll(letters, `${sort}, ${order}`).toBe(expected);
   }
-  await select(page, "Sortieren nach").selectOption("Fälligkeit");
-  await select(page, "Reihenfolge").selectOption("Späteste zuerst");
-  await expect.poll(() => titles(page)).toEqual(["Saat bestellen", "Ölwechsel", "Beet umgraben"]);
+});
+
+test("filtering by tasks without a date among the completed", async ({ page }) => {
+  await garden();
+  await open(page, "/tasks/search");
   await select(page, "Fälligkeit").selectOption("Ohne Datum");
   await select(page, "Status").selectOption("Erledigt");
   await expect.poll(() => titles(page)).toEqual(["Äpfel pflücken"]);
+});
+
+/** As a person: into the first part of the date, and key by key. */
+async function typeDate(page: Page, label: "Von" | "Bis", keys: string, part = 0) {
+  const input = dateField(page, label);
+  await input.blur();
+  await input.focus();
+  for (let i = 0; i < part; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type(keys, { delay: 100 });
+}
+// Only the visible ones: React reveals what the server rendered after a moment.
+const dateField = (page: Page, label: "Von" | "Bis") =>
+  page.getByLabel(label, { exact: true }).filter({ visible: true });
+const from = (page: Page) => dateField(page, "Von");
+const to = (page: Page) => dateField(page, "Bis");
+const REVERSED = "„Bis“ liegt vor „Von“";
+
+test("a range typed with its end first is kept, said, and applied once valid", async ({ page }) => {
+  await garden();
+  await open(page, "/tasks/search");
+  await moreFilters(page).click();
+  await typeDate(page, "Bis", "01312027");
+  await expect.poll(() => address(page)).toBe("?to=2027-01-31");
+  await expect.poll(() => titles(page)).toEqual(["Beet umgraben"]);
+
+  await typeDate(page, "Von", "03012027");
+  await expect.poll(() => address(page)).toBe("?from=2027-03-01&to=2027-01-31");
+  // Neither end is applied, and both stay where the user can correct them.
+  await expect.poll(() => titles(page)).toHaveLength(3);
+  await expect(main(page).getByText(REVERSED).first()).toBeVisible();
+  await expect(from(page)).toHaveValue("2027-03-01");
+  await expect(to(page)).toHaveValue("2027-01-31");
+  await expect(to(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(to(page)).toHaveAccessibleDescription(new RegExp(REVERSED));
+  await expect(chips(page)).toContainText("(nicht angewendet)");
+
+  await page.reload();
+  await expect(from(page)).toHaveValue("2027-03-01");
+  await expect(to(page)).toHaveValue("2027-01-31");
+  await expect(main(page).getByText(REVERSED).first()).toBeVisible();
+  // With the panel closed it is still said.
+  await moreFilters(page).click();
+  await expect(main(page).getByText(REVERSED).first()).toBeVisible();
+  await moreFilters(page).click();
+
+  // The month of "Von".
+  await typeDate(page, "Von", "01");
+  await expect.poll(() => address(page)).toBe("?from=2027-01-01&to=2027-01-31");
+  await expect(main(page).getByText(REVERSED)).toHaveCount(0);
+  await expect(main(page).getByRole("heading", { name: "Keine Aufgaben gefunden" })).toBeVisible();
+
+  await button(page, "Zurücksetzen").first().click();
+  await expect(from(page)).toHaveValue("");
+  await expect(to(page)).toHaveValue("");
+  await page.goBack();
+  await expect(from(page)).toHaveValue("2027-01-01");
+  await expect(to(page)).toHaveValue("2027-01-31");
+  await page.goBack();
+  await expect(from(page)).toHaveValue("2027-03-01");
+  await expect(to(page)).toHaveValue("2027-01-31");
+  await page.goForward();
+  await expect(from(page)).toHaveValue("2027-01-01");
+});
+
+test("changing the day or month of a range never changes the field under the user", async ({
+  page,
+}) => {
+  await garden();
+  await open(page, "/tasks/search?from=2027-03-15&to=2027-03-20");
+  await moreFilters(page).click();
+  // The first digit of the 25th alone lies before the start.
+  await typeDate(page, "Bis", "2", 1);
+  await expect.poll(() => address(page)).toBe("?from=2027-03-15&to=2027-03-02");
+  await expect(to(page)).toHaveValue("2027-03-02");
+  await expect(main(page).getByText(REVERSED).first()).toBeVisible();
+
+  await typeDate(page, "Bis", "25", 1);
+  await expect.poll(() => address(page)).toBe("?from=2027-03-15&to=2027-03-25");
+  await expect(to(page)).toHaveValue("2027-03-25");
+  await expect(main(page).getByText(REVERSED)).toHaveCount(0);
+
+  // "1" alone is January.
+  await typeDate(page, "Bis", "12");
+  await expect.poll(() => address(page)).toBe("?from=2027-03-15&to=2027-12-25");
+  await expect(to(page)).toHaveValue("2027-12-25");
+  await page.goBack();
+  await expect(to(page)).toHaveValue("2027-03-25");
+
+  // A chip sets its field.
+  await chips(page).getByRole("button", { name: /^Fällig bis/ }).click();
+  await expect(to(page)).toHaveValue("");
+  await expect(from(page)).toHaveValue("2027-03-15");
+});
+
+test("a date that is not complete stays in the field and is said", async ({ page }) => {
+  await garden();
+  await open(page, "/tasks/search");
+  await moreFilters(page).click();
+  await typeDate(page, "Bis", "0315");
+  const unused = main(page).getByText("„Bis“ ist kein vollständiges Datum");
+  await expect(unused).toBeVisible();
+  expect(address(page)).toBe("");
+  // The parts are still there: the year completes them.
+  await page.keyboard.type("2027", { delay: 100 });
+  await expect(to(page)).toHaveValue("2027-03-15");
+  await expect.poll(() => address(page)).toBe("?to=2027-03-15");
+  await expect(unused).toHaveCount(0);
+
+  await typeDate(page, "Von", "01");
+  await expect(main(page).getByText("„Von“ ist kein vollständiges Datum")).toBeVisible();
+  await button(page, "Zurücksetzen").click();
+  await expect(main(page).getByText("ist kein vollständiges Datum")).toHaveCount(0);
+  // Nothing of the old input is left to complete.
+  await typeDate(page, "Von", "0601");
+  await page.keyboard.type("2027", { delay: 100 });
+  await expect(from(page)).toHaveValue("2027-06-01");
 });
 
 test("a result says where it is, and the trash never appears", async ({ page }) => {
@@ -315,6 +451,12 @@ test("a change keeps the row in place and says that it no longer matches", async
 
   await checkbox(page, "Ölwechsel").click();
   await expect(row(page, "Ölwechsel")).toContainText("Passt nicht mehr zur Suche.");
+  await expect(button(results(page), "Ölwechsel")).toHaveAccessibleDescription(
+    /Passt nicht mehr zur Suche/,
+  );
+  await expect(
+    page.getByRole("status").filter({ hasText: "Ölwechsel: Passt nicht mehr zur Suche." }),
+  ).toBeAttached();
   await expect(checkbox(page, "Ölwechsel")).toBeChecked();
   await expect(checkbox(page, "Ölwechsel")).toBeFocused();
   await expect(count(page, "2 Treffer")).toBeVisible();
@@ -503,6 +645,83 @@ test("more results come on demand, each once", async ({ page }) => {
   await expect.poll(() => titles(page)).toHaveLength(120);
   expect(new Set(await titles(page)).size).toBe(120);
   await expect(button(results(page), "Nummer 101")).toBeFocused();
+});
+
+test("a further page skips nothing after an edit that moves a row", async ({ page }) => {
+  await query(
+    `insert into tasks (title, position, due_date)
+     select 'Nummer ' || n, n, date '2030-01-01' + n from generate_series(1, 60) as n`,
+  );
+  await open(page, "/tasks/search");
+  await expect.poll(() => titles(page)).toHaveLength(50);
+  await button(results(page), "Nummer 1").click();
+  await dialog(page).getByLabel("Fällig am").fill("2040-01-01");
+  await button(dialog(page), "Speichern").click();
+  await expect(dialog(page)).toBeHidden();
+  await button(page, "Mehr anzeigen (50 geladen)").click();
+  await expect.poll(() => titles(page)).toHaveLength(60);
+  expect(new Set(await titles(page)).size).toBe(60);
+});
+
+test("a further page waits for changes that are on their way", async ({ page }) => {
+  await query(
+    `insert into tasks (title, position, due_date)
+     select 'Nummer ' || n, n, date '2030-01-01' + n from generate_series(1, 60) as n`,
+  );
+  await open(page, "/tasks/search");
+  await expect.poll(() => titles(page)).toHaveLength(50);
+  const asks: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/tasks/search")) {
+      asks.push((request.postDataJSON() as { type: string }).type);
+    }
+  });
+  const held = await holdChanges(page);
+  await checkbox(page, "Nummer 1").click();
+  await button(page, "Mehr anzeigen (50 geladen)").click();
+  await page.waitForTimeout(1_000);
+  expect(asks).toEqual([]);
+  await held.release();
+  await expect.poll(() => titles(page)).toHaveLength(60);
+  expect(new Set(await titles(page)).size).toBe(60);
+});
+
+test("an older completed task keeps its subtasks in the dialog", async ({ page }) => {
+  const parent = await seed("Uralt", { completed: true });
+  await seed("Alt eins", { parent, completed: true });
+  await seed("Alt zwei", { parent, completed: true });
+  await query("update tasks set completed_at = '2020-01-01'");
+  // More than a list has of the completed.
+  await query(
+    `insert into tasks (title, position, status, completed_at)
+     select 'Neuer ' || n, 1000 + n, 'completed', now() from generate_series(1, 60) as n`,
+  );
+  await open(page, "/tasks/search?q=uralt&status=completed");
+  await button(results(page), "Uralt").click();
+  await expect(dialog(page)).toContainText("2 von 2 erledigt");
+
+  await handle(dialog(page), "Alt eins").click();
+  await button(dialog(page), "In den Papierkorb").first().click();
+  await expect(button(dialog(page), "Alt eins")).toHaveCount(0);
+  await expect(dialog(page)).toContainText("1 von 1 erledigt");
+
+  // An open subtask reopens its parent.
+  await dialog(page).getByRole("checkbox", { name: "Erledigt: Alt zwei" }).click();
+  await expect(dialog(page)).toContainText("0 von 1 erledigt");
+  await expect.poll(() => query("select count(*)::int as n from tasks where status = 'open'"))
+    .toEqual([{ n: 2 }]);
+  await expect(dialog(page)).toContainText("0 von 1 erledigt");
+});
+
+test("a project that is trashed elsewhere leads to a new search", async ({ page }) => {
+  const { project } = await garden();
+  await open(page, `/tasks/search?project=${project}&project=inbox`);
+  await expect.poll(() => titles(page)).toEqual(["Beet umgraben", "Ölwechsel", "Saat bestellen"]);
+  await query(`update projects set deleted_at = now() where id = '${project}'`);
+  await checkbox(page, "Ölwechsel").click();
+  await expect(main(page)).toContainText("weil es sie nicht mehr gibt: 1 Projekt");
+  // The new search: the rows of the project are gone, and so is the completed one.
+  await expect.poll(() => titles(page)).not.toContain("Beet umgraben");
 });
 
 test("the text of a search goes to the server in the body of its request only", async ({
