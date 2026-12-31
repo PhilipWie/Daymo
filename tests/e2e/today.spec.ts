@@ -13,6 +13,9 @@ test.afterAll(reset);
 
 test("a task goes from quick add through a time block and focus to done", async ({ page }) => {
   const title = "Unterlagen sortieren";
+  const [{ today }] = await query(
+    "select to_char(now() at time zone 'Europe/Berlin', 'YYYY-MM-DD') as today",
+  );
   await open(page, "/");
 
   await button(page, "Schnell erfassen").click();
@@ -27,6 +30,8 @@ test("a task goes from quick add through a time block and focus to done", async 
   await button(todo, title).click();
   await button(page.getByRole("dialog"), "Einplanen").click();
   const form = page.getByRole("dialog", { name: "Aufgabe einplanen" });
+  // The form suggests the next half hour, which late in the evening is tomorrow.
+  await form.getByLabel("Tag", { exact: true }).fill(today);
   await form.getByLabel("Beginn").fill("23:00");
   await form.getByLabel("Dauer in Minuten").fill("30");
   await form.locator('button[type="submit"]').click();
