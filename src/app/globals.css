@@ -179,6 +179,57 @@
   }
 }
 
+/* The other sizes of the calendar, see `features/calendar/zoom.ts`. */
+[data-zoom="-3"] {
+  --hour: 24px;
+}
+
+[data-zoom="-2"] {
+  --hour: 36px;
+}
+
+[data-zoom="-1"] {
+  --hour: 56px;
+}
+
+[data-zoom="1"] {
+  --hour: 112px;
+}
+
+[data-zoom="2"] {
+  --hour: 136px;
+}
+
+[data-zoom="3"] {
+  --hour: 160px;
+}
+
+@media (width >= 48rem) {
+  [data-zoom="-3"] {
+    --hour: 24px;
+  }
+
+  [data-zoom="-2"] {
+    --hour: 32px;
+  }
+
+  [data-zoom="-1"] {
+    --hour: 40px;
+  }
+
+  [data-zoom="1"] {
+    --hour: 76px;
+  }
+
+  [data-zoom="2"] {
+    --hour: 112px;
+  }
+
+  [data-zoom="3"] {
+    --hour: 160px;
+  }
+}
+
 /* Only on phones, and only on pages that have the button. */
 @media (width < 48rem) {
   :root:has([data-quick-add]) {

@@ -13,6 +13,7 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
 import type { CalendarView } from "./types";
 import type { Steps } from "./use-steps";
+import { ZoomButtons, ZoomKeys } from "./zoom-controls";
 
 const views = ["day", "week", "month"] as const;
 
@@ -69,6 +70,8 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
             <ChevronRight aria-hidden="true" className="size-5" />
           </Link>
         </div>
+        {/* Beside the steps on a phone, where there is room, else at the end. */}
+        {shown !== "month" && <ZoomButtons className="md:order-last md:ml-auto" />}
         <nav aria-label={t("viewLabel")} className="flex gap-1.5">
           {views.map((value) => (
             <Link
@@ -118,6 +121,7 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
         <p role="status" className="absolute top-full left-0 text-xs leading-4 text-muted">
           {steps.pending && t("stepping")}
         </p>
+        {view !== "month" && <ZoomKeys />}
       </div>
     </>
   );
