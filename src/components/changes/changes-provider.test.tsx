@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import de from "@/messages/de.json";
 
 import { sendUndo } from "./api";
-import { ChangesProvider, useChanges, useParticipant } from "./changes-provider";
+import {
+  ChangesProvider,
+  useChanges,
+  useHoldErrors,
+  useParticipant,
+} from "./changes-provider";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/notes" }));
 vi.mock("./api", () => ({ sendUndo: vi.fn() }));
@@ -29,6 +34,11 @@ function Notes() {
   useEffect(() => {
     changes = value;
   });
+  return null;
+}
+
+function Dialog({ open }: { open: boolean }) {
+  useHoldErrors(open);
   return null;
 }
 
@@ -71,5 +81,34 @@ describe("ChangesProvider", () => {
     expect(screen.getByText(error!, { selector: "p.whitespace-pre-line" })).not.toBeNull();
     fireEvent.click(dismiss());
     expect(screen.queryByText(error!, { selector: "p.whitespace-pre-line" })).toBeNull();
+  });
+
+  it("hides older errors as long as one dialog holds them back", () => {
+    const view = (first: boolean, second: boolean) => (
+      <NextIntlClientProvider locale="de" messages={de}>
+        <ChangesProvider>
+          <Notes />
+          <Dialog open={first} />
+          {second && <Dialog open />}
+        </ChangesProvider>
+      </NextIntlClientProvider>
+    );
+    const shown = () => document.querySelector("p.whitespace-pre-line")?.textContent ?? "";
+    const { rerender } = render(view(false, false));
+    act(() => changes.report("Alter Fehler."));
+
+    act(() => changes.quiet());
+    rerender(view(true, true));
+    expect(shown()).not.toContain("Alter Fehler.");
+
+    act(() => changes.report("Neuer Fehler."));
+    expect(shown()).toBe("Neuer Fehler.");
+
+    // One lets go by closing, the other by unmounting.
+    rerender(view(false, true));
+    expect(shown()).toBe("Neuer Fehler.");
+
+    rerender(view(false, false));
+    expect(shown()).toContain("Alter Fehler.");
   });
 });

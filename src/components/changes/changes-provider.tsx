@@ -13,6 +13,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -60,11 +61,6 @@ type Changes = {
   quiet: () => void;
   /** A dialog that comes back is not covered by older errors. */
   hush: () => void;
-  /**
-   * Whether a dialog of the provider that calls this is open, so that older errors
-   * are hidden. Unlike `cover`, it leaves the messages as they are.
-   */
-  holdErrors: (open: boolean) => void;
   /** A key for a change, newer than all before it. */
   stamp: () => number;
   /** The newest version of an item that this page made itself. */
@@ -87,6 +83,8 @@ type Changes = {
   watchUndo: (listener: (ids: string[]) => void) => () => void;
   /** Returns how to leave. Use `useParticipant`. */
   join: (participant: Participant) => () => void;
+  /** Returns how to let go. Use `useHoldErrors`. */
+  hold: () => () => void;
 };
 
 const Context = createContext<Changes | null>(null);
@@ -114,6 +112,16 @@ export function useParticipant(participant: Participant) {
       }),
     [join],
   );
+}
+
+/**
+ * Hides older errors while `open`, for a dialog of the caller. Each caller holds
+ * for itself. Unlike `cover`, it leaves the messages as they are.
+ */
+export function useHoldErrors(open: boolean) {
+  const { hold } = useChanges();
+  // Before the paint, so that no older error shows on top of the dialog.
+  useLayoutEffect(() => (open ? hold() : undefined), [open, hold]);
 }
 
 /** A failed change without a dialog. `about` is the change, `order` when it failed. */
@@ -183,7 +191,12 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }
   // A dialog of another part of the app is open.
   const [covered, setCovered] = useState(false);
-  const [held, holdErrors] = useState(false);
+  // How many dialogs hold back the older errors.
+  const [holders, setHolders] = useState(0);
+  const [hold] = useState(() => () => {
+    setHolders((count) => count + 1);
+    return () => setHolders((count) => count - 1);
+  });
   function cover(open: boolean) {
     setCovered(open);
     if (open) quiet();
@@ -225,7 +238,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   // Leaving the page would lose an undo that is still on its way.
   useUnsaved(history.unsaved);
 
-  const shown = held || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
+  const shown = holders > 0 || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
   if (shown.length > SHOWN_PROBLEMS) {
     lines.push(t("notice.more", { count: shown.length - SHOWN_PROBLEMS }));
@@ -250,13 +263,13 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     cover,
     quiet,
     hush: () => setQuietUntil(nextKey()),
-    holdErrors,
     stamp: nextKey,
     latestVersion: versions.latest,
     sendInTurn,
     history,
     watchUndo,
     join,
+    hold,
   };
 
   return (

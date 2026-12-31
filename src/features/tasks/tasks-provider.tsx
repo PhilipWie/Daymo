@@ -2,9 +2,10 @@
 
 // Everything about tasks that must survive navigation inside the app: changes
 // on their way, what the server last sent, and the dialogs with their input.
-// Messages, undo and the queue are shared, see `ChangesProvider`. It sits in the root layout: an ended session leads to the login
-// without loading a new document, and after signing in it is all still there. The
-// login shows none of it. A logout loads a new document, which starts empty.
+// Messages, undo and the queue are shared, see `ChangesProvider`. It sits in the
+// root layout: an ended session leads to the login without loading a new
+// document, and after signing in it is all still there. The login shows none of
+// it. A logout loads a new document, which starts empty.
 //
 // The views show the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
@@ -18,13 +19,16 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 
-import { useChanges, useParticipant } from "@/components/changes/changes-provider";
+import {
+  useChanges,
+  useHoldErrors,
+  useParticipant,
+} from "@/components/changes/changes-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
@@ -159,7 +163,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     announce,
     quiet,
     hush,
-    holdErrors,
     stamp,
     latestVersion,
     sendInTurn,
@@ -468,8 +471,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     .sort((a, b) => a.rank! - b.rank!)[0];
   const open = !!front;
   useBackCloses(open && !onLogin, () => front?.close());
-  // Before the paint, so that no older error shows on top of the dialog.
-  useLayoutEffect(() => holdErrors(open), [open, holdErrors]);
+  useHoldErrors(open);
   const isFront = (rank: number | undefined) => !onLogin && rank === front?.rank;
 
   const value: Tasks = {
