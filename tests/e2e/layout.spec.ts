@@ -1,5 +1,5 @@
 // Narrow screens. Runs in the `phone` project only, see `playwright.config.ts`.
-import { clearData, dataPaths, openWithData, seedData } from "./support/demo-data";
+import { clearData, dataPaths, longTitle, openWithData, seedData } from "./support/demo-data";
 import { expect, test } from "./support/test";
 
 test.beforeEach(({ page, baseURL }) => seedData(page, baseURL!));
@@ -24,6 +24,36 @@ test("nothing scrolls sideways at 320 px", { tag: "@phone" }, async ({ page }) =
       return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
     });
     expect(overflow, path).toEqual({ page: 0, cramped: 0 });
+  }
+
+  // A list opens over the dialog, inside the window, and Escape closes only it.
+  await openWithData(page, "/tasks/inbox");
+  // Without hydration the buttons do nothing yet.
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: longTitle, exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  for (const [name, option] of [
+    ["Projekt", "Haushalt"],
+    ["Priorität", "Hoch"],
+  ]) {
+    const field = dialog.getByRole("combobox", { name });
+    const list = dialog.getByRole("listbox", { name });
+    await field.click();
+    await expect(list.getByRole("option", { name: option })).toBeInViewport({
+      ratio: 1,
+    });
+    const box = (await list.boundingBox())!;
+    expect(
+      Math.min(box.x, box.y, 320 - box.x - box.width, 640 - box.y - box.height),
+    ).toBeGreaterThanOrEqual(0);
+
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(field).toBeVisible();
+
+    await field.click();
+    await list.getByRole("option", { name: option }).click();
+    await expect(field).toContainText(option!);
   }
 });
 

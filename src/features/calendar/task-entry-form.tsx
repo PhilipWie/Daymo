@@ -3,12 +3,14 @@
 // A new entry as a task, with a time block or only a due date. What is typed and
 // what happens to it are in `use-event-editor.ts` and `task-entry.ts`.
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
 import { LengthInputs } from "@/components/length-inputs";
 import { Button } from "@/components/ui/button";
+import { ColorDot } from "@/components/ui/color-dot";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
+import { Select } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
@@ -33,7 +35,6 @@ export function TaskEntryForm({ editor, events, titleField }: Props) {
   const tasksText = useTranslations("Tasks");
   const planningText = useTranslations("Planning");
   const cancel = useTranslations("Projects");
-  const projectId = useId();
   const form = useRef<HTMLFormElement>(null);
   const asked = useRef(false);
   const { send, meta, loadMeta } = useTasks();
@@ -168,34 +169,25 @@ export function TaskEntryForm({ editor, events, titleField }: Props) {
         onChange={(event) => set({ title: event.target.value })}
       />
       <div className="flex flex-col gap-1">
-        <label htmlFor={projectId} className="font-medium">
-          {tasksText("field.project")}
-        </label>
-        <select
-          id={projectId}
+        <Select
           name="projectId"
+          label={tasksText("field.project")}
           value={entry.projectId}
-          aria-disabled={saving || undefined}
-          aria-invalid={errors.projectId ? true : undefined}
-          aria-describedby={errors.projectId ? `${projectId}-error` : undefined}
-          onChange={(event) => change(draft, { projectId: event.target.value })}
-          className="min-h-11 w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink"
-        >
-          <option value="">{tasksText("inbox")}</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))}
-          {entry.projectId && !projects.some((project) => project.id === entry.projectId) && (
-            <option value={entry.projectId}>{tasksText("unknownProject")}</option>
-          )}
-        </select>
-        {errors.projectId && (
-          <p id={`${projectId}-error`} className="text-sm text-danger-ink">
-            {errors.projectId}
-          </p>
-        )}
+          disabled={saving}
+          error={errors.projectId}
+          options={[
+            { value: "", label: tasksText("inbox") },
+            ...projects.map((project) => ({
+              value: project.id,
+              label: project.name,
+              icon: <ColorDot color={project.color} />,
+            })),
+            ...(entry.projectId && !projects.some((project) => project.id === entry.projectId)
+              ? [{ value: entry.projectId, label: tasksText("unknownProject") }]
+              : []),
+          ]}
+          onChange={(projectId) => change(draft, { projectId })}
+        />
         <p role="status" className="text-sm text-muted">
           {unread ? t("entry.projectsFailed") : !meta && t("entry.projectsLoading")}
         </p>

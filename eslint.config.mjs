@@ -87,6 +87,12 @@ const styleRule = {
     "element.style.setProperty().",
 };
 
+// A native list is drawn by the system and does not fit the design.
+const selectRule = {
+  selector: "JSXOpeningElement[name.name='select']",
+  message: "Use Select of @/components/ui/select instead of a native list.",
+};
+
 // Writes to these tables must be recorded in the audit log, so only
 // `services/change.ts` may make them. An integration test checks the result.
 // What this does not see: a table that is kept in another variable first
@@ -212,13 +218,13 @@ export default defineConfig([
   {
     files: ["src/**/*.{js,jsx,ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", textRule, styleRule, unauditedWrite],
+      "no-restricted-syntax": ["error", textRule, styleRule, selectRule, unauditedWrite],
     },
   },
   {
     // Tests can hold such writes as examples.
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
-    rules: { "no-restricted-syntax": ["error", textRule, styleRule] },
+    rules: { "no-restricted-syntax": ["error", textRule, styleRule, selectRule] },
   },
   // A later `no-restricted-imports` replaces an earlier one, so each repeats the
   // formatter paths.

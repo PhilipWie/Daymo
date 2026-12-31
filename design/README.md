@@ -60,6 +60,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
 - Keep a visible focus ring in the shape of `components.css`, in a colour with a contrast of at least 3:1.
 - Icon-only buttons need an accessible name.
+- Values are chosen from the list of `src/components/ui/select.tsx`, never from a native `select`.
 
 ## Behaviour by screen
 

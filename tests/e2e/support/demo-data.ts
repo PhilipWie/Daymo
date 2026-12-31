@@ -4,7 +4,7 @@ import { query } from "./database";
 import { paths } from "./pages";
 import { expect, type Page } from "./test";
 
-const longTitle =
+export const longTitle =
   "Alle Unterlagen für die Steuererklärung des vergangenen Jahres zusammensuchen und sortieren";
 
 /** The pages, and the views of the calendar. */
