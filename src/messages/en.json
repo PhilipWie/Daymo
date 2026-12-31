@@ -1201,6 +1201,8 @@
     "scope": "Rights",
     "read": "Read only",
     "read_write": "Read and write",
+    "passwordHint": "A token stays valid until you revoke it. That is why your password is needed.",
+    "passwordMissing": "Enter your current password.",
     "create": "Create",
     "cancel": "Cancel",
     "active": "Active",

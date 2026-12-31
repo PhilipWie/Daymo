@@ -1201,6 +1201,8 @@
     "scope": "Rechte",
     "read": "Nur lesen",
     "read_write": "Lesen und schreiben",
+    "passwordHint": "Ein Token bleibt gültig, bis du ihn widerrufst. Deshalb brauchst du dafür dein Passwort.",
+    "passwordMissing": "Gib dein aktuelles Passwort ein.",
     "create": "Anlegen",
     "cancel": "Abbrechen",
     "active": "Aktiv",

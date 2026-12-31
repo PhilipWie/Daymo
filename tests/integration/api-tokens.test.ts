@@ -3,10 +3,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { maxActiveApiTokens } from "@/lib/api-token";
+import { hashPassword } from "@/server/auth/password";
 import type { Database } from "@/server/db/client";
 import { migrateDatabase } from "@/server/db/migrate";
 import * as schema from "@/server/db/schema";
@@ -20,6 +21,7 @@ import {
 } from "@/server/services/api-tokens";
 import { login, type Session } from "@/server/services/auth";
 import { createInitialUser } from "@/server/services/initial-user";
+import { MAX_FAILURES, WINDOW_MINUTES } from "@/server/services/login-limit";
 
 import { createTestDatabase, withClient } from "./support/database";
 
@@ -63,7 +65,12 @@ beforeEach(async () => {
   await query("delete from login_failures");
   await createInitialUser("system", database.url, env);
   const [user] = await query<{ id: string }>("select id from users");
-  session = { actor: "ui", userId: user!.id, sessionId: randomUUID(), username: "demo", locale: "de" };
+  // Written directly: a login would cost another password hash in each test.
+  const [opened] = await query<{ id: string }>(
+    `insert into sessions (user_id, token_hash, expires_at)
+     values ('${user!.id}', '${randomUUID()}', now() + interval '1 day') returning id`,
+  );
+  session = { actor: "ui", userId: user!.id, sessionId: opened!.id, username: "demo", locale: "de" };
   stranger = { ...session, userId: randomUUID() };
   logged = [];
 });
@@ -72,8 +79,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const request = (values: Record<string, unknown> = {}) => ({
+  name: "Agent",
+  scope: "read",
+  currentPassword: password,
+  ...values,
+});
+const ask = (values: Record<string, unknown> = {}) => createApiToken(session, request(values), db);
+const wrongPassword = "not-the-password-marker";
+const failureCount = async () => (await query("select 1 from login_failures")).length;
+const tokenCount = async () => (await query("select 1 from api_tokens")).length;
+const lines = () => logged.map((args) => args.join(" "));
+
 async function create(name = "Agent", scope = "read") {
-  const result = await createApiToken(session, { name, scope }, db);
+  const result = await ask({ name, scope });
   if (result.status !== "ok") throw new Error(`Not created: ${result.status}`);
   const [newest] = await query<{ id: string }>("select id from api_tokens order by id desc limit 1");
   return { token: result.token, id: newest!.id };
@@ -109,15 +128,19 @@ describe("creating and listing", () => {
   });
 
   it.each([
-    ["a blank name", { name: "  ", scope: "read" }],
-    ["a name that is too long", { name: "a".repeat(101), scope: "read" }],
-    ["a null character", { name: "a\0b", scope: "read" }],
-    ["an unknown scope", { name: "Agent", scope: "admin" }],
-    ["no scope", { name: "Agent" }],
+    ["a blank name", request({ name: "  " })],
+    ["a name that is too long", request({ name: "a".repeat(101) })],
+    ["a null character", request({ name: "a\0b" })],
+    ["an unknown scope", request({ scope: "admin" })],
+    ["no scope", request({ scope: undefined })],
+    ["no password", request({ currentPassword: undefined })],
+    ["an empty password", request({ currentPassword: "" })],
+    ["a password that is too long", request({ currentPassword: "a".repeat(1001) })],
     ["nothing", null],
-  ])("refuses %s", async (_, input) => {
+  ])("refuses %s, without counting an attempt", async (_, input) => {
     expect(await createApiToken(session, input, db)).toEqual({ status: "invalid" });
-    expect(await query("select 1 from api_tokens")).toEqual([]);
+    expect(await tokenCount()).toBe(0);
+    expect(await failureCount()).toBe(0);
   });
 
   it("counts the characters of a name as the database does", async () => {
@@ -131,18 +154,12 @@ describe("creating and listing", () => {
        select '${session.userId}', 'Agent', 'hash-' || n, 'read'
        from generate_series(1, ${maxActiveApiTokens - 1}) n`,
     );
-    const input = { name: "Agent", scope: "read" };
-
-    const results = await Promise.all([
-      createApiToken(session, input, db),
-      createApiToken(session, input, db),
-      createApiToken(session, input, db),
-    ]);
+    const results = await Promise.all([ask(), ask(), ask()]);
     expect(results.map((result) => result.status).sort()).toEqual(["full", "full", "ok"]);
 
     const [first] = await listApiTokens(session, db);
     await revokeApiToken(session, first!.id, db);
-    expect((await createApiToken(session, input, db)).status).toBe("ok");
+    expect((await ask()).status).toBe("ok");
   });
 
   it("lists the revoked ones after the active ones, the newest first", async () => {
@@ -157,6 +174,94 @@ describe("creating and listing", () => {
       "gone",
     ]);
     expect(old.token).not.toBe(gone.token);
+  });
+});
+
+/**
+ * Holds the row of the user locked until the creation waits for it, so it has
+ * checked the password but not written yet. Then runs `meanwhile` and commits.
+ */
+function whileUserIsLocked<T>(run: () => Promise<T>, meanwhile: (client: Client) => Promise<unknown>) {
+  return withClient(database.url, async (holder) => {
+    await holder.query("begin");
+    await holder.query("select 1 from users for update");
+    const pending = run();
+    // A failure is reported by the `await` below.
+    pending.catch(() => {});
+    await expect
+      .poll(async () => {
+        const [waiting] = await query<{ count: string }>(`select count(*) from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`);
+        return Number(waiting!.count);
+      })
+      .toBe(1);
+    await meanwhile(holder);
+    await holder.query("commit");
+    return pending;
+  });
+}
+
+describe("the current password", () => {
+  it("is needed, and a wrong one counts as a failed attempt", async () => {
+    expect(await ask({ currentPassword: wrongPassword })).toEqual({ status: "wrongPassword" });
+
+    expect(await tokenCount()).toBe(0);
+    expect(await failureCount()).toBe(1);
+    expect(lines()).toEqual([expect.stringMatching(/^\S+ Rejected token creation: invalid$/)]);
+  });
+
+  it("removes the failures when it is right", async () => {
+    await ask({ currentPassword: wrongPassword });
+    expect((await ask()).status).toBe("ok");
+    expect(await failureCount()).toBe(0);
+  });
+
+  it("shares the limit of failed attempts with the login", async () => {
+    const enter = (value: string) => login("ui", { username: "demo", password: value }, db);
+    for (let attempt = 1; attempt < MAX_FAILURES; attempt++) await enter(wrongPassword);
+    await ask({ currentPassword: wrongPassword });
+    logged = [];
+
+    const limited = { status: "limited", retryInMinutes: WINDOW_MINUTES };
+    expect(await ask()).toEqual(limited);
+    expect(await enter(password)).toEqual(limited);
+    expect(await tokenCount()).toBe(0);
+    expect(lines()[0]).toMatch(/^\S+ Rejected token creation: limited$/);
+    expect(lines().join()).not.toContain(password);
+  });
+
+  it("was right although there is no room for another token", async () => {
+    await query(
+      `insert into api_tokens (user_id, name, token_hash, scope)
+       select '${session.userId}', 'Agent', 'hash-' || n, 'read'
+       from generate_series(1, ${maxActiveApiTokens}) n`,
+    );
+    await ask({ currentPassword: wrongPassword });
+
+    expect(await ask()).toEqual({ status: "full" });
+    expect(await failureCount()).toBe(0);
+  });
+
+  it("must still be the checked one when the token is written", async () => {
+    const hash = await hashPassword("changed-meanwhile-marker");
+
+    const result = await whileUserIsLocked(
+      () => ask(),
+      (client) => client.query("update users set password_hash = $1", [hash]),
+    );
+
+    expect(result).toEqual({ status: "wrongPassword" });
+    expect(await tokenCount()).toBe(0);
+  });
+
+  it("does not help a session that ended while it was checked", async () => {
+    const result = await whileUserIsLocked(
+      () => ask(),
+      (client) => client.query("delete from sessions"),
+    );
+
+    expect(result).toEqual({ status: "ended" });
+    expect(await tokenCount()).toBe(0);
   });
 });
 
@@ -316,8 +421,9 @@ describe("a failing database", () => {
       "create trigger refuse_insert before insert on api_tokens for each row execute function refuse_insert()",
     );
     try {
-      const text = await thrown(createApiToken(session, { name: "Agent", scope: "read" }, db));
+      const text = await thrown(ask());
       expect(text).toContain("Database query failed (P0001).");
+      expect(text).not.toContain(password);
       expect(text).not.toMatch(/[0-9a-f]{64}|daymo_[A-Za-z0-9_-]{43}/);
       expect(logged).toEqual([]);
     } finally {

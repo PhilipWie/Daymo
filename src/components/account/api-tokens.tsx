@@ -23,6 +23,7 @@ import {
   newApiTokenSchema,
   type ApiTokenScope,
 } from "@/lib/api-token";
+import { currentPasswordMaxLength } from "@/lib/credentials";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 
 /** A token as the list shows it, with its times already written out. */
@@ -179,21 +180,27 @@ function NewToken({
   returnFocus: () => (Element | null)[];
 }) {
   const t = useTranslations("ApiTokens");
+  const account = useTranslations("Account");
   const router = useRouter();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<ApiTokenScope>("read");
   const [nameWrong, setNameWrong] = useState(false);
+  const [password, setPassword] = useState("");
+  // Counted, so that the same error is announced again.
+  const [passwordError, setPasswordError] = useState({ count: 0, text: "" });
   const [failure, setFailure] = useState<string>();
   const { pending, locked, lock } = useSending();
   const [token, setToken] = useState<string>();
   const [copied, setCopied] = useState<{ count: number; ok?: boolean }>({ count: 0 });
   const announcement = useAnnouncement(
-    copied.ok ? t("copied") : token && !copied.count ? t("createdTitle") : "",
+    copied.ok ? t("copied") : token ? (copied.count ? "" : t("createdTitle")) : passwordError.text,
     token,
-    copied.count,
+    // Both only grow, so each new copy and each new error is announced.
+    copied.count + passwordError.count,
   );
   const nameField = useRef<HTMLInputElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
 
   useEffect(() => tokenField.current?.focus(), [token]);
   // Also not kept in the copy of the page that the browser may show again.
@@ -204,13 +211,23 @@ function NewToken({
     return () => window.removeEventListener("pagehide", leave);
   }, [onClose]);
 
+  /** Shows the error at the field and goes there. */
+  function rejectPassword(text: string) {
+    // At once, so that the field has its error when it gets the focus.
+    flushSync(() => setPasswordError(({ count }) => ({ count: count + 1, text })));
+    passwordField.current?.focus();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked.current) return;
     setFailure(undefined);
     const input = newApiTokenSchema.safeParse({ name, scope });
     setNameWrong(!input.success);
+    setPasswordError(({ count }) => ({ count, text: "" }));
+    if (!password) rejectPassword(t("passwordMissing"));
     if (!input.success) return nameField.current?.focus();
+    if (!password) return;
     if (!navigator.onLine) return setFailure(t("offline"));
     // It may have been created all the same.
     const failed = () => {
@@ -219,12 +236,19 @@ function NewToken({
     };
     const answered = lock(failed);
     try {
-      const result = await createToken(input.data);
+      const result = await createToken({ ...input.data, currentPassword: password });
       // Nothing opens late, but the list shows what was created.
       if (!answered()) return router.refresh();
       setFailure(undefined);
-      if (result.status === "ok") setToken(result.token);
-      else if (result.status === "full") setFailure(t("full", { max: maxActiveApiTokens }));
+      if (result.status === "ok") {
+        setPassword("");
+        setToken(result.token);
+      } else if (result.status === "wrongPassword") {
+        setPassword("");
+        rejectPassword(account("wrongPassword"));
+      } else if (result.status === "limited") {
+        setFailure(account("limited", { minutes: result.retryInMinutes }));
+      } else if (result.status === "full") setFailure(t("full", { max: maxActiveApiTokens }));
       else setNameWrong(true);
     } catch {
       if (answered()) failed();
@@ -294,6 +318,17 @@ function NewToken({
             value={scope}
             onChange={setScope}
             options={apiTokenScopes.map((value) => ({ value, label: t(value) }))}
+          />
+          <TextField
+            ref={passwordField}
+            label={account("currentPassword")}
+            hint={t("passwordHint")}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            maxLength={currentPasswordMaxLength}
+            error={passwordError.text || undefined}
+            onChange={(event) => setPassword(event.target.value)}
           />
           {failure && <FailureMessage failure={failure} />}
           <div className="flex flex-wrap justify-end gap-2">

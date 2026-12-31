@@ -52,9 +52,14 @@ const type = (name: string) =>
   fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: name } });
 const tokenField = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Token" });
 
+const passwordField = () => screen.getByLabelText<HTMLInputElement>("Aktuelles Passwort");
+const password = "invented-test-password";
+const enter = (value = password) => fireEvent.change(passwordField(), { target: { value } });
+
 async function create() {
   await press("Neuer Zugang");
   type("Demo");
+  enter();
   await press("Anlegen");
 }
 
@@ -82,7 +87,11 @@ describe("access for agents", () => {
     await press("Schließen");
 
     expect(createToken).toHaveBeenCalledTimes(1);
-    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read" });
+    expect(createToken).toHaveBeenCalledWith({
+      name: "Demo",
+      scope: "read",
+      currentPassword: password,
+    });
     await act(async () => answer());
 
     expect(tokenField()!.value).toBe(token);
@@ -99,9 +108,65 @@ describe("access for agents", () => {
     expect(screen.getByText(/Gib einen Namen/)).not.toBeNull();
 
     type("Demo");
+    enter();
     chooseOption(screen.getByRole("combobox", { name: "Rechte" }), "Lesen und schreiben");
     await press("Anlegen");
-    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read_write" });
+    expect(createToken).toHaveBeenCalledWith({
+      name: "Demo",
+      scope: "read_write",
+      currentPassword: password,
+    });
+  });
+
+  it("asks for the password in a field of its own", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await press("Neuer Zugang");
+    expect(passwordField().type).toBe("password");
+    expect(passwordField().autocomplete).toBe("current-password");
+    expect(screen.getByText(/Deshalb brauchst du dafür dein Passwort/)).not.toBeNull();
+
+    type("Demo");
+    await press("Anlegen");
+    expect(createToken).not.toHaveBeenCalled();
+    expect(screen.getByText("Gib dein aktuelles Passwort ein.")).not.toBeNull();
+    expect(document.activeElement).toBe(passwordField());
+  });
+
+  it("empties the field and goes there after a wrong password", async () => {
+    vi.mocked(createToken).mockResolvedValue({ status: "wrongPassword" });
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+
+    expect(passwordField().value).toBe("");
+    expect(passwordField().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(passwordField());
+    await vi.waitFor(() =>
+      expect(screen.getAllByText("Das aktuelle Passwort ist falsch.")).toHaveLength(2),
+    );
+    expect(tokenField()).toBeNull();
+  });
+
+  it("says when it can be tried again", async () => {
+    vi.mocked(createToken).mockResolvedValue({ status: "limited", retryInMinutes: 3 });
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+
+    expect(screen.getByRole("alert").textContent).toContain("in 3 Minuten");
+  });
+
+  it("does not keep the password", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    expect(document.body.innerHTML).not.toContain(password);
+    expect(screen.queryByLabelText("Aktuelles Passwort")).toBeNull();
+    await press("Fertig");
+    await press("Neuer Zugang");
+    expect(passwordField().value).toBe("");
+
+    enter();
+    await press("Abbrechen");
+    await press("Neuer Zugang");
+    expect(passwordField().value).toBe("");
   });
 
   it("forgets the token when it is closed or the page is left", async () => {
@@ -114,6 +179,7 @@ describe("access for agents", () => {
     expect(tokenField()).toBeNull();
 
     type("Demo");
+    enter();
     await press("Anlegen");
     // No `act`: the token has to be gone before the event is over, as the browser
     // may freeze the page then. React warns about that here.
