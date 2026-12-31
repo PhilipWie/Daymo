@@ -372,6 +372,104 @@
     "noTags": "No tags yet",
     "noTagsDescription": "You create tags while editing a task.",
     "trashList": "Trash",
-    "toTrash": "Go to the trash"
+    "toTrash": "Go to the trash",
+    "search": "Search"
+  },
+  "Search": {
+    "title": "Search",
+    "label": "Search titles and notes",
+    "results": "Results",
+    "status": "Status",
+    "statuses": {
+      "open": "Open",
+      "completed": "Completed",
+      "all": "All"
+    },
+    "due": "Due",
+    "anyDue": "Any time",
+    "dues": {
+      "overdue": "Overdue",
+      "today": "Due today",
+      "none": "No date"
+    },
+    "sort": "Sort by",
+    "sorts": {
+      "due": "Due date",
+      "priority": "Priority",
+      "title": "Title",
+      "created": "Created"
+    },
+    "order": "Order",
+    "orders": {
+      "due": {
+        "asc": "Earliest first",
+        "desc": "Latest first"
+      },
+      "priority": {
+        "asc": "Lowest first",
+        "desc": "Highest first"
+      },
+      "title": {
+        "asc": "A to Z",
+        "desc": "Z to A"
+      },
+      "created": {
+        "asc": "Oldest first",
+        "desc": "Newest first"
+      }
+    },
+    "more": "More filters",
+    "moreChosen": "More filters ({count})",
+    "priorities": "Priority",
+    "projects": "Projects",
+    "archived": "{name} (archived)",
+    "tags": "Tags",
+    "allTags": "A task needs all chosen tags.",
+    "range": "Due between",
+    "from": "From",
+    "to": "To",
+    "reversedRange": "“To” is before “From” and is not used.",
+    "active": "Active filters",
+    "chip": {
+      "from": "Due from {date}",
+      "to": "Due until {date}",
+      "project": "Project: {name}",
+      "tag": "Tag: {name}",
+      "noPriority": "No priority",
+      "remove": "Remove filter",
+      "status": "Status: {name}"
+    },
+    "reset": "Reset",
+    "retry": "Try again",
+    "matches": "{count, plural, =0 {No matches} one {# match} other {# matches}}",
+    "searching": "Searching.",
+    "stale": "Searching. Below are the previous results.",
+    "staleFailed": "Not updated. Below are the previous results.",
+    "errorTitle": "The search did not work",
+    "failed": {
+      "offline": "The search did not work: Daymo cannot be reached. Check your connection.",
+      "timeout": "The search did not work: Daymo did not answer in time.",
+      "server_error": "The search did not work: something went wrong in Daymo.",
+      "signed_out": "The search did not work: your session has ended. Sign in in a new tab and try again here."
+    },
+    "notOpened": {
+      "offline": "“{title}” could not be opened: Daymo cannot be reached.",
+      "timeout": "“{title}” could not be opened: Daymo did not answer in time.",
+      "server_error": "“{title}” could not be opened: something went wrong in Daymo.",
+      "signed_out": "“{title}” could not be opened: your session has ended."
+    },
+    "gone": "“{title}” no longer exists. It was moved to the trash elsewhere.",
+    "dropped": "Left out of the address because they no longer exist: {projects, plural, =0 {} one {# project} other {# projects}}{projects, plural, =0 {} other {{tags, plural, =0 {} other { and }}}}{tags, plural, =0 {} one {# tag} other {# tags}}.",
+    "emptyTitle": "No tasks found",
+    "emptyDescription": "Change the search text or the filters.",
+    "emptyAll": "There are no open tasks.",
+    "showMore": "Show more ({count} loaded)",
+    "projectPrefix": "Project: ",
+    "subtaskOf": "Subtask of “{title}”",
+    "opening": "Opening …",
+    "inTrash": "In the trash.",
+    "unsure": "Not known yet whether the change was saved.",
+    "noLongerMatches": "No longer matches the search.",
+    "tooManyWords": "Only the first {count} words are used."
   }
 }

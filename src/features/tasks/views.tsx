@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, FolderX, Pencil, Tags } from "lucide-react";
+import { Archive, ArchiveRestore, FolderX, Pencil, Search, Tags } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 
@@ -8,12 +8,23 @@ import { PageTitle } from "@/components/page-title";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { EmptyState } from "@/components/ui/empty-state";
+import { searchPath } from "@/features/search/types";
 
 import { ColorDot } from "./color-dot";
 import { trashPath } from "./lists-nav";
 import { TaskList } from "./task-list";
 import { useTaskState, useTasks } from "./tasks-provider";
 import { inbox, type Snapshot } from "./types";
+
+function SearchLink({ href }: { href: string }) {
+  const t = useTranslations("Projects");
+  return (
+    <Link href={href} className={buttonClass("secondary")}>
+      <Search aria-hidden="true" className="size-4" />
+      {t("search")}
+    </Link>
+  );
+}
 
 type ViewProps = {
   /** As the server rendered the page. */
@@ -29,7 +40,10 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PageTitle>{t("title")}</PageTitle>
+        <SearchLink href={searchPath} />
+      </div>
       <h2 className="mt-1 text-muted">{t("inbox")}</h2>
       <TaskList list={inbox} state={state} {...props} />
     </>
@@ -97,6 +111,8 @@ export function ProjectPage({ id, snapshot, ...props }: ViewProps & { id: string
           )}
           {t(project.archived ? "unarchive" : "archive")}
         </Button>
+        {/* Searches in this project. */}
+        <SearchLink href={`${searchPath}?project=${id}`} />
       </div>
       {project.archived && <p className="mt-3 text-muted">{t("isArchived")}</p>}
       <TaskList key={id} list={id} state={state} {...props} />

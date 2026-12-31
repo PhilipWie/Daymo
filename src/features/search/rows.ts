@@ -1,0 +1,150 @@
+// The rows of the results. A row stays where it is until the next search, also
+// when a change means that it no longer matches, so that nothing jumps away
+// under the cursor. It then says so. Pure functions.
+import type { Change } from "@/features/tasks/state";
+import type { TaskView } from "@/features/tasks/types";
+
+import type { RecheckReply, TaskHit } from "./types";
+
+export type Row = {
+  hit: TaskHit;
+  /** The search still finds it. */
+  matches: boolean;
+  /** In the trash now. */
+  gone: boolean;
+  /** A change got no answer, and the server has not been asked since. */
+  unsure: boolean;
+};
+
+export const toRow = (hit: TaskHit): Row => ({ hit, matches: true, gone: false, unsure: false });
+
+/** Where the next page starts: the rows that the search still finds come first there. */
+export const nextOffsetOf = (rows: Row[]) =>
+  rows.filter((row) => row.matches && !row.gone).length;
+
+/** A further page. What is on screen already keeps its place. */
+export function append(rows: Row[], items: TaskHit[]): Row[] {
+  const fresh = new Map(items.map((hit) => [hit.id, hit]));
+  const known = rows.map((row) => {
+    const hit = fresh.get(row.hit.id);
+    return hit ? toRow(hit) : row;
+  });
+  const shown = new Set(rows.map((row) => row.hit.id));
+  return [...known, ...items.filter((hit) => !shown.has(hit.id)).map(toRow)];
+}
+
+/** How a row looks with a change, before the server has answered or been asked. */
+export function applyToRows(rows: Row[], change: Change): Row[] {
+  const parentOf = (id: string) => rows.find((row) => row.hit.id === id)?.hit.parent?.id;
+  return rows.map((row) => {
+    const { hit } = row;
+    const set = (values: Partial<TaskHit>) => ({ ...row, hit: { ...hit, ...values } });
+    switch (change.type) {
+      case "complete":
+        // Its subtasks too.
+        return hit.id === change.id || hit.parent?.id === change.id
+          ? set({ status: "completed" })
+          : row;
+      case "reopen":
+        return hit.id === change.id || hit.id === parentOf(change.id)
+          ? set({ status: "open" })
+          : row;
+      case "create":
+        // An open subtask reopens its parent.
+        return hit.id === change.task.parentId ? set({ status: "open" }) : row;
+      case "update": {
+        const { title, priority, dueDate, dueTime, projectId, tags } = change.values;
+        if (hit.id === change.id) {
+          return set({
+            ...(title !== undefined && { title }),
+            ...(priority !== undefined && { priority }),
+            ...(dueDate !== undefined && { dueDate }),
+            ...(dueTime !== undefined && { dueTime }),
+            ...(projectId !== undefined && { projectId }),
+            ...(tags !== undefined && { tagIds: tags }),
+          });
+        }
+        if (hit.parent?.id !== change.id) return row;
+        return set({
+          parent: { id: change.id, title: title ?? hit.parent.title },
+          ...(projectId !== undefined && { projectId }),
+        });
+      }
+      case "trash":
+        return hit.id === change.id || hit.parent?.id === change.id
+          ? { ...row, gone: true }
+          : row;
+      case "project-trash":
+        return hit.projectId === change.id ? { ...row, gone: true } : row;
+      default:
+        return row;
+    }
+  });
+}
+
+/** The tasks that a change can have touched, to ask the server about. */
+export function affectedBy(rows: Row[], change: Change): string[] {
+  const ids = (matches: (hit: TaskHit) => boolean) =>
+    rows.filter((row) => matches(row.hit)).map((row) => row.hit.id);
+  switch (change.type) {
+    case "create":
+      return change.task.parentId
+        ? [change.task.parentId, ...ids((hit) => hit.parent?.id === change.task.parentId)]
+        : [change.task.id];
+    case "complete":
+    case "reopen":
+    case "update":
+    case "trash": {
+      const parent = rows.find((row) => row.hit.id === change.id)?.hit.parent?.id;
+      return [
+        change.id,
+        ...(parent ? [parent] : []),
+        ...ids((hit) => hit.parent?.id === change.id),
+      ];
+    }
+    case "project-trash":
+      return ids((hit) => hit.projectId === change.id);
+    case "tag-delete":
+      return ids((hit) => hit.tagIds.includes(change.id));
+    default:
+      // Order and names do not change what is found. Rows take names from the
+      // projects and tags.
+      return [];
+  }
+}
+
+/** The rows of `ids` as the server has them now. */
+export function applyRecheck(rows: Row[], ids: string[], reply: RecheckReply): Row[] {
+  const asked = new Set(ids);
+  const matching = new Set(reply.matching);
+  const hits = new Map(reply.items.map((hit) => [hit.id, hit]));
+  return rows.map((row) => {
+    const { id } = row.hit;
+    if (!asked.has(id)) return row;
+    const hit = hits.get(id);
+    return hit
+      ? { hit, matches: matching.has(id), gone: false, unsure: false }
+      : { ...row, matches: false, gone: true, unsure: false };
+  });
+}
+
+/** For the task row of the lists. Notes and subtasks are not part of a result. */
+export function toView({ hit, gone }: Row): TaskView {
+  return {
+    id: hit.id,
+    title: hit.title,
+    notes: "",
+    priority: hit.priority,
+    status: hit.status,
+    dueDate: hit.dueDate,
+    dueTime: hit.dueTime?.slice(0, 5) ?? null,
+    projectId: hit.projectId,
+    parentId: hit.parent?.id ?? null,
+    tags: hit.tagIds,
+    subtasks: [],
+    position: 0,
+    version: hit.version,
+    // Nothing can be done with a task in the trash.
+    pending: gone || undefined,
+  };
+}

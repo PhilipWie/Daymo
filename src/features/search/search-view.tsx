@@ -1,0 +1,432 @@
+"use client";
+
+// The search of tasks. The address holds the search, so that reloading and going
+// back keep it. Typing replaces the entry of the history, after a moment, and a
+// choice of a filter or of the sorting adds one.
+import { CircleAlert, RotateCcw, Search, SearchX } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
+
+import { PageTitle } from "@/components/page-title";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { LoadingState } from "@/components/ui/loading-state";
+import { Spinner } from "@/components/ui/spinner";
+import { ColorDot } from "@/features/tasks/color-dot";
+import { findTask } from "@/features/tasks/state";
+import { Subtasks } from "@/features/tasks/subtasks";
+import { TaskRow } from "@/features/tasks/task-row";
+import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
+import type { Snapshot, State } from "@/features/tasks/types";
+import { useNow } from "@/features/tasks/use-now";
+import { isKnownTimeZone } from "@/lib/due-date";
+import { formatNumber } from "@/lib/format";
+import {
+  emptySearch,
+  parseSearchParams,
+  searchLimits,
+  toSearchParams,
+  withKnownIds,
+  type TaskSearch,
+} from "@/lib/task-search";
+
+import { SearchFilters, FilterChips } from "./filters";
+import { toView, type Row } from "./rows";
+import { searchPath } from "./types";
+import { useResults } from "./use-results";
+
+/** After the last key, before the address and the results follow. */
+const TYPING_PAUSE = 300;
+/** Before the number of matches is read out, so that typing is not interrupted. */
+const SPEAK_PAUSE = 1_000;
+
+type Props = { snapshot: Snapshot; timeZone: string; now: number };
+
+const inAddress = () => parseSearchParams(new URLSearchParams(window.location.search));
+
+/**
+ * The search of the address. A choice shows at once: `useSearchParams` follows a
+ * moment later, and until then the controls would jump back.
+ */
+function useAddress() {
+  const params = useSearchParams();
+  const inUrl = toSearchParams(parseSearchParams(params)).toString();
+  const [address, setAddress] = useState({ query: inUrl, seen: inUrl });
+  // Changed by us and now there, or by going back or a link.
+  if (inUrl !== address.seen) setAddress({ query: inUrl, seen: inUrl });
+
+  function write(search: TaskSearch, mode: "push" | "replace") {
+    // Not once the user has left, also while the next page is on its way.
+    if (window.location.pathname !== searchPath) return;
+    const query = toSearchParams(search).toString();
+    const url = query ? `${searchPath}?${query}` : searchPath;
+    if (url === searchPath + window.location.search) return;
+    // Without state: Next.js then follows, and `useSearchParams` with it.
+    window.history[`${mode}State`](null, "", url);
+    setAddress((now) => ({ ...now, query }));
+  }
+
+  return { params, query: address.query, write };
+}
+
+/** The text field. It shows what the user typed, never what was made of it. */
+function useSearchField(current: string, write: ReturnType<typeof useAddress>["write"]) {
+  const [field, setField] = useState({ text: current, of: current });
+  // The search changed by itself, such as by going back: the field follows.
+  if (current !== field.of) setField({ text: current, of: current });
+  const typed = useRef<string>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(null);
+
+  function cancel() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    typed.current = null;
+  }
+
+  /** Writes the search with this text, and keeps the field as it is. */
+  function put(search: TaskSearch, mode: "push" | "replace", text?: string) {
+    const written = parseSearchParams(toSearchParams(search)).text;
+    setField((now) => ({ text: text ?? now.text, of: written }));
+    write(search, mode);
+  }
+
+  /** Writes what was typed into the address now. */
+  function flush() {
+    const text = typed.current;
+    cancel();
+    if (text !== null) put({ ...inAddress(), text }, "replace");
+  }
+
+  function type(text: string) {
+    cancel();
+    typed.current = text;
+    setField((now) => ({ ...now, text }));
+    timer.current = setTimeout(flush, TYPING_PAUSE);
+  }
+
+  /** A choice of the user, with what is in the field. */
+  function step(values: Partial<TaskSearch>, known: (search: TaskSearch) => TaskSearch) {
+    cancel();
+    put({ ...known(inAddress()), text: field.text, ...values }, "push", values.text);
+  }
+
+  const forget = useEffectEvent(cancel);
+  useEffect(() => {
+    // What was typed for the entry that is left does not belong to the new one.
+    const popped = () => forget();
+    window.addEventListener("popstate", popped);
+    return () => {
+      window.removeEventListener("popstate", popped);
+      forget();
+    };
+  }, []);
+
+  const typing = parseSearchParams({ q: field.text }).text !== current;
+  return { text: field.text, type, flush, step, typing };
+}
+
+export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
+  const t = useTranslations("Search");
+  const tasksT = useTranslations("Tasks");
+  const locale = useLocale();
+  const state = useTaskState(snapshot);
+  const { params, query, write } = useAddress();
+  const asked = parseSearchParams(new URLSearchParams(query));
+  const field = useSearchField(asked.text, write);
+  const results = useResults(query);
+  const { results: shown, stale, failure } = results;
+  const now = useNow(serverNow);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const fieldId = useId();
+
+  // Without what no longer exists, which the results name.
+  const known = (search: TaskSearch) =>
+    withKnownIds(search, {
+      projectIds: state.meta.projects.map((project) => project.id),
+      tagIds: state.meta.tags.map((tag) => tag.id),
+    });
+  const search = known(asked);
+  const step = (values: Partial<TaskSearch>) => {
+    results.cancelOpen();
+    field.step(values, known);
+  };
+  const reset = () => {
+    step({ ...emptySearch, due: undefined, dueFrom: undefined, dueTo: undefined });
+    input.current?.focus();
+  };
+
+  // A new search starts in the field.
+  const focusField = useEffectEvent(() => {
+    if (!query) input.current?.focus();
+  });
+  useEffect(() => focusField(), []);
+
+  const count = shown && !stale ? t("matches", { count: shown.total }) : "";
+  const dropped = stale ? undefined : shown?.dropped;
+  const left =
+    dropped && (dropped.projects > 0 || dropped.tags > 0)
+      ? t("dropped", { projects: dropped.projects, tags: dropped.tags })
+      : "";
+
+  // Read out only once it has stood for a moment, so that typing is not
+  // interrupted, and "searching" only for a search that takes that long.
+  const spoken =
+    shown && stale ? t(failure ? "staleFailed" : "searching") : [count, left].join(" ").trim();
+  const [said, setSaid] = useState({ of: "", text: "" });
+  const of = `${shown?.key ?? ""} ${stale}`;
+  const { typing } = field;
+  useEffect(() => {
+    if (typing || !spoken) return;
+    const timer = setTimeout(() => setSaid({ of, text: spoken }), SPEAK_PAUSE);
+    return () => clearTimeout(timer);
+  }, [spoken, of, typing]);
+
+  // The last page takes its button away, which may have had the focus.
+  const added = useRef<number>(null);
+  useEffect(() => {
+    const from = added.current;
+    if (from === null || !shown || shown.rows.length <= from) return;
+    added.current = null;
+    if (!shown.more && document.activeElement === document.body) {
+      list.current?.children[from]?.querySelector<HTMLElement>("[data-title]")?.focus();
+    }
+  }, [shown]);
+
+  /** Where the focus goes once a chip is gone. */
+  function chipRemoved(chips: HTMLElement | null, index: number) {
+    setTimeout(() => {
+      const left = chips?.isConnected ? chips.querySelectorAll("button") : [];
+      const next = left[Math.min(index, left.length - 1)] ?? input.current;
+      next?.focus();
+    });
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const before = window.location.search;
+    field.flush();
+    // The same search again, to see what has changed.
+    if (window.location.search === before) results.retry();
+  }
+
+  const tooManyWords = field.text.split(/\s+/).filter(Boolean).length > searchLimits.words;
+  const reversed = !!params.get("from") && !!params.get("to") && !asked.dueTo;
+
+  return (
+    <>
+      <PageTitle>{t("title")}</PageTitle>
+      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <label htmlFor={fieldId} className="text-sm font-medium">
+            {t("label")}
+          </label>
+          <div className="relative">
+            <Search aria-hidden="true" className="absolute top-3 left-3 size-5 text-muted" />
+            <input
+              ref={input}
+              id={fieldId}
+              type="search"
+              value={field.text}
+              maxLength={searchLimits.textLength}
+              autoComplete="off"
+              enterKeyHint="search"
+              aria-describedby={tooManyWords ? `${fieldId}-words` : undefined}
+              onFocus={results.cancelOpen}
+              onChange={(event) => {
+                results.cancelOpen();
+                field.type(event.target.value);
+              }}
+              // Before a link or another field takes over.
+              onBlur={field.flush}
+              className="min-h-11 w-full rounded-md border border-control bg-background pr-3 pl-11"
+            />
+          </div>
+          {tooManyWords && (
+            <p id={`${fieldId}-words`} className="text-sm text-muted">
+              {t("tooManyWords", { count: searchLimits.words })}
+            </p>
+          )}
+        </div>
+        <SearchFilters search={search} meta={state.meta} onStep={step} />
+        <FilterChips search={search} meta={state.meta} onStep={step} onRemoved={chipRemoved} />
+      </form>
+
+      {reversed && <p className="mt-3 text-sm text-danger">{t("reversedRange")}</p>}
+      {left && <p className="mt-3 rounded-md border border-control bg-surface p-3">{left}</p>}
+      {!isKnownTimeZone(timeZone) && (
+        <p className="mt-3">{tasksT("unknownZone", { zone: timeZone })}</p>
+      )}
+
+      <div className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-muted">
+          {shown && stale ? (
+            <>
+              {failure ? (
+                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+              ) : (
+                <Spinner />
+              )}
+              {t(failure ? "staleFailed" : "stale")}
+            </>
+          ) : (
+            count
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {shown && stale && failure && (
+            <Button variant="secondary" onClick={results.retry}>
+              {t("retry")}
+            </Button>
+          )}
+          {query && (
+            <Button variant="quiet" onClick={reset}>
+              <RotateCcw aria-hidden="true" className="size-4" />
+              {t("reset")}
+            </Button>
+          )}
+        </div>
+      </div>
+      <p role="status" className="sr-only">
+        {said.of === of ? said.text : ""}
+      </p>
+
+      {!shown ? (
+        failure ? (
+          <ErrorState
+            title={t("errorTitle")}
+            description={t(`failed.${failure}`)}
+            action={
+              failure === "signed_out" ? (
+                <a href="/login" target="_blank" rel="noopener" className="font-semibold underline">
+                  {tasksT("loginAgain")}
+                </a>
+              ) : (
+                <Button onClick={results.retry}>{t("retry")}</Button>
+              )
+            }
+          />
+        ) : (
+          <LoadingState />
+        )
+      ) : shown.rows.length === 0 ? (
+        <EmptyState
+          icon={SearchX}
+          title={t("emptyTitle")}
+          description={t(query ? "emptyDescription" : "emptyAll")}
+          action={
+            query ? (
+              <Button variant="secondary" onClick={reset}>
+                {t("reset")}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <ul
+            ref={list}
+            aria-label={t("results")}
+            aria-busy={stale || undefined}
+            className={stale ? "rounded-md border border-dashed border-control" : undefined}
+          >
+            {shown.rows.map((row) => (
+              <ResultRow
+                key={row.hit.id}
+                row={row}
+                state={state}
+                now={now}
+                timeZone={timeZone}
+                opening={results.opening === row.hit.id}
+                onOpen={results.open}
+              />
+            ))}
+          </ul>
+          {shown.more && !stale && (
+            <Button
+              variant="secondary"
+              pending={results.loadingMore}
+              onClick={() => {
+                added.current = shown.rows.length;
+                void results.loadMore();
+              }}
+              className="mt-4"
+            >
+              {t("showMore", { count: formatNumber(shown.rows.length, { locale }) })}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+type ResultRowProps = {
+  row: Row;
+  state: State;
+  now: Date;
+  timeZone: string;
+  opening: boolean;
+  onOpen: (id: string, title: string) => void;
+};
+
+/** The row of the task lists, with where the task is and what happened to it. */
+function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProps) {
+  const t = useTranslations("Search");
+  const tasksT = useTranslations("Tasks");
+  const { toggle, announce, subtasks } = useTasks();
+  const task = toView(row);
+  const project = state.meta.projects.find((other) => other.id === task.projectId);
+  // What was typed for subtasks in the dialog, or could not be added.
+  const add = subtasks.adds[task.id];
+  const stored = add?.text || add?.failed.length ? findTask(state.lists, task.id)?.task : undefined;
+
+  const note = opening
+    ? t("opening")
+    : row.gone
+      ? t("inTrash")
+      : row.unsure
+        ? t("unsure")
+        : row.matches
+          ? undefined
+          : t("noLongerMatches");
+
+  return (
+    <TaskRow
+      task={task}
+      now={now}
+      timeZone={timeZone}
+      tags={state.meta.tags}
+      expanded={false}
+      onExpand={() => {}}
+      onMove={() => {}}
+      onToggle={toggle}
+      onOpen={() => onOpen(task.id, task.title)}
+      announce={announce}
+      context={
+        <>
+          <span className="inline-flex min-w-0 items-center gap-1">
+            {project && <ColorDot color={project.color} />}
+            <span className="sr-only">{t("projectPrefix")}</span>
+            <span className="min-w-0 break-words">
+              {task.projectId ? (project?.name ?? tasksT("unknownProject")) : tasksT("inbox")}
+            </span>
+          </span>
+          {row.hit.parent && (
+            <span className="min-w-0 break-words">
+              {t("subtaskOf", { title: row.hit.parent.title })}
+            </span>
+          )}
+        </>
+      }
+      note={
+        <>
+          {note && <p className="px-2 pb-1 text-sm font-medium">{note}</p>}
+          {stored && <Subtasks task={stored} />}
+        </>
+      }
+    />
+  );
+}

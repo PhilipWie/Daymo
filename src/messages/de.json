@@ -372,6 +372,104 @@
     "noTags": "Noch keine Tags",
     "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an.",
     "trashList": "Papierkorb",
-    "toTrash": "Zum Papierkorb"
+    "toTrash": "Zum Papierkorb",
+    "search": "Suchen"
+  },
+  "Search": {
+    "title": "Suche",
+    "label": "In Titel und Notizen suchen",
+    "results": "Ergebnisse",
+    "status": "Status",
+    "statuses": {
+      "open": "Offen",
+      "completed": "Erledigt",
+      "all": "Alle"
+    },
+    "due": "Fälligkeit",
+    "anyDue": "Beliebig",
+    "dues": {
+      "overdue": "Überfällig",
+      "today": "Heute fällig",
+      "none": "Ohne Datum"
+    },
+    "sort": "Sortieren nach",
+    "sorts": {
+      "due": "Fälligkeit",
+      "priority": "Priorität",
+      "title": "Titel",
+      "created": "Erstellt"
+    },
+    "order": "Reihenfolge",
+    "orders": {
+      "due": {
+        "asc": "Früheste zuerst",
+        "desc": "Späteste zuerst"
+      },
+      "priority": {
+        "asc": "Niedrigste zuerst",
+        "desc": "Höchste zuerst"
+      },
+      "title": {
+        "asc": "A bis Z",
+        "desc": "Z bis A"
+      },
+      "created": {
+        "asc": "Älteste zuerst",
+        "desc": "Neueste zuerst"
+      }
+    },
+    "more": "Weitere Filter",
+    "moreChosen": "Weitere Filter ({count})",
+    "priorities": "Priorität",
+    "projects": "Projekte",
+    "archived": "{name} (archiviert)",
+    "tags": "Tags",
+    "allTags": "Eine Aufgabe braucht alle gewählten Tags.",
+    "range": "Fällig im Zeitraum",
+    "from": "Von",
+    "to": "Bis",
+    "reversedRange": "„Bis“ liegt vor „Von“ und wird nicht verwendet.",
+    "active": "Aktive Filter",
+    "chip": {
+      "from": "Fällig ab {date}",
+      "to": "Fällig bis {date}",
+      "project": "Projekt: {name}",
+      "tag": "Tag: {name}",
+      "noPriority": "Ohne Priorität",
+      "remove": "Filter entfernen",
+      "status": "Status: {name}"
+    },
+    "reset": "Zurücksetzen",
+    "retry": "Erneut versuchen",
+    "matches": "{count, plural, =0 {Keine Treffer} one {# Treffer} other {# Treffer}}",
+    "searching": "Suche läuft.",
+    "stale": "Suche läuft. Darunter das vorige Ergebnis.",
+    "staleFailed": "Nicht aktualisiert. Darunter das vorige Ergebnis.",
+    "errorTitle": "Die Suche hat nicht geklappt",
+    "failed": {
+      "offline": "Die Suche hat nicht geklappt: Daymo ist nicht erreichbar. Prüfe deine Verbindung.",
+      "timeout": "Die Suche hat nicht geklappt: Daymo hat nicht rechtzeitig geantwortet.",
+      "server_error": "Die Suche hat nicht geklappt: In Daymo ist ein Fehler aufgetreten.",
+      "signed_out": "Die Suche hat nicht geklappt: Deine Sitzung ist beendet. Melde dich in einem neuen Tab an und versuche es hier erneut."
+    },
+    "notOpened": {
+      "offline": "„{title}“ konnte nicht geöffnet werden: Daymo ist nicht erreichbar.",
+      "timeout": "„{title}“ konnte nicht geöffnet werden: Daymo hat nicht rechtzeitig geantwortet.",
+      "server_error": "„{title}“ konnte nicht geöffnet werden: In Daymo ist ein Fehler aufgetreten.",
+      "signed_out": "„{title}“ konnte nicht geöffnet werden: Deine Sitzung ist beendet."
+    },
+    "gone": "„{title}“ gibt es nicht mehr. Die Aufgabe wurde an anderer Stelle in den Papierkorb gelegt.",
+    "dropped": "Aus der Adresse ausgelassen, weil es sie nicht mehr gibt: {projects, plural, =0 {} one {# Projekt} other {# Projekte}}{projects, plural, =0 {} other {{tags, plural, =0 {} other { und }}}}{tags, plural, =0 {} one {# Tag} other {# Tags}}.",
+    "emptyTitle": "Keine Aufgaben gefunden",
+    "emptyDescription": "Ändere den Suchtext oder die Filter.",
+    "emptyAll": "Es gibt keine offenen Aufgaben.",
+    "showMore": "Mehr anzeigen ({count} geladen)",
+    "projectPrefix": "Projekt: ",
+    "subtaskOf": "Unteraufgabe von „{title}“",
+    "opening": "Wird geöffnet …",
+    "inTrash": "Liegt im Papierkorb.",
+    "unsure": "Ob die Änderung gespeichert ist, ist noch offen.",
+    "noLongerMatches": "Passt nicht mehr zur Suche.",
+    "tooManyWords": "Nur die ersten {count} Wörter werden verwendet."
   }
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { Archive, ArrowUpDown, Inbox, Plus, Tags, Trash2 } from "lucide-react";
+import { Archive, ArrowUpDown, Inbox, Plus, Search, Tags, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { searchPath } from "@/features/search/types";
 import { formatNumber } from "@/lib/format";
 
 import { ColorDot } from "./color-dot";
@@ -54,6 +55,7 @@ function ListLink({ href, icon, name, count, onNavigate }: ItemProps) {
 /** The Inbox, the projects, the tags and the trash: the way around the tasks. */
 export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => void }) {
   const t = useTranslations("Projects");
+  const searchTitle = useTranslations("Search")("title");
   const { openProject, reorderProject, announce } = useTasks();
   const [ordering, setOrdering] = useState(false);
   const pathname = usePathname();
@@ -81,6 +83,14 @@ export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => 
   return (
     <nav ref={nav} aria-label={t("lists")} className="flex flex-col gap-2 p-1">
       <ul>
+        <li className="flex">
+          <ListLink
+            href={searchPath}
+            icon={<Search aria-hidden="true" className="size-4 shrink-0" />}
+            name={searchTitle}
+            onNavigate={onNavigate}
+          />
+        </li>
         <li className="flex">
           <ListLink
             href="/tasks"
