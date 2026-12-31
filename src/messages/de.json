@@ -22,7 +22,10 @@
     "tasks": "Aufgaben",
     "calendar": "Kalender",
     "focus": "Fokus",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "menu": "Menü",
+    "trash": "Papierkorb",
+    "history": "Verlauf"
   },
   "Common": {
     "close": "Schließen",
@@ -403,8 +406,6 @@
     "moved": "„{title}“ ist jetzt an Position {position} von {total}."
   },
   "Projects": {
-    "lists": "Listen",
-    "listsButton": "Listen: {name}",
     "inbox": "Eingang",
     "projects": "Projekte",
     "tags": "Tags",
@@ -459,10 +460,11 @@
     "backToInbox": "Zum Eingang",
     "noTags": "Noch keine Tags",
     "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an.",
-    "trashList": "Papierkorb",
     "toTrash": "Zum Papierkorb",
-    "historyList": "Verlauf",
-    "search": "Suchen"
+    "search": "Suchen",
+    "project": "Projekt",
+    "manageTags": "Tags verwalten",
+    "allTags": "Alle {count} Tags"
   },
   "Search": {
     "title": "Suche",

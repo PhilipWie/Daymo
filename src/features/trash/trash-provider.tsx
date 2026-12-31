@@ -22,7 +22,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
-import { projectPath } from "@/features/tasks/lists-nav";
+import { inboxPath, projectPath } from "@/features/tasks/paths";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { inbox, listKey, type ListKey } from "@/features/tasks/types";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
@@ -306,7 +306,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
                   ? projectPath(id)
                   : outcome.projectId
                     ? projectPath(outcome.projectId)
-                    : "/tasks",
+                    : inboxPath,
               text: t("show"),
               here: true,
             },

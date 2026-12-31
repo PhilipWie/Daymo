@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 
-import { PageTitle } from "@/components/page-title";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
@@ -296,8 +296,8 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
 
   return (
     <>
-      <PageTitle>{t("title")}</PageTitle>
-      <form role="search" onSubmit={submit} className="mt-4 flex flex-col gap-3">
+      <PageHeader>{t("title")}</PageHeader>
+      <form role="search" onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <label htmlFor={fieldId} className="text-sm font-medium">
             {t("label")}

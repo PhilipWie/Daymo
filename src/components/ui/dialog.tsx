@@ -15,6 +15,15 @@ type DialogProps = {
   children: ReactNode;
   /** What gets the focus on opening. Without it, the close button does. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** "sheet" rises from the bottom, in the colours of the navigation. */
+  variant?: keyof typeof variants;
+};
+
+const variants = {
+  dialog:
+    "m-auto w-[min(28rem,calc(100%-2rem))] rounded-panel border border-border bg-surface p-5 text-text",
+  sheet:
+    "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-nav px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-nav-text [--focus-ring:var(--accent-ring)]",
 };
 
 /** Back to where the dialog was opened from, or to the content if that is gone. */
@@ -27,7 +36,14 @@ function restoreFocus(opener: Element | null) {
 }
 
 /** A modal dialog. The browser keeps the page behind it out of reach. */
-export function Dialog({ open, onClose, title, children, initialFocus }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+  initialFocus,
+  variant = "dialog",
+}: DialogProps) {
   const t = useTranslations("Common");
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -83,7 +99,7 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
           if (wanted.current && dialog.isConnected && !dialog.open) dialog.showModal();
         });
       }}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-panel border border-border bg-surface p-5 text-text shadow-raised backdrop:bg-backdrop"
+      className={`${variants[variant]} shadow-raised backdrop:bg-backdrop`}
     >
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 id={titleId} className="min-w-0 font-display text-xl font-semibold break-words">

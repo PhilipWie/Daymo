@@ -67,7 +67,7 @@ const on = (foregrounds: string[], backgrounds: string[], minimum: number): Pair
 
 const surfaces = ["background", "surface", "surface-hover", "surface-active"];
 const fills = ["control", "control-soft", "accent-soft"];
-const dark = ["nav", "accent", "accent-deep"];
+const dark = ["nav", "nav-hover", "accent", "accent-deep"];
 
 // Text needs 4.5:1. The focus ring, the borders of fields and graphics that carry
 // meaning need 3:1 (WCAG 2.2 AA).
@@ -83,7 +83,7 @@ const pairs: Pair[] = [
   ...on(["on-accent"], ["accent", "accent-deep", "nav", "nav-hover"], 4.5),
   ...on(["on-accent-muted"], ["accent", "accent-deep"], 4.5),
   ...on(["nav-text"], ["nav", "nav-hover"], 4.5),
-  ...on(["nav-muted"], ["nav"], 4.5),
+  ...on(["nav-muted"], ["nav", "nav-hover"], 4.5),
   ...on(["nav-active-text"], ["nav-active"], 4.5),
   ...on(["accent-soft-ink"], ["accent-soft", ...surfaces], 4.5),
   ...on(["on-selected"], ["selected"], 4.5),
@@ -94,6 +94,8 @@ const pairs: Pair[] = [
       // Also in the chosen entry of a list or form.
       ...on([solid], [...surfaces, "accent-soft"], 3),
       ...on(["on-solid"], [solid], 3),
+      // Dots in the navigation and in the header of phones.
+      ...on([`${solid}-on-nav`], ["nav", "nav-hover"], 3),
       ...on([`${solid}-ink`], [...surfaces, `${solid}-soft`], 4.5),
       ...on(["text"], [`${solid}-soft`], 4.5),
     ];
