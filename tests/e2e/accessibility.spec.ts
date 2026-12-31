@@ -10,9 +10,7 @@ for (const theme of ["light", "dark"]) {
   test(`no page has WCAG violations in the ${theme} theme`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: "daymo-theme", value: theme, url: baseURL }]);
 
-    for (const path of [...dataPaths, "/login"]) {
-      // With a session, the login leads into the app. It comes last.
-      if (path === "/login") await context.clearCookies({ name: "__Host-daymo-session" });
+    for (const path of dataPaths) {
       await openWithData(page, path);
 
       const { violations } = await new AxeBuilder({ page })

@@ -150,7 +150,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
             ref={(element) => {
               if (index === current) element?.scrollIntoView({ block: "nearest" });
             }}
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 break-all hover:bg-surface-hover aria-selected:bg-accent-soft"
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 break-all outline-focus-ring hover:bg-surface-hover aria-selected:bg-accent-soft aria-selected:outline-2 aria-selected:-outline-offset-2"
           >
             {option.create && <Plus aria-hidden="true" className="size-4 shrink-0" />}
             {option.label}
@@ -158,7 +158,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
         ))}
       </ul>
       {error ? (
-        <p id={`${id}-error`} className="text-sm text-danger-ink">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger-ink">
           {error}
         </p>
       ) : (

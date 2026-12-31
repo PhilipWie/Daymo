@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/ui/color-dot";
@@ -169,7 +170,8 @@ function TaskForm(props: TaskFormProps) {
   /** Says whether there is nothing to show. */
   function show(found: Editor["errors"]) {
     if (Object.keys(found).length === 0) return true;
-    onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
+    // At once, so that the field has its error when it gets the focus.
+    flushSync(() => onChange({ ...editor, errors: found, confirming: false, conflict: undefined }));
     const first = Object.keys(found)[0]!;
     // A list is found by `data-field`, as its `name` is on a hidden input.
     form.current?.querySelector<HTMLElement>(`[data-field="${first}"], [name="${first}"]`)?.focus();
@@ -506,7 +508,7 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
     : current.dueTime
       ? t("dueAt", { date, time: formatPlainTime(current.dueTime, { locale }) })
       : t("dueOn", { date });
-  const notesLabel = t("field.notes");
+  const scrolling = [t("field.title"), t("field.project"), t("field.tags"), t("field.notes")];
   const project = current.projectId
     ? (meta.projects.find((other) => other.id === current.projectId)?.name ?? t("unknownProject"))
     : t("inbox");
@@ -516,11 +518,11 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
   const repeats = rule
     ? recurrenceText(rule, words, locale)
     : (current.recurrenceRule ?? t("repeat.never"));
-  const rows = [
+  const rows: [string, string][] = [
     [t("field.title"), current.title],
     [t("field.project"), project],
     [t("field.tags"), tags || t("conflict.noTags")],
-    [notesLabel, current.notes || t("conflict.noNotes")],
+    [t("field.notes"), current.notes || t("conflict.noNotes")],
     [t("field.priority"), t(`priority.${current.priority}`)],
     [t("field.dueDate"), due],
     [t("field.repeat"), repeats],
@@ -546,8 +548,8 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
           <div key={label} className="contents">
             <dt className="text-muted">{label}</dt>
             <dd
-              // Long notes scroll, also with the keyboard.
-              {...(label === notesLabel && { tabIndex: 0, "aria-label": notesLabel })}
+              // Long values scroll, also with the keyboard.
+              {...(scrolling.includes(label) && { tabIndex: 0, "aria-label": label })}
               className="max-h-24 min-w-0 overflow-y-auto rounded-control break-words whitespace-pre-wrap"
             >
               {value}

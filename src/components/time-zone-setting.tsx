@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useActionState, useId, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import { settingClass } from "@/components/ui/card";
@@ -26,10 +26,18 @@ const browserZone = () => parseTimeZone(Intl.DateTimeFormat().resolvedOptions().
 export function TimeZoneSetting({ current, options, action }: TimeZoneSettingProps) {
   const t = useTranslations("TimeZone");
   const id = useId();
+  const save = useRef<HTMLButtonElement>(null);
   const [state, submit, pending] = useActionState(action, { attempt: 0 });
   const announcement = useAnnouncement(state.saved ? t("saved") : "", state.attempt);
   // Unknown on the server.
-  const suggestion = useSyncExternalStore(never, browserZone, () => null);
+  const zone = useSyncExternalStore(never, browserZone, () => null);
+  const suggestion = zone === current ? null : zone;
+  // Its button goes away once the zone is saved, and would take the focus along.
+  const used = useRef(false);
+  useEffect(() => {
+    if (!suggestion && used.current) save.current?.focus();
+    used.current = false;
+  }, [suggestion]);
 
   const name = (zone: string) =>
     isImportantTimeZone(zone) ? t(`city.${zone}`) : readableTimeZone(zone);
@@ -54,7 +62,7 @@ export function TimeZoneSetting({ current, options, action }: TimeZoneSettingPro
             labelledBy={`${id}-label`}
             describedBy={`${id}-hint`}
           />
-          <Button type="submit" variant="secondary" pending={pending}>
+          <Button ref={save} type="submit" variant="secondary" pending={pending}>
             {t("save")}
           </Button>
         </div>
@@ -64,11 +72,19 @@ export function TimeZoneSetting({ current, options, action }: TimeZoneSettingPro
           </p>
         )}
       </form>
-      {suggestion && suggestion !== current && (
+      {suggestion && (
         <form action={submit} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 pb-2.5">
           <input type="hidden" name="timeZone" value={suggestion} />
           <p className="text-sm">{t("suggestion", { zone: name(suggestion) })}</p>
-          <Button type="submit" variant="quiet" className="px-2!" aria-disabled={pending}>
+          <Button
+            type="submit"
+            variant="quiet"
+            className="px-2!"
+            aria-disabled={pending}
+            onClick={() => {
+              used.current = true;
+            }}
+          >
             {t("useSuggestion", { zone: name(suggestion) })}
           </Button>
         </form>

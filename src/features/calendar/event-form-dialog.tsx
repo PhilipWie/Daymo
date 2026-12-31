@@ -534,7 +534,10 @@ function Conflict({ ref, editor, onTakeOver, onOverwrite }: ConflictProps) {
         <p className="text-sm">{t(`conflict.${intent}`)}</p>
       </div>
       <div className="flex flex-col gap-1 text-sm break-words">
-        <p className="max-h-24 overflow-y-auto font-semibold">{current.title}</p>
+        {/* A long title scrolls, also with the keyboard. */}
+        <p tabIndex={0} className="max-h-24 overflow-y-auto rounded-control font-semibold">
+          {current.title}
+        </p>
         <p>{when}</p>
         {current.recurrenceRule && <p>{ruleText(current)}</p>}
         {current.notes !== draft.notes && (

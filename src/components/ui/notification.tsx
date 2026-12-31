@@ -53,13 +53,18 @@ type NotificationProps = {
  */
 function makeRoom(box: HTMLDivElement | null) {
   if (!box || typeof ResizeObserver === "undefined") return;
+  const root = document.documentElement;
   const observer = new ResizeObserver(() => {
-    document.body.style.paddingBottom = box.offsetHeight ? `${box.offsetHeight + 16}px` : "";
+    const room = box.offsetHeight ? `${box.offsetHeight + 16}px` : "";
+    document.body.style.paddingBottom = room;
+    // Also for what scrolls to the focus, see `globals.css`.
+    root.style.setProperty("--message-space", room || "0px");
   });
   observer.observe(box);
   return () => {
     observer.disconnect();
     document.body.style.paddingBottom = "";
+    root.style.removeProperty("--message-space");
   };
 }
 

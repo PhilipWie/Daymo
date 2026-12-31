@@ -58,7 +58,7 @@ export function InlineQuickAdd() {
         <Button type="submit">{t("add")}</Button>
       </div>
       {errorText && (
-        <p id={`${id}-error`} className="px-2 text-sm text-danger-ink">
+        <p id={`${id}-error`} role="alert" className="px-2 text-sm text-danger-ink">
           {errorText}
         </p>
       )}

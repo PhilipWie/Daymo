@@ -43,6 +43,7 @@ export function PasswordForm({ username }: { username: string }) {
             autoComplete="current-password"
             required
             error={wrong}
+            announced
           />
           <TextField
             label={t("newPassword")}
@@ -52,6 +53,7 @@ export function PasswordForm({ username }: { username: string }) {
             required
             hint={t("passwordHint", passwordLength)}
             error={invalid}
+            announced
           />
           <TextField
             label={t("repeatPassword")}
@@ -60,6 +62,7 @@ export function PasswordForm({ username }: { username: string }) {
             autoComplete="new-password"
             required
             error={mismatch}
+            announced
           />
         </div>
         {limited && <p className="text-danger-ink">{limited}</p>}

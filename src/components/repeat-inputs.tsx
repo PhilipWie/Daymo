@@ -40,7 +40,7 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
 
   const error = (field: RepeatFieldName) =>
     errors[field] && (
-      <p id={`${id}-${field}-error`} className="text-sm text-danger-ink">
+      <p id={`${id}-${field}-error`} role="alert" className="text-sm text-danger-ink">
         {errors[field]}
       </p>
     );
@@ -113,6 +113,8 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
                       name="weekdays"
                       checked={repeat.weekdays.includes(day)}
                       aria-disabled={readOnly || undefined}
+                      aria-invalid={errors.weekdays ? true : undefined}
+                      aria-describedby={errors.weekdays ? `${id}-weekdays-error` : undefined}
                       onChange={(event) =>
                         set({
                           weekdays: event.target.checked

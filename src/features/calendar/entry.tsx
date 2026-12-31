@@ -84,6 +84,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
         <span className="sr-only">{planning("plannedTask")}: </span>
         {text}
         {block.completed && <span className="sr-only">, {planning("done")}</span>}
+        {block.projectName && <span className="sr-only">, {block.projectName}</span>}
       </button>
     );
   }
