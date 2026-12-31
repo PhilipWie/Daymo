@@ -7,11 +7,12 @@ import * as blocks from "@/server/services/time-blocks";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
   database = await openServiceDatabase();
-  await query("insert into users (username, password_hash) values ('demo', 'no-login')");
+  await query(`insert into users (id, username, password_hash) values ('${userId}', 'demo', 'no-login')`);
 });
 afterAll(async () => {
   await database?.close();
@@ -26,15 +27,15 @@ const { db, query, done, task, project, getTask, undone, auditCount } = h;
 const setZone = (zone: string) => query(`update users set timezone = '${zone}'`);
 
 const plan = async (taskId: string, start: string, minutes = 60) =>
-  value(await blocks.createBlock("ui", { taskId, start, minutes }, db()));
+  value(await blocks.createBlock(ui, { taskId, start, minutes }, db()));
 const getBlock = async (id: string) => (await loadItem(db(), "time_block", id))!;
 const starts = async (id: string) => (await getBlock(id)).startsAt.toISOString();
 
 const listed = async (now: string) =>
-  value(await tasks.listToday("ui", { now: new Date(now) }, db()));
+  value(await tasks.listToday(ui, { now: new Date(now) }, db()));
 const titles = async (now: string) => (await listed(now)).open.map(({ title }) => title).sort();
 const completeAt = async (id: string, instant: string) => {
-  value(await tasks.completeTask("ui", id, {}, db()));
+  value(await tasks.completeTask(ui, id, {}, db()));
   await query(`update tasks set completed_at = '${instant}' where id = '${id}'`);
 };
 
@@ -140,10 +141,10 @@ describe("the list of today", () => {
 
   it("leaves out the trash and archived projects", async () => {
     const trashed = await task({ title: "Trashed", dueDate: "2027-05-03" });
-    value(await tasks.trashTask("ui", trashed.id, {}, db()));
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
     const parent = await task({ title: "Parent" });
     const child = await task({ title: "Child", parentId: parent.id, dueDate: "2027-05-03" });
-    value(await tasks.trashTask("ui", child.id, {}, db()));
+    value(await tasks.trashTask(ui, child.id, {}, db()));
     const archived = await project();
     await task({ title: "Archived", projectId: archived.id, dueDate: "2027-05-03" });
     await query(`update projects set archived_at = now() where id = '${archived.id}'`);
@@ -169,7 +170,7 @@ describe("tomorrow", () => {
     return { to: date, expectedVersion: (await getTask(id)).version, blocks: rows };
   };
   const postpone = (id: string, input: object, at = now) =>
-    blocks.postponeTask("ui", id, input, db(), at);
+    blocks.postponeTask(ui, id, input, db(), at);
 
   it("moves the due date and keeps the time, and repeating it changes nothing", async () => {
     const item = await task({ dueDate: "2027-05-01", dueTime: "08:00" });
@@ -263,9 +264,9 @@ describe("tomorrow", () => {
     const item = await task({ dueDate: "2027-05-03" });
     const block = await plan(item.id, "2027-05-03T15:00");
     const input = await request(item.id);
-    value(await blocks.updateBlock("ui", block.id, { minutes: 30 }, db()));
+    value(await blocks.updateBlock(ui, block.id, { minutes: 30 }, db()));
     expect(await postpone(item.id, input)).toMatchObject({ status: "conflict" });
-    value(await tasks.updateTask("ui", item.id, { title: "New" }, db()));
+    value(await tasks.updateTask(ui, item.id, { title: "New" }, db()));
     const stale = { ...(await request(item.id)), expectedVersion: input.expectedVersion };
     expect(await postpone(item.id, stale)).toMatchObject({ status: "conflict" });
     // A block that the caller has not seen.
@@ -276,13 +277,13 @@ describe("tomorrow", () => {
 
   it("refuses completed and trashed tasks", async () => {
     const completed = await task({ dueDate: "2027-05-03" });
-    value(await tasks.completeTask("ui", completed.id, {}, db()));
+    value(await tasks.completeTask(ui, completed.id, {}, db()));
     expect(await postpone(completed.id, await request(completed.id))).toMatchObject({
       status: "invalid",
       reason: "task_completed",
     });
     const trashed = await task({ dueDate: "2027-05-03" });
-    value(await tasks.trashTask("ui", trashed.id, {}, db()));
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
     expect(await postpone(trashed.id, await request(trashed.id))).toEqual({
       status: "not_found",
     });

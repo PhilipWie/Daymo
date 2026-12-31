@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { searchTasks } from "@/server/services/task-search";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 const count = 10_000;
 const limit = 1_500;
@@ -83,7 +84,7 @@ describe(`a search in ${count} tasks`, () => {
     ["overdue tasks by priority", () => ({ due: "overdue", sort: "priority" }), 3_025],
   ])("finds %s quickly", async (_, input, total) => {
     const start = performance.now();
-    const page = value(await searchTasks("ui", input(), database.db, new Date("2027-01-15T11:00Z")));
+    const page = value(await searchTasks(ui, input(), database.db, new Date("2027-01-15T11:00Z")));
     expect(performance.now() - start).toBeLessThan(limit);
     expect(page.total).toBe(total);
   });

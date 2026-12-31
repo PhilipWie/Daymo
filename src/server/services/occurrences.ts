@@ -7,14 +7,15 @@ import { today } from "../../lib/due-date";
 import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
 import { nextDueDate } from "../../lib/recurrence/expand";
 import { parseRule } from "../../lib/recurrence/rule";
-import { defaultTimeZone } from "../../lib/time-zone";
-import { auditLog, tags, tasks, users, timeBlocks } from "../db/schema";
+import { auditLog, tags, tasks, timeBlocks } from "../db/schema";
 
+import type { Author } from "./actor";
 import type { Change } from "./change";
 import { positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, notTrashed, selectTasks, type Reader, type Task } from "./records";
 import { undoneBy } from "./undo-links";
+import { readTimeZone } from "./user-settings";
 
 export type NextOccurrence = {
   id: string;
@@ -186,11 +187,6 @@ async function deletedByUser(read: Reader, previousId: string, nextId: string): 
   return !trashed || trashed.seq > since;
 }
 
-async function userZone(read: Reader): Promise<string> {
-  const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
-  return user?.timeZone ?? defaultTimeZone;
-}
-
 /** For a repeated request: what is there, without writing anything. */
 export function knownNext(read: Reader, previousId: string): Promise<NextOccurrence | null> {
   return withoutQueryDetails(async () => {
@@ -207,13 +203,13 @@ export function knownNext(read: Reader, previousId: string): Promise<NextOccurre
 export type NoNext = "ended" | "unsupported";
 
 /** For a repeated completion: the same answer as the first one, without writing. */
-export function knownNoNext(read: Reader, task: Task): Promise<NoNext | null> {
+export function knownNoNext(by: Author, read: Reader, task: Task): Promise<NoNext | null> {
   return withoutQueryDetails(async () => {
     const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
     if (!rule || !start || !dueDate) return null;
     if ((await nextOf(read, task.id)) || (await formerNext(read, task.id))) return null;
     if (!("rule" in parseRule(rule))) return "unsupported";
-    const day = today(new Date(), await userZone(read));
+    const day = today(new Date(), await readTimeZone(by, read));
     return nextDueDate({ rule, start, dueDate, today: day }) ? null : "ended";
   });
 }
@@ -247,6 +243,7 @@ export function blockedNext(
  * is created.
  */
 export async function repeatTask(
+  by: Author,
   change: Change,
   task: Task,
 ): Promise<NextOccurrence | NoNext | null> {
@@ -269,7 +266,7 @@ export async function repeatTask(
     rule,
     start,
     dueDate,
-    today: today(new Date(), await userZone(change.read)),
+    today: today(new Date(), await readTimeZone(by, change.read)),
   });
   if (!due) return "ended";
 

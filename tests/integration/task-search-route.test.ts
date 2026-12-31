@@ -5,13 +5,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 const gone = "0198a000-0000-7000-8000-000000000001";
 const state = vi.hoisted(() => ({ db: undefined as unknown }));
 
 vi.mock("@/server/auth/protected", () => ({
   protectedRoute: (handler: (session: object, request: Request) => unknown) => (request: Request) =>
-    handler({}, request),
+    handler({ userId }, request),
 }));
 vi.mock("@/server/db/client", () => ({ getDb: () => state.db }));
 // A separate read of the projects still has one that the search no longer finds.
@@ -59,7 +60,7 @@ describe("a project that is removed while the search is handled", () => {
     { type: "search", shown: [] },
     { type: "recheck", ids: [] },
   ])("is left out and counted, not a server error ($type)", async (body) => {
-    value(await tasks.createTask("ui", { title: "in the inbox" }, database.db));
+    value(await tasks.createTask(ui, { title: "in the inbox" }, database.db));
     const response = await ask({ ...body, query: `project=${gone}` });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ dropped: { projects: 1, tags: 0 } });
@@ -68,9 +69,9 @@ describe("a project that is removed while the search is handled", () => {
 
 describe("opening a result", () => {
   it("gets an older completed task with its subtasks", async () => {
-    const parent = value(await tasks.createTask("ui", { title: "old" }, database.db));
-    value(await tasks.createTask("ui", { title: "part", parentId: parent.id }, database.db));
-    value(await tasks.completeTask("ui", parent.id, {}, database.db));
+    const parent = value(await tasks.createTask(ui, { title: "old" }, database.db));
+    value(await tasks.createTask(ui, { title: "part", parentId: parent.id }, database.db));
+    value(await tasks.completeTask(ui, parent.id, {}, database.db));
     const response = await ask({ type: "task", id: parent.id });
     expect(await response.json()).toMatchObject({
       task: { title: "old", status: "completed", subtasks: [{ title: "part" }] },

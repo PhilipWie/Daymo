@@ -38,7 +38,8 @@ import { parseRule } from "../../lib/recurrence/rule";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks, timeBlocks } from "../db/schema";
 
-import { changeItem, runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange, type Change } from "./change";
 import { maxListedEntries } from "./events";
 import {
   knownNext,
@@ -315,14 +316,14 @@ export async function completeTask(
       status: "completed",
       completedAt: change.now,
     });
-    const repeated = await repeatTask(change, task);
+    const repeated = await repeatTask(by, change, task);
     if (typeof repeated === "string") none = repeated;
     else next = repeated;
   });
   // The same request again: what is known about the next occurrence by now.
   if (result.status === "ok" && !result.changeId) {
     next = await knownNext(db, result.value.id);
-    none = await knownNoNext(db, result.value);
+    none = await knownNoNext(by, db, result.value);
   }
   if (result.status !== "ok" || !none) return withNext(result, next);
   return none === "ended"

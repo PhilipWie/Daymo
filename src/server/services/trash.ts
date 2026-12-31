@@ -5,7 +5,8 @@ import { deleteForGoodSchema, itemIdSchema, listTrashSchema } from "../../lib/ta
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { kindNames, kindOf, type ItemKind, type TrashKind } from "./kinds";
 import type { TrashedItem } from "./kinds/kind";
 import { withoutQueryDetails } from "./query-error";
@@ -222,7 +223,7 @@ async function deleteAll(change: Change, items: Item[]) {
 }
 
 // Only the user in the web UI may do this, whatever an adapter allows.
-const mayDelete = (by: Author) => (typeof by === "string" ? by : by.actor) === "ui";
+const mayDelete = (by: Author) => by.actor === "ui";
 const forbidden: Forbidden = { status: "forbidden" };
 
 async function deleteNow(

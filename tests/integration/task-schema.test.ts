@@ -13,6 +13,7 @@ import * as schema from "@/server/db/schema";
 import { undoChange } from "@/server/services/undo";
 
 import { createTestDatabase, withClient } from "./support/database";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let folder: string;
@@ -136,7 +137,7 @@ describe("upgrading with an existing history", () => {
       try {
         const db = drizzle(pool, { schema, casing: "snake_case" });
         const change = "0198a000-0000-7000-8000-000000000001";
-        expect(await undoChange("ui", change, db)).toMatchObject({ status: "ok" });
+        expect(await undoChange(ui, change, db)).toMatchObject({ status: "ok" });
       } finally {
         await pool.end();
       }

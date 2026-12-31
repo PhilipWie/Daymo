@@ -28,7 +28,8 @@ import type { AuditAction } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
 import { auditLog, focusSessions, projects, tasks } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import { idOfAnotherKind, loadItem, type Items, type Reader } from "./records";
 import {
@@ -89,11 +90,12 @@ async function findDue(read: Reader, now: SQL) {
 }
 
 /** Completes the running session if its time is up. Several callers do it once. */
-async function settle(db: Database, lockTimeoutMs?: number) {
+async function settle(by: Author, db: Database, lockTimeoutMs?: number) {
   const found = await withoutQueryDetails(() => findDue(db, sql`clock_timestamp()`));
   if (!found) return;
   await runChange<true>(
-    "system",
+    // The server does this itself, not who asked, and so without a token.
+    { actor: "system", userId: by.userId },
     db,
     async (change) => {
       // Another request may have been first.
@@ -111,9 +113,9 @@ async function settle(db: Database, lockTimeoutMs?: number) {
 }
 
 // A read does not fail for this: it shows such a session as completed anyway.
-async function settleForRead(db: Database) {
+async function settleForRead(by: Author, db: Database) {
   try {
-    await settle(db, SETTLE_WAIT_MS);
+    await settle(by, db, SETTLE_WAIT_MS);
   } catch (error) {
     console.error(`A focus session was not completed: ${(error as Error).message}`);
   }
@@ -126,7 +128,7 @@ async function focusChange<F extends { status: string } = never>(
   run: (change: Change, now: SQL) => Promise<Outcome<FocusSession> | F>,
 ): Promise<WriteResult<FocusSession> | F> {
   for (;;) {
-    await settle(db);
+    await settle(by, db);
     const result = await runChange<FocusSession, F | { status: "due" }>(by, db, async (change) => {
       // Its time ran out while this waited for its turn.
       if (await findDue(change.read, change.now)) return { status: "due" };
@@ -368,7 +370,7 @@ async function serverTime(read: Pick<Database, "execute">) {
 
 /** The active session, what the settings and the day say, and the server's time. */
 export async function getFocus(by: Author, db: Database = getDb()): Promise<ReadResult<FocusState>> {
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(() =>
     db.transaction(
       async (tx) => {
@@ -409,7 +411,7 @@ export async function listFocus(
 ): Promise<ReadResult<ListedSession[]>> {
   const { data, failure } = parse(listFocusSchema, input);
   if (failure) return failure;
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(async () => {
     const rows = await listed(db, startedOn(data.date, await zoneOf(by, db)));
     return ok(rows.map(toListed(await serverTime(db))));
@@ -421,13 +423,13 @@ export async function listFocus(
  * subtasks included. Tasks in the trash neither have nor add any.
  */
 export async function focusTotals(
-  _by: Author,
+  by: Author,
   input: unknown,
   db: Database = getDb(),
 ): Promise<ReadResult<Record<string, number>>> {
   const { data, failure } = parse(focusTotalsSchema, input);
   if (failure) return failure;
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(async () => {
     const ids = sql`${sql.param(data.taskIds)}::uuid[]`;
     // A session whose time is up but not yet written counts in full.

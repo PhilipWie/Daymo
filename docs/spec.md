@@ -76,7 +76,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 ### Won't have (for now)
 
-- `W-01` Multiple users, teams or sharing.
+- `W-01` Multiple users, teams or sharing. Several users are planned later, as a milestone of their own: every item gets an owner and everyone sees only their own data, without sharing.
 - `W-02` Access from the public internet, including Tailscale Funnel.
 - `W-03` Native iOS or Android apps.
 - `W-04` A built-in AI chat or LLM calls. The agent connects from outside through MCP.
@@ -89,7 +89,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | Table | Purpose and key fields |
 |---|---|
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
-| `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
+| `api_tokens` | `user_id`, `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
 | `projects` | `name`, `color`, `position`, `archived_at`, `version` |
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
@@ -126,6 +126,7 @@ The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 
 **Tool design**
 
+- A token belongs to one user, and it alone decides for whom a request acts. No tool takes a user.
 - Write descriptions for a model that knows nothing about the app: what the tool does, when to use it, and the expected formats.
 - Accept and return ISO 8601 dates. Results include the user's timezone.
 - Return compact structured results with IDs. Limit and paginate lists.

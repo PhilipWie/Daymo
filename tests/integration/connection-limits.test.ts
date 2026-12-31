@@ -10,6 +10,7 @@ import { migrateDatabase } from "@/server/db/migrate";
 import { createTask } from "@/server/services/tasks";
 
 import { createTestDatabase, withClient } from "./support/database";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let db: Database;
@@ -76,7 +77,7 @@ describe("a connection of the app", () => {
     // Waited for after the task is written.
     ["the history", "lock table audit_log in exclusive mode"],
   ])("fails a change that waits too long for %s, and writes nothing", async (_name, lock) => {
-    const change = () => createTask("ui", { title: "Secret title" }, db);
+    const change = () => createTask(ui, { title: "Secret title" }, db);
 
     const error = await whileLocked(lock, () =>
       change().then(

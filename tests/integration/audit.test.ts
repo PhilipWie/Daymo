@@ -19,6 +19,7 @@ import * as trashService from "@/server/services/trash";
 import * as undo from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
+import { mcp, system, ui } from "./support/authors";
 
 // The modules whose functions write through `change.ts` or only read.
 const modules = {
@@ -139,15 +140,15 @@ beforeEach(async () => {
 
 // Fixtures, made through the services.
 const task = async (input: object = {}) =>
-  value(await tasks.createTask("ui", { title: "Task", ...input }, db()));
+  value(await tasks.createTask(ui, { title: "Task", ...input }, db()));
 const project = async (input: object = {}) =>
-  value(await projects.createProject("ui", { name: "Project", ...input }, db()));
-const tag = async (name: string) => value(await tags.createTag("ui", { name }, db()));
-const done = async (id: string) => value(await tasks.completeTask("ui", id, {}, db()));
-const trash = async (id: string) => value(await tasks.trashTask("ui", id, {}, db()));
+  value(await projects.createProject(ui, { name: "Project", ...input }, db()));
+const tag = async (name: string) => value(await tags.createTag(ui, { name }, db()));
+const done = async (id: string) => value(await tasks.completeTask(ui, id, {}, db()));
+const trash = async (id: string) => value(await tasks.trashTask(ui, id, {}, db()));
 
 const everyDay = { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
-const reopenIt = async (id: string) => value(await tasks.reopenTask("ui", id, {}, db()));
+const reopenIt = async (id: string) => value(await tasks.reopenTask(ui, id, {}, db()));
 
 /** A repeating task with one subtask and a tag. */
 async function repeating() {
@@ -187,7 +188,7 @@ function the(
 type Done = { changeId: string };
 
 // What the user saw of the trash.
-const listed = async () => value(await trashService.listTrash("ui", {}, db()));
+const listed = async () => value(await trashService.listTrash(ui, {}, db()));
 const markFor = async (id: string) => (await listed()).entries.find((e) => e.id === id)!.mark;
 
 /** Prepares data and returns the call, and the audit rows that it must write. */
@@ -195,18 +196,18 @@ type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status
 
 const times = { start: "2027-03-01T09:00", end: "2027-03-01T10:00" };
 const event = async () =>
-  value(await events.createEvent("ui", { title: "Event", ...times }, db()));
+  value(await events.createEvent(ui, { title: "Event", ...times }, db()));
 const series = async () =>
   value(
     await events.createEvent(
-      "ui",
+      ui,
       { title: "Event", ...times, recurrenceRule: "FREQ=DAILY" },
       db(),
     ),
   );
 const trashedEvent = async () => {
   const one = await event();
-  return value(await events.trashEvent("ui", one.id, {}, db()));
+  return value(await events.trashEvent(ui, one.id, {}, db()));
 };
 
 const range = { from: "2027-03-01", to: "2027-03-02" };
@@ -214,15 +215,15 @@ const range = { from: "2027-03-01", to: "2027-03-02" };
 async function planned() {
   const one = await task();
   const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-  const block = value(await blocks.createBlock("ui", input, db()));
+  const block = value(await blocks.createBlock(ui, input, db()));
   return { one, block };
 }
 
 const start = async (input: object = {}) =>
-  value(await focus.startFocus("ui", { kind: "focus", ...input }, db()));
+  value(await focus.startFocus(ui, { kind: "focus", ...input }, db()));
 const over = async (input: object = {}) => {
   const one = await start(input);
-  return value(await focus.finishFocus("ui", one.id, {}, db()));
+  return value(await focus.finishFocus(ui, one.id, {}, db()));
 };
 /** One action on a running session, or on a paused one. */
 const onSession = (
@@ -232,15 +233,15 @@ const onSession = (
 ): Scenario =>
   async () => {
     const one = await start();
-    if (paused) await focus.pauseFocus("ui", one.id, {}, db());
-    return [[the(one, "focus_session", action)], () => run("ui", one.id, {}, db())];
+    if (paused) await focus.pauseFocus(ui, one.id, {}, db());
+    return [[the(one, "focus_session", action)], () => run(ui, one.id, {}, db())];
   };
 
 const scenarios: Record<string, Scenario[]> = {
   "focus.startFocus": [
     async () => [
       [the("new", "focus_session", "create")],
-      () => focus.startFocus("ui", { kind: "focus" }, db()),
+      () => focus.startFocus(ui, { kind: "focus" }, db()),
     ],
   ],
   "focus.pauseFocus": [onSession(focus.pauseFocus, "update")],
@@ -255,34 +256,34 @@ const scenarios: Record<string, Scenario[]> = {
       const one = await over();
       return [
         [the(one, "focus_session", "delete")],
-        () => focus.removeFocus("ui", one.id, {}, db()),
+        () => focus.removeFocus(ui, one.id, {}, db()),
       ];
     },
   ],
   "focus.getFocus": [
     async () => {
       await start();
-      return [[], () => focus.getFocus("ui", db())];
+      return [[], () => focus.getFocus(ui, db())];
     },
   ],
   "focus.listFocus": [
     async () => {
       await start();
-      return [[], () => focus.listFocus("ui", { date: "2027-03-01" }, db())];
+      return [[], () => focus.listFocus(ui, { date: "2027-03-01" }, db())];
     },
   ],
   "focus.focusTotals": [
     async () => {
       const one = await task();
       await over({ taskId: one.id });
-      return [[], () => focus.focusTotals("ui", { taskIds: [one.id] }, db())];
+      return [[], () => focus.focusTotals(ui, { taskIds: [one.id] }, db())];
     },
   ],
   "time-blocks.createBlock": [
     async () => {
       const one = await task();
       const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-      return [[the("new", "time_block", "create")], () => blocks.createBlock("ui", input, db())];
+      return [[the("new", "time_block", "create")], () => blocks.createBlock(ui, input, db())];
     },
   ],
   "time-blocks.createTaskWithBlock": [
@@ -294,7 +295,7 @@ const scenarios: Record<string, Scenario[]> = {
       };
       return [
         [the("new", "task", "create"), the("new", "time_block", "create")],
-        () => blocks.createTaskWithBlock("ui", input, db()),
+        () => blocks.createTaskWithBlock(ui, input, db()),
       ];
     },
   ],
@@ -303,7 +304,7 @@ const scenarios: Record<string, Scenario[]> = {
       const { block } = await planned();
       return [
         [the(block, "time_block", "update")],
-        () => blocks.updateBlock("ui", block.id, { minutes: 5 }, db()),
+        () => blocks.updateBlock(ui, block.id, { minutes: 5 }, db()),
       ];
     },
   ],
@@ -311,62 +312,62 @@ const scenarios: Record<string, Scenario[]> = {
     async () => {
       const one = await task({ dueDate: "2027-03-01" });
       const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-      const block = value(await blocks.createBlock("ui", input, db()));
+      const block = value(await blocks.createBlock(ui, input, db()));
       const seen = { id: block.id, version: block.version };
       const request = { to: "2027-03-02", expectedVersion: one.version, blocks: [seen] };
       const at = new Date("2027-03-01T00:00:00Z");
       return [
         [the(one, "task", "update"), the(block, "time_block", "update")],
-        () => blocks.postponeTask("ui", one.id, request, db(), at),
+        () => blocks.postponeTask(ui, one.id, request, db(), at),
       ];
     },
   ],
   "time-blocks.removeBlock": [
     async () => {
       const { block } = await planned();
-      return [[the(block, "time_block", "delete")], () => blocks.removeBlock("ui", block.id, {}, db())];
+      return [[the(block, "time_block", "delete")], () => blocks.removeBlock(ui, block.id, {}, db())];
     },
   ],
   "time-blocks.listBlocks": [
     async () => {
       await planned();
-      return [[], () => blocks.listBlocks("ui", range, db())];
+      return [[], () => blocks.listBlocks(ui, range, db())];
     },
   ],
   "time-blocks.listUnplanned": [
     async () => {
       await planned();
-      return [[], () => blocks.listUnplanned("ui", {}, db())];
+      return [[], () => blocks.listUnplanned(ui, {}, db())];
     },
   ],
   "time-blocks.nextBlockEnd": [
     async () => {
       await planned();
-      return [[], () => blocks.nextBlockEnd("ui", {}, db())];
+      return [[], () => blocks.nextBlockEnd(ui, {}, db())];
     },
   ],
   "time-blocks.plannedTimes": [
     async () => {
       const { one } = await planned();
-      return [[], () => blocks.plannedTimes("ui", { taskIds: [one.id] }, db())];
+      return [[], () => blocks.plannedTimes(ui, { taskIds: [one.id] }, db())];
     },
   ],
   "events.createEvent": [
     async () => [
       [the("new", "event", "create")],
-      () => events.createEvent("ui", { title: "New", ...times }, db()),
+      () => events.createEvent(ui, { title: "New", ...times }, db()),
     ],
   ],
   "events.updateEvent": [
     async () => {
       const one = await event();
       const input = { end: "2027-03-01T11:00" };
-      return [[the(one, "event", "update")], () => events.updateEvent("ui", one.id, input, db())];
+      return [[the(one, "event", "update")], () => events.updateEvent(ui, one.id, input, db())];
     },
     // The same times again write nothing.
     async () => {
       const one = await event();
-      return [[], () => events.updateEvent("ui", one.id, times, db())];
+      return [[], () => events.updateEvent(ui, one.id, times, db())];
     },
   ],
   "events.updateOccurrence": [
@@ -375,7 +376,7 @@ const scenarios: Record<string, Scenario[]> = {
       const input = { title: "Other" };
       return [
         [the(one, "event", "update")],
-        () => events.updateOccurrence("ui", one.id, "2027-03-02", input, db()),
+        () => events.updateOccurrence(ui, one.id, "2027-03-02", input, db()),
       ];
     },
   ],
@@ -384,48 +385,48 @@ const scenarios: Record<string, Scenario[]> = {
       const one = await series();
       return [
         [the(one, "event", "update")],
-        () => events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db()),
+        () => events.cancelOccurrence(ui, one.id, "2027-03-02", {}, db()),
       ];
     },
   ],
   "events.resetOccurrence": [
     async () => {
       const one = await series();
-      await events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db());
+      await events.cancelOccurrence(ui, one.id, "2027-03-02", {}, db());
       return [
         [the(one, "event", "update")],
-        () => events.resetOccurrence("ui", one.id, "2027-03-02", {}, db()),
+        () => events.resetOccurrence(ui, one.id, "2027-03-02", {}, db()),
       ];
     },
   ],
   "events.trashEvent": [
     async () => {
       const one = await event();
-      return [[the(one, "event", "trash")], () => events.trashEvent("ui", one.id, {}, db())];
+      return [[the(one, "event", "trash")], () => events.trashEvent(ui, one.id, {}, db())];
     },
   ],
   "events.restoreEvent": [
     async () => {
       const one = await trashedEvent();
-      return [[the(one, "event", "restore")], () => events.restoreEvent("ui", one.id, {}, db())];
+      return [[the(one, "event", "restore")], () => events.restoreEvent(ui, one.id, {}, db())];
     },
   ],
   "events.getEvent": [
     async () => {
       const one = await event();
-      return [[], () => events.getEvent("ui", one.id, db())];
+      return [[], () => events.getEvent(ui, one.id, db())];
     },
   ],
   "events.listEvents": [
     async () => [
       [],
-      () => events.listEvents("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+      () => events.listEvents(ui, { from: "2027-03-01", to: "2027-03-02" }, db()),
     ],
   ],
   "events.listCalendar": [
     async () => [
       [],
-      () => events.listCalendar("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+      () => events.listCalendar(ui, { from: "2027-03-01", to: "2027-03-02" }, db()),
     ],
   ],
   "trash.deleteEventForGood": [
@@ -434,40 +435,40 @@ const scenarios: Record<string, Scenario[]> = {
       const mark = await markFor(one.id);
       return [
         [the(one, "event", "delete")],
-        () => trashService.deleteEventForGood("ui", one.id, { mark }, db()),
+        () => trashService.deleteEventForGood(ui, one.id, { mark }, db()),
       ];
     },
   ],
   "tasks.createTask": [
-    async () => [[the("new", "task", "create")], () => tasks.createTask("ui", { title: "New" }, db())],
+    async () => [[the("new", "task", "create")], () => tasks.createTask(ui, { title: "New" }, db())],
     // A tagged subtask of a completed task, which reopens it.
     async () => {
       const parent = await task();
       await done(parent.id);
       const label = await tag("new");
       const input = { title: "New", parentId: parent.id, tagIds: [label.id] };
-      return [[the("new", "task", "create"), the(parent, "task", "reopen")], () => tasks.createTask("ui", input, db())];
+      return [[the("new", "task", "create"), the(parent, "task", "reopen")], () => tasks.createTask(ui, input, db())];
     },
   ],
   "tasks.updateTask": [
     async () => {
       const one = await task({ dueDate: "2027-03-01", dueTime: "09:00" });
-      return [[the(one, "task", "update")], () => tasks.updateTask("ui", one.id, { dueDate: null }, db())];
+      return [[the(one, "task", "update")], () => tasks.updateTask(ui, one.id, { dueDate: null }, db())];
     },
     async () => {
       const one = await task();
-      return [[], () => tasks.updateTask("ui", one.id, { title: one.title }, db())];
+      return [[], () => tasks.updateTask(ui, one.id, { title: one.title }, db())];
     },
   ],
   "tasks.completeTask": [
     async () => {
       const { parent, one, two } = await family();
-      return [[parent, one, two].map((item) => the(item, "task", "complete")), () => tasks.completeTask("ui", parent.id, {}, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "complete")), () => tasks.completeTask(ui, parent.id, {}, db())];
     },
     // Creates the next occurrence with its subtask.
     async () => {
       const { parent, child } = await repeating();
-      return [[the(parent, "task", "complete"), the(child, "task", "complete"), the("new", "task", "create"), the("new", "task", "create")], () => tasks.completeTask("ui", parent.id, {}, db())];
+      return [[the(parent, "task", "complete"), the(child, "task", "complete"), the("new", "task", "create"), the("new", "task", "create")], () => tasks.completeTask(ui, parent.id, {}, db())];
     },
     // Brings the same one back, with one subtask more.
     async () => {
@@ -476,7 +477,7 @@ const scenarios: Record<string, Scenario[]> = {
       const again = await nextOf(parent.id);
       await reopenIt(parent.id);
       const added = await task({ parentId: parent.id });
-      return [[the(parent, "task", "complete"), the(added, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "restore"), the("new", "task", "create")], () => tasks.completeTask("ui", parent.id, {}, db())];
+      return [[the(parent, "task", "complete"), the(added, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "restore"), the("new", "task", "create")], () => tasks.completeTask(ui, parent.id, {}, db())];
     },
     // Brings it back with one subtask less.
     async () => {
@@ -485,21 +486,21 @@ const scenarios: Record<string, Scenario[]> = {
       const again = await nextOf(parent.id);
       await reopenIt(parent.id);
       await trash(child.id);
-      return [[the(parent, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "update")], () => tasks.completeTask("ui", parent.id, {}, db())];
+      return [[the(parent, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "update")], () => tasks.completeTask(ui, parent.id, {}, db())];
     },
   ],
   "tasks.reopenTask": [
     async () => {
       const { parent, one } = await family();
       await done(parent.id);
-      return [[the(one, "task", "reopen"), the(parent, "task", "reopen")], () => tasks.reopenTask("ui", one.id, {}, db())];
+      return [[the(one, "task", "reopen"), the(parent, "task", "reopen")], () => tasks.reopenTask(ui, one.id, {}, db())];
     },
     // Takes the next occurrence back.
     async () => {
       const { parent, child } = await repeating();
       await done(parent.id);
       const again = await nextOf(parent.id);
-      return [[the(child, "task", "reopen"), the(parent, "task", "reopen"), the(again.next, "task", "trash"), the(again.child, "task", "trash")], () => tasks.reopenTask("ui", child.id, {}, db())];
+      return [[the(child, "task", "reopen"), the(parent, "task", "reopen"), the(again.next, "task", "trash"), the(again.child, "task", "trash")], () => tasks.reopenTask(ui, child.id, {}, db())];
     },
   ],
   "tasks.moveTask": [
@@ -508,7 +509,7 @@ const scenarios: Record<string, Scenario[]> = {
       const { parent, one, two } = await family();
       await trash(one.id);
       const other = await project();
-      return [[parent, one, two].map((item) => the(item, "task", "move")), () => tasks.moveTask("ui", parent.id, { projectId: other.id }, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "move")), () => tasks.moveTask(ui, parent.id, { projectId: other.id }, db())];
     },
     // Under a completed task. The trashed subtask becomes a normal task.
     async () => {
@@ -517,7 +518,7 @@ const scenarios: Record<string, Scenario[]> = {
       await trash(trashed.id);
       const target = await task();
       await done(target.id);
-      return [[the(child, "task", "move"), the(trashed, "task", "move"), the(target, "task", "reopen")], () => tasks.moveTask("ui", child.id, { parentId: target.id }, db())];
+      return [[the(child, "task", "move"), the(trashed, "task", "move"), the(target, "task", "reopen")], () => tasks.moveTask(ui, child.id, { parentId: target.id }, db())];
     },
     // After an occurrence that shares its position with the next one.
     async () => {
@@ -525,94 +526,94 @@ const scenarios: Record<string, Scenario[]> = {
       const other = await task();
       await done(first.id);
       const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
-      return [[the(next!, "task", "move"), the(other, "task", "move")], () => tasks.moveTask("ui", other.id, { after: first.id }, db())];
+      return [[the(next!, "task", "move"), the(other, "task", "move")], () => tasks.moveTask(ui, other.id, { after: first.id }, db())];
     },
   ],
   "tasks.trashTask": [
     async () => {
       const { parent, one, two } = await family();
-      return [[parent, one, two].map((item) => the(item, "task", "trash")), () => tasks.trashTask("ui", parent.id, {}, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "trash")), () => tasks.trashTask(ui, parent.id, {}, db())];
     },
   ],
   "tasks.restoreTask": [
     async () => {
       const { parent, one, two } = await family();
       await trash(parent.id);
-      return [[parent, one, two].map((item) => the(item, "task", "restore")), () => tasks.restoreTask("ui", parent.id, {}, db())];
+      return [[parent, one, two].map((item) => the(item, "task", "restore")), () => tasks.restoreTask(ui, parent.id, {}, db())];
     },
   ],
   "tasks.getTask": [
     async () => {
       const one = await task();
-      return [[], () => tasks.getTask("ui", one.id, db())];
+      return [[], () => tasks.getTask(ui, one.id, db())];
     },
   ],
-  "tasks.countInbox": [async () => [[], () => tasks.countInbox("ui", db())]],
+  "tasks.countInbox": [async () => [[], () => tasks.countInbox(ui, db())]],
   "tasks.listTasksByStatus": [
-    async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
+    async () => [[], () => tasks.listTasksByStatus(ui, { projectId: null }, db())],
   ],
-  "tasks.listAllTasks": [async () => [[], () => tasks.listAllTasks("ui", {}, db())]],
+  "tasks.listAllTasks": [async () => [[], () => tasks.listAllTasks(ui, {}, db())]],
   "tasks.listDueTasks": [
-    async () => [[], () => tasks.listDueTasks("ui", { from: "2027-03-01", to: "2027-03-02" }, db())],
+    async () => [[], () => tasks.listDueTasks(ui, { from: "2027-03-01", to: "2027-03-02" }, db())],
   ],
-  "tasks.listToday": [async () => [[], () => tasks.listToday("ui", {}, db())]],
+  "tasks.listToday": [async () => [[], () => tasks.listToday(ui, {}, db())]],
   "tasks.listTasks": [
     async () => {
       await task();
-      return [[], () => tasks.listTasks("ui", { projectId: null }, db())];
+      return [[], () => tasks.listTasks(ui, { projectId: null }, db())];
     },
   ],
   "projects.createProject": [
-    async () => [[the("new", "project", "create")], () => projects.createProject("ui", { name: "New" }, db())],
+    async () => [[the("new", "project", "create")], () => projects.createProject(ui, { name: "New" }, db())],
   ],
   "projects.updateProject": [
     async () => {
       const home = await project();
-      return [[the(home, "project", "update")], () => projects.updateProject("ui", home.id, { name: "Renamed" }, db())];
+      return [[the(home, "project", "update")], () => projects.updateProject(ui, home.id, { name: "Renamed" }, db())];
     },
   ],
   "projects.archiveProject": [
     async () => {
       const home = await project();
-      return [[the(home, "project", "archive")], () => projects.archiveProject("ui", home.id, {}, db())];
+      return [[the(home, "project", "archive")], () => projects.archiveProject(ui, home.id, {}, db())];
     },
   ],
   "projects.unarchiveProject": [
     async () => {
       const home = await project();
-      await projects.archiveProject("ui", home.id, {}, db());
-      return [[the(home, "project", "unarchive")], () => projects.unarchiveProject("ui", home.id, {}, db())];
+      await projects.archiveProject(ui, home.id, {}, db());
+      return [[the(home, "project", "unarchive")], () => projects.unarchiveProject(ui, home.id, {}, db())];
     },
   ],
   "projects.moveProject": [
     async () => {
       await project();
       const second = await project();
-      return [[the(second, "project", "move")], () => projects.moveProject("ui", second.id, { after: null }, db())];
+      return [[the(second, "project", "move")], () => projects.moveProject(ui, second.id, { after: null }, db())];
     },
   ],
   "projects.trashProject": [
     async () => {
       const { home, parent, one, two } = await family();
-      return [[the(home, "project", "trash"), ...[parent, one, two].map((item) => the(item, "task", "trash"))], () => projects.trashProject("ui", home.id, {}, db())];
+      return [[the(home, "project", "trash"), ...[parent, one, two].map((item) => the(item, "task", "trash"))], () => projects.trashProject(ui, home.id, {}, db())];
     },
   ],
   "projects.restoreProject": [
     async () => {
       const { home, parent, one, two } = await family();
-      await projects.trashProject("ui", home.id, {}, db());
-      return [[the(home, "project", "restore"), ...[parent, one, two].map((item) => the(item, "task", "restore"))], () => projects.restoreProject("ui", home.id, {}, db())];
+      await projects.trashProject(ui, home.id, {}, db());
+      return [[the(home, "project", "restore"), ...[parent, one, two].map((item) => the(item, "task", "restore"))], () => projects.restoreProject(ui, home.id, {}, db())];
     },
   ],
-  "projects.listProjects": [async () => [[], () => projects.listProjects("ui", {}, db())]],
+  "projects.listProjects": [async () => [[], () => projects.listProjects(ui, {}, db())]],
   "projects.listProjectsWithCounts": [
-    async () => [[], () => projects.listProjectsWithCounts("ui", db())],
+    async () => [[], () => projects.listProjectsWithCounts(ui, db())],
   ],
-  "tags.createTag": [async () => [[the("new", "tag", "create")], () => tags.createTag("ui", { name: "new" }, db())]],
+  "tags.createTag": [async () => [[the("new", "tag", "create")], () => tags.createTag(ui, { name: "new" }, db())]],
   "tags.renameTag": [
     async () => {
       const label = await tag("old");
-      return [[the(label, "tag", "update")], () => tags.renameTag("ui", label.id, { name: "new" }, db())];
+      return [[the(label, "tag", "update")], () => tags.renameTag(ui, label.id, { name: "new" }, db())];
     },
   ],
   "tags.deleteTag": [
@@ -620,7 +621,7 @@ const scenarios: Record<string, Scenario[]> = {
     async () => {
       const { label, parent, one } = await family();
       await trash(one.id);
-      return [[the(label, "tag", "delete"), the(parent, "task", "update"), the(one, "task", "update")], () => tags.deleteTag("ui", label.id, {}, db())];
+      return [[the(label, "tag", "delete"), the(parent, "task", "update"), the(one, "task", "update")], () => tags.deleteTag(ui, label.id, {}, db())];
     },
   ],
   "tags.assignTags": [
@@ -629,44 +630,44 @@ const scenarios: Record<string, Scenario[]> = {
       const other = await tag("other");
       const input = { tagIds: [other.id] };
       expect(parent.tagIds).toEqual([label.id]);
-      return [[the(parent, "task", "update")], () => tags.assignTags("ui", parent.id, input, db())];
+      return [[the(parent, "task", "update")], () => tags.assignTags(ui, parent.id, input, db())];
     },
   ],
-  "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
-  "tags.listTagsWithCounts": [async () => [[], () => tags.listTagsWithCounts("ui", db())]],
+  "tags.listTags": [async () => [[], () => tags.listTags(ui, db())]],
+  "tags.listTagsWithCounts": [async () => [[], () => tags.listTagsWithCounts(ui, db())]],
   "history.changedVersions": [
     async () => {
       const one = await task();
-      const { changeId } = (await tasks.completeTask("ui", one.id, {}, db())) as Done;
-      return [[], () => history.changedVersions("ui", changeId, db())];
+      const { changeId } = (await tasks.completeTask(ui, one.id, {}, db())) as Done;
+      return [[], () => history.changedVersions(ui, changeId, db())];
     },
   ],
   "history.changedLists": [
     async () => {
       const one = await task();
-      const { changeId } = (await tasks.completeTask("ui", one.id, {}, db())) as Done;
-      return [[], () => history.changedLists("ui", changeId, db())];
+      const { changeId } = (await tasks.completeTask(ui, one.id, {}, db())) as Done;
+      return [[], () => history.changedLists(ui, changeId, db())];
     },
   ],
   "history.listHistory": [
     async () => {
       await family();
-      return [[], () => history.listHistory("ui", {}, db())];
+      return [[], () => history.listHistory(ui, {}, db())];
     },
   ],
   "undo.undoChange": [
     async () => {
       const { parent, one, two } = await family();
-      const { changeId } = (await tasks.completeTask("ui", parent.id, {}, db())) as Done;
-      return [[parent, one, two].map((item) => the(item, "task", "reopen")), () => undo.undoChange("ui", changeId, db())];
+      const { changeId } = (await tasks.completeTask(ui, parent.id, {}, db())) as Done;
+      return [[parent, one, two].map((item) => the(item, "task", "reopen")), () => undo.undoChange(ui, changeId, db())];
     },
     // Bringing a deleted tag back.
     async () => {
       const { label, parent, one } = await family();
-      const { changeId } = (await tags.deleteTag("ui", label.id, {}, db())) as Done;
+      const { changeId } = (await tags.deleteTag(ui, label.id, {}, db())) as Done;
       return [
         [the("new", "tag", "create"), the(parent, "task", "update"), the(one, "task", "update")],
-        () => undo.undoChange("ui", changeId, db()),
+        () => undo.undoChange(ui, changeId, db()),
       ];
     },
   ],
@@ -674,7 +675,7 @@ const scenarios: Record<string, Scenario[]> = {
     async () => {
       const { parent } = await family();
       await trash(parent.id);
-      return [[], () => trashService.listTrash("ui", {}, db())];
+      return [[], () => trashService.listTrash(ui, {}, db())];
     },
   ],
   "trash.deleteTaskForGood": [
@@ -685,7 +686,7 @@ const scenarios: Record<string, Scenario[]> = {
       const input = { mark: await markFor(one.id) };
       return [
         [the(one, "task", "delete"), the(block, "time_block", "delete")],
-        () => trashService.deleteTaskForGood("ui", one.id, input, db()),
+        () => trashService.deleteTaskForGood(ui, one.id, input, db()),
       ];
     },
     // With a subtask that was put into the trash earlier, which stays.
@@ -696,19 +697,19 @@ const scenarios: Record<string, Scenario[]> = {
       const input = { mark: await markFor(parent.id) };
       return [
         [the(parent, "task", "delete"), the(two, "task", "delete"), the(one, "task", "move")],
-        () => trashService.deleteTaskForGood("ui", parent.id, input, db()),
+        () => trashService.deleteTaskForGood(ui, parent.id, input, db()),
       ];
     },
   ],
   "trash.deleteProjectForGood": [
     async () => {
       const { home, parent, one, two } = await family();
-      await projects.trashProject("ui", home.id, {}, db());
+      await projects.trashProject(ui, home.id, {}, db());
       const input = { mark: await markFor(home.id) };
       const gone = [parent, one, two].map((item) => the(item, "task", "delete"));
       return [
         [the(home, "project", "delete"), ...gone],
-        () => trashService.deleteProjectForGood("ui", home.id, input, db()),
+        () => trashService.deleteProjectForGood(ui, home.id, input, db()),
       ];
     },
   ],
@@ -721,7 +722,7 @@ const scenarios: Record<string, Scenario[]> = {
       const input = { mark: (await listed()).mark };
       return [
         [the(one, "task", "delete"), the(session, "focus_session", "update")],
-        () => trashService.emptyTrash("ui", input, db()),
+        () => trashService.emptyTrash(ui, input, db()),
       ];
     },
     // The next occurrence stays and no longer follows the deleted one.
@@ -731,18 +732,18 @@ const scenarios: Record<string, Scenario[]> = {
       const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
       await trash(first.id);
       const input = { mark: (await listed()).mark };
-      return [[the(first, "task", "delete"), the(next!, "task", "update")], () => trashService.emptyTrash("ui", input, db())];
+      return [[the(first, "task", "delete"), the(next!, "task", "update")], () => trashService.emptyTrash(ui, input, db())];
     },
     async () => {
       const { home, parent, one, two } = await family();
-      await projects.trashProject("ui", home.id, {}, db());
+      await projects.trashProject(ui, home.id, {}, db());
       const alone = await task();
       await trash(alone.id);
       const input = { mark: (await listed()).mark };
       const gone = [parent, one, two, alone].map((item) => the(item, "task", "delete"));
       return [
         [the(home, "project", "delete"), ...gone],
-        () => trashService.emptyTrash("ui", input, db()),
+        () => trashService.emptyTrash(ui, input, db()),
       ];
     },
   ],
@@ -960,8 +961,8 @@ describe("audit log", () => {
 
   it("names the actor and the token", async () => {
     const tokenId = "0198a000-0000-7000-8000-000000000001";
-    value(await tasks.createTask({ actor: "mcp", tokenId }, { title: "From an agent" }, db()));
-    value(await tasks.createTask("system", { title: "From the system" }, db()));
+    value(await tasks.createTask(mcp(tokenId), { title: "From an agent" }, db()));
+    value(await tasks.createTask(system, { title: "From the system" }, db()));
 
     expect(await query("select actor, token_id, action from audit_log order by seq")).toEqual([
       { actor: "mcp", token_id: tokenId, action: "create" },

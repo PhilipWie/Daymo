@@ -13,6 +13,7 @@ import * as trash from "@/server/services/trash";
 import { undoChange } from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 const moment = () => timestamp({ withTimezone: true });
 const notes = pgTable("notes", {
@@ -74,7 +75,7 @@ beforeEach(async () => {
 });
 
 async function write(run: (change: Change) => Promise<unknown>) {
-  const result = await runChange("ui", database.db, async (change) => ok(await run(change)));
+  const result = await runChange(ui, database.db, async (change) => ok(await run(change)));
   if (result.status !== "ok" || !result.changeId) throw new Error("Nothing was written");
   return { id: result.value as string, changeId: result.changeId };
 }
@@ -85,9 +86,9 @@ const edit = (id: string) =>
 
 const stored = async (id: string) =>
   (await database.db.select().from(notes).where(eq(notes.id, id)))[0];
-const newest = async () => value(await listHistory("ui", {}, database.db)).entries[0]!;
+const newest = async () => value(await listHistory(ui, {}, database.db)).entries[0]!;
 const undo = async (changeId: string) => {
-  const result = await undoChange("ui", changeId, database.db);
+  const result = await undoChange(ui, changeId, database.db);
   expect(result.status).toBe("ok");
   return (result as { changeId: string }).changeId;
 };
@@ -113,7 +114,7 @@ describe("a kind with a trash and no rules of its own", () => {
     expect(await stored(id)).toMatchObject({ body: "First draft", deletedAt: null });
 
     // Taking back the creation moves it into the trash.
-    const conflict = await undoChange("ui", edited, database.db);
+    const conflict = await undoChange(ui, edited, database.db);
     expect(conflict).toMatchObject({ status: "refused", reason: "already_undone" });
     await undo(created);
     expect((await stored(id))!.deletedAt).not.toBeNull();
@@ -125,16 +126,16 @@ describe("a kind with a trash and no rules of its own", () => {
       change.update("trash", note, [id], { deletedAt: sql`now()` } as never),
     );
 
-    const listed = value(await trash.listTrash("ui", {}, database.db));
+    const listed = value(await trash.listTrash(ui, {}, database.db));
     expect(listed.entries).toMatchObject([{ kind: "note", id, title: "Demo note" }]);
     const restored = await undo(trashed);
     expect((await stored(id))!.deletedAt).toBeNull();
     await undo(restored);
 
-    const { mark } = value(await trash.listTrash("ui", {}, database.db));
-    expect((await trash.emptyTrash("ui", { mark }, database.db)).status).toBe("ok");
+    const { mark } = value(await trash.listTrash(ui, {}, database.db));
+    expect((await trash.emptyTrash(ui, { mark }, database.db)).status).toBe("ok");
     expect(await stored(id)).toBeUndefined();
-    const { entries } = value(await listHistory("ui", {}, database.db));
+    const { entries } = value(await listHistory(ui, {}, database.db));
     expect(entries.flatMap((entry) => entry.items)).toSatisfy((items: { purged: boolean }[]) =>
       items.every((item) => item.purged),
     );

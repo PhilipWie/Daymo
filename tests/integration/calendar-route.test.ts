@@ -6,13 +6,14 @@ import * as tasks from "@/server/services/tasks";
 import { listTrash } from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 // The route takes the database and the session of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown, loggedIn: true }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 vi.mock("@/server/auth/session", () => ({
-  getSession: async () => (app.loggedIn ? {} : null),
-  requireSession: async () => ({}),
+  getSession: async () => (app.loggedIn ? { userId } : null),
+  requireSession: async () => ({ userId }),
 }));
 vi.mock("@/server/services/user-settings", () => ({
   readTimeZone: async () => "Europe/Berlin",
@@ -39,7 +40,7 @@ const get = async (query: string) => {
 describe("/api/calendar", () => {
   it("answers the events and due tasks of the days, in the zone of the user", async () => {
     const db = database.db;
-    const create = async (input: object) => value(await events.createEvent("ui", input, db));
+    const create = async (input: object) => value(await events.createEvent(ui, input, db));
     const timed = await create({
       title: "Party",
       start: "2026-12-31T23:00",
@@ -47,7 +48,7 @@ describe("/api/calendar", () => {
     });
     await create({ title: "Holiday", startDate: "2027-01-01", endDate: "2027-01-03" });
     await create({ title: "Later", startDate: "2027-01-02", endDate: "2027-01-02" });
-    value(await tasks.createTask("ui", { title: "Call", dueDate: "2027-01-01" }, db));
+    value(await tasks.createTask(ui, { title: "Call", dueDate: "2027-01-01" }, db));
 
     const response = await get("?from=2027-01-01&to=2027-01-01");
 
@@ -121,7 +122,7 @@ const send = async (body: object) => (await post({ ...body, range })).json();
 
 const input = { id: eventId, title: "Demo", startDate: "2027-01-02", endDate: "2027-01-02" };
 const create = () => send({ type: "create", input });
-const stored = () => events.listEvents("ui", range, database.db).then(value);
+const stored = () => events.listEvents(ui, range, database.db).then(value);
 
 describe("POST /api/calendar", () => {
   it("creates, updates and trashes, and answers with the range", async () => {
@@ -298,7 +299,7 @@ describe("/api/calendar with a series", () => {
     expect(dropped.result.status).toBe("ok");
     const { version } = dropped.result.item;
     await act({ type: "trash", id: eventId, input: { expectedVersion: version } });
-    expect(value(await listTrash("ui", {}, database.db)).entries).toMatchObject([
+    expect(value(await listTrash(ui, {}, database.db)).entries).toMatchObject([
       { repeats: true },
     ]);
   });
@@ -311,7 +312,7 @@ describe("/api/calendar with a series", () => {
       expect((await post(body, { Origin: "http://evil.test" })).status).toBe(403);
       app.loggedIn = false;
       expect((await post(body)).status).toBe(401);
-      expect(value(await events.listEvents("ui", weeks, database.db))).toHaveLength(2);
+      expect(value(await events.listEvents(ui, weeks, database.db))).toHaveLength(2);
     });
 
     it.each([

@@ -6,6 +6,7 @@ import { loadItem } from "@/server/services/records";
 
 import { helpers } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const { db, query, done, undo, undone, history, entry, emptyTrash, auditCount } = helpers(
@@ -14,7 +15,7 @@ const { db, query, done, undo, undone, history, entry, emptyTrash, auditCount } 
 
 beforeAll(async () => {
   database = await openServiceDatabase();
-  await query("insert into users (username, password_hash) values ('demo', 'no-login')");
+  await query(`insert into users (id, username, password_hash) values ('${userId}', 'demo', 'no-login')`);
 });
 afterAll(async () => {
   await database?.close();
@@ -29,21 +30,21 @@ const hours = { start: "2026-03-02T09:00", end: "2026-03-02T10:00" };
 const make = async (input: object = {}) =>
   value(
     await events.createEvent(
-      "ui",
+      ui,
       { title: "Course", recurrenceRule: "FREQ=WEEKLY", ...hours, ...input },
       db(),
     ),
   );
-const update = (id: string, input: object) => events.updateEvent("ui", id, input, db());
+const update = (id: string, input: object) => events.updateEvent(ui, id, input, db());
 const move = (id: string, date: string, input: object) =>
-  events.updateOccurrence("ui", id, date, input, db());
+  events.updateOccurrence(ui, id, date, input, db());
 const cancel = (id: string, date: string, input: object = {}) =>
-  events.cancelOccurrence("ui", id, date, input, db());
-const reset = (id: string, date: string) => events.resetOccurrence("ui", id, date, {}, db());
+  events.cancelOccurrence(ui, id, date, input, db());
+const reset = (id: string, date: string) => events.resetOccurrence(ui, id, date, {}, db());
 const stored = async (id: string) => (await loadItem(db(), "event", id))!;
 const exceptionsOf = async (id: string) => (await stored(id)).exceptions;
 const range = async (from: string, to = from, timeZone?: string) =>
-  value(await events.listEvents("ui", { from, to, timeZone }, db()));
+  value(await events.listEvents(ui, { from, to, timeZone }, db()));
 const dates = async (from: string, to: string) =>
   (await range(from, to)).map((event) => event.occurrenceDate);
 const starts = async (from: string, to: string) =>
@@ -143,7 +144,7 @@ describe("a series", () => {
 
   it("refuses an UNTIL before its start and too long occurrences", async () => {
     const create = (input: object) =>
-      events.createEvent("ui", { title: "No", ...hours, ...input }, db());
+      events.createEvent(ui, { title: "No", ...hours, ...input }, db());
     expect(await create({ recurrenceRule: "FREQ=DAILY;UNTIL=20260101" })).toMatchObject({
       reason: "recurrence_ends_before_start",
     });
@@ -348,7 +349,7 @@ describe("undo and trash of a series", () => {
     await done(cancel(id, "2026-03-09"));
     const renamed = await done(update(id, { title: "Renamed" }));
     expect(await storedDates(renamed.changeId)).toEqual([{}, {}]);
-    const trashed = await done(events.trashEvent("ui", id, {}, db()));
+    const trashed = await done(events.trashEvent(ui, id, {}, db()));
     expect(await storedDates(trashed.changeId)).toEqual([{}, {}]);
     await undone(trashed.changeId);
     await undone(renamed.changeId);
@@ -405,7 +406,7 @@ describe("undo and trash of a series", () => {
   it("takes back a change of the series and its creation", async () => {
     const created = await done<{ id: string }>(
       events.createEvent(
-        "ui",
+        ui,
         { title: "Course", recurrenceRule: "FREQ=DAILY;COUNT=2", ...hours },
         db(),
       ),
@@ -432,13 +433,13 @@ describe("undo and trash of a series", () => {
   it("goes to the trash and back, and leaves no text when deleted for good", async () => {
     const { id } = await make();
     await done(move(id, "2026-03-09", { title: "Secret exam", notes: "Secret room" }));
-    await done(events.trashEvent("ui", id, {}, db()));
+    await done(events.trashEvent(ui, id, {}, db()));
     expect(await range("2026-03-09")).toEqual([]);
     expect(await cancel(id, "2026-03-16")).toEqual({ status: "not_found" });
-    await done(events.restoreEvent("ui", id, {}, db()));
+    await done(events.restoreEvent(ui, id, {}, db()));
     expect((await range("2026-03-09"))[0]!.title).toBe("Secret exam");
 
-    await done(events.trashEvent("ui", id, {}, db()));
+    await done(events.trashEvent(ui, id, {}, db()));
     await emptyTrash();
     expect(await query("select 1 from event_exceptions")).toEqual([]);
     const log = await query("select before, after from audit_log");
@@ -474,7 +475,7 @@ describe("changed dates that lie far apart", () => {
     await undone(renamed.changeId);
     expect(await stored(id)).toMatchObject({ title: "Course", exceptions: before });
 
-    const trashed = await done(events.trashEvent("ui", id, {}, db()));
+    const trashed = await done(events.trashEvent(ui, id, {}, db()));
     await undone(trashed.changeId);
     expect(await stored(id)).toMatchObject({ deletedAt: null, exceptions: before });
     expect(await dates("2060-03-08", "2060-03-10")).toEqual(["2060-03-08", "2060-03-10"]);
@@ -518,7 +519,7 @@ describe("changed dates that lie far apart", () => {
 
     await insert(1);
     const day = { from: "2026-03-02", to: "2026-03-02" };
-    expect(await events.listEvents("ui", day, db())).toMatchObject({
+    expect(await events.listEvents(ui, day, db())).toMatchObject({
       status: "invalid",
       reason: "too_many_entries",
     });

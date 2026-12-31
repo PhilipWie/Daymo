@@ -9,13 +9,14 @@ import * as tasks from "@/server/services/tasks";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 let database: ServiceDatabase;
 const { db, query, done, undo } = helpers(() => database);
 
 beforeAll(async () => {
   database = await openServiceDatabase();
-  await query("insert into users (username, password_hash) values ('demo', 'no-login')");
+  await query(`insert into users (id, username, password_hash) values ('${userId}', 'demo', 'no-login')`);
 });
 afterAll(async () => {
   await database?.close();
@@ -28,10 +29,10 @@ beforeEach(async () => {
 // A Monday.
 const hours = { start: "2026-03-02T09:00", end: "2026-03-02T10:00" };
 const make = async (input: object = {}) =>
-  value(await events.createEvent("ui", { title: "Course", ...hours, ...input }, db()));
+  value(await events.createEvent(ui, { title: "Course", ...hours, ...input }, db()));
 const weekly = (input: object = {}) => make({ recurrenceRule: "FREQ=WEEKLY", ...input });
 const change = (id: string, date: string, input: object) =>
-  events.updateOccurrence("ui", id, date, input, db());
+  events.updateOccurrence(ui, id, date, input, db());
 const stored = async (id: string) => (await loadItem(db(), "event", id))!;
 const march = { from: "2026-03-01", to: "2026-03-31" };
 
@@ -58,7 +59,7 @@ describe("a zone that this server does not know", () => {
     await forget(single.id);
 
     for (const zone of [undefined, "Europe/Berlin"]) {
-      const listed = value(await events.listEvents("ui", { ...march, timeZone: zone }, db()));
+      const listed = value(await events.listEvents(ui, { ...march, timeZone: zone }, db()));
       expect(listed.filter((e) => e.title === "Lost").map((e) => e.timezone)).toEqual(
         Array(5).fill(defaultTimeZone),
       );
@@ -81,18 +82,18 @@ describe("a zone that this server does not know", () => {
     );
     await forget(series.id);
 
-    const renamed = await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    const renamed = await done(events.updateEvent(ui, series.id, { title: "New" }, db()));
     await done(change(series.id, "2026-03-16", { title: "Other" }));
-    await done(events.cancelOccurrence("ui", series.id, "2026-03-23", {}, db()));
+    await done(events.cancelOccurrence(ui, series.id, "2026-03-23", {}, db()));
     expect((await stored(series.id)).timezone).toBe(unknown);
     expect(await undo(renamed.changeId)).toMatchObject({ status: "ok" });
-    await done(events.trashEvent("ui", series.id, {}, db()));
-    await done(events.restoreEvent("ui", series.id, {}, db()));
+    await done(events.trashEvent(ui, series.id, {}, db()));
+    await done(events.restoreEvent(ui, series.id, {}, db()));
 
     // New times without a zone are in that of the user.
     await done(
       events.updateEvent(
-        "ui",
+        ui,
         series.id,
         {
           start: "2026-03-02T08:00",
@@ -124,7 +125,7 @@ describe("replacing a zone that this server does not know", () => {
       end: "2026-03-03T10:00",
       timeZone: "Pacific/Auckland",
     });
-    await done(events.cancelOccurrence("ui", series.id, "2026-03-10", {}, db()));
+    await done(events.cancelOccurrence(ui, series.id, "2026-03-10", {}, db()));
     await forget(series.id);
     return series;
   }
@@ -136,19 +137,19 @@ describe("replacing a zone that this server does not know", () => {
       end: "2026-03-02T23:00",
       timeZone: "Europe/Berlin",
     };
-    expect(await events.updateEvent("ui", series.id, times, db())).toMatchObject({
+    expect(await events.updateEvent(ui, series.id, times, db())).toMatchObject({
       status: "invalid",
       reason: "exceptions_without_occurrence",
       dates: ["2026-03-10"],
     });
-    await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    await done(events.updateEvent(ui, series.id, { title: "New" }, db()));
   });
 
   it("lets a rename and a move to the trash be undone", async () => {
     const series = await tuesdayInAuckland();
-    const renamed = await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    const renamed = await done(events.updateEvent(ui, series.id, { title: "New" }, db()));
     expect(await undo(renamed.changeId)).toMatchObject({ status: "ok" });
-    const trashed = await done(events.trashEvent("ui", series.id, {}, db()));
+    const trashed = await done(events.trashEvent(ui, series.id, {}, db()));
     expect(await undo(trashed.changeId)).toMatchObject({ status: "ok" });
   });
 
@@ -190,9 +191,9 @@ describe("replacing a zone that this server does not know", () => {
       recurrenceRule: "FREQ=MONTHLY;COUNT=3",
     });
     await forget(series.id);
-    await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    await done(events.updateEvent(ui, series.id, { title: "New" }, db()));
     const july = { from: "2026-07-20", to: "2026-07-31" };
-    const listed = value(await events.listEvents("ui", july, db()));
+    const listed = value(await events.listEvents(ui, july, db()));
     expect(listed.map((event) => event.occurrenceDate)).toEqual(["2026-07-31"]);
   });
 });
@@ -215,7 +216,7 @@ describe("limits in combination", () => {
     // What is above the limit, from before it, can be read and made smaller.
     await query(`insert into event_exceptions (event_id, occurrence_date, notes)
       values ('${series.id}', '${day(10)}', repeat('n', 20000))`);
-    expect(value(await events.listEvents("ui", march, db())).length).toBeGreaterThan(10);
+    expect(value(await events.listEvents(ui, march, db())).length).toBeGreaterThan(10);
     const less = await done(change(series.id, day(0), { notes: "short" }));
     expect(await change(series.id, day(0), { notes })).toMatchObject({
       status: "invalid",
@@ -230,7 +231,7 @@ describe("limits in combination", () => {
       status: "refused",
       reason: "event_too_much_text",
     });
-    await done(events.resetOccurrence("ui", series.id, day(10), {}, db()));
+    await done(events.resetOccurrence(ui, series.id, day(10), {}, db()));
     expect(await undo(shorter.changeId)).toMatchObject({ status: "ok" });
   });
 
@@ -242,7 +243,7 @@ describe("limits in combination", () => {
         select '${series.id}', date '2026-03-02' + n, repeat('n', 20000)
         from generate_series(0, 14) n`);
       const changed = await done(
-        events.updateEvent("ui", series.id, { recurrenceRule, dropExceptions: true }, db()),
+        events.updateEvent(ui, series.id, { recurrenceRule, dropExceptions: true }, db()),
       );
       expect(await undo(changed.changeId)).toMatchObject({ status: "ok" });
     },
@@ -254,10 +255,10 @@ describe("limits in combination", () => {
       from generate_series(1, ${events.maxListedEntries})`);
     await query(`insert into tasks (title, due_date, position)
       select 'Demo', '2026-03-02', 1 from generate_series(1, ${events.maxListedEntries})`);
-    expect(await events.listEvents("ui", march, db())).toMatchObject({
+    expect(await events.listEvents(ui, march, db())).toMatchObject({
       status: "ok",
     });
-    expect(await tasks.listDueTasks("ui", march, db())).toMatchObject({
+    expect(await tasks.listDueTasks(ui, march, db())).toMatchObject({
       status: "ok",
     });
 
@@ -267,9 +268,9 @@ describe("limits in combination", () => {
       start: undefined,
       end: undefined,
     });
-    await done(tasks.createTask("ui", { title: "One more", dueDate: "2026-03-03" }, db()));
+    await done(tasks.createTask(ui, { title: "One more", dueDate: "2026-03-03" }, db()));
     const tooMany = { status: "invalid", reason: "too_many_entries" };
-    expect(await events.listEvents("ui", march, db())).toMatchObject(tooMany);
-    expect(await tasks.listDueTasks("ui", march, db())).toMatchObject(tooMany);
+    expect(await events.listEvents(ui, march, db())).toMatchObject(tooMany);
+    expect(await tasks.listDueTasks(ui, march, db())).toMatchObject(tooMany);
   });
 });

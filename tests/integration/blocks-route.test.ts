@@ -7,13 +7,14 @@ import * as blocks from "@/server/services/time-blocks";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 // The route takes the database and the session of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown, loggedIn: true }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 vi.mock("@/server/auth/session", () => ({
-  getSession: async () => (app.loggedIn ? {} : null),
-  requireSession: async () => ({}),
+  getSession: async () => (app.loggedIn ? { userId } : null),
+  requireSession: async () => ({ userId }),
 }));
 vi.mock("@/server/services/user-settings", () => ({
   readTimeZone: async () => "Europe/Berlin",
@@ -51,13 +52,13 @@ async function get(query: string) {
   return GET(new Request(`${origin}/api/blocks${query}`));
 }
 
-const task = async () => value(await tasks.createTask("ui", { title: "Write" }, database.db));
+const task = async () => value(await tasks.createTask(ui, { title: "Write" }, database.db));
 const create = (taskId: string, id: string = randomUUID(), more: object = {}) => ({
   type: "create",
   input: { id, taskId, start: "2027-05-03T09:00", minutes: 30, ...more },
 });
 const stored = async () =>
-  value(await blocks.listBlocks("ui", { from: "2027-05-01", to: "2027-05-09" }, database.db));
+  value(await blocks.listBlocks(ui, { from: "2027-05-01", to: "2027-05-09" }, database.db));
 
 describe("/api/blocks", () => {
   it("creates a block once, with the views that were asked for", async () => {
@@ -171,7 +172,7 @@ describe("/api/blocks", () => {
 
   it("gives the task of a block with its subtasks", async () => {
     const { id } = await task();
-    value(await tasks.createTask("ui", { title: "Step", parentId: id }, database.db));
+    value(await tasks.createTask(ui, { title: "Step", parentId: id }, database.db));
     expect(await (await get(`?taskId=${id}`)).json()).toMatchObject({
       task: { id, title: "Write", subtasks: [{ title: "Step" }] },
     });
