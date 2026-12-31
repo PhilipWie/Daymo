@@ -21,16 +21,15 @@ test("nothing scrolls sideways at 320 px", { tag: "@phone" }, async ({ page }) =
       const cramped = [...document.querySelectorAll("nav a, button")].filter(
         (element) => !element.closest("[data-axis]") && element.scrollWidth > element.clientWidth,
       );
-      return {
-        page: root.scrollWidth - root.clientWidth,
-        cramped: cramped.length,
-      };
+      return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
     });
     expect(overflow, path).toEqual({ page: 0, cramped: 0 });
   }
 
   // A list opens over the dialog, inside the window, and Escape closes only it.
   await openWithData(page, "/tasks/inbox");
+  // Without hydration the buttons do nothing yet.
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: longTitle, exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   for (const [name, option] of [
@@ -69,8 +68,7 @@ test("touch targets are at least 44 px on phones", { tag: "@phone" }, async ({ p
         .filter((element) => !element.closest("[data-axis]"))
         // A radio button or checkbox is touched at its label.
         .map((element) => {
-          const label =
-            element.matches("[type=radio], [type=checkbox]") && element.closest("label");
+          const label = element.matches("[type=radio], [type=checkbox]") && element.closest("label");
           return { element, box: (label || element).getBoundingClientRect() };
         })
         .filter(({ box }) => box.width < 44 || box.height < 44)
