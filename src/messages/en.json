@@ -387,6 +387,11 @@
     "logoutOthers": "Log out other devices",
     "logout": "Log out",
     "logoutOthersHint": "“Log out other devices” keeps you logged in here.",
+    "unsavedTitle": "Not everything is saved",
+    "unsaved": "Changes are still being saved, or there is unsaved input. Logging out now can lose them.",
+    "stay": "Stay",
+    "logoutAnyway": "Log out anyway",
+    "logoutFailed": "Logging out did not work: something went wrong in Daymo. You are still logged in.",
     "loggedOutOthers": "All other devices were logged out."
   },
   "Offline": {

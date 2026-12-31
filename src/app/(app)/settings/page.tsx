@@ -19,10 +19,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title") };
 }
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const session = await requireSession();
   const t = await getTranslations("Settings");
   const timeZone = await getUserTimeZone(session);
+  const { logout } = await searchParams;
 
   return (
     <>
@@ -32,7 +33,7 @@ export default async function SettingsPage() {
         <LanguageSwitch />
         <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
         <PasswordForm username={session.username} />
-        <SessionActions />
+        <SessionActions failed={logout === "failed"} />
       </div>
     </>
   );
