@@ -410,7 +410,8 @@ test("a request that never answers blocks neither navigation nor later changes",
   // The answer arrives after all.
   await first.continue();
   await expect(completedToggle(page)).toHaveText("Erledigt (2)");
-  await expect(notice(page, /„Hängt“/)).toBeHidden();
+  // The error is gone, and the message says that it is done after all.
+  await expect(notice(page, "„Hängt“ ist erledigt.")).toBeVisible();
   expect((await one("Hängt")).status).toBe("completed");
   expect(await warnsOnClose(page)).toBe(false);
 });
@@ -712,7 +713,8 @@ test("a task that was edited elsewhere is completed without a question", async (
 
   await expect.poll(async () => (await one("Bearbeitet")).status).toBe("completed");
   await expect(completedToggle(page)).toHaveText("Erledigt (1)");
-  await expect(page.getByRole("button", { name: "Hinweis schließen" })).toHaveCount(0);
+  // No question and no error: only that it is done.
+  await expect(notice(page, "„Bearbeitet“ ist erledigt.")).toBeVisible();
   expect((await one("Bearbeitet")).notes).toBe("von dort");
 });
 

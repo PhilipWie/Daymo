@@ -92,7 +92,7 @@ test("saving an edit offers to undo it in the notification", async ({ page }) =>
   await open(page, "/tasks");
   await change(page, "create", { title: "Alt" });
   await open(page, "/tasks");
-  await page.getByRole("main").getByRole("button", { name: /Alt/ }).first().click();
+  await button(page, "Alt").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Titel" }).fill("Neu");
   await button(dialog, "Speichern").click();
@@ -104,7 +104,7 @@ test("saving an edit offers to undo it in the notification", async ({ page }) =>
   expect(await stored("Alt")).toBeTruthy();
 
   // The dialog opens with the version after the undo, so saving is no conflict.
-  await page.getByRole("main").getByRole("button", { name: /Alt/ }).first().click();
+  await button(page, "Alt").click();
   await dialog.getByRole("textbox", { name: "Titel" }).fill("Noch neuer");
   await button(dialog, "Speichern").click();
   await expect(dialog).toBeHidden();
