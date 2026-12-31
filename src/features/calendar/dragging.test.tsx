@@ -15,6 +15,7 @@ import { renderWithMessages } from "@/test/render";
 import { loadCalendar, sendChange, type Outcome } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
+import { resetZoom, ZoomProvider } from "./use-zoom";
 import { allDay, occurrence, timed } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View, EventView, TimedEventView } from "./types";
 
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now });
   window.innerHeight = 5000;
   month = false;
+  resetZoom();
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const data = (this as HTMLElement).dataset;
     if (data.day) return rect(weekday(data.day) * 100, 0, 100, 1440);
@@ -122,7 +124,7 @@ const snapshot: CalendarSnapshot = {
   unplanned: { tasks: [unplanned], total: 1 },
 };
 
-function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026-12-31") {
+function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026-12-31", zoom = 0) {
   month = view === "month";
   current = month ? { ...of, from: "2026-11-30" } : of;
   const data = current;
@@ -130,7 +132,9 @@ function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026
     <ChangesProvider>
       <PlanningProvider>
         <CalendarProvider>
-          <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
+          <ZoomProvider initial={zoom}>
+            <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
+          </ZoomProvider>
         </CalendarProvider>
       </PlanningProvider>
     </ChangesProvider>,
@@ -146,7 +150,7 @@ const spot = (date: string, hours: number) => ({
   clientY: hours * 60,
 });
 const press = (element: Element, point: object, pointerType = "mouse") =>
-  fireEvent.pointerDown(element, { button: 0, pointerId: 1, pointerType, ...point });
+  fireEvent.pointerDown(element, { button: 0, pointerId: 1, pointerType, isPrimary: true, ...point });
 const moveTo = (point: object) =>
   act(() => void fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, ...point }));
 // With the click of a release over, which is swallowed.
@@ -601,5 +605,65 @@ describe("by whole days", () => {
     const event = document.querySelector('[data-drop-day] [data-event="Termin"]')!;
     await drag(event, cell(monday), cell("2026-12-31"));
     expect(sent()).toMatchObject({ input: { start: "2026-12-31T09:00", end: "2026-12-31T10:00" } });
+  });
+});
+
+describe("in other sizes", () => {
+  it.each([
+    [-3, "11:00 – 12:00"],
+    [3, "11:00 – 12:00"],
+  ])("lands at the same time in size %i", async (zoom, text) => {
+    answer(ok);
+    show("week", snapshot, "2026-12-31", zoom);
+    press(entry("Termin"), spot(monday, 9.5));
+    moveTo(spot("2026-12-29", 11.5));
+    expect(preview()).toBe(text);
+    await release(spot("2026-12-29", 11.5));
+    expect(sent()).toMatchObject({
+      input: { start: "2026-12-29T11:00", end: "2026-12-29T12:00" },
+    });
+  });
+
+  it.each([
+    [-3, 65],
+    [0, 30],
+    [3, 17],
+  ])("draws the preview of a short time high enough in size %i", (zoom, minutes) => {
+    show("week", snapshot, "2026-12-31", zoom);
+    press(handle("Termin"), spot(monday, 10));
+    moveTo(spot(monday, 9.25));
+    expect(preview()).toBe("09:00 – 09:15");
+    const box = document.querySelector<HTMLElement>("[data-preview]")!;
+    expect(box.style.height).toBe(`calc(${minutes / 60} * var(--hour))`);
+    // Given up, or the end of the test would drop it.
+    fireEvent.keyDown(window, { key: "Escape" });
+  });
+
+  it("is not zoomed under a drag", () => {
+    show("week");
+    press(entry("Termin"), spot(monday, 9.5));
+    moveTo(spot("2026-12-29", 11.5));
+    fireEvent.keyDown(window, { key: "+" });
+    expect(document.querySelector("[data-zoom]")!.getAttribute("data-zoom")).toBe("0");
+    fireEvent.keyDown(window, { key: "Escape" });
+  });
+
+  const second = { button: 0, pointerId: 2, pointerType: "touch", isPrimary: false };
+
+  it("gives up a waiting press for a second finger, which drags nothing", async () => {
+    show();
+    press(entry("block"), spot("2026-12-29", 8.5), "touch");
+    fireEvent.pointerDown(entry("Termin"), { ...second, ...spot(monday, 9.5) });
+    await act(async () => void vi.advanceTimersByTime(LONG_PRESS));
+    expect(document.querySelector("[data-lifted]")).toBeNull();
+  });
+
+  it("keeps a drag that runs when a second finger comes", async () => {
+    show();
+    press(entry("block"), spot("2026-12-29", 8.5), "touch");
+    await act(async () => void vi.advanceTimersByTime(LONG_PRESS));
+    fireEvent.pointerDown(entry("Termin"), { ...second, ...spot(monday, 9.5) });
+    expect(document.querySelector("[data-lifted]")).not.toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
   });
 });

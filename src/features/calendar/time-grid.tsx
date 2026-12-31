@@ -22,11 +22,17 @@ import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
 import { eventKey, type EventView } from "./types";
 import { useDrag } from "./use-drag";
+import { useZoom } from "./use-zoom";
+import { useZoomGestures } from "./use-zoom-gestures";
+import { hourHeight, hourLabelEvery, minPieceMinutes } from "./zoom";
 
 /** More rows than these above the axis of a week are counted instead. */
 const MAX_ROWS = 3;
 // Written out, so that Tailwind finds the classes.
 const rowClasses = ["row-start-1", "row-start-2", "row-start-3"];
+
+/** A desktop leaves a gap between entries, but not from a target of 24 px. */
+const gapFor = (height: number) => (height > 24 ? "md:py-px" : "");
 
 /**
  * The row of each item above the axis: a bar keeps its row on all its days, and
@@ -76,7 +82,11 @@ function PieceButton({
   const planning = useTranslations("Planning");
   const { event, start, end, column, columns } = piece;
   const length = end - start;
-  const line = length <= 60;
+  // By the size on a desktop. A phone has the same or more room.
+  const height = (length / 60) * hourHeight(useZoom());
+  const line = height <= 52;
+  // Room for the time below the title.
+  const timed = height >= 46;
   const { block } = event;
   const box = { top: start, height: length, left: column / columns, width: 1 / columns };
   const { press } = useDrag();
@@ -101,7 +111,7 @@ function PieceButton({
     const color = softClasses[colorName(block.projectColor ?? "")];
     const check = checkFor(single, columns);
     return (
-      <Positioned as="li" box={box} className="group px-px md:py-px">
+      <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
         <div
           data-drag-box
           className={`relative flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
@@ -133,7 +143,7 @@ function PieceButton({
                 {event.title}
                 {block.completed && <span className="sr-only">, {planning("done")}</span>}
               </span>{" "}
-              <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+              <span className={timed ? undefined : "sr-only"}>{item.time}</span>
             </button>
             {handle}
           </div>
@@ -142,7 +152,7 @@ function PieceButton({
     );
   }
   return (
-    <Positioned as="li" box={box} className="group px-px md:py-px">
+    <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
       <button
         type="button"
         data-event={eventKey(event)}
@@ -165,7 +175,7 @@ function PieceButton({
           )}
           {event.title}
         </span>{" "}
-        <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+        <span className={timed ? undefined : "sr-only"}>{item.time}</span>
       </button>
       {handle}
     </Positioned>
@@ -206,6 +216,9 @@ export function TimeGrid({
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const scroller = useRef<HTMLDivElement>(null);
+  const zoom = useZoom();
+  useZoomGestures(scroller, zoom);
+  const min = minPieceMinutes(zoom);
   const single = days.length === 1;
   const dates = days.map(({ date }) => date);
   const bars = layoutBars(events, dates, timeZone);
@@ -213,7 +226,7 @@ export function TimeGrid({
   const startDay = dates.includes(today) ? today : chosen;
   // A day shows all columns, and scrolls sideways if they would get too narrow.
   const dayColumns = single
-    ? Math.max(1, ...layoutDay(events, dates[0]!, timeZone).map(({ columns }) => columns))
+    ? Math.max(1, ...layoutDay(events, dates[0]!, timeZone, min).map(({ columns }) => columns))
     : 1;
   // Only when it appears: later the user scrolls.
   const opening = useRef(openAt);
@@ -290,7 +303,10 @@ export function TimeGrid({
       // It scrolls, so it has to be reachable with the keyboard.
       tabIndex={0}
       data-scrolls
-      className={`relative scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-surface pr-2 pb-4 shadow-card ${className}`}
+      data-zoom={zoom}
+      // One finger scrolls, two zoom the hours and not the page. The zoom keeps
+      // the place itself.
+      className={`relative touch-pan-x touch-pan-y [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-surface pr-2 pb-4 shadow-card ${className}`}
     >
       <div
         className={`grid grid-rows-[auto_auto_auto] ${
@@ -305,9 +321,11 @@ export function TimeGrid({
           <div className="sticky left-0 z-10 mt-2 bg-surface">
             {Array.from({ length: 24 }, (_, hour) => (
               <div key={hour} data-hour className="relative h-(--hour)">
-                <time className="absolute -top-2 right-2 text-[0.8125rem] leading-4 text-muted">
-                  {formatPlainTime(`${String(hour).padStart(2, "0")}:00`, { locale })}
-                </time>
+                {hour % hourLabelEvery(zoom) === 0 && (
+                  <time className="absolute -top-2 right-2 text-[0.8125rem] leading-4 text-muted">
+                    {formatPlainTime(`${String(hour).padStart(2, "0")}:00`, { locale })}
+                  </time>
+                )}
               </div>
             ))}
           </div>
@@ -319,7 +337,7 @@ export function TimeGrid({
           const { shown, more } = single
             ? { shown: above.map((item) => ({ item, row: -1 })), more: 0 }
             : aboveRows(above, bars);
-          const all = layoutDay(events, date, timeZone);
+          const all = layoutDay(events, date, timeZone, min);
           const { shown: fitting, rest } = single ? { shown: all, rest: [] } : capColumns(all);
           const pieces = new Map(fitting.map((piece) => [eventKey(piece.event), piece]));
           const long = formatPlainDate(date, {
@@ -423,7 +441,7 @@ export function TimeGrid({
                         as="li"
                         key={`more-${start}`}
                         box={{ top: start, height: end - start, left: column / columns, width: 1 / columns }}
-                        className="px-px md:py-px"
+                        className={`px-px ${gapFor(((end - start) / 60) * hourHeight(zoom))}`}
                       >
                         <Link
                           href={calendarAddress({ view: "day", date })}

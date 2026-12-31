@@ -41,9 +41,11 @@ import {
   withLength,
   type Times,
 } from "./drag-math";
-import { dayMinutes, minPieceMinutes } from "./layout";
+import { dayMinutes } from "./layout";
 import { eventDays } from "./rows";
 import { eventKey, type CalendarSnapshot, type EventView, type TimedEventView } from "./types";
+import { useZoom } from "./use-zoom";
+import { minPieceMinutes } from "./zoom";
 
 type Task = NonNullable<CalendarSnapshot["unplanned"]>["tasks"][number];
 
@@ -180,6 +182,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const planning = usePlanning();
   const { stamp, quiet } = useChanges();
   const { events: editing } = useCalendarContext();
+  const zoom = useZoom();
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [question, setQuestion] = useState<DropQuestion | null>(null);
   const running = useRef<(() => void) | null>(null);
@@ -330,16 +333,20 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   function axisPreview(times: Times, days: PlainDate[]): DragPreview {
     let start = wallOf(times.startsAt, days[0]!, timeZone);
     let end = wallOf(times.endsAt, days[0]!, timeZone);
+    const min = minPieceMinutes(zoom);
     // A clock change can leave no height, or less.
     if (end <= start) {
       const day = Math.floor(start / dayMinutes);
-      start = Math.min(start, (day + 1) * dayMinutes - minPieceMinutes);
-      end = start + minPieceMinutes;
+      start = Math.min(start, (day + 1) * dayMinutes - min);
+      end = start + min;
     }
     const parts = days.flatMap((day, index) => {
       const top = Math.max(start - index * dayMinutes, 0);
       const height = Math.min(end - index * dayMinutes, dayMinutes) - top;
-      return height > 0 ? { day, top, height } : [];
+      // As high as a piece is drawn at least.
+      return height > 0
+        ? { day, top: Math.min(top, dayMinutes - min), height: Math.max(height, min) }
+        : [];
     });
     return { type: "axis", text: range(times), parts };
   }

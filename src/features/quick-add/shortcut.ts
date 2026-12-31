@@ -40,9 +40,9 @@ export const useShortcut = () => useSyncExternalStore(subscribe, read, () => tru
  * Whether this key press can be a shortcut: without modifiers, not while typing
  * or choosing something, and not with a dialog open.
  */
-export function isPlainKeyPress(event: KeyboardEvent): boolean {
+export function isPlainKeyPress(event: KeyboardEvent, allowed = { shift: false }): boolean {
   const { ctrlKey, metaKey, altKey, shiftKey, repeat, isComposing, defaultPrevented } = event;
-  if (ctrlKey || metaKey || altKey || shiftKey) return false;
+  if (ctrlKey || metaKey || altKey || (shiftKey && !allowed.shift)) return false;
   if (repeat || isComposing || defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : null;
   // Where the key types or chooses something.
