@@ -17,8 +17,8 @@ import type { TrashEntryView, TrashSnapshot } from "./types";
 type FocusMove = { gone: string; then: string };
 
 const card = (id: string) => `[data-entry="${id}"]`;
-// The link back to the tasks, which is outside of this list.
-const afterAll = "[data-back]";
+// The heading of the page, which is outside of this list.
+const afterAll = "[data-after-entries]";
 
 export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");
@@ -26,7 +26,7 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   // Confirmations are about what this list shows.
   useEffect(() => receive(rendered), [receive, rendered]);
   // A change of the tasks, such as moving one to the trash, changes this list.
-  const tasksReadAt = useTasks().snapshot?.readAt;
+  const tasksReadAt = useTasks().store.meta?.readAt;
   const { pages } = rendered;
   // Also on arriving: going back shows a page as it was rendered before.
   useEffect(() => refresh(pages), [refresh, pages, tasksReadAt]);

@@ -1,0 +1,120 @@
+// What is typed to add subtasks, and what could not be added. Kept in the
+// provider, so that neither navigation nor a failed request loses it.
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+
+import { maxLength } from "@/lib/task-input";
+
+import type { Core } from "./core";
+import { listKey, type ListKey, type TaskView } from "./types";
+
+export type FailedSubtask = { id: string; title: string; reason: string };
+
+export type SubtaskAdd = {
+  parentId: string;
+  parentTitle: string;
+  /** The list in which the parent was. */
+  list: ListKey;
+  text: string;
+  tooLong: boolean;
+  failed: FailedSubtask[];
+};
+
+export function useSubtaskAdds(core: Core) {
+  const t = useTranslations("Tasks");
+  const [adds, setAdds] = useState<Record<string, SubtaskAdd>>({});
+
+  function edit(parent: TaskView | SubtaskAdd, change: (add: SubtaskAdd) => Partial<SubtaskAdd>) {
+    const from =
+      "parentId" in parent && "list" in parent
+        ? parent
+        : {
+            parentId: parent.id,
+            parentTitle: parent.title,
+            list: listKey(parent.projectId),
+            text: "",
+            tooLong: false,
+            failed: [],
+          };
+    setAdds((all) => {
+      const add = all[from.parentId] ?? from;
+      return { ...all, [from.parentId]: { ...add, ...change(add) } };
+    });
+  }
+
+  const setText = (parent: TaskView, text: string) =>
+    edit(parent, () => ({ text, tooLong: false }));
+
+  function add(parent: TaskView, { id, title }: { id: string; title: string }) {
+    const without = (current: SubtaskAdd) => ({
+      failed: current.failed.filter((other) => other.id !== id),
+    });
+    edit(parent, without);
+    core.send({
+      change: {
+        type: "create",
+        task: {
+          ...parent,
+          id,
+          title,
+          notes: "",
+          priority: "none",
+          dueDate: null,
+          dueTime: null,
+          tags: [],
+          subtasks: [],
+          parentId: parent.id,
+          status: "open",
+          position: Number.MAX_SAFE_INTEGER,
+          version: 1,
+          pending: true,
+        },
+      },
+      request: () => ({ type: "create", input: { id, title, parentId: parent.id } }),
+      lists: [listKey(parent.projectId)],
+      done: (outcome) => {
+        if (outcome.status === "ok") return;
+        const gone =
+          outcome.status === "not_found" ||
+          (outcome.status === "invalid" && outcome.reason === "parent_not_found");
+        const reason = gone ? t("notice.parentGone", { title }) : core.explain(outcome, title);
+        edit(parent, (current) => ({ failed: [...without(current).failed, { id, title, reason }] }));
+      },
+      late: (outcome) => {
+        if (outcome.status === "ok") edit(parent, without);
+      },
+    });
+    core.announce(t("announce.subtaskAdded", { title }));
+  }
+
+  /** Adds what is typed into the field of this task. */
+  function submit(parent: TaskView) {
+    const title = adds[parent.id]?.text.trim();
+    if (!title) return;
+    if (title.length > maxLength.title) return edit(parent, () => ({ tooLong: true }));
+    edit(parent, () => ({ text: "", tooLong: false }));
+    add(parent, { id: crypto.randomUUID(), title });
+  }
+
+  function update(parentId: string, change: (current: SubtaskAdd) => Partial<SubtaskAdd>) {
+    setAdds((all) => {
+      const current = all[parentId];
+      return current ? { ...all, [parentId]: { ...current, ...change(current) } } : all;
+    });
+  }
+
+  /** Removes a subtask that could not be added. */
+  const discard = (parentId: string, id: string) =>
+    update(parentId, ({ failed }) => ({ failed: failed.filter((other) => other.id !== id) }));
+  const clearText = (parentId: string) => update(parentId, () => ({ text: "", tooLong: false }));
+
+  return {
+    adds,
+    unsaved: Object.values(adds).some((one) => one.text.trim() || one.failed.length > 0),
+    setText,
+    add,
+    submit,
+    discard,
+    clearText,
+  };
+}

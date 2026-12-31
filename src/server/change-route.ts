@@ -15,11 +15,12 @@ type Read<T> = { body: T; refused?: never } | { body?: never; refused: Response 
 export async function readChange<S extends z.ZodType>(
   request: Request,
   schema: S,
+  maxBody = MAX_BODY,
 ): Promise<Read<z.output<S>>> {
   if (!isSameOrigin(request)) return { refused: json({ error: "forbidden" }, 403) };
   const text = await request.text();
   try {
-    return { body: schema.parse(JSON.parse(text.length > MAX_BODY ? "" : text)) };
+    return { body: schema.parse(JSON.parse(text.length > maxBody ? "" : text)) };
   } catch {
     return { refused: json({ error: "invalid" }, 400) };
   }

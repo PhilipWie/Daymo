@@ -24,6 +24,8 @@ describe("task input", () => {
       estimateMinutes: null,
       parentId: null,
       tagIds: [],
+      tagNames: [],
+      subtasks: [],
     });
   });
 

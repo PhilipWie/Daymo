@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { query } from "./support/database";
 import { submitLogin } from "./support/login";
+import { toList } from "./support/task-views";
 import { expect, test, type Locator, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
@@ -94,7 +95,6 @@ const emptyButton = (page: Page) => button(page, "Papierkorb leeren");
 const dialog = (page: Page) => page.getByRole("dialog");
 const confirm = (page: Page) => button(dialog(page), "Endgültig löschen");
 const cancel = (page: Page) => button(dialog(page), "Abbrechen");
-const back = (page: Page) => page.getByRole("link", { name: "Zu den Aufgaben" });
 const emptyState = (page: Page) =>
   page.getByRole("heading", { name: "Der Papierkorb ist leer" });
 /** The text in the box of a notification, not the announcement. */
@@ -141,8 +141,8 @@ const stopLoading = (page: Page) =>
 const nav = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Hauptmenü" }).getByRole("link", { name });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
-const trashLink = (page: Page) =>
-  page.getByRole("main").getByRole("link", { name: "Papierkorb" });
+const toTrash = (page: Page) => toList(page, "Papierkorb");
+const toInbox = (page: Page) => toList(page, "Eingang");
 const taskRow = (page: Page, title: string) => button(page.getByRole("main"), title);
 const isDeleted = async (title: string) => (await count(`tasks where title = '${title}'`)) === 0;
 
@@ -174,7 +174,7 @@ const fits = { overflow: 0, inside: 0, small: [] };
 test("the trash is reached from the tasks and lists what was put there", async ({ page }) => {
   await household();
   await open(page, "/tasks");
-  await page.getByRole("link", { name: "Papierkorb" }).click();
+  await toTrash(page);
 
   await expect(page).toHaveURL("/trash");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Papierkorb");
@@ -190,7 +190,7 @@ test("the trash is reached from the tasks and lists what was put there", async (
   await page.reload();
   await expect(entry(page, "Einkaufen")).toContainText("Gelöscht am 04.03.2030, 18:20");
 
-  await back(page).click();
+  await toInbox(page);
   await expect(page).toHaveURL("/tasks");
 });
 
@@ -209,7 +209,7 @@ test("tasks and projects are restored with their subtasks, tags and tasks", asyn
   await expect(notice(page, "„Einkaufen“ ist wieder im Eingang.")).toBeVisible();
   await expect(announced(page, "ist wieder im Eingang")).toBeAttached();
   await expect(emptyState(page)).toBeVisible();
-  await expect(back(page)).toBeFocused();
+  await expect(heading(page, "Papierkorb")).toBeFocused();
   expect(await count("tasks where deleted_at is null")).toBe(5);
   expect(await count("projects where deleted_at is null")).toBe(1);
   expect(await count("tasks where parent_id is not null")).toBe(3);
@@ -288,7 +288,7 @@ test("after deleting for good the text is no longer in the database", async ({ p
   await confirm(page).click();
 
   await expect(emptyState(page)).toBeVisible();
-  await expect(back(page)).toBeFocused();
+  await expect(heading(page, "Papierkorb")).toBeFocused();
   expect(await count(holding)).toBe(0);
   expect(await count("tasks")).toBe(0);
   expect(
@@ -319,7 +319,7 @@ test("the trash is emptied after confirmation", async ({ page }) => {
   await expect(dialog(page)).toBeHidden();
   await expect(emptyState(page)).toBeVisible();
   await expect(notice(page, "Der Papierkorb wurde geleert.")).toBeVisible();
-  await expect(back(page)).toBeFocused();
+  await expect(heading(page, "Papierkorb")).toBeFocused();
   expect(await count("tasks")).toBe(1);
   expect(await count("projects")).toBe(0);
 });
@@ -459,14 +459,14 @@ test("a restore without an answer blocks nothing and does not look done", async 
     notice(page, "„Wartet“ wurde vielleicht nicht wiederhergestellt: Daymo hat nicht rechtzeitig"),
   ).toBeVisible();
   await nav(page, "Aufgaben").click();
-  await trashLink(page).click();
+  await toTrash(page);
   await expect(entry(page, "Wartet")).toBeVisible();
 
   // The answer arrives after all.
   await held.release();
   await expect(notice(page, "„Wartet“ ist wieder im Eingang.")).toBeVisible();
   await expect(emptyState(page)).toBeVisible();
-  await back(page).click();
+  await toInbox(page);
   await expect(taskRow(page, "Wartet")).toBeVisible();
 });
 
@@ -474,7 +474,7 @@ test("deleting without an answer keeps the entry and blocks nothing", async ({ p
   await page.clock.install();
   await seed({ title: "Zäh", trashed: 1 });
   await open(page, "/tasks");
-  await trashLink(page).click();
+  await toTrash(page);
   const held = await holdChanges(page);
 
   await remove(page, "Zäh").click();
@@ -523,7 +523,7 @@ test("navigation works while a deletion waits, and its outcome is told", async (
   await page.clock.install();
   await seed({ title: "Unterwegs", trashed: 1 });
   await open(page, "/tasks");
-  await trashLink(page).click();
+  await toTrash(page);
   const held = await holdChanges(page);
 
   await emptyButton(page).click();
@@ -570,7 +570,7 @@ test("a lost answer after a deletion shows what the server has", async ({ page }
 test("the back button closes a confirmation first", async ({ page }) => {
   await seed({ title: "Bleibt", trashed: 1 });
   await open(page, "/tasks");
-  await trashLink(page).click();
+  await toTrash(page);
 
   for (const ask of [remove(page, "Bleibt"), emptyButton(page)]) {
     await ask.click();
@@ -591,13 +591,13 @@ test("the task list and the trash show each other's changes without a reload", a
   await seed({ title: "Hin" }, { title: "Her", trashed: 1 });
   // Both pages are rendered before anything changes.
   await open(page, "/trash");
-  await back(page).click();
+  await toInbox(page);
   await expect(taskRow(page, "Hin")).toBeVisible();
 
   await taskRow(page, "Hin").click();
   await button(dialog(page), "In den Papierkorb").click();
   await expect(notice(page, "„Hin“ liegt jetzt im Papierkorb.")).toBeVisible();
-  await trashLink(page).click();
+  await toTrash(page);
   await expect(entry(page, "Hin")).toBeVisible();
 
   await restore(page, "Her").click();
@@ -656,7 +656,7 @@ test("everything works by keyboard", async ({ page }) => {
   await press("Enter");
   await tabTo(confirm(page));
   await press("Enter");
-  await expect(back(page)).toBeFocused();
+  await expect(heading(page, "Papierkorb")).toBeFocused();
   expect(await count("tasks")).toBe(1);
 });
 
@@ -677,7 +677,9 @@ test("the trash works in English", async ({ page }) => {
 });
 
 test("there is a loading state and an error state", async ({ page }) => {
-  await open(page, "/tasks");
+  // From a page with a link that is visible on every screen from the start, so
+  // that the loading state has been prepared before the click.
+  await open(page, "/tasks/projects/none");
   let release = () => {};
   const wait = new Promise<void>((resolve) => (release = resolve));
   await page.route(/\/trash(\?|$)/, async (route) => {
@@ -685,7 +687,7 @@ test("there is a loading state and an error state", async ({ page }) => {
     if (headers.rsc && !headers["next-router-prefetch"]) await wait;
     await route.fallback();
   });
-  await page.getByRole("link", { name: "Papierkorb" }).click();
+  await page.getByRole("link", { name: "Zum Papierkorb" }).click();
   await expect(announced(page, "Wird geladen")).toBeAttached();
   release();
   await expect(emptyState(page)).toBeVisible();
@@ -909,7 +911,7 @@ for (const which of ["its entry", "the whole trash"] as const) {
     // A change of the task list that the deletion has to wait for.
     await page.getByRole("checkbox", { name: "Erledigt: Offen" }).click();
     await expect.poll(() => tasks.length).toBe(1);
-    await trashLink(page).click();
+    await toTrash(page);
     await (which === "its entry" ? remove(page, "Doch nicht") : emptyButton(page)).click();
     await confirm(page).click();
     await cancel(page).click();
@@ -951,7 +953,7 @@ test("back closes only the dialog on top", async ({ page }) => {
   await dialog(page).getByLabel("Titel", { exact: true }).fill("Schwebt");
   await button(dialog(page), "Speichern").click();
   await button(dialog(page), "Schließen").click();
-  await trashLink(page).click();
+  await toTrash(page);
   await remove(page, "Gefragt").click();
 
   // The save fails, and its dialog comes back on top of the question.

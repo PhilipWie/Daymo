@@ -2,21 +2,29 @@
 // one after the other, see `playwright.config.ts`. Dates are far in the past or
 // the future, or the clock of the browser is set, so that the day of the run
 // does not matter.
-import AxeBuilder from "@axe-core/playwright";
-
 import { query } from "./support/database";
+import {
+  button,
+  fits,
+  holdChanges,
+  loseAnswer,
+  measure,
+  open,
+  violations,
+  warnsOnClose,
+} from "./support/task-views";
 import { logIn, submitLogin } from "./support/login";
-import { expect, test, type Locator, type Page, type Route } from "./support/test";
+import { expect, test, type Locator, type Page } from "./support/test";
 
 // The worker would answer instead of `page.route`.
 test.use({ serviceWorkers: "block" });
 
 test.beforeEach(async () => {
-  await query("truncate tasks, task_tags, audit_log");
+  await query("truncate projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 });
 test.afterAll(async () => {
-  await query("truncate tasks, task_tags, audit_log");
+  await query("truncate projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 });
 
@@ -56,14 +64,6 @@ const one = async (title: string) => (await stored(title))[0];
 const elsewhere = (title: string, set: string) =>
   query(`update tasks set ${set} where title = ${literal(title)}`);
 
-async function open(page: Page, path = "/tasks") {
-  await page.goto(path);
-  // Without hydration the buttons do nothing yet.
-  await page.waitForLoadState("networkidle");
-}
-
-const button = (scope: Page | Locator, name: string) =>
-  scope.getByRole("button", { name, exact: true });
 const addButton = (page: Page) => button(page, "Neue Aufgabe");
 const dialog = (page: Page) => page.getByRole("dialog");
 const openList = (page: Page) => page.getByRole("list", { name: "Offene Aufgaben" });
@@ -83,88 +83,9 @@ const notice = (page: Page, text: string | RegExp) =>
   page.locator("p:not([role])").filter({ hasText: text });
 const announced = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
-const changes = "**/api/tasks";
-const isChange = (route: Route) => route.request().method() === "POST";
-
-/**
- * Holds back the changes that the page sends, until the test lets them go.
- * Reading the list again is not held back.
- */
-async function holdChanges(page: Page) {
-  const held: Route[] = [];
-  let holding = true;
-  let count = 0;
-  await page.route(changes, async (route) => {
-    if (!isChange(route)) return route.fallback();
-    count++;
-    if (!holding) return route.fallback();
-    held.push(route);
-  });
-  const next = async () => {
-    await expect.poll(() => held.length).toBeGreaterThan(0);
-    return held.shift()!;
-  };
-  return {
-    /** How many changes the page has sent. */
-    sent: () => count,
-    /** The next request, to answer later. */
-    next,
-    /** The next request fails as without a network. */
-    fail: async () => (await next()).abort("internetdisconnected"),
-    pass: async () => (await next()).continue(),
-    /** Lets everything through from now on. */
-    async release() {
-      holding = false;
-      for (const route of held.splice(0)) await route.continue();
-    },
-  };
-}
-
-/** The next change arrives at the server, but its answer gets lost. */
-async function loseAnswer(page: Page) {
-  let lost = false;
-  await page.route(changes, async (route) => {
-    if (lost || !isChange(route)) return route.fallback();
-    lost = true;
-    await route.fetch();
-    await route.abort("connectionreset");
-  });
-}
-
-/** Whether the browser would ask before closing the tab. */
-const warnsOnClose = (page: Page) =>
-  page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
-
 const nav = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Hauptmenü" }).getByRole("link", { name, exact: true });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
-
-async function violations(page: Page) {
-  const result = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  return result.violations;
-}
-
-/** What sticks out sideways, and what is too small to touch. */
-function measure(page: Page) {
-  return page.evaluate(() => {
-    const scope = document.querySelector("dialog[open]") ?? document.querySelector("main")!;
-    const small = [
-      ...scope.querySelectorAll<HTMLElement>("button, input, select, textarea, summary"),
-    ]
-      .filter((element) => element.checkVisibility() && element.getAttribute("type") !== "hidden")
-      .filter((element) => {
-        const box = element.getBoundingClientRect();
-        return box.width < 44 || box.height < 44;
-      })
-      .map((element) => element.outerHTML);
-    const root = document.documentElement;
-    const inside = scope.scrollWidth - scope.clientWidth;
-    return { overflow: root.scrollWidth - root.clientWidth, inside, small };
-  });
-}
-const fits = { overflow: 0, inside: 0, small: [] };
 
 test("the route of the list refuses other sites and missing sessions", async ({
   page,
@@ -180,7 +101,7 @@ test("the route of the list refuses other sites and missing sessions", async ({
     "not json",
     JSON.stringify({ ...data, extra: true }),
     JSON.stringify({ type: "delete" }),
-    JSON.stringify({ type: "create", input: { title: "x".repeat(200_000) } }),
+    JSON.stringify({ type: "create", input: { title: "x".repeat(600_000) } }),
   ];
   for (const body of bodies) {
     const response = await page.request.post("/api/tasks", {
@@ -1284,7 +1205,8 @@ test("everything works by keyboard", async ({ page }) => {
   await tabTo(button(page, "Per Tastatur"));
   await press("Enter");
   await tabTo(field(page, "Titel"));
-  await press("End");
+  // Tab selects the text. `End` would scroll the long dialog on macOS.
+  await press("ArrowRight");
   await page.keyboard.type(" geändert");
   await press("Enter");
   await expect(dialog(page)).toBeHidden();
