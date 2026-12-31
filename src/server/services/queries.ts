@@ -82,11 +82,14 @@ const eventColumns = Object.fromEntries(
 export async function selectEvents(
   read: Reader,
   where: SQL | undefined,
+  /** At most this many, whichever they are. */
+  limit?: number,
 ): Promise<CalendarEvent[]> {
-  const rows = await read
+  const query = read
     .select({ ...eventColumns, exceptions: exceptionRows })
     .from(events)
     .where(where);
+  const rows = await (limit === undefined ? query : query.limit(limit));
   return rows.map(({ exceptions, ...event }) => ({
     ...event,
     exceptions: Object.fromEntries(

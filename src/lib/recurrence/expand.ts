@@ -25,9 +25,9 @@ function expansionOf(rule: string, start: PlainDate) {
 // The library gives up after 10,000 periods (days, weeks, months or years as the
 // frequency says, those without a date included). Only a monthly rule can stop
 // matching for good, such as day 31 every twelfth month from February. One that
-// matches does so again within 400 periods, and 999 times within 10,000. So for
-// a monthly rule the limit means that there are no more dates. For another one
-// it would not be known, and the error is passed on.
+// matches does so again long before the limit, or after the year 9999, where no
+// dates are. So for a monthly rule the limit means that there are no more dates.
+// For another one it would not be known, and the error is passed on.
 const endsAtLimit = (frequency: Frequency, error: unknown) =>
   frequency === "MONTHLY" &&
   error instanceof Error &&
