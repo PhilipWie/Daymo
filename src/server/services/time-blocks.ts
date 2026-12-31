@@ -318,9 +318,14 @@ export async function postponeTask(
       .where(eq(timeBlocks.taskId, task.id))
       .orderBy(asc(timeBlocks.startsAt), asc(timeBlocks.id));
     const due = task.dueDate !== null && task.dueDate < to;
-    // Done already, as for the same request again.
+    // Done already, as for the same request again. A block that began before the
+    // day is now on that day and reaches beyond it.
     const moved = seen.some((block) =>
-      own.some(({ id, startsAt }) => id === block.id && startsAt >= next),
+      own.some(
+        ({ id, version, startsAt, endsAt }) =>
+          id === block.id &&
+          (startsAt >= next || (version > block.version && startsAt >= first && endsAt > next)),
+      ),
     );
     const changed = task.dueDate === to && task.version !== expectedVersion;
     if (!due && (seen.length === 0 || moved || changed)) return ok(task);
@@ -340,7 +345,11 @@ export async function postponeTask(
       if (refused) return refused;
     }
     for (const block of blocksToMove(today, { now, due })) {
-      const start = `${to}T${localTimeAt(block.startsAt, zone).slice(11)}`;
+      // By one day from where it starts, which can be before the day.
+      const local = localTimeAt(block.startsAt, zone);
+      const date = addDays(local.slice(0, 10), 1);
+      if (!date) return invalid("invalid_input", { fields: ["to"] });
+      const start = `${date}T${local.slice(11)}`;
       const found = await timesOf(by, change.read, { start, timeZone: zone }, block);
       if (found.failure) return found.failure;
       await change.update("update", "time_block", [block.id], found.times!);

@@ -38,6 +38,8 @@ export type TaskView = {
   completedAt?: string;
   /** The next time block of the task, else the last one. */
   planned?: PlannedView;
+  /** Its blocks are on their way to tomorrow. */
+  postponed?: boolean;
   /** A new task that the server has not confirmed yet. */
   pending?: boolean;
 };

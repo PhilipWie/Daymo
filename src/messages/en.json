@@ -46,6 +46,7 @@
     "tomorrowNamed": "Move “{title}” to tomorrow",
     "partOf": "Part of “{title}”",
     "ribbon": "Your day",
+    "timeline": "Timeline",
     "entries": "Entries of the day",
     "noEntries": "No events and no planned time today.",
     "now": "Now: {time}",

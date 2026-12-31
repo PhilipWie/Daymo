@@ -2,6 +2,7 @@
 
 // The start page: the day as a ribbon, what is to do today, and the focus timer.
 import { Plus, Sun } from "lucide-react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useEffectEvent } from "react";
 
@@ -16,14 +17,16 @@ import { useCalendar } from "@/features/calendar/use-calendar";
 import { useFollowToday } from "@/features/calendar/use-follow-today";
 import type { FocusSnapshot } from "@/features/focus/state";
 import { usePlanning } from "@/features/planning/planning-provider";
+import { searchPath } from "@/features/search/types";
 import { listOf } from "@/features/tasks/state";
 import { TaskRow } from "@/features/tasks/task-row";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
 import { todayList, type Snapshot } from "@/features/tasks/types";
 import { useTaskRows } from "@/features/tasks/use-task-rows";
 import { isKnownTimeZone, today as todayIn } from "@/lib/due-date";
-import { formatPlainDate, formatTime } from "@/lib/format";
+import { formatNumber, formatPlainDate, formatTime } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
+import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
 import { postponementOf, todayRows, type TodayRow } from "./model";
@@ -47,14 +50,16 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const now = useNow(serverNow);
   const state = useTaskState(tasks, todayList);
   const calendar = useCalendar(rendered, todayIn(now, rendered.timeZone));
-  const { timeZone, events } = calendar;
+  const { events } = calendar;
+  // The browser may not know the zone that the server does.
+  const timeZone = knownZone(calendar.timeZone);
   const day = todayIn(now, timeZone);
-  useFollowToday(true, rendered.from, day);
 
   // The calendar reads again by itself. The tasks do on arriving, when the page
   // comes to the front, and on a new day.
   const { reload, openNew, postpone } = useTasks();
   const again = useEffectEvent(() => void reload());
+  useFollowToday(true, rendered.from, day, () => void reload());
   useEffect(() => again(), [day]);
   useEffect(() => {
     const woken = () => {
@@ -76,7 +81,8 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   };
 
   const blocks = events.flatMap((event) => event.block ?? []);
-  const rows = todayRows(listOf(state, todayList), blocks, { now, timeZone });
+  const list = listOf(state, todayList);
+  const rows = todayRows(list, blocks, { now, timeZone });
   const { container, leave, expanded, props } = useTaskRows({
     shown: {
       open: rows.open.map(({ task }) => task),
@@ -170,6 +176,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         day={day}
         timeZone={timeZone}
         now={now}
+        loading={rendered.from !== day}
         onOpen={open}
       />
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
@@ -186,15 +193,25 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
             <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
           ) : (
             <div className={cardClass}>
-              <ul data-section="open" aria-label={t("openList")}>
-                {rows.open.map(row)}
-              </ul>
+              {rows.open.length > 0 && (
+                <ul data-section="open" aria-label={t("openList")}>
+                  {rows.open.map(row)}
+                </ul>
+              )}
               {rows.done.length > 0 && (
                 <ul data-section="completed" aria-label={t("doneList")}>
                   {rows.done.map(row)}
                 </ul>
               )}
             </div>
+          )}
+          {list.more && (
+            <p className="mt-3 text-sm text-muted">
+              {text("openLimit", { count: formatNumber(list.open.length, { locale }) })}{" "}
+              <Link href={searchPath} className="font-semibold underline">
+                {text("openLimitSearch")}
+              </Link>
+            </p>
           )}
         </section>
         <TodayFocus initial={focus} />

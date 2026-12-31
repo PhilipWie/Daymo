@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef } from "react";
 
 import { softClasses } from "@/components/ui/color-dot";
+import { Spinner } from "@/components/ui/spinner";
 import { agendaDays } from "@/features/calendar/agenda";
 import { Entry, itemKey, type OpenEvent } from "@/features/calendar/entry";
 import { layoutDay } from "@/features/calendar/layout";
@@ -20,17 +21,22 @@ const FROM = 8 * 60;
 const TO = 21 * 60;
 /** Shorter entries are drawn this long, so that they can be read and pressed. */
 const MIN_MINUTES = 45;
+/** Nearer to an end of the range than this, the label of now stands beside its marker. */
+const LABEL_MINUTES = 30;
 
 type Props = {
   events: EventView[];
   day: PlainDate;
   timeZone: string;
   now: Date;
+  /** The entries of this day have not arrived yet. */
+  loading: boolean;
   onOpen: OpenEvent;
 };
 
-export function Ribbon({ events, day, timeZone, now, onOpen }: Props) {
+export function Ribbon({ events, day, timeZone, now, loading, onOpen }: Props) {
   const t = useTranslations("Today");
+  const common = useTranslations("Common");
   const calendar = useTranslations("Calendar");
   const planning = useTranslations("Planning");
   const locale = useLocale();
@@ -44,14 +50,16 @@ export function Ribbon({ events, day, timeZone, now, onOpen }: Props) {
     items.flatMap((item) => (item.kind === "timed" ? [[eventKey(item.event), item.time]] : [])),
   );
   const pieces = layoutDay(events, day, timeZone, MIN_MINUTES);
-  const from = Math.floor(Math.min(FROM, ...pieces.map(({ start }) => start)) / 60) * 60;
-  const to = Math.ceil(Math.max(TO, ...pieces.map(({ end }) => end)) / 60) * 60;
+  const local = localTimeAt(now, timeZone);
+  const minute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
+  // The present minute is within the hours, and not on their right edge.
+  const from = Math.floor(Math.min(FROM, minute, ...pieces.map(({ start }) => start)) / 60) * 60;
+  const to = Math.ceil(Math.max(TO, minute + 1, ...pieces.map(({ end }) => end)) / 60) * 60;
   const length = to - from;
   const hours = length / 60;
   const lanes = Math.max(1, ...pieces.map(({ columns }) => columns));
-  const local = localTimeAt(now, timeZone);
-  const minute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
-  const shownNow = minute >= from && minute <= to;
+  const label =
+    minute - from < LABEL_MINUTES ? "left-0" : to - minute < LABEL_MINUTES ? "right-0" : "-left-6";
 
   useLayoutEffect(() => {
     const element = track.current!;
@@ -75,19 +83,26 @@ export function Ribbon({ events, day, timeZone, now, onOpen }: Props) {
           ))}
         </ul>
       )}
-      {pieces.length === 0 && above.length === 0 && (
-        <p className="mb-3 text-muted">{t("noEntries")}</p>
-      )}
+      {pieces.length === 0 &&
+        above.length === 0 &&
+        (loading ? (
+          <p className="mb-3 flex items-center gap-2 text-muted">
+            <Spinner />
+            {common("loading")}
+          </p>
+        ) : (
+          <p className="mb-3 text-muted">{t("noEntries")}</p>
+        ))}
       <div
         ref={scroller}
         role="group"
-        aria-label={t("ribbon")}
+        aria-label={t("timeline")}
         // It scrolls, so it has to be reachable with the keyboard.
         tabIndex={0}
         data-ribbon
         className="overflow-x-auto rounded-control"
       >
-        <div ref={track} className="relative">
+        <div ref={track} className="relative min-h-36">
           <div aria-hidden="true" className="absolute inset-0">
             {Array.from({ length: hours }, (_, index) => {
               const hour = from / 60 + index;
@@ -103,66 +118,68 @@ export function Ribbon({ events, day, timeZone, now, onOpen }: Props) {
               );
             })}
           </div>
-          <ul aria-label={t("entries")} className="absolute inset-x-0 top-7 bottom-0">
-            {pieces.map(({ event, start, end, column, columns }) => {
-              const { block } = event;
-              const color = block
-                ? softClasses[colorName(block.projectColor ?? "")]
-                : "bg-accent-soft text-accent-soft-ink";
-              return (
-                <Positioned
-                  as="li"
-                  unit="parts"
-                  key={eventKey(event)}
-                  box={{
-                    top: column / columns,
-                    height: 1 / columns,
-                    left: (start - from) / length,
-                    width: (end - start) / length,
-                  }}
-                  className="p-px"
-                >
-                  <button
-                    type="button"
-                    data-event={eventKey(event)}
-                    data-event-id={event.id}
-                    aria-disabled={event.pending || undefined}
-                    onClick={() => {
-                      if (!event.pending) onOpen(event);
+          {pieces.length > 0 && (
+            <ul aria-label={t("entries")} className="absolute inset-x-0 top-7 bottom-0">
+              {pieces.map(({ event, start, end, column, columns }) => {
+                const { block } = event;
+                const color = block
+                  ? softClasses[colorName(block.projectColor ?? "")]
+                  : "bg-accent-soft text-accent-soft-ink";
+                return (
+                  <Positioned
+                    as="li"
+                    unit="parts"
+                    key={eventKey(event)}
+                    box={{
+                      top: column / columns,
+                      height: 1 / columns,
+                      left: (start - from) / length,
+                      width: (end - start) / length,
                     }}
-                    className={`flex size-full min-h-11 cursor-pointer flex-col justify-between overflow-hidden rounded-item px-2 py-1.5 text-left text-sm leading-[18px] hover:brightness-95 aria-disabled:cursor-default aria-disabled:opacity-60 ${color}`}
+                    className="p-px"
                   >
-                    <span
-                      className={`w-full truncate font-semibold ${block?.completed ? "line-through" : ""}`}
+                    <button
+                      type="button"
+                      data-event={eventKey(event)}
+                      data-event-id={event.id}
+                      aria-disabled={event.pending || undefined}
+                      onClick={() => {
+                        if (!event.pending) onOpen(event);
+                      }}
+                      className={`flex size-full min-h-11 cursor-pointer flex-col justify-between overflow-hidden rounded-item px-2 py-1.5 text-left text-sm leading-[18px] hover:brightness-95 aria-disabled:cursor-default aria-disabled:opacity-60 ${color}`}
                     >
-                      {block && <span className="sr-only">{planning("plannedTask")}: </span>}
-                      {event.occurrenceDate && (
-                        <span className="sr-only">{calendar("repeats")}: </span>
-                      )}
-                      {event.title}
-                      {block?.completed && <span className="sr-only">, {planning("done")}</span>}
-                    </span>{" "}
-                    <span className="w-full truncate">{times.get(eventKey(event))}</span>
-                  </button>
-                </Positioned>
-              );
-            })}
-          </ul>
-          {shownNow && (
-            <Positioned
-              unit="parts"
-              box={{ top: 0, height: 1, left: (minute - from) / length }}
-              className="pointer-events-none w-0.5 bg-text"
-              data-now
-            >
-              <span className="absolute top-0 -left-6 w-12 rounded-chip bg-text text-center text-[0.8125rem] leading-5 font-semibold text-surface">
-                <span aria-hidden="true">{formatTime(now, { locale, timeZone })}</span>
-                <span className="sr-only">
-                  {t("now", { time: formatTime(now, { locale, timeZone }) })}
-                </span>
-              </span>
-            </Positioned>
+                      <span
+                        className={`w-full truncate font-semibold ${block?.completed ? "line-through" : ""}`}
+                      >
+                        {block && <span className="sr-only">{planning("plannedTask")}: </span>}
+                        {event.occurrenceDate && (
+                          <span className="sr-only">{calendar("repeats")}: </span>
+                        )}
+                        {event.title}
+                        {block?.completed && <span className="sr-only">, {planning("done")}</span>}
+                      </span>{" "}
+                      <span className="w-full truncate">{times.get(eventKey(event))}</span>
+                    </button>
+                  </Positioned>
+                );
+              })}
+            </ul>
           )}
+          <Positioned
+            unit="parts"
+            box={{ top: 0, height: 1, left: (minute - from) / length }}
+            className="pointer-events-none w-0.5 bg-text"
+            data-now
+          >
+            <span
+              className={`absolute top-0 w-12 rounded-chip bg-text text-center text-[0.8125rem] leading-5 font-semibold text-surface ${label}`}
+            >
+              <span aria-hidden="true">{formatTime(now, { locale, timeZone })}</span>
+              <span className="sr-only">
+                {t("now", { time: formatTime(now, { locale, timeZone }) })}
+              </span>
+            </span>
+          </Positioned>
         </div>
       </div>
     </section>

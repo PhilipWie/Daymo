@@ -87,6 +87,34 @@ describe("todayRows", () => {
   });
 });
 
+describe("a task with a block of today that has ended", () => {
+  const ended = [block("a", "08:00", "09:00"), block("a", "10:00", "11:00")];
+  const later = { startsAt: at("09:00", "2027-05-04"), endsAt: at("10:00", "2027-05-04") };
+  const planned = { blockId: "next", version: 1, more: 0, ...later };
+
+  it("leaves today if something later is arranged for it", () => {
+    expect(rows([task("a", { dueDate: "2027-05-04" })], ended).open).toEqual([]);
+    expect(rows([task("a", { planned })], ended).open).toEqual([]);
+  });
+
+  it("stays if nothing is, if it is due, or with a block that has not ended", () => {
+    expect(ids(rows([task("a")], ended).open)).toEqual(["a"]);
+    expect(ids(rows([task("a", { dueDate: day, planned })], ended).open)).toEqual(["a"]);
+    const coming = [block("a", "11:00", "13:00")];
+    expect(ids(rows([task("a", { dueDate: "2027-05-04" })], coming).open)).toEqual(["a"]);
+  });
+
+  it("is judged for a subtask by itself", () => {
+    const child = task("a", { parentId: "parent", dueDate: "2027-05-04" });
+    expect(rows([task("parent", { subtasks: [child] })], ended).open).toEqual([]);
+  });
+});
+
+it("leaves out a task that was completed on another day", () => {
+  const old = task("old", { status: "completed", completedAt: at("10:00", "2027-05-02") });
+  expect(rows([], [], [old]).done).toEqual([]);
+});
+
 describe("postponementOf", () => {
   it("moves the date of a due task and the blocks that have not ended", () => {
     const blocks = [block("a", "08:00", "09:00"), block("a", "14:00", "15:00", "coming")];

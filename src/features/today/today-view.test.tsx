@@ -20,13 +20,14 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, loadSnapshot } = vi.hoisted(() => ({
+const { sendTask, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
   sendTask: vi.fn(),
   loadSnapshot: vi.fn(),
+  loadCalendar: vi.fn(),
 }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/features/calendar/api", () => ({
-  loadCalendar: vi.fn(async () => ({ status: "offline" })),
+  loadCalendar,
   sendChange: vi.fn(),
 }));
 vi.mock("@/features/focus/api", () => ({
@@ -131,12 +132,19 @@ beforeAll(() => {
     this.open = false;
   };
 });
+// The queue of requests outlives a test, and waits for each answer.
+const unanswered: ((answer: unknown) => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers({ now, toFake: ["Date"] });
   loadSnapshot.mockResolvedValue({ status: "offline" });
-  sendTask.mockReturnValue(new Promise(() => {}));
+  sendTask.mockImplementation(() => new Promise((resolve) => unanswered.push(resolve)));
+  loadCalendar.mockResolvedValue({ status: "offline" });
 });
-afterEach(() => {
+afterEach(async () => {
+  // Each answer lets the next request of the queue go.
+  while (unanswered.length) {
+    await act(async () => unanswered.shift()!({ outcome: { status: "not_found" } }));
+  }
   cleanup();
   vi.useRealTimers();
   vi.resetAllMocks();
@@ -240,7 +248,7 @@ describe("TodayView", () => {
 
     expect(within(openList()).queryByRole("button", { name: "Planned task" })).toBeNull();
     expect(within(openList()).getByRole("button", { name: "Stays" })).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Einträge des Tages" })!.children).toHaveLength(0);
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
     expect(sendTask.mock.calls[0]![0]).toEqual({
       type: "postpone",
       id: "Planned task",
@@ -250,5 +258,159 @@ describe("TodayView", () => {
         blocks: [{ id: "block", version: 1 }],
       },
     });
+  });
+
+  const postponeButton = () =>
+    screen.getByRole("button", { name: "„Planned task“ auf morgen verschieben" });
+  const own = (id: string, values: Partial<TaskView> = {}) =>
+    [task("Planned task", { id, ...values }), { ...block, taskId: id }] as const;
+  const planned = () => within(openList()).queryByRole("button", { name: "Planned task" });
+
+  it.each([["conflict"], ["offline"]])(
+    "brings task and block back after %s",
+    async (status) => {
+      const [item, its] = own(status!);
+      sendTask.mockResolvedValue({
+        outcome: status === "conflict" ? { status, current: item } : { status },
+      });
+      await show(snapshot([item, task("Stays")]), calendar([], [its]));
+
+      fireEvent.click(postponeButton());
+      await act(async () => {});
+
+      expect(planned()).toBeTruthy();
+      expect(within(ribbon()).getAllByRole("button")).toHaveLength(1);
+    },
+  );
+
+  it("completes and reopens a task within the list of today", async () => {
+    await show(snapshot([task("One"), task("Two")]), calendar());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /One/ }));
+    await act(async () => {});
+    const done = () => screen.getByRole("list", { name: "Heute erledigt" });
+    expect(within(done()).getByRole("button", { name: "One" })).toBeTruthy();
+    expect(within(openList()).queryByRole("button", { name: "One" })).toBeNull();
+
+    fireEvent.click(within(done()).getByRole("checkbox", { name: /One/ }));
+    await act(async () => {});
+    expect(within(openList()).getByRole("button", { name: "One" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Heute erledigt" })).toBeNull();
+  });
+
+  it("keeps the postponed block away until a newer calendar is read", async () => {
+    const [item, its] = own("kept", { dueDate: null });
+    sendTask.mockResolvedValue({
+      outcome: { status: "ok", item, changed: true, changeId: "change", versions: [] },
+    });
+    loadCalendar.mockResolvedValue({ status: "offline" });
+    await show(snapshot([item, task("Stays")]), calendar([], [its]));
+
+    fireEvent.click(postponeButton());
+    await act(async () => {});
+
+    // The answer is in, the calendar is still the old one.
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
+
+    loadCalendar.mockResolvedValue({ ...calendar([], [its]), readAt: now + 1 });
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(ribbon()).toBeTruthy();
+  });
+
+  it("hides a planned task at once whose earlier block stays behind", async () => {
+    const [item, its] = own("early", { dueDate: null });
+    const early = { ...its, id: "early", startsAt: at("07:00"), endsAt: at("08:00") };
+    const late = { ...its, startsAt: at("09:00"), endsAt: at("10:00") };
+    await show(
+      snapshot([item, task("Stays")]),
+      calendar([], [early, late]),
+    );
+
+    fireEvent.click(postponeButton());
+    await act(async () => {});
+
+    expect(planned()).toBeNull();
+    expect(within(ribbon()).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it.each([
+    ["07:15", 14],
+    ["21:30", 14],
+    ["23:59", 16],
+  ])("keeps the marker of now inside the ribbon at %s", async (time, count) => {
+    vi.setSystemTime(Date.parse(at(time)));
+    await show(snapshot([]), calendar());
+
+    expect(hours()).toBe(count);
+    const marker = document.querySelector<HTMLElement>("[data-now]")!;
+    expect(parseFloat(marker.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(marker.style.left)).toBeLessThan(100);
+  });
+
+  it.each([
+    ["08:05", "left-0"],
+    ["12:00", "-left-6"],
+    ["20:55", "right-0"],
+  ])("keeps the label of the marker inside at %s", async (time, side) => {
+    vi.setSystemTime(Date.parse(at(time)));
+    await show(snapshot([]), calendar());
+
+    expect(document.querySelector("[data-now] > span")!.className.split(" ")).toContain(side);
+  });
+
+  it("has a height for the track from the start, and no empty lists", async () => {
+    await show(snapshot([], [task("Done", { status: "completed" })]), calendar());
+
+    const track = document.querySelector("[data-ribbon]")!.firstElementChild!;
+    expect(track.className).toContain("min-h-36");
+    expect(screen.queryByRole("list", { name: "Einträge des Tages" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Offene Aufgaben für heute" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Zeitleiste" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Tagesverlauf" })).toBeTruthy();
+  });
+
+  it("shows the page also with a zone that the browser does not know", async () => {
+    const unknown = "Mars/Olympus";
+    const tasks = snapshot([task("Planned task", { dueTime: "15:00" })]);
+    tasks.meta.timeZone = unknown;
+    await show(tasks, {
+      ...calendar([event("Dinner", "19:00", "20:00")], [block]),
+      timeZone: unknown,
+    });
+
+    expect(within(ribbon()).getAllByRole("button")).toHaveLength(2);
+    expect(screen.getByText("Noch eine Aufgabe und ein Termin um 19:00.")).toBeTruthy();
+    expect(screen.getByText(/Mars\/Olympus/)).toBeTruthy();
+  });
+
+  it("asks again after midnight while the server is still on the old day", async () => {
+    vi.useFakeTimers({
+      now: Date.parse(at("23:59")),
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    const yesterday = task("Yesterday", { status: "completed", completedAt: at("10:00") });
+    await show(snapshot([], [yesterday]), calendar());
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    // The minute changes, and so does the day. The refresh brings nothing new.
+    await wait(60_000);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Heute keine Termine und keine eingeplante Zeit.")).toBeNull();
+    expect(screen.getAllByText(/Wird geladen|Lädt/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Yesterday" })).toBeNull();
+
+    const loads = loadSnapshot.mock.calls.length;
+    await wait(5_000);
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    expect(loadSnapshot.mock.calls.length).toBeGreaterThan(loads);
+    await wait(15_000);
+    expect(router.refresh).toHaveBeenCalledTimes(3);
+    await wait(60_000);
+    expect(router.refresh).toHaveBeenCalledTimes(4);
+
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await wait(180_000);
+    expect(router.refresh).toHaveBeenCalledTimes(4);
+    hidden.mockRestore();
   });
 });

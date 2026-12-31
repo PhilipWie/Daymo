@@ -47,7 +47,7 @@ describe("the list of today", () => {
     await plan(both.id, "2027-05-03T09:00");
     await plan(both.id, "2027-05-03T15:00");
     const planned = await task({ title: "Planned", dueDate: "2027-05-09" });
-    await plan(planned.id, "2027-05-03T07:00");
+    await plan(planned.id, "2027-05-03T17:00");
     const other = await task({ title: "Planned tomorrow" });
     await plan(other.id, "2027-05-04T09:00");
     await task({ title: "Due tomorrow", dueDate: "2027-05-04" });
@@ -106,6 +106,38 @@ describe("the list of today", () => {
     expect(list.subtasks).toHaveLength(3);
   });
 
+  it("lets a task with an ended block go if something later is arranged", async () => {
+    const due = await task({ title: "Due later", dueDate: "2027-05-04" });
+    await plan(due.id, "2027-05-03T08:00");
+    const once = await task({ title: "Planned again" });
+    await plan(once.id, "2027-05-03T08:00");
+    await plan(once.id, "2027-05-04T08:00");
+    const twice = await task({ title: "Twice planned again" });
+    await plan(twice.id, "2027-05-03T07:00");
+    await plan(twice.id, "2027-05-03T09:00");
+    await plan(twice.id, "2027-05-07T09:00");
+    const only = await task({ title: "Nothing later" });
+    await plan(only.id, "2027-05-02T08:00");
+    await plan(only.id, "2027-05-03T08:00");
+    const parent = await task({ title: "Parent" });
+    const child = await task({ title: "Child", parentId: parent.id, dueDate: "2027-05-04" });
+    await plan(child.id, "2027-05-03T08:00");
+    const running = await task({ title: "Running", dueDate: "2027-05-04" });
+    await plan(running.id, "2027-05-03T11:30");
+
+    expect(await titles(noon)).toEqual(["Nothing later", "Running"]);
+  });
+
+  it("says that there are more than it lists", async () => {
+    await query(`insert into tasks (title, due_date, position)
+      select 'Task ' || n, date '2027-05-03', n from generate_series(1, 500) n`);
+    expect(await listed(noon)).toMatchObject({ more: false });
+    await task({ title: "One more", dueDate: "2027-05-03" });
+    const list = await listed(noon);
+    expect(list.open).toHaveLength(500);
+    expect(list).toMatchObject({ more: true });
+  });
+
   it("leaves out the trash and archived projects", async () => {
     const trashed = await task({ title: "Trashed", dueDate: "2027-05-03" });
     value(await tasks.trashTask("ui", trashed.id, {}, db()));
@@ -119,6 +151,9 @@ describe("the list of today", () => {
     expect(await titles(noon)).toEqual([]);
   });
 });
+
+const addOne = (date: string) =>
+  new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
 
 describe("tomorrow", () => {
   const to = "2027-05-04";
@@ -197,6 +232,31 @@ describe("tomorrow", () => {
     expect(await starts(last.id)).toBe("2027-05-04T07:00:00.000Z");
     expect(await postpone(over.id, input)).toMatchObject({ status: "ok", changeId: null });
     expect(await starts(first.id)).toBe("2027-05-03T05:00:00.000Z");
+  });
+
+  it.each([
+    ["an ordinary night", "2027-05-02", "2027-05-03", "2027-05-03T21:00:00.000Z"],
+    ["the night of a clock change", "2027-03-27", "2027-03-28", "2027-03-28T21:00:00.000Z"],
+    ["the night after one", "2027-10-31", "2027-11-01", "2027-11-01T22:00:00.000Z"],
+  ])("moves a block over midnight by one day, %s", async (_name, from, day, expected) => {
+    const item = await task();
+    const block = await plan(item.id, `${from}T23:00`, 120);
+    const before = await getBlock(block.id);
+    // 00:30 in Berlin, while it runs.
+    const at = new Date(Date.parse(before.startsAt.toISOString()) + 5_400_000);
+    const input = {
+      to: addOne(day),
+      expectedVersion: (await getTask(item.id)).version,
+      blocks: [{ id: block.id, version: before.version }],
+    };
+
+    await done(postpone(item.id, input, at));
+    const moved = await getBlock(block.id);
+    expect(moved.startsAt.toISOString()).toBe(expected);
+    expect(moved.endsAt.getTime() - moved.startsAt.getTime()).toBe(7_200_000);
+
+    expect(await postpone(item.id, input, at)).toMatchObject({ status: "ok", changeId: null });
+    expect(await starts(block.id)).toBe(expected);
   });
 
   it("refuses versions that are not the present ones", async () => {

@@ -46,6 +46,7 @@
     "tomorrowNamed": "„{title}“ auf morgen verschieben",
     "partOf": "Teil von „{title}“",
     "ribbon": "Tagesverlauf",
+    "timeline": "Zeitleiste",
     "entries": "Einträge des Tages",
     "noEntries": "Heute keine Termine und keine eingeplante Zeit.",
     "now": "Jetzt: {time}",

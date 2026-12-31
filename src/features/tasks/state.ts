@@ -272,9 +272,9 @@ export function applyChange(state: State, change: Change): State {
       // Rows and the dialog leave out tags that do not exist.
       return withTags(state, (tags) => tags.filter((tag) => tag.id !== change.id));
     case "postpone": {
-      const { id, dueDate } = change;
-      if (!dueDate) return state;
-      return applyTaskChange(state, { type: "update", id, values: { dueDate } });
+      const { id, dueDate, blocks } = change;
+      const values = { ...(dueDate && { dueDate }), ...(blocks.length && { postponed: true }) };
+      return applyTaskChange(state, { type: "update", id, values });
     }
     default:
       return applyTaskChange(state, change);

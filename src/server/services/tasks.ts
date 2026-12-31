@@ -11,6 +11,7 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   sql,
   type SQL,
@@ -631,14 +632,16 @@ const todaySchema = z.strictObject({ now: z.date().optional() });
 /**
  * The top level of what matters today in the zone of the user, without the trash
  * and archived projects. Open: the task or one of its subtasks is overdue, due
- * today or has a time block today, or a subtask was completed today. Completed:
- * those completed today.
+ * today or planned today, or a subtask was completed today. Planned today means a
+ * block today that has not ended, or one that has ended with no due date and no
+ * block after today. Completed: those completed today. `more` says that there are
+ * open tasks beyond the limit.
  */
 export async function listToday(
   by: Author,
   input: unknown = {},
   db: Database = getDb(),
-): Promise<ReadResult<TasksByStatus>> {
+): Promise<ReadResult<TasksByStatus & { more: boolean }>> {
   const { data, failure } = parse(todaySchema, input);
   if (failure) return failure;
   const now = data.now ?? new Date();
@@ -651,16 +654,21 @@ export async function listToday(
     and(gte(table.completedAt, first), lt(table.completedAt, next));
   // The task itself or one of its subtasks.
   const item = alias(tasks, "item") as unknown as typeof tasks;
-  const planned = db
-    .select({ id: timeBlocks.id })
-    .from(timeBlocks)
-    .where(
-      and(
-        eq(timeBlocks.taskId, item.id),
-        lt(timeBlocks.startsAt, next),
-        gt(timeBlocks.endsAt, first),
-      ),
-    );
+  const block = (...conditions: SQL[]) =>
+    db
+      .select({ id: timeBlocks.id })
+      .from(timeBlocks)
+      .where(and(eq(timeBlocks.taskId, item.id), ...conditions));
+  const ofToday = [lt(timeBlocks.startsAt, next), gt(timeBlocks.endsAt, first)];
+  const planned = or(
+    exists(block(...ofToday, gt(timeBlocks.endsAt, now))),
+    // Ended: only if nothing later is arranged.
+    and(
+      isNull(item.dueDate),
+      exists(block(...ofToday)),
+      notExists(block(gte(timeBlocks.startsAt, next))),
+    ),
+  );
   const relevant = db
     .select({ id: item.id })
     .from(item)
@@ -669,7 +677,7 @@ export async function listToday(
         or(eq(item.id, tasks.id), eq(item.parentId, tasks.id)),
         notTrashed(item),
         or(
-          and(eq(item.status, "open"), or(lte(item.dueDate, day), exists(planned))),
+          and(eq(item.status, "open"), or(lte(item.dueDate, day), planned)),
           completedToday(item),
         ),
       ),
@@ -685,10 +693,7 @@ export async function listToday(
     or(and(eq(tasks.status, "open"), exists(relevant)), completedToday(tasks)),
   );
   const order = [asc(tasks.dueDate), asc(tasks.dueTime), asc(tasks.createdAt), asc(tasks.id)];
-  const result = await readTopLevel(db, listed, order, 200, 500);
-  if (result.status !== "ok") return result;
-  const { open, completed, completedTotal, subtasks } = result.value;
-  return ok({ open, completed, completedTotal, subtasks });
+  return readTopLevel(db, listed, order, 200, 500);
 }
 
 /** One snapshot, so that no task is missing or listed twice. */

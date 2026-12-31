@@ -19,7 +19,7 @@ export type TodayRow = {
 
 type Settings = { now: Date; timeZone: string };
 
-const startOf = ({ startsAt }: BlockView) => Date.parse(startsAt);
+const startOf = ({ startsAt }: { startsAt: string }) => Date.parse(startsAt);
 
 function rowOf(
   task: TaskView,
@@ -56,24 +56,32 @@ export function todayRows(
 ): { open: TodayRow[]; done: TodayRow[] } {
   const { now, timeZone } = settings;
   const day = today(now, timeZone);
+  const tomorrow = instantOf(addDays(day, 1)!, "00:00", timeZone).getTime();
   const open: TodayRow[] = [];
   const done: TodayRow[] = [];
-  const belongs = ({ task, blocks }: TodayRow) =>
-    blocks.length > 0 || (task.dueDate !== null && task.dueDate <= day);
+  // As `listToday` has it. `task` is as listed, so `planned` can be of another day.
+  const belongs = (task: TaskView, { blocks }: TodayRow) => {
+    if (task.dueDate !== null && task.dueDate <= day) return true;
+    if (blocks.some(({ endsAt }) => Date.parse(endsAt) > now.getTime())) return true;
+    // Only blocks that have ended: nothing later may be arranged.
+    const later = task.postponed || (task.planned && startOf(task.planned) >= tomorrow);
+    return blocks.length > 0 && task.dueDate === null && !later;
+  };
   // Without a time it was completed just now, and the server has not said so yet.
   const doneToday = ({ completedAt }: TaskView) =>
     !completedAt || today(new Date(completedAt), timeZone) === day;
 
   for (const task of [...list.open, ...list.completed]) {
     const row = rowOf(task, blocks, now);
-    if (task.status === "completed") done.push(row);
-    else if (belongs(row)) open.push(row);
+    if (task.status === "completed") {
+      if (doneToday(task)) done.push(row);
+    } else if (belongs(task, row)) open.push(row);
     else {
       // Only its subtasks belong to today.
       for (const subtask of task.subtasks) {
         const own = rowOf(subtask, blocks, now, task);
         if (subtask.status === "open") {
-          if (belongs(own)) open.push(own);
+          if (belongs(subtask, own)) open.push(own);
         } else if (doneToday(subtask)) done.push(own);
       }
     }
