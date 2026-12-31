@@ -114,7 +114,7 @@ type Problem = {
  * For this long, a next occurrence that just appeared is not completed: a double
  * click on the one before it would complete it in the same go.
  */
-const JUST_APPEARED = 600;
+const JUST_APPEARED = 500;
 
 /** More than these are only counted. */
 const SHOWN_PROBLEMS = 3;
