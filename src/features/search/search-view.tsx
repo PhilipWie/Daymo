@@ -474,6 +474,8 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       onExpand={() => {}}
       onMove={() => {}}
       onToggle={toggle}
+      // Rows show no subtasks of their own.
+      onToggleSubtask={(_, subtask) => toggle(subtask)}
       onOpen={() => onOpen(task.id, task.title)}
       announce={announce}
       describedBy={note ? noteId : undefined}

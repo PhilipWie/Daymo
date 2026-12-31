@@ -1,14 +1,15 @@
 // What is typed to add subtasks, and what could not be added. Kept in the
 // provider, so that neither navigation nor a failed request loses it.
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { maxLength } from "@/lib/task-input";
 
+import type { Outcome } from "./api";
 import type { Core } from "./core";
 import { listKey, type ListKey, type TaskView } from "./types";
 
-export type FailedSubtask = { id: string; title: string; reason: string };
+export type FailedSubtask = { id: string; title: string; reason: string; outcome: Outcome };
 
 export type SubtaskAdd = {
   parentId: string;
@@ -20,9 +21,30 @@ export type SubtaskAdd = {
   failed: FailedSubtask[];
 };
 
+/** Behind a modal dialog, nothing can be seen or used. */
+function isShown(id: string) {
+  const scope = document.querySelector("dialog[open]") ?? document;
+  return [...scope.querySelectorAll(`[data-failed="${id}"]`)].some((entry) =>
+    entry.checkVisibility(),
+  );
+}
+
 export function useSubtaskAdds(core: Core) {
   const t = useTranslations("Tasks");
   const [adds, setAdds] = useState<Record<string, SubtaskAdd>>({});
+
+  // A failure that is not on screen, wherever that is, gets a message too. Its
+  // entry is marked with `data-failed`, and this runs after it was rendered.
+  const checked = useRef(new WeakSet<FailedSubtask>());
+  useEffect(() => {
+    for (const add of Object.values(adds)) {
+      for (const failed of add.failed) {
+        if (checked.current.has(failed)) continue;
+        checked.current.add(failed);
+        if (!isShown(failed.id)) core.report(failed.outcome, failed.title, undefined, failed.id);
+      }
+    }
+  });
 
   function edit(parent: TaskView | SubtaskAdd, change: (add: SubtaskAdd) => Partial<SubtaskAdd>) {
     const from =
@@ -78,7 +100,8 @@ export function useSubtaskAdds(core: Core) {
           outcome.status === "not_found" ||
           (outcome.status === "invalid" && outcome.reason === "parent_not_found");
         const reason = gone ? t("notice.parentGone", { title }) : core.explain(outcome, title);
-        edit(parent, (current) => ({ failed: [...without(current).failed, { id, title, reason }] }));
+        const failed = { id, title, reason, outcome };
+        edit(parent, (current) => ({ failed: [...without(current).failed, failed] }));
       },
       late: (outcome) => {
         if (outcome.status === "ok") edit(parent, without);

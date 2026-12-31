@@ -864,11 +864,148 @@ for (const failure of ["an error", "no answer", "an abort"] as const) {
     await page.unroute("**/api/trash?*");
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(waiting(page)).toHaveCount(0);
-    await expect(dialog(page)).toContainText("2 Aufgaben");
     await expect(entry(page, "Zurückgeholt")).toBeAttached();
+
+    // Lifting the block is not enough for the click that was waiting.
+    await expect(changed(page)).toContainText("2 Aufgaben");
+    await expect(changed(page)).toContainText("„Zurückgeholt“ wurde nicht wiederhergestellt");
+    await expect(confirm(page)).toHaveAttribute("aria-disabled", "true");
+    await confirm(page).click({ force: true });
+    await page.waitForLoadState("networkidle");
+    expect(held).toHaveLength(1);
     expect(await count("tasks")).toBe(2);
   });
 }
+
+const changed = (page: Page) =>
+  dialog(page).getByRole("alert").filter({ hasText: "hat sich geändert" });
+const accept = (page: Page) => button(dialog(page), "Neuen Inhalt bestätigen");
+const readAgain = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event("online")));
+
+test("what appears while the question is open needs a new confirmation", async ({ page }) => {
+  await seed({ title: "Gesehen", trashed: 2 });
+  await open(page);
+  await emptyButton(page).click();
+  await expect(dialog(page)).toContainText("1 Aufgabe");
+
+  await seed({ title: "Neu dazu", trashed: 1 });
+  await readAgain(page);
+
+  await expect(changed(page)).toContainText("2 Aufgaben");
+  await confirm(page).click({ force: true });
+  await page.waitForLoadState("networkidle");
+  expect(await count("tasks")).toBe(2);
+
+  await accept(page).click();
+  await expect(accept(page)).toHaveAttribute("aria-disabled", "true");
+  await confirm(page).click();
+  await expect(notice(page, "Der Papierkorb wurde geleert.")).toBeVisible();
+  expect(await count("tasks")).toBe(0);
+});
+
+test("more going along with an entry needs a new confirmation", async ({ page }) => {
+  await seed({ title: "Eltern", trashed: 2 });
+  await open(page);
+  await remove(page, "Eltern").click();
+
+  await seed({ title: "Kind", parent: "Eltern", trashed: 1, with: "Eltern" });
+  await readAgain(page);
+
+  await expect(changed(page)).toContainText("„Eltern“ hat sich geändert");
+  await confirm(page).click({ force: true });
+  await page.waitForLoadState("networkidle");
+  expect(await count("tasks")).toBe(2);
+  await accept(page).click();
+  await confirm(page).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect.poll(() => count("tasks")).toBe(0);
+});
+
+test("a blocked question is read again when the window gets the focus", async ({ page }) => {
+  await seed({ title: "Unklar", trashed: 1 });
+  await open(page);
+  await page.route(changes, async (route) => {
+    if (!isChange(route)) return route.fallback();
+    await route.abort("connectionreset");
+  });
+  // As with a session that has ended: the reading gives up.
+  await page.route("**/api/trash?*", (route) => route.fulfill({ status: 401 }));
+  await restore(page, "Unklar").click();
+  await emptyButton(page).click();
+  await expect(waiting(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  // Signed in again in another tab.
+  await page.unroute("**/api/trash?*");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  await expect(waiting(page)).toHaveCount(0);
+});
+
+/** The history entry of the dialog that was opened last. */
+const dialogMarker = (page: Page) =>
+  page.evaluate(
+    () => (window.history.state as { daymoDialogTop?: string }).daymoDialogTop ?? null,
+  );
+/** Waits for the history to reach the entry, after the app has moved in it itself. */
+const atMarker = (page: Page, marker: string | null) =>
+  expect.poll(() => dialogMarker(page)).toBe(marker);
+
+async function reloadWithDialog(page: Page) {
+  await seed({ title: "Alt", trashed: 1 });
+  await open(page, "/tasks");
+  await toTrash(page);
+  await remove(page, "Alt").click();
+  await expect.poll(() => dialogMarker(page)).not.toBeNull();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+}
+
+/** Opens the dialog and waits for its history entry. */
+async function ask(page: Page, opener: Locator) {
+  const before = await dialogMarker(page);
+  await opener.click();
+  await expect.poll(() => dialogMarker(page)).not.toBe(before);
+  return before;
+}
+
+async function backCloses(page: Page) {
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL("/trash");
+}
+
+test("back closes a dialog opened after a reload with one open", async ({ page }) => {
+  await reloadWithDialog(page);
+  await ask(page, remove(page, "Alt"));
+  await backCloses(page);
+});
+
+test("after a reload, a cancelled dialog leaves back working", async ({ page }) => {
+  await reloadWithDialog(page);
+  const before = await ask(page, remove(page, "Alt"));
+  await cancel(page).click();
+  await atMarker(page, before);
+  await ask(page, emptyButton(page));
+  await backCloses(page);
+});
+
+test("back works after going forward to the entry of a closed dialog", async ({ page }) => {
+  await seed({ title: "Alt", trashed: 1 });
+  await open(page, "/tasks");
+  await toTrash(page);
+  const before = await ask(page, remove(page, "Alt"));
+  const old = await dialogMarker(page);
+  await cancel(page).click();
+  await atMarker(page, before);
+
+  await page.goForward();
+  await atMarker(page, old);
+  await expect(dialog(page)).toBeHidden();
+  await ask(page, emptyButton(page));
+  await backCloses(page);
+});
 
 test("after a successful restore, emptying deletes the rest", async ({ page }) => {
   await seed({ title: "Behalten", trashed: 2 }, { title: "Weg", trashed: 1 });
@@ -922,6 +1059,10 @@ for (const which of ["its entry", "the whole trash"] as const) {
     await expect.poll(() => count("tasks where deleted_at is not null")).toBe(1);
     expect(await count("tasks")).toBe(3);
     expect(sent).toEqual(["restore"]);
+    // It stays after the restore has succeeded.
+    await expect(entry(page, "Doch nicht")).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+    await expect(notice(page, "Nichts wurde gelöscht: Du hast inzwischen")).toBeVisible();
   });
 }
 
@@ -954,7 +1095,8 @@ test("back closes only the dialog on top", async ({ page }) => {
   await button(dialog(page), "Speichern").click();
   await button(dialog(page), "Schließen").click();
   await toTrash(page);
-  await remove(page, "Gefragt").click();
+  await ask(page, remove(page, "Gefragt"));
+  const question = await dialogMarker(page);
 
   // The save fails, and its dialog comes back on top of the question.
   await expect.poll(() => tasks.length).toBe(1);
@@ -962,12 +1104,16 @@ test("back closes only the dialog on top", async ({ page }) => {
   await expect(page.locator("dialog[open]")).toHaveCount(2);
 
   // It asks about the input first, and stays.
+  await expect.poll(() => dialogMarker(page)).not.toBe(question);
   await page.goBack();
   await expect(button(page, "Verwerfen")).toBeVisible();
+  // It gets a new entry, as it stays open.
+  await expect.poll(() => dialogMarker(page)).not.toBe(question);
   await expect(page.locator("dialog[open]")).toHaveCount(2);
   await button(page, "Verwerfen").click();
   await expect(page.locator("dialog[open]")).toHaveCount(1);
   await expect(dialog(page)).toContainText("„Gefragt“");
+  await atMarker(page, question);
 
   await page.goBack();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
