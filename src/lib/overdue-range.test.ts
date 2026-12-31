@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { overdueRange } from "./overdue-range";
+import { isOverdue } from "./due-date";
+import { overdueRange, type OverdueRange } from "./overdue-range";
 
 /** Whether a task due at this wall time is overdue at the instant. */
 function passed(wall: string, now: string, timeZone = "Europe/Berlin") {
@@ -80,4 +81,55 @@ describe("overdueRange", () => {
   it("is null for an unknown time zone", () => {
     expect(overdueRange(new Date(), "Mars/Olympus")).toBeNull();
   });
+});
+
+// The list marks overdue rows with `isOverdue`, the search filters with
+// `overdueRange`. Both must say the same.
+describe("overdueRange and isOverdue", () => {
+  const HOUR = 3_600_000;
+
+  /** As the database compares, see `task-search.ts`. */
+  function filtered(range: OverdueRange, dueDate: string, dueTime: string | null) {
+    if (!dueTime) return dueDate < range.today;
+    const at = `${dueDate}T${dueTime}:00.000`;
+    return range.times.some(({ from, before }) => (!from || at >= from) && at < before);
+  }
+
+  // Every quarter hour near the change, and some days away.
+  const near = [...Array.from({ length: 13 }, (_, i) => (i - 6) / 2), -24, -12, 12, 24];
+
+  it.each([
+    ["Europe/Berlin", "2027-03-28T01:00:00Z"],
+    ["Europe/Berlin", "2027-10-31T01:00:00Z"],
+    ["Europe/Berlin", "2027-06-15T12:00:00Z"],
+    ["Australia/Lord_Howe", "2027-04-03T15:00:00Z"],
+    ["Australia/Lord_Howe", "2027-10-02T15:30:00Z"],
+    // Changes at midnight, so a day starts twice or not at midnight.
+    ["America/Santiago", "2027-04-04T03:00:00Z"],
+    ["America/Santiago", "2027-09-05T04:00:00Z"],
+    ["Asia/Kolkata", "2027-01-01T00:00:00Z"],
+    ["UTC", "2028-02-29T00:00:00Z"],
+  ])("agree in %s around %s", (timeZone, change) => {
+    const at = Date.parse(change);
+    const differing: string[] = [];
+    for (const step of near) {
+      // Also just after a full minute.
+      for (const now of [new Date(at + step * HOUR), new Date(at + step * HOUR + 1)]) {
+        const range = overdueRange(now, timeZone)!;
+        for (const hours of near) {
+          // Wall clock times, which the offset of the zone moves against `now`.
+          for (const offset of [-11, -0.25, 0, 0.25, 2, 12]) {
+            const wall = new Date(at + (hours + offset) * HOUR).toISOString();
+            const dueDate = wall.slice(0, 10);
+            const dueTime = hours % 12 === 0 ? null : wall.slice(11, 16);
+            const expected = isOverdue({ dueDate, dueTime }, now, timeZone);
+            if (filtered(range, dueDate, dueTime) !== expected) {
+              differing.push(`${dueDate} ${dueTime} at ${now.toISOString()}: ${expected}`);
+            }
+          }
+        }
+      }
+    }
+    expect(differing.slice(0, 5)).toEqual([]);
+  }, 60_000);
 });
