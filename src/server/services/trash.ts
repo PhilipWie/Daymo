@@ -39,6 +39,9 @@ export type TrashEntry = {
   parentTitle: string | null;
 };
 
+/** An entry as far as telling whether what it covers has changed. */
+export type TrashRoot = Pick<TrashEntry, "id" | "kind" | "tasks" | "mark">;
+
 export type Trash = {
   /** The newest first. */
   entries: TrashEntry[];
@@ -48,6 +51,8 @@ export type Trash = {
   total: { projects: number; tasks: number };
   /** Pass it to empty the trash. */
   mark: string;
+  /** Every entry, also those beyond the limit. */
+  all: TrashRoot[];
 };
 
 /** What was deleted for good, or what would be if the caller confirms again. */
@@ -142,17 +147,18 @@ export async function listTrash(
         const projectName = new Map(homes.map((row) => [row.id, row.name]));
 
         const takenWith = alongIndex(trash.tasks);
-        const entries = page.map(({ kind, item }): TrashEntry => {
+        const covered = roots.map(({ kind, item }): TrashRoot => {
           const along = takenWith([item.id]);
+          return { kind, id: item.id, tasks: along.length, mark: markOf([item, ...along]) };
+        });
+        const entries = page.map(({ kind, item }, index): TrashEntry => {
           const task = kind === "task" ? (item as Contents["tasks"][number]) : null;
           return {
+            ...covered[index]!,
             kind,
-            id: item.id,
             title: item.title,
             deletedAt: item.deletedAt!,
             version: item.version,
-            tasks: along.length,
-            mark: markOf([item, ...along]),
             projectId: task?.projectId ?? null,
             projectName: projectName.get(task?.projectId ?? "") ?? null,
             parentId: task?.parentId ?? null,
@@ -164,6 +170,7 @@ export async function listTrash(
           hasMore: roots.length > page.length,
           total: { projects: all.projects.length, tasks: all.tasks.length },
           mark: all.mark,
+          all: covered,
         });
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

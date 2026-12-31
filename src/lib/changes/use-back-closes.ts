@@ -1,5 +1,5 @@
 import { usePathname } from "next/navigation";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 const marker = "daymoDialog";
 /** The marker of the entry that was added last. */
@@ -16,10 +16,12 @@ const top = "daymoDialogTop";
  * A dialog that is open when the page arrives gets its entry then.
  *
  * Each dialog has its own entry, so that one press of back closes only the one on
- * top. An entry carries the markers of those below it.
+ * top. An entry carries the markers of those below it. Every entry gets a new
+ * random marker: the history keeps the old ones, also across a reload.
  */
 export function useBackCloses(open: boolean, back: () => void) {
-  const own = `${marker}:${useId()}`;
+  // The marker of the entry that was added last by this dialog.
+  const own = useRef("");
   const entry = useRef<"none" | "added" | "removing">("none");
   // Checks again after the history changed.
   const [check, setCheck] = useState(0);
@@ -50,23 +52,25 @@ export function useBackCloses(open: boolean, back: () => void) {
   useEffect(() => {
     if (target.current) return;
     // A navigation has left the entry behind.
-    if (entry.current === "added" && !window.history.state?.[own]) entry.current = "none";
+    if (entry.current === "added" && !window.history.state?.[own.current]) entry.current = "none";
     if (open && entry.current === "none") {
       entry.current = "added";
-      window.history.pushState({ ...window.history.state, [own]: true, [top]: own }, "");
-    } else if (!open && entry.current === "added" && window.history.state?.[top] === own) {
+      const id = `${marker}:${crypto.randomUUID()}`;
+      own.current = id;
+      window.history.pushState({ ...window.history.state, [id]: true, [top]: id }, "");
+    } else if (!open && entry.current === "added" && window.history.state?.[top] === own.current) {
       // Below another one, it waits until that is gone.
       entry.current = "removing";
       window.history.back();
     }
-  }, [open, check, pathname, own]);
+  }, [open, check, pathname]);
 
   useEffect(() => {
     function popped(event: PopStateEvent) {
       target.current = null;
       if (entry.current === "none") return;
       // Only an entry above this one is gone.
-      if (event.state?.[own]) return setCheck((value) => value + 1);
+      if (event.state?.[own.current]) return setCheck((value) => value + 1);
       const removed = entry.current === "removing";
       entry.current = "none";
       if (!removed) goBack();
@@ -74,5 +78,5 @@ export function useBackCloses(open: boolean, back: () => void) {
     }
     window.addEventListener("popstate", popped);
     return () => window.removeEventListener("popstate", popped);
-  }, [own]);
+  }, []);
 }

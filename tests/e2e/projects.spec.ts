@@ -1178,6 +1178,25 @@ test("a reopened subtask keeps the focus when its task moves", async ({ page }) 
   await expect(checkbox(page, "Packen")).toBeFocused();
 });
 
+test("one press of back closes a dialog, also one opened again", async ({ page }) => {
+  const garden = await seedProject("Garten");
+  await seed("Beet", { project: garden });
+  await open(page);
+  await goToList(page, "Garten");
+  await expect(heading(page, "Garten")).toBeVisible();
+
+  for (const name of ["Bearbeiten", "Beet", "Bearbeiten"]) {
+    await button(main(page), name).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.goBack();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page).toHaveURL(`/tasks/projects/${garden}`);
+  }
+  // No entry is left over.
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
+});
+
 test("projects and tags work in English", async ({ page }) => {
   await query("update users set locale = 'en'");
   const garden = await seedProject("Garden");
