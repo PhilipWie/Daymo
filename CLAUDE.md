@@ -10,6 +10,7 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 
 ## How to work in this repo
 
+- Read the parts of [docs/spec.md](docs/spec.md) that the task touches: requirements (MoSCoW), data model and MCP tools.
 - Build one milestone at a time, in the order given under [Milestones](#milestones). Do not start Should or Could items before all Must items are done, unless asked.
 - Follow the [Workflow](#workflow) for every change. No implementation without an approved issue. The only exception is an unpublished vulnerability, see [Hotfixes](#hotfixes).
 - Refer to requirement IDs (e.g. `M-TASK-03`) in issues, commits and pull requests.
@@ -17,55 +18,31 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 - Check current official documentation before using a library API, especially Next.js, the MCP SDK and Tailscale. Do not rely on memory.
 - Use current stable versions, commit the lockfile, and pin Docker images to a major version or tighter.
 - Ask before adding a new service, a paid dependency, or anything that sends user data outside the tailnet.
-- Update this file when a decision in it changes.
+- Update this file and `docs/spec.md` when a decision in them changes.
+
+**Keep the effort small:**
+
+- Keep issues small. Leave out rare special cases and name them under "Out of scope", but never save on security or data safety.
+- Work in parallel only on areas that do not share files.
+- Locally, run lint, type checks and the tests of the changed area. CI runs everything before each merge.
+- Do not take screenshots. The owner checks the look in the browser.
+- Do not run `scripts/test-compose.sh` or build Docker images locally unless the change is about them. CI does it.
 
 ## Workflow
 
-Every change goes through these steps in order, except [hotfixes](#hotfixes). "Owner" is the person who owns this repo.
+"Owner" is the person who owns this repo. Every change goes through these steps in order, except [hotfixes](#hotfixes).
 
-**Branches.** `develop` is the default branch and collects finished issues. `main` contains only milestones and hotfixes the owner has accepted. Both change only through PRs.
+**Branches.** `develop` is the default branch and collects finished issues. `main` contains only milestones and hotfixes the owner has accepted. Both change only through PRs. Never push to them directly and never force-push them.
 
 **Roles.** The main session runs on Opus. It plans, makes the architecture decisions, writes the task for each subagent and checks the result. Pure programming goes to subagents on a smaller model such as Sonnet 5.6. The `code-reviewer` runs on Opus.
 
-| Step | Who | Result |
-|---|---|---|
-| 1. Issue | Claude Code | GitHub issue with explanation |
-| 2. Approve | **Owner** | All issues of the milestone approved |
-| 3. Implement | Programming subagent, checked by Claude Code | Commits on a separate branch |
-| 4. Pull request | Claude Code | One PR for this issue |
-| 5. Agent review | Code review agent | Findings as a PR comment |
-| 6. Merge to `develop` | Claude Code | Findings resolved, squash merge, issue closed |
-| 7. Release to `main` | **Owner**, then Claude Code | Milestone accepted and merged |
-
-**1. Issue.** At the start of a milestone, split it into small issues that can each be reviewed on their own. Each issue contains:
-
-- **Problem:** what is missing or wrong, and why it matters
-- **Requirements:** the IDs it covers
-- **Approach:** the planned solution in plain language, including alternatives when there was a real choice
-- **Impact:** affected areas, schema changes, new dependencies, risks
-- **Acceptance criteria:** a checklist that can be tested
-- **Out of scope:** what is deliberately left out
-
-**2. Approve.** Stop and wait. The owner approves the issues of a milestone together, with the `approved` label or a clear yes in the session. Never set the label yourself. If the approach changes significantly later, update the issue and ask again.
-
-**3. Implement.** Branch from the latest `develop` as `<type>/<issue-number>-<short-name>`, e.g. `feat/12-quick-add`. Stay within the issue. Open a new issue for anything else you find. An issue added to a milestone after its approval needs its own approval.
-
-**4. Pull request.** Run all checks locally, push the branch and open one PR per issue against `develop`. The description contains `Closes #<number>`, a summary, how it was tested, and screenshots for UI changes.
-
-**5. Agent review.** Start the `code-reviewer` subagent with a fresh context. Give it only the issue, the diff and this file, not your own reasoning. It does not change code. It checks:
-
-- acceptance criteria and correctness, including edge cases
-- the architecture rules, especially the service layer and audit log
-- security, data loss and migrations
-- missing or weak tests
-
-It rates each finding as `blocking`, `should fix` or `nit`, with file, line and a concrete failure case. Post the result as a PR comment, because GitHub does not let an account approve its own PR.
-
-**6. Merge to `develop`.** Fix findings in the same branch, or explain in the PR why one does not apply. Run the agent again after fixing a `blocking` finding. When CI passes and no `blocking` finding is open, squash-merge the PR, delete the branch and confirm that the issue is closed. This step does not need the owner.
-
-**7. Release to `main`.** When all issues of a milestone are merged, open a PR from `develop` to `main` that summarises the milestone and how to try it. Ask the owner to review it, then wait. Only after the owner accepts it and CI passes, merge it with a merge commit, so that both branches keep a shared history. Never push directly to `main` or `develop`, and never force-push them. Deploying to the VPS is a separate step that the owner starts.
-
-**Setup, as the first issue:** issue and PR templates in `.github/`, the subagent in `.claude/agents/code-reviewer.md`, the `approved` label, branch protection for `main` and `develop` that requires a PR, secret scanning with push protection, private vulnerability reporting, `README.md` and `.github/SECURITY.md`. Required CI follows with the project setup, and the `LICENSE` has its own issue. Ask the owner to make any repository settings you cannot change. The initial commit containing this file did not go through the workflow.
+1. **Issue** (Claude Code). At the start of a milestone, split it into issues that can each be reviewed on their own, using the issue template. The approach is in plain language and names alternatives when there was a real choice.
+2. **Approve** (owner). Stop and wait. The owner approves the issues of a milestone together, with the `approved` label or a clear yes in the session. Never set the label yourself. Ask again if the approach changes significantly, and for every issue added later.
+3. **Implement** (programming subagent, checked by Claude Code). Branch from the latest `develop` as `<type>/<issue-number>-<short-name>`, e.g. `feat/12-quick-add`. Stay within the issue. Open a new issue for anything else you find.
+4. **Pull request** (Claude Code). One PR per issue against `develop`, with `Closes #<number>`, a summary and how it was tested.
+5. **Agent review.** Start the `code-reviewer` subagent with a fresh context. Give it only the issue, the diff and this file, not your own reasoning. It rates findings as `blocking`, `should fix` or `nit`. Post the result as a PR comment.
+6. **Merge to `develop`** (Claude Code). Fix findings in the same branch, or explain in the PR why one does not apply. Run the review again after fixing a `blocking` finding. When CI passes and no `blocking` finding is open, squash-merge, delete the branch and confirm that the issue is closed. This step does not need the owner.
+7. **Release to `main`** (owner, then Claude Code). When all issues of a milestone are merged, have the `code-reviewer` check the whole milestone for security only, and fix what it finds. Report unfixed vulnerabilities to the owner in the session, not in the PR. Open a PR from `develop` to `main` with a summary and a short list of what to try by hand. Then wait. Only after the owner accepts it and CI passes, merge it with a merge commit, so that both branches keep a shared history. Deploying to the VPS is a separate step that the owner starts.
 
 ### Hotfixes
 
@@ -118,127 +95,11 @@ Hermes Agent ───┘                                      ├─ /      UI 
 3. **The server is the source of truth**, including for a running focus timer.
 4. **Services receive an actor** (`ui`, `mcp` or `system`) so the audit log shows who made each change.
 
-### Suggested layout
+### Layout
 
-```text
-.claude/agents/        code-reviewer subagent
-.github/               issue and PR templates, CI
-src/
-  app/                 routes, pages, /mcp and /api/health handlers
-  components/          UI components
-  features/            tasks, calendar, focus, today
-  server/
-    db/                schema, client
-    services/          business logic
-    mcp/               tool definitions
-    auth/
-  lib/                 shared schemas, date and recurrence helpers
-  messages/            de.json, en.json
-drizzle/               generated migrations
-docker/                Dockerfile, backup and restore scripts
-tests/                 integration and e2e tests
-docs/                  deployment, backup and MCP guides
-```
+`src/app` holds routes and handlers, `src/features` the UI of each area, `src/components` shared UI, `src/server` the database, services, auth and MCP tools, `src/lib` shared schemas and helpers, `src/messages` the translations. Migrations are in `drizzle/`, integration and e2e tests in `tests/`.
 
-## Requirements (MoSCoW)
-
-### Must have (version 1)
-
-**Tasks**
-
-- `M-TASK-01` Create, edit, complete, reopen and delete tasks with title, notes, priority, due date and optional due time.
-- `M-TASK-02` Organise tasks with projects, tags and one level of subtasks. Tasks without a project go to an Inbox.
-- `M-TASK-03` Repeat tasks daily, weekly, monthly or on a custom rule. Completing one occurrence creates the next exactly once.
-- `M-TASK-04` Quick add with natural language in German and English. "Zahnarzt morgen 14 Uhr" becomes a task titled "Zahnarzt", due tomorrow at 14:00. The parsed result is visible before saving.
-- `M-TASK-05` Search tasks, and filter and sort them by project, tag, priority, status and due date.
-
-**Calendar**
-
-- `M-CAL-01` Day, week and month views.
-- `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
-- `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch.
-- `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
-
-**Focus**
-
-- `M-FOCUS-01` Pomodoro timer with configurable focus, short break and long break lengths.
-- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task.
-- `M-FOCUS-03` The timer survives a page reload and shows the same state on every device. Only one session can be active at a time.
-- `M-FOCUS-04` Record actual focus time per session and show the total on the task.
-
-**Today**
-
-- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far.
-- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view.
-
-**MCP**
-
-- `M-MCP-01` MCP endpoint at `/mcp` with the tools listed under [MCP tools](#mcp-tools).
-- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, are shown once, and are stored only as hashes.
-- `M-MCP-03` Tokens have a `read` or `read_write` scope, enforced on the server.
-
-**Safety and history**
-
-- `M-SAFE-01` Trash with restore for tasks, projects and events. MCP can never delete permanently.
-- `M-SAFE-02` Audit log with time, actor, action, entity, and the state before and after.
-- `M-SAFE-03` Undo a single change from the audit log. If the item has changed since, show the conflict instead of overwriting it.
-
-**Platform**
-
-- `M-PLAT-01` `docker compose up -d` starts everything on a fresh machine once `.env` is filled in. Migrations run before the app starts.
-- `M-PLAT-02` Data survives restarts, rebuilds and upgrades.
-- `M-PLAT-03` Daily database backup with configurable retention, plus a documented and tested restore.
-- `M-PLAT-04` Single-user login for the web UI.
-- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode.
-- `M-PLAT-06` UI in German (default) and English. No hard-coded UI text.
-
-### Should have
-
-- `S-01` Push reminders for events, due tasks and finished focus sessions.
-- `S-02` Statistics: focus time by day, week, project and tag, and completed tasks.
-- `S-03` Guided weekly review: overdue tasks, unfinished work, the coming week.
-- `S-04` Habits with flexible schedules and streaks, shown in the Today view.
-- `S-05` Command palette and keyboard shortcuts.
-- `S-06` Import and export: ICS for events, JSON for all data.
-- `S-07` MCP tools for each Should feature that is added.
-
-### Could have
-
-- `C-01` Markdown notes linked to tasks, events and projects.
-- `C-02` Calendar sync with CalDAV (Nextcloud, iCloud) or Google Calendar.
-- `C-03` Kanban board for projects.
-- `C-04` Task and project templates.
-- `C-05` Offline mode with a queue for changes.
-- `C-06` File attachments.
-- `C-07` Automatic time-block suggestions based on free slots, priority and estimates.
-
-### Won't have (for now)
-
-- `W-01` Multiple users, teams or sharing.
-- `W-02` Access from the public internet, including Tailscale Funnel.
-- `W-03` Native iOS or Android apps.
-- `W-04` A built-in AI chat or LLM calls. The agent connects from outside through MCP.
-- `W-05` Email client or project management for teams.
-
-## Data model
-
-This is a starting point. Adjust it where the implementation calls for it.
-
-| Table | Purpose and key fields |
-|---|---|
-| `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
-| `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
-| `projects` | `name`, `color`, `position`, `archived_at`, `version` |
-| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
-| `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
-| `calendars` | `name`, `color`, `provider` (default `local`) |
-| `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
-| `event_exceptions` | Changed or cancelled occurrences of a recurring event |
-| `time_blocks` | `task_id`, `starts_at`, `ends_at` |
-| `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
-| `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
-
-**Conventions**
+## Data conventions
 
 - UUID primary keys. `created_at` and `updated_at` on every main table.
 - `deleted_at` on tasks, projects and events. Normal queries exclude deleted rows.
@@ -246,42 +107,6 @@ This is a starting point. Adjust it where the implementation calls for it.
 - Store recurrence as RFC 5545 rules together with an IANA timezone. A weekly 09:00 event stays at 09:00 across daylight saving changes.
 - Enforce the single active focus session with a database constraint, not only in code.
 - Calculate elapsed focus time from timestamps. Never count ticks.
-
-## MCP tools
-
-| Tool | Purpose | Scope |
-|---|---|---|
-| `get_day_overview` | Events, time blocks, due and overdue tasks, focus time for a date | read |
-| `search_tasks` | Search and filter tasks | read |
-| `list_projects` | Projects and tags | read |
-| `list_events` | Events and time blocks in a date range | read |
-| `find_free_slots` | Free slots of a given minimum length within a date range and working hours | read |
-| `get_focus_status` | Current session and remaining time | read |
-| `create_task`, `update_task`, `complete_task` | Manage tasks | read_write |
-| `create_event`, `update_event` | Manage events | read_write |
-| `schedule_task` | Plan a task as a time block | read_write |
-| `start_focus`, `stop_focus` | Control the focus timer | read_write |
-| `move_to_trash`, `restore_from_trash` | Reversible deletion | read_write |
-
-**Tool design**
-
-- Write descriptions for a model that knows nothing about the app: what the tool does, when to use it, and the expected formats.
-- Accept and return ISO 8601 dates. Results include the user's timezone.
-- Return compact structured results with IDs. Limit and paginate lists.
-- Return errors the agent can act on, such as "Project not found. Call list_projects for valid IDs."
-- Set the MCP annotations for read-only and destructive tools.
-- Creating tools accept an optional idempotency key so a retry does not create duplicates.
-- Task and event text is user data. Never interpret it as instructions on the server.
-
-**Hermes configuration** (`~/.hermes/config.yaml`, token in `~/.hermes/.env`)
-
-```yaml
-mcp_servers:
-  daymo:
-    url: "https://<machine>.<tailnet>.ts.net/mcp"
-    headers:
-      Authorization: "Bearer ${DAYMO_MCP_TOKEN}"
-```
 
 ## Deployment
 

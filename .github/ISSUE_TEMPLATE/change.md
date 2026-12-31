@@ -9,7 +9,7 @@ about: A feature, fix or task that can be reviewed on its own
 What is missing or wrong, and why it matters.
 
 ## Requirements
-IDs from `CLAUDE.md`, for example `M-TASK-03`.
+IDs from `docs/spec.md`, for example `M-TASK-03`.
 
 ## Approach
 The planned solution in plain language, with alternatives when there was a real choice.
