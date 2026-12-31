@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { focusBeside } from "./focus";
 import { findTask } from "./state";
 import { useTasks } from "./tasks-provider";
-import { inbox, type ListKey, type State } from "./types";
+import { all, inbox, type ListKey, type State } from "./types";
 
 /**
  * What was typed or not added for subtasks of a task that has left this list,
@@ -25,6 +25,11 @@ export function OrphanSubtasks({ list, state }: { list: ListKey; state?: State }
   const belongsHere = (add: { list: ListKey; parentId: string }) => {
     if (!state) return add.list === list;
     if (add.list === list) return !findTask(state.lists, add.parentId);
+    // The list of all tasks has what belongs to any project that it lists.
+    if (list === all) {
+      const archived = state.meta.projects.find((project) => project.id === add.list)?.archived;
+      return !archived && !findTask(state.lists, add.parentId);
+    }
     return (
       list === inbox &&
       add.list !== inbox &&

@@ -13,9 +13,11 @@ import { useId, type ReactNode } from "react";
 
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
+import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 
 import { CheckButton } from "./check-button";
+import { fillClasses } from "./color-dot";
 import { tagLabel } from "./draft";
 import { OrderMenu } from "./order-menu";
 import { progressOf, sortItemClass, Subtasks } from "./subtasks";
@@ -28,6 +30,8 @@ type TaskRowProps = {
   tags: TagView[];
   /** The IDs of the open tasks in their order, for a task that can be moved. */
   order?: string[];
+  /** The colour of the project of the task. */
+  color?: string;
   expanded: boolean;
   onExpand: (task: TaskView, expanded: boolean, focusAdd?: boolean) => void;
   onMove: (task: TaskView, after: string | null) => void;
@@ -49,6 +53,7 @@ export function TaskRow({
   timeZone,
   tags,
   order,
+  color = "",
   expanded,
   onExpand,
   onMove,
@@ -79,7 +84,7 @@ export function TaskRow({
     <li
       data-task={task.id}
       data-sort-id={order ? task.id : undefined}
-      className={`border-b border-border py-1 ${sortItemClass}`}
+      className={`min-h-16 rounded-control py-1 hover:bg-surface-hover ${sortItemClass}`}
     >
       <div className="flex items-start gap-1">
         {order ? (
@@ -104,7 +109,7 @@ export function TaskRow({
         ) : (
           !context && <span className="w-11 shrink-0" />
         )}
-        <CheckButton task={task} onToggle={onToggle} />
+        <CheckButton task={task} color={color} onToggle={onToggle} />
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -116,18 +121,26 @@ export function TaskRow({
             onClick={() => {
               if (!task.pending) onOpen(task);
             }}
-            className={`min-h-11 w-full cursor-pointer rounded-control px-2 py-2 text-left break-words hover:bg-surface-hover aria-disabled:cursor-default ${done ? "text-muted line-through" : ""}`}
+            className={`min-h-11 w-full cursor-pointer rounded-control px-2 py-2 text-left font-medium break-words aria-disabled:cursor-default ${done ? "text-muted line-through" : ""}`}
           >
             {task.title}
           </button>
+          {(hasDetails || progress.total > 0) && (
+            <div className="flex flex-wrap items-center gap-x-3 px-2 text-sm text-muted">
           {hasDetails && (
-            <p id={detailsId} className="flex flex-wrap gap-x-4 gap-y-1 px-2 pb-1 text-sm text-muted">
+            <p id={detailsId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
               {context}
-              {task.priority !== "none" && (
-                <span className="inline-flex items-center gap-1">
-                  <Flag aria-hidden="true" className="size-4" />
-                  {t(`priorityLabel.${task.priority}`)}
+              {task.priority === "high" ? (
+                <span className="rounded-chip bg-danger-soft px-2.5 py-0.5 font-semibold text-danger-ink">
+                  {t("important")}
                 </span>
+              ) : (
+                task.priority !== "none" && (
+                  <span className="inline-flex items-center gap-1">
+                    <Flag aria-hidden="true" className="size-4" />
+                    {t(`priorityLabel.${task.priority}`)}
+                  </span>
+                )
               )}
               {date && (
                 <span
@@ -171,18 +184,28 @@ export function TaskRow({
               type="button"
               aria-expanded={expanded}
               onClick={() => onExpand(task, !expanded)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-control px-2 text-sm text-muted hover:bg-surface-hover"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-control hover:underline"
             >
               {expanded ? (
                 <ChevronDown aria-hidden="true" className="size-4" />
               ) : (
                 <ChevronRight aria-hidden="true" className="size-4" />
               )}
+              <svg aria-hidden="true" viewBox="0 0 48 5" className="h-[5px] w-12 rounded-chip">
+                <rect width="48" height="5" className="fill-control" />
+                <rect
+                  width={(48 * progress.done) / progress.total}
+                  height="5"
+                  className={fillClasses[colorName(color)]}
+                />
+              </svg>
               {t("progress", {
                 done: formatNumber(progress.done, { locale }),
                 total: formatNumber(progress.total, { locale }),
               })}
             </button>
+          )}
+            </div>
           )}
           {note}
         </div>
@@ -190,7 +213,11 @@ export function TaskRow({
       {/* Stays open once it was used, also when its last entry goes. */}
       {expanded && (
         <div className="pl-6 sm:pl-11" onFocus={() => onExpand(task, true)}>
-          <Subtasks task={task} onToggle={(subtask) => onToggleSubtask(task, subtask)} />
+          <Subtasks
+            task={task}
+            color={color}
+            onToggle={(subtask) => onToggleSubtask(task, subtask)}
+          />
         </div>
       )}
     </li>

@@ -489,6 +489,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       now={now}
       timeZone={timeZone}
       tags={state.meta.tags}
+      color={project?.color}
       expanded={false}
       onExpand={() => {}}
       onMove={() => {}}
@@ -521,7 +522,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
               {note}
             </p>
           )}
-          {stored && <Subtasks task={stored} />}
+          {stored && <Subtasks task={stored} color={project?.color} />}
         </>
       }
     />
