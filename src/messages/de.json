@@ -654,6 +654,39 @@
       "signedOut": "Du bist abgemeldet.",
       "busy": "Die letzte Aktion wird noch gesendet. Bitte versuche es gleich noch einmal.",
       "notSent": "Deine nächste Aktion wurde deshalb nicht gesendet."
+    },
+    "task": {
+      "start": "Fokus starten: {title}",
+      "startShort": "Fokus starten",
+      "active": "Im Fokus: {title}",
+      "activeShort": "Im Fokus",
+      "started": "Fokus für „{title}“ gestartet.",
+      "toTimer": "Zum Timer",
+      "finish": "Fokus beenden",
+      "gone": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet.",
+      "goneForm": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet. „Starten“ beginnt jetzt ohne Aufgabe.",
+      "startWithout": "Ohne Aufgabe starten",
+      "total": "Fokuszeit: {time}",
+      "totalRunning": "Gerade läuft eine Einheit. Die Fokuszeit steht hier, wenn sie beendet ist.",
+      "underMinute": "unter 1 Min.",
+      "minutes": "{minutes} Min.",
+      "hours": "{hours} Std.",
+      "hoursMinutes": "{hours} Std. {minutes} Min.",
+      "question": {
+        "title": "Fokus starten",
+        "focus": "Gerade ist „{current}“ im Fokus.",
+        "noTask": "Gerade läuft eine Fokuszeit ohne Aufgabe.",
+        "break": "Gerade läuft eine Pause.",
+        "ask": "Möchtest du das beenden und mit „{title}“ starten? Die Zeit bisher zählt.",
+        "keep": "Behalten",
+        "replace": "Beenden und starten",
+        "changed": "Inzwischen läuft eine andere Einheit.",
+        "ended": "Die Einheit ist inzwischen beendet.",
+        "startNow": "Starten",
+        "dismiss": "Nicht starten",
+        "already": "„{title}“ ist inzwischen schon im Fokus.",
+        "done": "Schließen"
+      }
     }
   },
   "Settings": {

@@ -12,11 +12,12 @@ import { Dialog } from "@/components/ui/dialog";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
 import { TextField } from "@/components/ui/text-field";
+import { FocusButton } from "@/features/focus/task-focus";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 
 import { blockTimes, type BlockDraft } from "./draft";
 import { usePlannedText } from "./planned-time";
-import type { BlockEditor, useBlockEditor } from "./use-block-editor";
+import { isUnsaved, type BlockEditor, type useBlockEditor } from "./use-block-editor";
 
 type Editors = ReturnType<typeof useBlockEditor>;
 
@@ -115,6 +116,14 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
     if (!saving) editors.put({ ...editor, draft: { ...draft, ...values }, errors: {} });
   }
 
+  /** Closes the dialog on the way to the timer, unless input would be lost. */
+  function leave() {
+    if (editor.confirming) return false;
+    const clean = saving || !isUnsaved(editor);
+    editors.close();
+    return clean;
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     // Saving on top of a change elsewhere takes the button that says so.
@@ -163,6 +172,11 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
         </div>
       )}
       <p className="font-semibold break-words">{editor.task.title}</p>
+      {base && !gone && !base.completed && (
+        <div className="self-start">
+          <FocusButton task={editor.task} leave={leave} labelled />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           type="date"

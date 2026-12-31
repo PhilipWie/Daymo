@@ -30,6 +30,7 @@ import {
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
+import { useTaskFocus } from "@/features/focus/task-focus";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
@@ -197,6 +198,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
   const planning = usePlanning();
+  const taskFocus = useTaskFocus();
   const coming: Change[] = [
     ...planning.pending.flatMap(({ change }) =>
       change.type === "create" && change.created
@@ -406,17 +408,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const series = completing ? task : (parent ?? task);
     const title = series.title;
     const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
+    // What is in focus is not ended by itself.
+    const finish = completing && changed ? taskFocus?.offerFinish(task.id) : undefined;
+    const say = (text: string, about: string) =>
+      undoable(text, changeId, about, undefined, finish);
     if (next && completing && next.outcome !== "trashed") {
       if (next.outcome !== "kept") appeared.set(next.id, Date.now());
-      return undoable(t("notice.nextDue", { title, date }), changeId, task.title);
+      return say(t("notice.nextDue", { title, date }), task.title);
     }
     if (next && !completing) return core.reopenedSeries(title, next, changeId);
-    if (seriesEnded) return undoable(t("notice.seriesEnded", { title }), changeId, title);
-    if (ruleUnsupported) return undoable(t("notice.unsupportedRule", { title }), changeId, title);
+    if (seriesEnded) return say(t("notice.seriesEnded", { title }), title);
+    if (ruleUnsupported) return say(t("notice.unsupportedRule", { title }), title);
     if (!completing || !changed) return;
     // Nothing came, and it is not the end: the user has deleted the next one.
     const key = task.recurrenceRule ? "notice.noNext" : "notice.completed";
-    undoable(t(key, { title: task.title }), changeId, task.title);
+    say(t(key, { title: task.title }), task.title);
   }
 
   function toggle(task: TaskView) {

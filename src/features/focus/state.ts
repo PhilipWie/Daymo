@@ -25,6 +25,10 @@ export type FocusAction =
       taskId?: string;
       title?: string;
       minutes?: number;
+      /** The caller says itself that it started. */
+      silent?: boolean;
+      /** Instead of the usual error, if the task is gone or completed. */
+      onTaskGone?: () => void;
     }
   | { type: "pause" | "resume" | "finish" | "cancel" | "remove"; id: string; version: number }
   /** Only those that are changed. */

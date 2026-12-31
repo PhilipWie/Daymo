@@ -21,9 +21,17 @@ export type NotificationMessage = {
    * Opens in a new tab, so that the page stays as it is. With `here`, it leads
    * to another page of the app and closes the message.
    */
-  link?: { href: string; text: string; here?: boolean };
+  link?: {
+    href: string;
+    text: string;
+    here?: boolean;
+    /** With `here`: closes what lies over the page. False if it could not, then it stays. */
+    leave?: () => boolean;
+  };
   /** A button that does something and closes the message. */
   action?: { text: string; run: () => void };
+  /** A second button. The message stays with the rest, so that both can be used. */
+  also?: { text: string; run: () => void };
 };
 
 type NotificationProps = {
@@ -66,6 +74,8 @@ export function Notification({
   const announcement = useAnnouncement(message?.text ?? "", message?.id, target);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  /** The message whose second button was used, which it has no more. */
+  const [used, setUsed] = useState<NotificationMessage["id"]>();
   const clock = useRef<{ id: NotificationMessage["id"]; left: number }>(null);
   const previousFocus = useRef<HTMLElement>(null);
   const expire = useEffectEvent(onDismiss);
@@ -145,9 +155,34 @@ export function Notification({
                 {message.action.text}
               </button>
             )}
+            {message.also && used !== message.id && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  // The button goes, so the focus moves to the next one.
+                  if (document.activeElement === event.currentTarget) {
+                    const box = event.currentTarget.parentElement!.parentElement!;
+                    const others = [...box.querySelectorAll("button")];
+                    others.find((other) => other !== event.currentTarget)?.focus();
+                  }
+                  setUsed(message.id);
+                  message.also!.run();
+                }}
+                className={`${linkClass} mr-4 min-w-11`}
+              >
+                {message.also.text}
+              </button>
+            )}
             {message.link &&
               (message.link.here ? (
-                <Link href={message.link.href} onClick={onDismiss} className={linkClass}>
+                <Link
+                  href={message.link.href}
+                  onClick={(event) => {
+                    if (message.link!.leave?.() === false) return event.preventDefault();
+                    onDismiss();
+                  }}
+                  className={linkClass}
+                >
                   {message.link.text}
                 </Link>
               ) : (

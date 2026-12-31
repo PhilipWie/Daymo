@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { Dialog } from "@/components/ui/dialog";
@@ -23,7 +24,7 @@ import { RepeatField } from "./repeat-field";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
-import type { Editor } from "./use-task-editors";
+import { isUnsaved, type Editor } from "./use-task-editors";
 
 type TaskDialogProps = {
   editor: Editor | undefined;
@@ -58,12 +59,14 @@ export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
       }
       initialFocus={editor && !editor.base ? titleField : undefined}
     >
-      {editor && <TaskForm editor={editor} titleField={titleField} {...actions} />}
+      {editor && (
+        <TaskForm editor={editor} titleField={titleField} onClose={onClose} {...actions} />
+      )}
     </Dialog>
   );
 }
 
-type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
+type TaskFormProps = Omit<TaskDialogProps, "editor"> & {
   editor: Editor;
   titleField: React.RefObject<HTMLInputElement | null>;
 };
@@ -71,6 +74,7 @@ type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
 function TaskForm(props: TaskFormProps) {
   const { editor, task, meta, titleField, onChange, onSubmit, onTrash, onDiscard, onSaveAsNew } =
     props;
+  const { onClose } = props;
   const t = useTranslations("Tasks");
   const notesId = useId();
   const priorityId = useId();
@@ -168,6 +172,14 @@ function TaskForm(props: TaskFormProps) {
     const first = Object.keys(found)[0]!;
     form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
     return false;
+  }
+
+  /** Closes the dialog on the way to the timer, unless input would be lost. */
+  function leave() {
+    if (editor.confirming || !show(halfFilled())) return false;
+    const clean = editor.saving || !isUnsaved(editor);
+    onClose();
+    return clean;
   }
 
   function submit(event: FormEvent) {
@@ -364,6 +376,17 @@ function TaskForm(props: TaskFormProps) {
         <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
       )}
 
+      {editor.base && task && !gone && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FocusTotal taskId={task.id} />
+          {task.status === "open" && !task.pending && (
+            <span className="ml-auto">
+              <FocusButton task={task} leave={leave} labelled />
+            </span>
+          )}
+        </div>
+      )}
+
       {!editor.base && (
         <NewSubtasks draft={draft} error={message("subtasks")} readOnly={saving} onChange={set} />
       )}
@@ -449,7 +472,11 @@ function Planning({
           onClick={() => {
             if (!mayLeave()) return;
             const { blockId, ...block } = planned;
-            openBlock({ ...block, id: blockId, taskId: task.id, title: task.title }, timeZone);
+            const completed = task.status === "completed";
+            openBlock(
+              { ...block, id: blockId, taskId: task.id, title: task.title, completed },
+              timeZone,
+            );
           }}
           className="inline-flex min-h-11 min-w-0 cursor-pointer items-center rounded-control text-left text-sm underline"
         >

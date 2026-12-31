@@ -50,6 +50,8 @@ export type ListedSession = FocusSession & {
   title: string | null;
   projectColor: string | null;
   taskInTrash: boolean;
+  /** The task above its task, if that one is a subtask and not in the trash. */
+  taskParentId: string | null;
 };
 
 export type FocusState = {
@@ -58,6 +60,8 @@ export type FocusState = {
   lengths: FocusLengths;
   rounds: number;
   suggested: FocusKind;
+  /** The task of the last focus session of today, if it is still open. */
+  lastTask: { id: string; title: string } | null;
 };
 
 /** Another session is running or paused. It is never replaced by itself. */
@@ -309,6 +313,8 @@ function listed(read: Pick<Database, "select">, where: SQL | undefined) {
       title: tasks.title,
       projectColor: projects.color,
       deletedAt: tasks.deletedAt,
+      parentId: tasks.parentId,
+      taskStatus: tasks.status,
     })
     .from(focusSessions)
     .leftJoin(tasks, eq(tasks.id, focusSessions.taskId))
@@ -320,11 +326,12 @@ function listed(read: Pick<Database, "select">, where: SQL | undefined) {
 type ListedRow = Awaited<ReturnType<typeof listed>>[number];
 
 function toListed(now: Date) {
-  return ({ session, title, projectColor, deletedAt }: ListedRow): ListedSession => ({
+  return ({ session, title, projectColor, deletedAt, parentId }: ListedRow): ListedSession => ({
     ...asOf(session, now),
     title: deletedAt ? null : title,
     projectColor: deletedAt ? null : projectColor,
     taskInTrash: !!deletedAt,
+    taskParentId: deletedAt ? null : parentId,
   });
 }
 
@@ -371,15 +378,22 @@ export async function getFocus(by: Author, db: Database = getDb()): Promise<Read
         const now = await serverTime(tx);
         const [midnight] = dayBounds(today(now, zone), zone);
         // For the rounds, a session over midnight belongs to the day it ended on.
-        const ended = (await listed(tx, endedSince(roundsFrom(midnight, now), now)))
-          .map(toListed(now))
+        const rows = await listed(tx, endedSince(roundsFrom(midnight, now), now));
+        const ended = rows
+          .map((row) => ({ ...toListed(now)(row), taskStatus: row.taskStatus }))
           .sort((a, b) => a.endedAt!.getTime() - b.endedAt!.getTime());
+        // These reach back to midnight at least.
+        const last = ended.findLast((each) => each.kind === "focus" && each.endedAt! >= midnight);
         const session = open.map(toListed(now)).find((found) => isActive(found.status));
         return ok({
           now,
           session: session ?? null,
           lengths,
           ...roundsOf(ended),
+          lastTask:
+            last?.title != null && last.taskStatus === "open"
+              ? { id: last.taskId!, title: last.title }
+              : null,
         });
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

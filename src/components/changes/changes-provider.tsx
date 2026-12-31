@@ -54,6 +54,7 @@ type Changes = {
     link?: NotificationMessage["link"],
     action?: NotificationMessage["action"],
     stays?: boolean,
+    also?: NotificationMessage["also"],
   ) => number;
   /** Takes back a message of `inform` that is not true anymore. */
   retract: (key: number) => void;
@@ -63,6 +64,7 @@ type Changes = {
     changeId: string | null | undefined,
     title: string,
     link?: NotificationMessage["link"],
+    also?: NotificationMessage["also"],
   ) => void;
   /** For screen readers. An empty text takes back the last one. */
   announce: (text: string) => void;
@@ -215,9 +217,10 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     link?: NotificationMessage["link"],
     action?: NotificationMessage["action"],
     stays?: boolean,
+    also?: NotificationMessage["also"],
   ) {
     const id = nextKey();
-    setInfo({ id, text, link, action, stays });
+    setInfo({ id, text, link, action, stays, also });
     // It waits behind the errors, so say it now.
     if (problemCount.current > 0) announce(text);
     return id;
@@ -270,11 +273,12 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     changeId: string | null | undefined,
     title: string,
     link?: NotificationMessage["link"],
+    also?: NotificationMessage["also"],
   ) {
     const action = changeId
       ? { text: historyText("undo"), run: () => history.undo(changeId, title) }
       : undefined;
-    inform(text, link, action);
+    inform(text, link, action, undefined, also);
   }
 
   // Leaving the page would lose an undo that is still on its way.
@@ -324,7 +328,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
         duration={
-          errors ? undefined : info?.stays ? null : info?.action ? UNDO_DURATION : undefined
+          errors ? undefined : info?.stays ? null : info?.action || info?.also ? UNDO_DURATION : undefined
         }
         tone={errors ? "error" : "info"}
         onDismiss={() =>

@@ -654,6 +654,39 @@
       "signedOut": "You are signed out.",
       "busy": "Your last action is still being sent. Please try again in a moment.",
       "notSent": "So your next action was not sent."
+    },
+    "task": {
+      "start": "Start focus: {title}",
+      "startShort": "Start focus",
+      "active": "In focus: {title}",
+      "activeShort": "In focus",
+      "started": "Focus on “{title}” started.",
+      "toTimer": "Go to the timer",
+      "finish": "Finish focus",
+      "gone": "This task is completed or deleted, so nothing was started.",
+      "goneForm": "This task is completed or deleted, so nothing was started. “Start” now begins without a task.",
+      "startWithout": "Start without a task",
+      "total": "Focus time: {time}",
+      "totalRunning": "A session is running. The focus time shows here once it is finished.",
+      "underMinute": "under 1 min",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h",
+      "hoursMinutes": "{hours} h {minutes} min",
+      "question": {
+        "title": "Start focus",
+        "focus": "“{current}” is in focus right now.",
+        "noTask": "A focus session without a task is running.",
+        "break": "A break is running.",
+        "ask": "Do you want to finish it and start with “{title}”? Its time so far counts.",
+        "keep": "Keep it",
+        "replace": "Finish and start",
+        "changed": "Another session is running by now.",
+        "ended": "The session has ended by now.",
+        "startNow": "Start",
+        "dismiss": "Don't start",
+        "already": "“{title}” is already in focus by now.",
+        "done": "Close"
+      }
     }
   },
   "Settings": {

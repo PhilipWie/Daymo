@@ -11,6 +11,8 @@ const variants = {
   ghostOnAccent: "border border-on-accent-muted px-4 font-medium text-on-accent hover:bg-accent-deep",
   /** Only an icon, which needs an accessible name. */
   icon: "w-11 shrink-0 bg-control-soft text-text-strong hover:brightness-95",
+  /** An icon whose action is on. */
+  iconActive: "w-11 shrink-0 bg-accent text-on-accent hover:brightness-95",
 };
 
 export type ButtonVariant = keyof typeof variants;

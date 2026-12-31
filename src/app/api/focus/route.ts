@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { FocusReply, FocusResult } from "@/lib/focus";
 import { listFocusSchema } from "@/lib/focus-input";
+import { itemIdSchema } from "@/lib/task-input";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import * as focus from "@/server/services/focus";
@@ -93,11 +94,28 @@ async function read(date: string | undefined) {
   });
 }
 
+/** The focus seconds of one task, zero for one without any that is shown. */
+async function totalOf(taskId: string) {
+  const totals = await focus.focusTotals("ui", { taskIds: [taskId] });
+  if (totals.status !== "ok") throw new Error("Focus could not be read");
+  return Object.values(totals.value)[0] ?? 0;
+}
+
 export const GET = protectedRoute(async (_session, request: Request) => {
-  const values = new URL(request.url).searchParams.getAll("date");
-  const date = asked.date.safeParse(values.length > 1 ? "" : values[0]);
-  if (!date.success) return json({ error: "invalid" }, 400);
-  return json(await read(date.data));
+  const query = new URL(request.url).searchParams;
+  // A value that is given twice is as wrong as an empty one.
+  const one = (name: string) => {
+    const values = query.getAll(name);
+    return values.length > 1 ? "" : values[0];
+  };
+  const date = asked.date.safeParse(one("date"));
+  const taskId = itemIdSchema.optional().safeParse(one("total"));
+  if (!date.success || !taskId.success) return json({ error: "invalid" }, 400);
+  const [views, total] = await Promise.all([
+    read(date.data),
+    taskId.data ? totalOf(taskId.data) : undefined,
+  ]);
+  return json({ ...views, total });
 });
 
 export const POST = protectedRoute(async (session, request: Request) => {
