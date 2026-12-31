@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daymo – Heute</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="8" fill="#BFE6CF"></rect><path d="M7 18a7 7 0 0 1 14 0" fill="#113528"></path><path d="M6 21.5h16" stroke="#113528" stroke-width="2" stroke-linecap="round"></path></svg><span>Daymo</span></div>
+  <nav class="nav-group" aria-label="Hauptnavigation">
+    <a class="nav-item nav-item--active" href="today.html" aria-current="page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"></path></svg><span class="nav-item__label">Heute</span></a>
+    <a class="nav-item" href="tasks.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M5 19.5h1"></path></svg><span class="nav-item__label">Aufgaben</span><span>8</span></a>
+    <a class="nav-item" href="calendar.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M8.5 3v4M15.5 3v4"></path></svg><span class="nav-item__label">Kalender</span></a>
+    <a class="nav-item" href="focus.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7"></circle><path d="M12 13.5 15 10.5M10 3h4"></path></svg><span class="nav-item__label">Fokus</span></a>
+  </nav>
+  <div class="nav-group">
+    <h2 class="nav-title">Projekte</h2>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--grey"></span><span class="nav-item__label">Eingang</span><span class="nav-count">0</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--green"></span><span class="nav-item__label">Daymo</span><span class="nav-count">3</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--orange"></span><span class="nav-item__label">Zuhause</span><span class="nav-count">4</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--blue"></span><span class="nav-item__label">Privat</span><span class="nav-count">1</span></a>
+  </div>
+  <div class="nav-group">
+    <h2 class="nav-title">Tags</h2>
+    <div class="nav-tags"><a class="nav-tag" href="tasks.html">#server</a><a class="nav-tag" href="tasks.html">#finanzen</a><a class="nav-tag" href="tasks.html">#anrufe</a></div>
+  </div>
+  <div class="nav-group nav-group--end">
+    <a class="nav-item" href="trash.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"></path></svg><span class="nav-item__label">Papierkorb</span></a>
+    <a class="nav-item" href="history.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v4h4M4.6 9A8 8 0 1 1 4 13M12 8.5V13l3 1.8"></path></svg><span class="nav-item__label">Verlauf</span></a>
+    <a class="nav-item" href="settings.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2"></circle><circle cx="9" cy="16" r="2"></circle></svg><span class="nav-item__label">Einstellungen</span></a>
+  </div>
+</aside>
+<main class="main">
+<header class="page-head"><div><h1 class="page-title">Donnerstag, 31. Dezember</h1><p class="page-sub">Noch 4 Aufgaben und ein Termin um 19:00.</p></div><a class="btn btn--primary" href="tasks.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Neue Aufgabe</span></a></header>
+<section class="ribbon" aria-label="Tagesverlauf"><div class="ribbon__track">
+<div class="ribbon__hour" style="left: 0.000%">8:00</div><div class="ribbon__hour" style="left: 7.692%">9:00</div><div class="ribbon__hour" style="left: 15.385%">10:00</div><div class="ribbon__hour" style="left: 23.077%">11:00</div><div class="ribbon__hour" style="left: 30.769%">12:00</div><div class="ribbon__hour" style="left: 38.462%">13:00</div><div class="ribbon__hour" style="left: 46.154%"></div><div class="ribbon__hour" style="left: 53.846%">15:00</div><div class="ribbon__hour" style="left: 61.538%">16:00</div><div class="ribbon__hour" style="left: 69.231%">17:00</div><div class="ribbon__hour" style="left: 76.923%">18:00</div><div class="ribbon__hour" style="left: 84.615%">19:00</div><div class="ribbon__hour" style="left: 92.308%">20:00</div>
+<div class="ribbon__event ribbon__event--narrow event--blue" style="left: 11.538%; width: calc(3.846% - 4px)"><span class="event__title">Lena</span><span style="white-space: nowrap"></span></div>
+<div class="ribbon__event event--blue" style="left: 23.077%; width: calc(7.692% - 4px)"><span class="event__title">Videocall mit Jonas</span><span style="white-space: nowrap">1 Std.</span></div>
+<div class="ribbon__event event--green" style="left: 38.462%; width: calc(11.538% - 4px)"><span class="event__title" style="max-width: 76px">VPS einrichten</span><span style="white-space: nowrap">1,5 Std.</span></div>
+<div class="ribbon__event event--orange" style="left: 53.846%; width: calc(7.692% - 4px)"><span class="event__title">Einkaufen</span><span style="white-space: nowrap">1 Std.</span></div>
+<div class="ribbon__event ribbon__event--narrow event--green" style="left: 61.538%; width: calc(5.769% - 4px)"><span class="event__title">Backup</span><span style="white-space: nowrap">45 Min.</span></div>
+<div class="ribbon__event event--blue" style="left: 84.615%; width: calc(15.385% - 4px)"><span class="event__title">Silvesteressen</span><span style="white-space: nowrap">ab 19:00</span></div>
+<div class="ribbon__now" style="left: 46.8%"><span class="ribbon__now-label">14:05</span></div>
+</div></section>
+<div class="columns">
+<section class="section col-wide"><div class="section-head"><h2 class="section-title">Heute erledigen</h2></div><div class="card">
+<div class="row">
+  <button class="check" type="button" aria-pressed="false" aria-label="Stromzähler ablesen erledigen"><span class="check__box check__box--orange"></span></button>
+  <div class="row__body"><span class="row__title">Stromzähler ablesen</span><span class="row__meta"><span class="proj proj--orange">Zuhause</span><span class="late">Seit gestern fällig</span></span></div>
+  <button class="btn btn--soft" type="button" aria-label="Stromzähler ablesen auf morgen verschieben">Auf morgen</button>
+</div>
+<div class="row">
+  <button class="check" type="button" aria-pressed="false" aria-label="VPS einrichten erledigen"><span class="check__box check__box--green"></span></button>
+  <div class="row__body"><span class="row__title">VPS einrichten</span><span class="row__meta"><span class="proj proj--green">Daymo</span><span>13:00 bis 14:30</span><span class="steps"><span class="steps__bar" aria-hidden="true"><span class="steps__fill fill--green" style="width: 60%"></span></span><span>3 von 5</span></span></span></div>
+  <button class="btn btn--soft" type="button" aria-label="VPS einrichten auf morgen verschieben">Auf morgen</button>
+</div>
+<div class="row">
+  <button class="check" type="button" aria-pressed="false" aria-label="Für Silvester einkaufen erledigen"><span class="check__box check__box--orange"></span></button>
+  <div class="row__body"><span class="row__title">Für Silvester einkaufen</span><span class="row__meta"><span class="proj proj--orange">Zuhause</span><span>15:00</span><span class="steps"><span class="steps__bar" aria-hidden="true"><span class="steps__fill fill--orange" style="width: 33%"></span></span><span>2 von 6</span></span></span></div>
+  <button class="btn btn--soft" type="button" aria-label="Für Silvester einkaufen auf morgen verschieben">Auf morgen</button>
+</div>
+<div class="row">
+  <button class="check" type="button" aria-pressed="false" aria-label="Backup einmal zurückspielen erledigen"><span class="check__box check__box--green"></span></button>
+  <div class="row__body"><span class="row__title">Backup einmal zurückspielen</span><span class="row__meta"><span class="proj proj--green">Daymo</span><span>16:00, etwa 45 Min.</span></span></div>
+  <button class="btn btn--soft" type="button" aria-label="Backup einmal zurückspielen auf morgen verschieben">Auf morgen</button>
+</div>
+<div class="row">
+  <button class="check" type="button" aria-pressed="true" aria-label="Lena zurückrufen wieder öffnen"><span class="check__box check__box--blue fill--blue"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 7.5 3 3 6-7"></path></svg></span></button>
+  <div class="row__body"><span class="row__title row__title--done">Lena zurückrufen</span><span class="row__meta"><span class="proj proj--blue">Privat</span><span>9:30</span></span></div>
+  
+</div>
+</div></section>
+<section class="focus-hero focus-hero--small col-side"><div><div class="focus-label">Im Fokus</div><div class="focus-task">VPS einrichten</div></div><div class="split"><span class="focus-hero__time focus-hero__time--small" data-clock>18:36</span><button class="btn btn--on-accent" type="button" data-timer><span data-timer-label>Pause</span></button></div><div class="rounds" aria-hidden="true"><span class="round round--done"></span><span class="round round--done"></span><span class="round"><span class="round__fill" style="width: 26%"></span></span><span class="round"></span></div><div class="split"><span>Dritte von vier Runden</span><span>56 Min. Fokus heute</span></div></section>
+</div>
+</main>
+</div>
+<script src="demo.js"></script>
+</body>
+</html>

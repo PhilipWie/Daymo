@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The reference pages are not part of the app. */
+@source not "../../design";
 
 /* Only the semantic tokens below exist, so components cannot use other colours or shadows. */
 @theme {
