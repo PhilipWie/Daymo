@@ -40,7 +40,7 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
 
   const error = (field: RepeatFieldName) =>
     errors[field] && (
-      <p id={`${id}-${field}-error`} className="text-sm text-danger-ink">
+      <p id={`${id}-${field}-error`} role="alert" className="text-sm text-danger-ink">
         {errors[field]}
       </p>
     );
@@ -96,7 +96,7 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
             <div
               role="group"
               aria-labelledby={`${id}-days`}
-              aria-describedby={`${id}-days-hint${errors.weekdays ? ` ${id}-weekdays-error` : ""}`}
+              aria-describedby={`${id}-days-hint`}
               className="flex flex-col gap-1"
             >
               <span id={`${id}-days`} className="font-medium">

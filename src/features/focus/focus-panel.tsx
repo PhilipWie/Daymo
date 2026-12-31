@@ -331,6 +331,7 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
         {invalid && !usable && (
           <p
             id="focus-minutes-error"
+            role="alert"
             className="self-start rounded-chip bg-danger-soft px-2.5 py-1 text-sm font-semibold text-danger-ink"
           >
             {t("minutesError", { max })}

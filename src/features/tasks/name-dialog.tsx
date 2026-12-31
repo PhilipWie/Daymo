@@ -67,10 +67,10 @@ function NameForm(props: NameFormProps) {
   useEffect(() => {
     if (confirming) keepButton.current?.focus();
   }, [confirming]);
-  // To the field, so that its error is read out also after a press on "Save".
+  // After each attempt, as the editor is then a new one, also with the same error.
   useEffect(() => {
-    if (editor.error) nameField.current?.focus();
-  }, [editor.error, nameField]);
+    if (editor.error && !editor.confirming) nameField.current?.focus();
+  }, [editor, nameField]);
 
   function set(next: Partial<Values>) {
     if (!saving) onChange({ ...editor, values: { ...values, ...next }, error: undefined });

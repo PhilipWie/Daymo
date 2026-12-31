@@ -337,6 +337,7 @@ function NewToken({
             value={password}
             maxLength={currentPasswordMaxLength}
             error={passwordError.text || undefined}
+            announced
             onChange={(event) => setPassword(event.target.value)}
           />
           {failure && <FailureMessage failure={failure} />}

@@ -158,7 +158,7 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
         ))}
       </ul>
       {error ? (
-        <p id={`${id}-error`} className="text-sm text-danger-ink">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger-ink">
           {error}
         </p>
       ) : (

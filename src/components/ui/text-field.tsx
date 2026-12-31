@@ -4,10 +4,19 @@ type TextFieldProps = ComponentProps<"input"> & {
   label: ReactNode;
   hint?: ReactNode;
   error?: ReactNode;
+  /** The form reads the error out itself. */
+  announced?: boolean;
 };
 
 /** A text input with its label, hint and error message. */
-export function TextField({ label, hint, error, className = "", ...props }: TextFieldProps) {
+export function TextField({
+  label,
+  hint,
+  error,
+  announced,
+  className = "",
+  ...props
+}: TextFieldProps) {
   const generatedId = useId();
   const id = props.id ?? generatedId;
   const hintId = hint ? `${id}-hint` : undefined;
@@ -32,7 +41,8 @@ export function TextField({ label, hint, error, className = "", ...props }: Text
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-sm text-danger-ink">
+        // Moving the focus to the field says nothing if it is there already.
+        <p id={errorId} role={announced ? undefined : "alert"} className="text-sm text-danger-ink">
           {error}
         </p>
       )}

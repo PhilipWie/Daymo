@@ -508,7 +508,7 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
     : current.dueTime
       ? t("dueAt", { date, time: formatPlainTime(current.dueTime, { locale }) })
       : t("dueOn", { date });
-  const notesLabel = t("field.notes");
+  const scrolling = [t("field.title"), t("field.project"), t("field.tags"), t("field.notes")];
   const project = current.projectId
     ? (meta.projects.find((other) => other.id === current.projectId)?.name ?? t("unknownProject"))
     : t("inbox");
@@ -518,11 +518,11 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
   const repeats = rule
     ? recurrenceText(rule, words, locale)
     : (current.recurrenceRule ?? t("repeat.never"));
-  const rows = [
+  const rows: [string, string][] = [
     [t("field.title"), current.title],
     [t("field.project"), project],
     [t("field.tags"), tags || t("conflict.noTags")],
-    [notesLabel, current.notes || t("conflict.noNotes")],
+    [t("field.notes"), current.notes || t("conflict.noNotes")],
     [t("field.priority"), t(`priority.${current.priority}`)],
     [t("field.dueDate"), due],
     [t("field.repeat"), repeats],
@@ -548,8 +548,8 @@ function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: Conf
           <div key={label} className="contents">
             <dt className="text-muted">{label}</dt>
             <dd
-              // Long notes scroll, also with the keyboard.
-              {...(label === notesLabel && { tabIndex: 0, "aria-label": notesLabel })}
+              // Long values scroll, also with the keyboard.
+              {...(scrolling.includes(label) && { tabIndex: 0, "aria-label": label })}
               className="max-h-24 min-w-0 overflow-y-auto rounded-control break-words whitespace-pre-wrap"
             >
               {value}

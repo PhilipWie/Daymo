@@ -56,8 +56,7 @@ function QuickAddForm(props: QuickAddFormProps) {
         ref={field}
         label={t("field")}
         hint={t("hint", { examples: t("examples") })}
-        // Read out, as the focus is in the field already when it appears.
-        error={errorText && <span role="alert">{errorText}</span>}
+        error={errorText}
         value={text}
         autoComplete="off"
         enterKeyHint="done"

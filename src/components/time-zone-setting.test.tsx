@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { timeZoneOptions } from "@/lib/time-zone";
@@ -32,21 +33,27 @@ describe("TimeZoneSetting", () => {
     expect(action).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the focus when the button of the suggestion goes away", () => {
-    renderWithMessages(
-      <TimeZoneSetting
-        // Not the zone of the machine that runs the test, so that it is suggested.
-        current={
-          Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo"
-            ? "Europe/Berlin"
-            : "Asia/Tokyo"
-        }
-        options={options}
-        action={vi.fn(async () => ({ attempt: 1, saved: true }))}
-      />,
+  it("sends the suggestion, and keeps the focus when its button goes away", async () => {
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const action = vi.fn<ComponentProps<typeof TimeZoneSetting>["action"]>(async () => ({
+      attempt: 1,
+      saved: true,
+    }));
+    const setting = (current: string) => (
+      <TimeZoneSetting current={current} options={options} action={action} />
     );
+    // Not the zone of the machine that runs the test, so that it is suggested.
+    const { rerender } = renderWithMessages(
+      setting(here === "Asia/Tokyo" ? "Europe/Berlin" : "Asia/Tokyo"),
+    );
+    const use = screen.getByRole("button", { name: /verwenden|übernehmen/ });
+    use.focus();
 
-    fireEvent.click(screen.getByRole("button", { name: /verwenden|übernehmen/ }));
+    await act(async () => fireEvent.click(use));
+    expect(action.mock.calls[0]![1].get("timeZone")).toBe(here);
+    // Not before it is saved.
+    expect(document.activeElement).toBe(use);
+    rerender(setting(here));
 
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Zeitzone speichern" }));
   });

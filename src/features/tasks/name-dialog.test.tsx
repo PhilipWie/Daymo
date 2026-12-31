@@ -41,5 +41,11 @@ describe("NameDialog", () => {
     const name = screen.getByRole("textbox", { name: "Name" });
     expect(document.activeElement).toBe(name);
     expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toBeTruthy();
+
+    // The same again after another press.
+    save.focus();
+    rerender(<NameDialog editor={{ ...editor, error: "nameRequired" }} meta={meta} {...actions} />);
+    expect(document.activeElement).toBe(name);
   });
 });
