@@ -1,7 +1,5 @@
 // What the tests of the task views share.
-import AxeBuilder from "@axe-core/playwright";
-
-import { expect, type Locator, type Page, type Route } from "./test";
+import { type Locator, type Page } from "./test";
 
 export async function open(page: Page, path = "/tasks/inbox") {
   await page.goto(path);
@@ -11,63 +9,3 @@ export async function open(page: Page, path = "/tasks/inbox") {
 
 export const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
-const changes = "**/api/tasks";
-const isChange = (route: Route) => route.request().method() === "POST";
-
-/**
- * Holds back the changes that the page sends, until the test lets them go.
- * Reading the list again is not held back.
- */
-export async function holdChanges(page: Page) {
-  const held: Route[] = [];
-  let holding = true;
-  await page.route(changes, async (route) => {
-    if (!isChange(route)) return route.fallback();
-    if (!holding) return route.fallback();
-    held.push(route);
-  });
-  const next = async () => {
-    await expect.poll(() => held.length).toBeGreaterThan(0);
-    return held.shift()!;
-  };
-  return {
-    /** The next request, to answer later. */
-    next,
-    /** The next request fails as without a network. */
-    fail: async () => (await next()).abort("internetdisconnected"),
-    /** Lets everything through from now on. */
-    async release() {
-      holding = false;
-      for (const route of held.splice(0)) await route.continue();
-    },
-  };
-}
-
-export async function violations(page: Page) {
-  const result = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  return result.violations;
-}
-
-/** What sticks out sideways, and what is too small to touch. */
-export function measure(page: Page) {
-  return page.evaluate(() => {
-    const scope = document.querySelector("dialog[open]") ?? document.querySelector("main")!;
-    const small = [
-      ...scope.querySelectorAll<HTMLElement>("button, input, select, textarea, summary"),
-    ]
-      .filter((element) => element.checkVisibility() && element.getAttribute("type") !== "hidden")
-      // Hidden inputs behind a label that is the target.
-      .filter((element) => !element.matches("input.sr-only"))
-      .filter((element) => {
-        const box = element.getBoundingClientRect();
-        return box.width < 44 || box.height < 44;
-      })
-      .map((element) => element.outerHTML);
-    const root = document.documentElement;
-    const inside = scope.scrollWidth - scope.clientWidth;
-    return { overflow: root.scrollWidth - root.clientWidth, inside, small };
-  });
-}
-export const fits = { overflow: 0, inside: 0, small: [] };

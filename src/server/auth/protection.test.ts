@@ -161,6 +161,29 @@ function hasInlineAction(file: ts.SourceFile): boolean {
 }
 
 const httpMethods = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/;
+const changeMethods = /^(POST|PUT|PATCH|DELETE)$/;
+
+/**
+ * The route handlers for changes that do not call `readChange`, which checks the
+ * origin of the request.
+ */
+function uncheckedChanges(file: ts.SourceFile): string[] {
+  const reads = imports(file, "readChange", "@/server/change-route");
+  const calls = (node: ts.Node): boolean =>
+    (ts.isCallExpression(node) && node.expression.getText() === "readChange") ||
+    !!ts.forEachChild(node, calls);
+  return file.statements.flatMap((statement) => {
+    if (!has(statement, ts.SyntaxKind.ExportKeyword)) return [];
+    const handlers = ts.isVariableStatement(statement)
+      ? statement.declarationList.declarations.map((node) => ({ name: node.name.getText(), node }))
+      : ts.isFunctionDeclaration(statement) && statement.name
+        ? [{ name: statement.name.text, node: statement }]
+        : [];
+    return handlers
+      .filter(({ name, node }) => changeMethods.test(name) && !(reads && calls(node)))
+      .map(({ name }) => name);
+  });
+}
 
 /** What is wrong with a file, if anything. */
 function problems(path: string, text: string): string[] {
@@ -183,6 +206,11 @@ function problems(path: string, text: string): string[] {
   if (inApp && name === "route" && !publicPaths.includes(urlPath(path))) {
     for (const method of unwrappedExports(file, "protectedRoute", httpMethods)) {
       found.push(`${path}: ${method} must be wrapped in protectedRoute()`);
+    }
+  }
+  if (path.startsWith("app/api/") && name === "route") {
+    for (const method of uncheckedChanges(file)) {
+      found.push(`${path}: ${method} must read its body with readChange()`);
     }
   }
   // Files that Next.js serves under their own address.
@@ -231,6 +259,8 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
 
   const translate = 'import { getTranslations } from "next-intl/server";\n';
 
+  const change = 'import { readChange } from "@/server/change-route";\n';
+
   it.each([
     ["a page without the check", "app/x/page.tsx", "export default function P() { return null; }"],
     [
@@ -250,6 +280,17 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
     ],
     ["an unwrapped route handler", "app/api/x/route.ts", "export async function GET() {}"],
     ["a re-exported route handler", "app/api/x/route.ts", 'export { GET } from "./other";'],
+    [
+      "a change that does not check the origin",
+      "app/api/x/route.ts",
+      `${wrappers}export const POST = protectedRoute(async (_, request) => Response.json(await request.json()));`,
+    ],
+    [
+      "a change with its own look-alike",
+      "app/api/x/route.ts",
+      `${wrappers}const readChange = async () => {};
+      export const DELETE = protectedRoute(async () => { await readChange(); return new Response(); });`,
+    ],
     ["an unwrapped action", "app/x/actions.ts", '"use server";\nexport async function save() {}'],
     ["an unwrapped action elsewhere", "lib/x.ts", '"use server";\nexport const save = async () => {};'],
     ["a default action", "lib/x.ts", '"use server";\nexport default async () => {};'],
@@ -315,6 +356,10 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
       `${session}export default async function P() { const s = await requireSession(); }`,
     ],
     ["app/api/x/route.ts", `${wrappers}export const GET = protectedRoute(async () => new Response());`],
+    [
+      "app/api/x/route.ts",
+      `${wrappers}${change}export const PUT = protectedRoute(async (_, request) => { await readChange(request, schema); return new Response(); });`,
+    ],
     ["app/x/actions.ts", `"use server";\n${wrappers}export const save = protectedAction(async () => {});`],
   ])("accepts a safe %s", (path, text) => {
     expect(problems(path, text)).toEqual([]);
