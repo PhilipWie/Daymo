@@ -9,7 +9,7 @@ const folder = new URL("../public/icons/", import.meta.url);
 const svg = await readFile(new URL("icon.svg", folder), "utf8");
 // Maskable icons and iOS cut the shape themselves, so the background fills all.
 // The mark lies within the safe zone of a maskable icon.
-const fullBleed = svg.replace(' rx="112"', "");
+const fullBleed = svg.replace(' rx="156"', "");
 if (fullBleed === svg) throw new Error("The background has no rounded corners to remove.");
 
 const icons = [
