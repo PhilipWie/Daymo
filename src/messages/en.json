@@ -588,8 +588,8 @@
     "roundThenShort": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a break of {count, plural, one {# minute} other {# minutes}}",
     "roundThenLong": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a long break of {count, plural, one {# minute} other {# minutes}}",
     "roundsDone": "{count, plural, =0 {None of four rounds done yet} one {One of four rounds done} other {# of four rounds done}}",
-    "left": "left",
-    "leftPaused": "left, paused",
+    "left": "{count, plural, =0 {less than a minute left} one {# minute left} other {# minutes left}}",
+    "leftPaused": "{count, plural, =0 {less than a minute left, paused} one {# minute left, paused} other {# minutes left, paused}}",
     "tabPaused": "Paused {time}",
     "picker": {
       "choose": "Choose a task (optional)",
@@ -651,7 +651,8 @@
       "rejected": "That was not accepted.",
       "gone": "This entry no longer exists.",
       "noAnswer": "The server did not answer. Please try again.",
-      "signedOut": "You are signed out."
+      "signedOut": "You are signed out.",
+      "notSent": "So your next action was not sent."
     }
   },
   "Settings": {

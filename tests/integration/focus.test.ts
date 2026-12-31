@@ -606,11 +606,17 @@ describe("lengths", () => {
       { ...lengths, focusMinutes: 181 },
       { ...lengths, shortBreakMinutes: 0 },
       { ...lengths, longBreakMinutes: 1.5 },
-      { focusMinutes: 25 },
+      {},
     ]) {
       expect(await setFocusLengths(await session(), wrong, db())).toBe(false);
     }
     expect(await readFocusLengths("ui", db())).toEqual(lengths);
+  });
+
+  it("changes only those that are given", async () => {
+    const before = await readFocusLengths("ui", db());
+    expect(await setFocusLengths(await session(), { shortBreakMinutes: 7 }, db())).toBe(true);
+    expect(await readFocusLengths("ui", db())).toEqual({ ...before, shortBreakMinutes: 7 });
   });
 });
 

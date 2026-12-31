@@ -588,8 +588,8 @@
     "roundThenShort": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} Pause",
     "roundThenLong": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} lange Pause",
     "roundsDone": "{count, plural, =0 {Noch keine von vier Runden geschafft} one {Eine von vier Runden geschafft} other {# von vier Runden geschafft}}",
-    "left": "übrig",
-    "leftPaused": "übrig, pausiert",
+    "left": "{count, plural, =0 {weniger als eine Minute übrig} one {# Minute übrig} other {# Minuten übrig}}",
+    "leftPaused": "{count, plural, =0 {weniger als eine Minute übrig, pausiert} one {# Minute übrig, pausiert} other {# Minuten übrig, pausiert}}",
     "tabPaused": "Pausiert {time}",
     "picker": {
       "choose": "Aufgabe wählen (freiwillig)",
@@ -651,7 +651,8 @@
       "rejected": "Das wurde nicht angenommen.",
       "gone": "Diesen Eintrag gibt es nicht mehr.",
       "noAnswer": "Der Server hat nicht geantwortet. Bitte versuche es noch einmal.",
-      "signedOut": "Du bist abgemeldet."
+      "signedOut": "Du bist abgemeldet.",
+      "notSent": "Deine nächste Aktion wurde deshalb nicht gesendet."
     }
   },
   "Settings": {

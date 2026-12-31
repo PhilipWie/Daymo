@@ -21,8 +21,10 @@ import { useUnsaved } from "@/lib/changes/unsaved";
 import { today } from "@/lib/due-date";
 import {
   elapsedSeconds,
+  isActive,
   plannedEnd,
   type FocusKind,
+  type FocusSessionView,
   type ListedSessionView,
 } from "@/lib/focus";
 
@@ -31,6 +33,7 @@ import {
   applyAction,
   clockText,
   estimateOffset,
+  lengthOf,
   newest,
   suggestionAfter,
   withSession,
@@ -56,6 +59,17 @@ export type StartChoice = {
 
 type Held = { snapshot: FocusSnapshot; offset: number; measured: boolean };
 type Pending = { seq: number; action: FocusAction; at: number };
+type SessionChange = Exclude<FocusAction, { type: "lengths" | "remove" }>;
+/** What became of an action, and the session as the server answered it. */
+type Sent = { outcome: FocusOutcome; item?: FocusSessionView };
+/**
+ * What a read brought: the state of the server, no answer at all, a reason to
+ * ask again soon, or nothing to ask for.
+ */
+type Heard = "read" | "silent" | "later" | "off";
+
+/** Pause and resume are the same button. */
+const buttonOf = (type: FocusAction["type"]) => (type === "resume" ? "pause" : type);
 
 type Focus = {
   held?: Held;
@@ -146,6 +160,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [lanes] = useState(() => new Set<string>());
   /** The ID of a start without an answer, for when it is repeated. */
   const unsent = useRef<string>(undefined);
+  /** The session action on its way, and whether another one waits for it. */
+  const flying = useRef<{ type: FocusAction["type"]; answer: Promise<Sent> }>(undefined);
+  const waiting = useRef(false);
 
   const [update] = useState(() => (change: (current?: Held) => Held | undefined) => {
     latest.current = change(latest.current);
@@ -182,31 +199,77 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const dayOf = ({ snapshot, offset }: Held) =>
     today(new Date(Date.now() + offset), snapshot.timeZone);
 
-  /** Says whether there is nothing more to try. */
-  async function read(): Promise<boolean> {
+  async function read(evenHidden = false): Promise<Heard> {
     const current = latest.current;
-    if (!current || onLogin || document.visibilityState === "hidden") return true;
-    if (lanes.size > 0) return false;
+    if (!current || onLogin || (!evenHidden && document.visibilityState === "hidden")) {
+      return "off";
+    }
+    if (lanes.size > 0) return "later";
     const seq = ++count.current;
     const sentAt = Date.now();
     lastRead.current = sentAt;
     const reply = await loadFocus(dayOf(current));
     // It may be from before a change of this page.
-    if (seq < lastChange.current) return false;
+    if (seq < lastChange.current) return "later";
     if ("status" in reply) {
-      if (reply.status !== "signed_out") return false;
+      if (reply.status !== "signed_out") return "silent";
       setSignedOut(true);
-      return true;
+      return "off";
     }
     // A page may have brought a newer state meanwhile.
-    if (Date.parse(reply.state.now) < Date.parse(latest.current!.snapshot.state.now)) return true;
-    take(reply, seq, sentAt);
-    return true;
+    if (Date.parse(reply.state.now) >= Date.parse(latest.current!.snapshot.state.now)) {
+      take(reply, seq, sentAt);
+    }
+    return "read";
   }
+  // For what outlives a render: retries, timers and the button of a message.
+  const newestRead = useRef(read);
   // Also reads when the network returns.
-  const reload = useReload(read);
+  const reload = useReload(async () => {
+    const heard = await newestRead.current();
+    return heard === "read" || heard === "off";
+  });
 
   async function send(action: FocusAction, title?: string): Promise<FocusOutcome> {
+    if (action.type === "remove" || action.type === "lengths") {
+      return (await deliver(action, title)).outcome;
+    }
+    if (!lanes.has("session")) {
+      const answer = deliver(action, title);
+      flying.current = { type: action.type, answer };
+      return (await answer).outcome;
+    }
+    const before = flying.current!;
+    // One action can follow. The same button again is a press too many.
+    if (waiting.current || buttonOf(action.type) === buttonOf(before.type)) return "busy";
+    return follow(before.answer, action, title);
+  }
+
+  /** Sends the action after the one on its way, if that one works. */
+  async function follow(first: Promise<Sent>, action: SessionChange, title?: string) {
+    waiting.current = true;
+    const seq = ++count.current;
+    const at = Date.now() + latest.current!.offset;
+    setPending((all) => [...all, { seq, action, at }]);
+    const { item } = await first;
+    waiting.current = false;
+    setPending((all) => all.filter((other) => other.seq !== seq));
+    if (!item) {
+      report(t("notice.notSent"), stamp(), "focus");
+      return "failed";
+    }
+    return send(
+      action.type === "start" ? action : { ...action, id: item.id, version: item.version },
+      title,
+    );
+  }
+
+  async function deliver(
+    action: FocusAction,
+    title?: string,
+    /** A start under the ID of one that got no answer. */
+    repeated = false,
+  ): Promise<Sent> {
     const current = latest.current;
     const lane =
       action.type === "remove"
@@ -214,10 +277,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         : action.type === "lengths"
           ? "lengths"
           : "session";
-    if (!current || lanes.has(lane)) return "busy";
+    if (!current || lanes.has(lane)) return { outcome: "busy" };
     lanes.add(lane);
     const seq = ++count.current;
     lastChange.current = seq;
+    // Kept until there is an answer, also for a start that had to wait.
+    if (action.type === "start") unsent.current = action.id;
     const at = Date.now() + current.offset;
     setPending((all) => [...all, { seq, action, at }]);
     const date = dayOf(current);
@@ -252,7 +317,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (out) setSignedOut(true);
       else void reload();
       report(t(out ? "notice.signedOut" : "notice.noAnswer"), stamp(), "focus", out);
-      return "failed";
+      return { outcome: "failed" };
     }
     const { result, state, day } = reply;
     if (action.type === "start") unsent.current = undefined;
@@ -270,6 +335,24 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       void reload();
     }
 
+    // A repeated start is answered with what the first one made, as it is now.
+    if (repeated && action.type === "start" && result.status === "ok" && result.item) {
+      const item = result.item;
+      if (!isActive(item.status)) {
+        unsent.current = crypto.randomUUID();
+        return deliver({ ...action, id: unsent.current }, title);
+      }
+      const lengths = (state ?? latest.current!.snapshot.state).lengths;
+      if (
+        item.kind !== action.kind ||
+        item.taskId !== (action.taskId ?? null) ||
+        item.plannedSeconds !== (action.minutes ?? lengths[lengthOf[action.kind]]) * 60
+      ) {
+        report(t("notice.alreadyActive"), stamp(), "focus");
+        return { outcome: "failed" };
+      }
+    }
+
     switch (result.status) {
       case "ok":
         settle("focus", stamp());
@@ -279,31 +362,35 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         else if (action.type === "start") {
           announce(t(action.kind === "focus" ? "said.startFocus" : "said.startBreak"));
         } else announce(t(`said.${action.type}`));
-        return "ok";
+        return { outcome: "ok", item: result.item ?? undefined };
       case "conflict":
         report(t("notice.conflict"), stamp(), "focus");
-        return "failed";
+        break;
       case "already_active":
         report(t("notice.alreadyActive"), stamp(), "focus");
-        return "failed";
+        break;
       case "invalid":
         report(t(`notice.${reasonOf(result.reason)}`), stamp(), "focus");
-        return "failed";
+        break;
       default:
         report(t("notice.gone"), stamp(), "focus");
-        return "failed";
     }
+    return { outcome: "failed" };
   }
 
-  async function start(choice: StartChoice) {
-    if (lanes.has("session")) return "busy";
+  async function start(choice: StartChoice): Promise<FocusOutcome> {
+    if (lanes.has("session")) {
+      return send({ type: "start", id: crypto.randomUUID(), ...choice });
+    }
+    const repeated = unsent.current !== undefined;
     unsent.current ??= crypto.randomUUID();
-    return send({ type: "start", id: unsent.current, ...choice });
+    const action = { type: "start", id: unsent.current, ...choice } as const;
+    const answer = deliver(action, undefined, repeated);
+    flying.current = { type: "start", answer };
+    return (await answer).outcome;
   }
 
-  // For the button of a message and for timers, which outlive a render.
   const newestStart = useRef(start);
-  const newestRead = useRef(read);
   useEffect(() => {
     newestStart.current = start;
     newestRead.current = read;
@@ -340,8 +427,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   // Once for each session.
   const [told] = useState(() => new Set<string>());
-  const message = useRef<{ session: string; key: number }>(undefined);
-  function timeUp(session: ListedSessionView, next: FocusKind) {
+  /** The message that the time is up. `local` while the server has not said so. */
+  const message = useRef<{ session: ListedSessionView; key: number; local: boolean }>(undefined);
+  function timeUp(session: ListedSessionView, next: FocusKind, local = false) {
     if (told.has(session.id)) return;
     told.add(session.id);
     const key = inform(
@@ -353,12 +441,57 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       },
       true,
     );
-    message.current = { session: session.id, key };
+    message.current = { session, key, local };
+  }
+  /** It was not so, or not yet: the real end is announced again. */
+  function takeBack() {
+    retract(message.current!.key);
+    told.delete(message.current!.session.id);
+    message.current = undefined;
+  }
+
+  /**
+   * Whether a session that is over ran its whole time, and not ended early or
+   * removed elsewhere. Undefined if the server does not say.
+   */
+  async function ranItsTime(session: ListedSessionView, { day, timeZone }: FocusSnapshot) {
+    let found = day?.find(({ id }) => id === session.id);
+    // It may have started on another day than the one that was read.
+    if (!found) {
+      const reply = await loadFocus(today(new Date(session.startedAt), timeZone));
+      if ("status" in reply || !reply.day) return undefined;
+      found = reply.day.find(({ id }) => id === session.id);
+    }
+    return (
+      !!found &&
+      found.status === "completed" &&
+      elapsedSeconds(found, found.endedAt!) >= session.plannedSeconds
+    );
+  }
+
+  /** The session ran here and is not active anymore, after its planned end. */
+  async function over(session: ListedSessionView, snapshot: FocusSnapshot) {
+    const ran = await ranItsTime(session, snapshot);
+    const current = latest.current!.snapshot.state.session;
+    // Without an answer, what the browser knows counts.
+    if (ran !== false && (!current || current.id === session.id)) {
+      timeUp(session, snapshot.state.suggested, ran === undefined);
+    }
+  }
+
+  /** A message without the word of the server, once there is a newer state. */
+  async function check(snapshot: FocusSnapshot) {
+    const said = message.current!;
+    const ran = await ranItsTime(said.session, snapshot);
+    if (message.current !== said) return;
+    if (ran === false) takeBack();
+    else if (ran) said.local = false;
   }
 
   // A session that ran here and whose time was up when the server was asked.
   const watched = useRef<ListedSessionView>(undefined);
-  const look = useEffectEvent(({ state, day }: FocusSnapshot) => {
+  const look = useEffectEvent((snapshot: FocusSnapshot) => {
+    const { state, day } = snapshot;
     // A start without an answer went through: its ID is used up.
     const started = unsent.current;
     if (started && (state.session?.id === started || day?.some(({ id }) => id === started))) {
@@ -366,48 +499,63 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
     const before = watched.current;
     watched.current = state.session?.status === "running" ? state.session : undefined;
-    if (state.session && message.current && message.current.session !== state.session.id) {
-      retract(message.current.key);
-      message.current = undefined;
-    }
+    const said = message.current;
+    if (said && state.session) {
+      if (state.session.id !== said.session.id) {
+        retract(said.key);
+        message.current = undefined;
+      } else if (
+        state.session.status === "paused" ||
+        plannedEnd(state.session)!.getTime() > plannedEnd(said.session)!.getTime()
+      ) {
+        takeBack();
+      }
+    } else if (said?.local) void check(snapshot);
     if (!before || state.session?.id === before.id) return;
     if (plannedEnd(before)!.getTime() > Date.parse(state.now)) return;
-    // Not if it was ended early, on another device.
-    const ended = day?.find(({ id }) => id === before.id);
-    if (
-      ended &&
-      (ended.status !== "completed" ||
-        elapsedSeconds(ended, ended.endedAt!) < before.plannedSeconds)
-    ) {
-      return;
-    }
-    timeUp(before, state.suggested);
+    void over(before, snapshot);
   });
   useEffect(() => {
     if (held) look(held.snapshot);
   }, [held]);
 
-  // The planned end, by the clock of the server.
+  // The planned end, by the clock of the server. It is asked first, also by a
+  // hidden tab: the session may have been paused or ended elsewhere.
   const running = held?.snapshot.state.session;
   const end = running ? plannedEnd(running)?.getTime() : undefined;
-  const reachedEnd = useEffectEvent(() => {
-    const state = latest.current!.snapshot.state;
+  const askAtEnd = useEffectEvent(() => read(true));
+  /** The server says nothing, so the browser does. */
+  const sayFromHere = useEffectEvent(() => {
+    const { state } = latest.current!.snapshot;
     // A change of this page is on its way, which may have paused or ended it.
-    if (lanes.size > 0 || !state.session) return false;
-    timeUp(state.session, suggestionAfter(state.session.kind, state.rounds));
-    return true;
+    if (lanes.size > 0 || !state.session || plannedEnd(state.session)?.getTime() !== end) {
+      return;
+    }
+    timeUp(state.session, suggestionAfter(state.session.kind, state.rounds), true);
   });
   const serverNow = useEffectEvent(() => Date.now() + latest.current!.offset);
   useEffect(() => {
     if (end === undefined || onLogin) return;
     let next = end;
     let tries = 0;
-    const timer = setInterval(() => {
-      if (serverNow() < next || !reachedEnd()) return;
-      if (!signedOut) void newestRead.current();
-      next = tries < END_PAUSES.length ? serverNow() + END_PAUSES[tries++]! : Infinity;
+    let asking = false;
+    let gone = false;
+    const timer = setInterval(async () => {
+      if (asking || serverNow() < next) return;
+      asking = true;
+      const heard = signedOut ? "silent" : await askAtEnd();
+      asking = false;
+      // With "later" the next tick asks again.
+      if (gone || heard === "later" || heard === "off") return;
+      if (heard === "silent") sayFromHere();
+      // Its clock may be a moment behind.
+      next =
+        !signedOut && tries < END_PAUSES.length ? serverNow() + END_PAUSES[tries++]! : Infinity;
     }, 250);
-    return () => clearInterval(timer);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
   }, [end, onLogin, signedOut]);
 
   const value: Focus = { held, pending, receive, start, act: send };

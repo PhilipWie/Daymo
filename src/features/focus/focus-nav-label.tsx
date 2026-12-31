@@ -15,7 +15,7 @@ export function FocusNavLabel({ initial }: { initial: FocusSnapshot }) {
   const shell = useTranslations("Shell");
   const { snapshot, offset } = useFocus(initial);
   const session = snapshot?.state.session;
-  const time = clockText(useRemaining(session, offset, snapshot?.state.now ?? ""));
+  const remaining = useRemaining(session, offset, snapshot?.state.now ?? "");
   if (!session) return shell("focus");
   const paused = session.status === "paused";
 
@@ -24,8 +24,12 @@ export function FocusNavLabel({ initial }: { initial: FocusSnapshot }) {
       <span className="max-md:sr-only">{shell("focus")}</span>
       <span className="flex items-center gap-1 tabular-nums">
         {paused && <Pause aria-hidden="true" className="size-3.5" />}
-        {time}
-        <span className="sr-only"> {t(paused ? "leftPaused" : "left")}</span>
+        <span aria-hidden="true">{clockText(remaining)}</span>
+        {/* Whole minutes, so that the name of the link does not change every second. */}
+        <span className="sr-only">
+          {" "}
+          {t(paused ? "leftPaused" : "left", { count: Math.floor(remaining / 60) })}
+        </span>
       </span>
     </span>
   );

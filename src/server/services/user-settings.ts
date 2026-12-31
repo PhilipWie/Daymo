@@ -73,7 +73,7 @@ export function readFocusLengths(
   });
 }
 
-/** Returns false for lengths that are missing or out of range. */
+/** Changes the given lengths. Returns false for none, or one out of range. */
 export async function setFocusLengths(
   session: Session,
   value: unknown,

@@ -27,7 +27,8 @@ export type FocusAction =
       minutes?: number;
     }
   | { type: "pause" | "resume" | "finish" | "cancel" | "remove"; id: string; version: number }
-  | { type: "lengths"; lengths: FocusLengths };
+  /** Only those that are changed. */
+  | { type: "lengths"; lengths: Partial<FocusLengths> };
 
 export const lengthOf = {
   focus: "focusMinutes",
@@ -73,7 +74,7 @@ export function applyAction(
   const { state, day } = snapshot;
   const now = new Date(at).toISOString();
   if (action.type === "lengths") {
-    return { ...snapshot, state: { ...state, lengths: action.lengths } };
+    return { ...snapshot, state: { ...state, lengths: { ...state.lengths, ...action.lengths } } };
   }
   if (action.type === "remove") {
     return { ...snapshot, day: day?.filter(({ id }) => id !== action.id) };

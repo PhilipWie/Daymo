@@ -55,7 +55,7 @@ type TimerProps = {
   state: FocusStateView;
   remaining: number;
   act: Actions["act"];
-  onAct: () => void;
+  onAct: (outcome: Promise<unknown>) => void;
 };
 
 export function Timer({ session, state, remaining, act, onAct }: TimerProps) {
@@ -68,8 +68,7 @@ export function Timer({ session, state, remaining, act, onAct }: TimerProps) {
   const long = done === roundsPerLongBreak - 1;
   const minutes = state.lengths[long ? "longBreakMinutes" : "shortBreakMinutes"];
   const send = (type: "pause" | "resume" | "finish" | "cancel") => {
-    onAct();
-    void act({ type, id: session.id, version: session.version });
+    onAct(act({ type, id: session.id, version: session.version }));
   };
 
   return (
@@ -151,7 +150,7 @@ type StartProps = {
   draft: Draft;
   onDraft: (draft: Draft) => void;
   start: Actions["start"];
-  onAct: () => void;
+  onAct: (outcome: Promise<unknown>) => void;
   children?: ReactNode;
 };
 
@@ -173,15 +172,15 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
       input.current?.focus();
       return;
     }
-    onAct();
     const task = kind === "focus" ? draft.task : undefined;
-    const outcome = await start({
+    const sent = start({
       kind,
       // Without input, the server takes the length of the settings.
       ...(draft.minutes !== undefined && { minutes }),
       ...(task && { taskId: task.id, title: task.title }),
     });
-    if (outcome === "ok") onDraft({});
+    onAct(sent);
+    if ((await sent) === "ok") onDraft({});
   }
 
   return (

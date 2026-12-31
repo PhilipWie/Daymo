@@ -10,7 +10,6 @@ import { SideLists } from "./side-lists";
 import { useTaskState } from "./tasks-provider";
 import type { Snapshot } from "./types";
 
-/** The frame of the app, with the projects, tags and counts as they are now. */
 type TaskShellProps = {
   snapshot: Snapshot;
   /** Handed on to the shell. */
@@ -18,6 +17,7 @@ type TaskShellProps = {
   children: ReactNode;
 };
 
+/** The frame of the app, with the projects, tags and counts as they are now. */
 export function TaskShell({ snapshot, names, children }: TaskShellProps) {
   const { meta } = useTaskState(snapshot);
   const { cover } = useChanges();

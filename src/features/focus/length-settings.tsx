@@ -4,6 +4,7 @@
 import { useTranslations } from "next-intl";
 import { useRef, useState, type FormEvent } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/card";
 import { TextField } from "@/components/ui/text-field";
@@ -15,6 +16,7 @@ import { lengthOf, type FocusSnapshot } from "./state";
 export function LengthSettings({ initial }: { initial: FocusSnapshot }) {
   const t = useTranslations("Focus");
   const { snapshot = initial, act } = useFocus(initial);
+  const { inform } = useChanges();
   const { lengths } = snapshot.state;
   const [draft, setDraft] = useState<Partial<Record<FocusKind, string>>>({});
   const [checked, setChecked] = useState(false);
@@ -34,11 +36,15 @@ export function LengthSettings({ initial }: { initial: FocusSnapshot }) {
       form.current?.querySelector<HTMLInputElement>(`[name="${wrong}"]`)?.focus();
       return;
     }
-    const next = Object.fromEntries(
-      focusKinds.map((kind) => [lengthOf[kind], Number(typed(kind))]),
-    ) as FocusLengths;
+    // Only what was changed, so that a change of another device stays.
+    const changed: Partial<FocusLengths> = Object.fromEntries(
+      focusKinds
+        .filter((kind) => Number(typed(kind)) !== lengths[lengthOf[kind]])
+        .map((kind) => [lengthOf[kind], Number(typed(kind))]),
+    );
     const sent = draft;
-    if ((await act({ type: "lengths", lengths: next })) !== "ok") return;
+    if (Object.keys(changed).length === 0) inform(t("lengths.saved"));
+    else if ((await act({ type: "lengths", lengths: changed })) !== "ok") return;
     // What was typed meanwhile stays.
     setDraft((current) => (current === sent ? {} : current));
     setChecked(false);

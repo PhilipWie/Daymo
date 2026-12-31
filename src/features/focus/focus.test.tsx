@@ -13,7 +13,8 @@ import { FocusView } from "./focus-view";
 import { LengthSettings } from "./length-settings";
 import type { FocusSnapshot } from "./state";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/focus" }));
+let pathname = "/focus";
+vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
 const t = de.Focus;
 const START = Date.parse("2027-05-03T12:00:00Z");
@@ -29,6 +30,7 @@ let session: ListedSessionView | null;
 let day: ListedSessionView[];
 let sent: Sent[];
 let reads: number;
+let offline: boolean;
 /** What the next request gets instead of the usual answer. */
 let next: ((body?: Sent) => Promise<unknown> | undefined) | undefined;
 
@@ -77,6 +79,9 @@ const done = (item = session): FocusReply =>
   answered({ status: "ok", item, changed: true, changeId: "change", versions: [] });
 
 function serve(body: Sent): FocusReply {
+  // As the server does it: the same ID again gives the same session.
+  const existing = body.type === "start" && day.find(({ id }) => id === body.input.id);
+  if (existing) return done(existing);
   if (body.type === "start") {
     session = made({ id: body.input.id as string, kind: body.input.kind as "focus", title: null });
     day = [...day, session];
@@ -97,13 +102,20 @@ function serve(body: Sent): FocusReply {
   return done();
 }
 
-const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+/** The sessions that started on the day that is asked for. */
+const dayOf = (url: string) => {
+  const date = new URL(url, "http://daymo.test").searchParams.get("date");
+  return day.filter((each) => each.startedAt.startsWith(date!));
+};
+
+const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   const body = init.body ? (JSON.parse(init.body as string) as Sent) : undefined;
   if (body) sent.push(body);
   else reads++;
+  if (offline) throw new TypeError("offline");
   const other = next?.(body);
   if (other) next = undefined;
-  const value = await (other ?? Promise.resolve(body ? serve(body) : { state: state(), day }));
+  const value = await (other ?? Promise.resolve(body ? serve(body) : { state: state(), day: dayOf(url) }));
   return { ok: true, status: 200, json: async () => value };
 });
 
@@ -120,6 +132,8 @@ beforeEach(() => {
   day = [];
   sent = [];
   reads = 0;
+  offline = false;
+  pathname = "/focus";
   next = undefined;
   document.title = "Fokus · Daymo";
 });
@@ -142,7 +156,7 @@ async function wait(ms = 0) {
 
 async function open(page: "focus" | "settings" = "focus") {
   const initial: FocusSnapshot = { state: state(), day, timeZone: "UTC" };
-  render(
+  const tree = () => (
     <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
       <ChangesProvider>
         <FocusProvider>
@@ -158,9 +172,11 @@ async function open(page: "focus" | "settings" = "focus") {
           </main>
         </FocusProvider>
       </ChangesProvider>
-    </NextIntlClientProvider>,
+    </NextIntlClientProvider>
   );
+  const view = render(tree());
   await wait(200);
+  return () => view.rerender(tree());
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -198,7 +214,7 @@ describe("the time left", () => {
     session = made();
     await open();
     expect(document.title).toBe("25:00 · Fokus · Daymo");
-    expect(screen.getByRole("navigation").textContent).toContain("25:00 übrig");
+    expect(screen.getByRole("navigation").textContent).toContain("25 Minuten übrig");
 
     document.title = "Aufgaben · Daymo";
     await wait(10);
@@ -410,7 +426,253 @@ describe("the planned end", () => {
   });
 });
 
+/** All that the one notification says. */
+const noticed = (text: string) =>
+  screen.queryByText((_, element) => !!element?.textContent?.includes(text), {
+    selector: "p:not([role])",
+  });
+/** The computer slept: the clock jumps, no timer has run. */
+const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const MINUTE = 60_000;
+/** Far ahead without running every tick in between, which would take long. */
+const jump = async (ms: number) => {
+  sleep(ms);
+  await wait(250);
+};
+
+describe("the planned end, as the server has it", () => {
+  it("says nothing for one paused elsewhere while hidden, and says it at the real end", async () => {
+    session = made();
+    day = [session];
+    await open();
+    visibility("hidden");
+    await jump(10 * MINUTE);
+    session = { ...session!, status: "paused", pausedAt: iso(serverNow()), version: 2 };
+    day = [session];
+    await jump(16 * MINUTE);
+    expect(message(t.timeUp.focus)).toBeNull();
+
+    const pausedMs = serverNow() - Date.parse(session!.pausedAt!);
+    session = { ...session!, status: "running", pausedAt: null, pausedMs, version: 3 };
+    day = [session];
+    await wait(1_000);
+    visibility("visible");
+    fireEvent(window, new Event("focus"));
+    await wait(200);
+    await jump(16 * MINUTE);
+    expect(message(t.timeUp.focus)).not.toBeNull();
+  });
+
+  it("asks before it speaks, also when the timer is first after sleep", async () => {
+    session = made();
+    day = [session];
+    await open();
+    day = [{ ...session!, status: "cancelled", endedAt: iso(serverNow()) }];
+    session = null;
+    sleep(60 * MINUTE);
+    await wait(250);
+    expect(message(t.timeUp.focus)).toBeNull();
+    expect(button(t.start)).not.toBeNull();
+  });
+
+  it("asks again when the server is a moment behind", async () => {
+    session = made({ plannedSeconds: 70 });
+    day = [session];
+    await open();
+    const still = { state: state(), day };
+    await wait(69_000);
+    next = () => Promise.resolve({ ...still, state: { ...still.state, now: iso(serverNow()) } });
+    await wait(1_500);
+    expect(message(t.timeUp.focus)).toBeNull();
+    await wait(3_000);
+    expect(message(t.timeUp.focus)).not.toBeNull();
+  });
+
+  it("speaks without a network, and takes it back if it was not so", async () => {
+    session = made();
+    day = [session];
+    await open();
+    offline = true;
+    sleep(26 * MINUTE);
+    await wait(250);
+    expect(message(t.timeUp.focus)).not.toBeNull();
+
+    offline = false;
+    const pausedAt = iso(serverNow() - 16 * MINUTE);
+    session = { ...session!, status: "paused", pausedAt, version: 2 };
+    day = [session];
+    await wait(30_000);
+    expect(message(t.timeUp.focus)).toBeNull();
+
+    const pausedMs = serverNow() - Date.parse(pausedAt);
+    session = { ...session!, status: "running", pausedAt: null, pausedMs, version: 3 };
+    day = [session];
+    await wait(30_000);
+    await jump(17 * MINUTE);
+    expect(message(t.timeUp.focus)).not.toBeNull();
+  });
+
+  it("takes it back for one that had ended early", async () => {
+    session = made();
+    day = [session];
+    await open();
+    offline = true;
+    sleep(26 * MINUTE);
+    await wait(250);
+    offline = false;
+    day = [{ ...session!, status: "cancelled", endedAt: session!.startedAt }];
+    session = null;
+    await wait(30_000);
+    expect(message(t.timeUp.focus)).toBeNull();
+  });
+
+  it.each([
+    ["was cancelled", "cancelled", false],
+    ["was removed", undefined, false],
+    ["ran to its end", "completed", true],
+  ] as const)("knows about one of the day before that %s", async (_, status, says) => {
+    vi.setSystemTime(Date.parse("2027-05-03T23:45:00Z"));
+    session = made();
+    day = [session];
+    await open();
+    const endedAt = iso(Date.parse(session!.startedAt) + (says ? 25 : 5) * MINUTE);
+    day = status ? [{ ...session!, status, endedAt }] : [];
+    session = null;
+    sleep(40 * MINUTE);
+    await wait(250);
+    expect(!!message(t.timeUp.focus)).toBe(says);
+  });
+});
+
+describe("after the login", () => {
+  it("reads again when the network returns", async () => {
+    pathname = "/login";
+    const rerender = await open();
+    pathname = "/focus";
+    rerender();
+    await wait(1_000);
+    const before = reads;
+    fireEvent(window, new Event("online"));
+    await wait();
+    expect(reads).toBe(before + 1);
+  });
+});
+
+describe("a repeated start", () => {
+  /** The server takes it, but neither its answer nor a read arrives. */
+  async function lostStart() {
+    await open();
+    next = (body) => {
+      serve(body!);
+      offline = true;
+      return lost();
+    };
+    await click(t.start);
+    offline = false;
+  }
+
+  it("says that another session is active and keeps the choice", async () => {
+    await lostStart();
+    fireEvent.click(screen.getByRole("radio", { name: t.kind.short_break }));
+    await click(t.start);
+    expect(noticed(t.notice.alreadyActive)).not.toBeNull();
+    expect(said()).not.toContain(t.said.startBreak);
+    await click(t.finish);
+    const kept = screen.getByRole<HTMLInputElement>("radio", { name: t.kind.short_break });
+    expect(kept.checked).toBe(true);
+  });
+
+  it("starts once more when the first one is over", async () => {
+    await lostStart();
+    day = [{ ...session!, status: "completed", endedAt: iso(serverNow()) }];
+    session = null;
+    await click(t.start);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]!.input.id).not.toBe(sent[0]!.input.id);
+    expect(button(t.pause)).not.toBeNull();
+  });
+});
+
+describe("an action behind another", () => {
+  async function slowPause() {
+    session = made();
+    day = [session];
+    await open();
+    let answer = () => {};
+    let fail = () => {};
+    next = (body) =>
+      new Promise((resolve, reject) => {
+        answer = () => resolve(serve(body!));
+        fail = () => reject(new TypeError("offline"));
+      });
+    await click(t.pause);
+    await click(t.finish);
+    expect(sent).toHaveLength(1);
+    expect(button(t.start)).not.toBeNull();
+    return { answer: () => answer(), fail: () => fail() };
+  }
+
+  it("is sent after it, with the new version", async () => {
+    const first = await slowPause();
+    first.answer();
+    await wait(200);
+    expect(sent.map(({ type }) => type)).toEqual(["pause", "finish"]);
+    expect(sent[1]).toMatchObject({ input: { expectedVersion: 2 } });
+    expect(said()).toContain(t.said.finish);
+  });
+
+  it("is not sent if the first one fails, and says so", async () => {
+    const first = await slowPause();
+    first.fail();
+    await wait(200);
+    expect(sent).toHaveLength(1);
+    expect(noticed(t.notice.notSent)).not.toBeNull();
+    expect(button(t.pause)).not.toBeNull();
+  });
+});
+
+describe("the name in the navigation", () => {
+  it("says whole minutes, which change once a minute", async () => {
+    session = made({ plannedSeconds: 120 });
+    day = [session];
+    await open();
+    const nav = screen.getByRole("navigation");
+    const spoken = () =>
+      [...nav.querySelectorAll(".sr-only")].map((each) => each.textContent).join("");
+    expect(nav.querySelector("[aria-hidden]:not(svg)")!.textContent).toBe("02:00");
+    expect(spoken()).toContain("2 Minuten übrig");
+    await wait(30_000);
+    expect(spoken()).toContain("1 Minute übrig");
+    await wait(40_000);
+    expect(spoken()).toContain("weniger als eine Minute übrig");
+    await click(t.pause);
+    expect(spoken()).toContain("weniger als eine Minute übrig, pausiert");
+  });
+});
+
+describe("the focus of the keyboard", () => {
+  it("does not jump when the time runs out long after an action", async () => {
+    session = made();
+    day = [session];
+    await open();
+    await click(t.pause);
+    await click(t.resume);
+    (document.activeElement as HTMLElement).blur();
+    await jump(26 * MINUTE);
+    expect(button(t.start)).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("the settings", () => {
+  it("sends only what was changed", async () => {
+    await open("settings");
+    const field = screen.getByRole("spinbutton", { name: t.lengths.focus });
+    fireEvent.change(field, { target: { value: "50" } });
+    await click(t.lengths.save);
+    expect(sent[0]!.input).toEqual({ focusMinutes: 50 });
+  });
+
   it("shows an error at the field and saves usable lengths", async () => {
     await open("settings");
     const field = screen.getByRole("spinbutton", { name: t.lengths.short_break });

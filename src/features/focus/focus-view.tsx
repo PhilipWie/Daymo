@@ -30,13 +30,23 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
   const panel = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
   const active = !!session;
+  const [settled, setSettled] = useState(0);
   useEffect(() => {
     if (!acted.current) return;
     const at = document.activeElement;
     if (at && at !== document.body && at.tagName !== "MAIN" && !panel.current?.contains(at)) return;
     panel.current?.querySelector<HTMLElement>("[data-primary]")?.focus();
   }, [active]);
-  const onAct = () => void (acted.current = true);
+  // An action moves the focus only while it is on its way, a failed one back.
+  // After that, as when the time runs out, the focus stays. This runs after the
+  // effect above, also for the answer that is rendered with it.
+  useEffect(() => {
+    acted.current = false;
+  }, [settled]);
+  function onAct(outcome: Promise<unknown>) {
+    acted.current = true;
+    void outcome.finally(() => setSettled((count) => count + 1));
+  }
 
   return (
     <div className="flex flex-col gap-8">

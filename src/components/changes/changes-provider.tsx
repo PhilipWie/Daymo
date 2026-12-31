@@ -45,7 +45,10 @@ type Changes = {
   settle: (entry: string, key: number) => void;
   /** Takes back an error that turned out to be wrong. */
   withdraw: (about: number) => void;
-  /** `stays` keeps it until it is dismissed or replaced. Returns its key. */
+  /**
+   * `stays` keeps it until it is dismissed or replaced, or a dialog opens,
+   * which removes it. Returns its key.
+   */
   inform: (
     text: string,
     link?: NotificationMessage["link"],
