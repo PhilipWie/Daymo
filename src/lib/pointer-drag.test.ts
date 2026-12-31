@@ -22,9 +22,9 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function start(pointerType = "mouse", more = { longPress: true }, pointerId = 1) {
+function start(pointerType = "mouse", more = { longPress: true }, pointerId = 1, isPrimary = true) {
   const cancel = startPointerDrag(
-    { button: 0, pointerId, pointerType, clientX: 10, clientY: 10 },
+    { button: 0, pointerId, pointerType, isPrimary, clientX: 10, clientY: 10 },
     {
       element,
       ...more,
@@ -50,6 +50,19 @@ function clicks() {
 }
 /** Whether a finger that moves would still scroll the page. */
 const scrolls = () => fireEvent.touchMove(window);
+
+describe("a second finger", () => {
+  it("is ignored where a finger has to rest", () => {
+    expect(start("touch", { longPress: true }, 2, false)).toBeNull();
+  });
+
+  it("drags where it need not, as in the order of the tasks", () => {
+    expect(start("touch", { longPress: false }, 2, false)).not.toBeNull();
+    move(10, 30, 2);
+    up(2);
+    expect(calls.at(-1)).toBe("drop");
+  });
+});
 
 describe("a mouse", () => {
   it("drags from the threshold, and the click after it is swallowed once", () => {

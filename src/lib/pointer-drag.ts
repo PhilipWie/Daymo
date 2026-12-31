@@ -19,6 +19,7 @@ export type Press = {
   button: number;
   pointerId: number;
   pointerType?: string;
+  isPrimary?: boolean;
   ctrlKey?: boolean;
   clientX: number;
   clientY: number;
@@ -71,6 +72,8 @@ function swallowClick(wait: number) {
 export function startPointerDrag(press: Press, handlers: DragHandlers): (() => void) | null {
   // With ctrl, macOS opens the context menu, which can swallow the release.
   if (press.button !== 0 || press.ctrlKey || busy) return null;
+  // Where a finger has to rest, a second one is there to zoom, not to drag.
+  if (handlers.longPress && press.pointerType === "touch" && press.isPrimary === false) return null;
   busy = true;
   const { pointerId, pointerType } = press;
   const { element } = handlers;
@@ -133,6 +136,7 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerdown", another, true);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", cancel);
     window.removeEventListener("keydown", key, true);
@@ -161,6 +165,10 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     handlers.onEnd(drop);
   }
 
+  // A second finger ends a press that still waits. A drag goes on.
+  function another(next: PointerEvent) {
+    if (!dragging && next.pointerId !== pointerId && next.pointerType === "touch") end(false);
+  }
   function up(next: PointerEvent) {
     if (next.pointerId !== pointerId) return;
     point = { x: next.clientX, y: next.clientY };
@@ -190,6 +198,7 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     else end(false, false);
   }
 
+  if (waits) window.addEventListener("pointerdown", another, true);
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", cancel);
