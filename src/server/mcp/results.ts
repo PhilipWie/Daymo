@@ -38,13 +38,45 @@ const hints: Partial<Record<InvalidReason, string>> = {
   due_time_without_date: "A due time needs a due date. Give dueDate too, or leave dueTime out.",
   recurrence_without_date: "A repeating task needs a due date. Give dueDate too.",
   recurrence_on_subtask: "A subtask cannot repeat. Leave recurrenceRule out.",
-  recurrence_ends_before_start: "UNTIL of the recurrence rule is before the due date.",
+  recurrence_ends_before_start:
+    "UNTIL of the recurrence rule is before the first day: the due date of a task, " +
+    "the start of an event.",
   parent_is_subtask: "A subtask cannot have subtasks. Use a task without a parent as parent.",
   project_differs_from_parent:
     "A subtask is in the project of its parent and cannot be moved alone. Leave projectId out.",
+  end_before_start: "The end is before the start. Give an end after it.",
+  not_recurring: "This event does not repeat. Leave occurrenceDate out, and use scope single to change it.",
+  not_an_occurrence:
+    "The series has no occurrence on this date. Call list_events for its occurrenceDate values.",
+  exceptions_without_occurrence:
+    "Changed or cancelled occurrences would be lost. Ask the user, then call again with " +
+    "dropChangedOccurrences: true.",
+  too_many_exceptions:
+    "This series has as many changed and cancelled occurrences as it can hold. " +
+    "Change the whole series instead.",
+  too_much_changed_text:
+    "The changed occurrences of this series hold too much text. Use a shorter title or notes, " +
+    "or change the whole series.",
+  series_too_long: "An occurrence of a series may end at most 31 days after it starts.",
+  task_completed:
+    "The task is completed, so no time can be planned or focused for it. " +
+    "Only the user can reopen it, in the app.",
+  block_too_long: "A time block is at most 24 hours long.",
+  break_with_task: "A break has no task. Leave taskId out, or use kind focus.",
+  session_over:
+    "The session is over already, so nothing was changed. Call get_focus_status.",
+  session_active: "The session is still running or paused. Stop it first with stop_focus.",
 };
 
-function explain({ reason, fields, problem }: Invalid): string {
+function explain({ reason, fields, problem, dates }: Invalid): string {
+  // The user decides, so they need to know which.
+  if (reason === "exceptions_without_occurrence" && dates?.length) {
+    return (
+      `Nothing was changed: the new series has no occurrence on ${dates.join(", ")}, so what ` +
+      "was changed or cancelled on these dates would be lost. Ask the user, then call again " +
+      "with dropChangedOccurrences: true."
+    );
+  }
   if (hints[reason]) return hints[reason];
   const names = fields?.length ? ` Check: ${fields.join(", ")}.` : "";
   if (problem) {

@@ -5,9 +5,9 @@ import { instantOf } from "../../lib/due-date";
 import type { PlainDate } from "../../lib/format";
 import { defaultTimeZone, isoWithOffset, parseTimeZone } from "../../lib/time-zone";
 import type { Author } from "../services/actor";
-import { listEvents } from "../services/events";
+import { listEvents, type ListedEvent } from "../services/events";
 import { findFreeSlots, maxSlotDays, maxSlotMinutes, weekdays } from "../services/free-slots";
-import { listBlocks } from "../services/time-blocks";
+import { listBlocks, type ListedBlock } from "../services/time-blocks";
 import { readTimeZone } from "../services/user-settings";
 
 import { pageInfo, pageInput, pageOutput, paginate } from "./pages";
@@ -43,10 +43,10 @@ export const entrySchema = z.object({
   notesTruncated: z.boolean().optional(),
 });
 
-type Entry = z.input<typeof entrySchema>;
+export type Entry = z.input<typeof entrySchema>;
 
 /** Cut by characters, not in the middle of one. */
-function shortened(notes: string) {
+export function shortened(notes: string) {
   if (!notes) return;
   const characters = [...notes.slice(0, 2 * NOTES_LENGTH + 2)];
   const cut = characters.length > NOTES_LENGTH;
@@ -55,6 +55,49 @@ function shortened(notes: string) {
     notesTruncated: cut,
   };
 }
+
+type EventShown = Pick<
+  ListedEvent,
+  "id" | "title" | "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate" | "version"
+> &
+  Pick<ListedEvent, "recurrenceRule"> &
+  Partial<Pick<ListedEvent, "occurrenceDate" | "changed">>;
+
+/** An event, or one occurrence of a series, without its notes. */
+export const eventEntry = (event: EventShown, timeZone: string) =>
+  ({
+    kind: "event",
+    id: event.id,
+    title: event.title,
+    allDay: event.allDay,
+    start: event.allDay ? event.startDate! : isoWithOffset(event.startsAt!, timeZone),
+    end: event.allDay ? event.endDate! : isoWithOffset(event.endsAt!, timeZone),
+    version: event.version,
+    repeats: !!event.recurrenceRule,
+    ...(event.occurrenceDate && {
+      occurrenceDate: event.occurrenceDate,
+      changed: event.changed,
+    }),
+  }) satisfies Entry;
+
+export const blockEntry = (
+  block: Pick<
+    ListedBlock,
+    "id" | "title" | "startsAt" | "endsAt" | "version" | "taskId" | "completed"
+  >,
+  timeZone: string,
+) =>
+  ({
+    kind: "time_block",
+    id: block.id,
+    title: block.title,
+    allDay: false,
+    start: isoWithOffset(block.startsAt, timeZone),
+    end: isoWithOffset(block.endsAt, timeZone),
+    version: block.version,
+    taskId: block.taskId,
+    taskCompleted: block.completed,
+  }) satisfies Entry;
 
 /** Events and time blocks of these days, as the calendar shows them, in order of time. */
 export async function readEntries(
@@ -66,41 +109,16 @@ export async function readEntries(
   const range = { from, to, timeZone };
   const events = unwrap(await listEvents(author, range)).value;
   const blocks = unwrap(await listBlocks(author, range)).value;
-  const iso = (instant: Date) => isoWithOffset(instant, timeZone);
-
   const found = [
     ...events.map((event) => ({
       at: event.startsAt ?? instantOf(event.startDate!, "00:00", timeZone),
       notes: event.notes,
-      entry: {
-        kind: "event",
-        id: event.id,
-        title: event.title,
-        allDay: event.allDay,
-        start: event.allDay ? event.startDate! : iso(event.startsAt!),
-        end: event.allDay ? event.endDate! : iso(event.endsAt!),
-        version: event.version,
-        repeats: !!event.recurrenceRule,
-        ...(event.occurrenceDate && {
-          occurrenceDate: event.occurrenceDate,
-          changed: event.changed,
-        }),
-      } satisfies Entry,
+      entry: eventEntry(event, timeZone),
     })),
     ...blocks.map((block) => ({
       at: block.startsAt,
       notes: "",
-      entry: {
-        kind: "time_block",
-        id: block.id,
-        title: block.title,
-        allDay: false,
-        start: iso(block.startsAt),
-        end: iso(block.endsAt),
-        version: block.version,
-        taskId: block.taskId,
-        taskCompleted: block.completed,
-      } satisfies Entry,
+      entry: blockEntry(block, timeZone),
     })),
   ];
   // Stable, so entries with the same start keep the order of their service.

@@ -118,10 +118,11 @@ The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 | `list_projects` | Projects and tags | read |
 | `list_events` | Events and time blocks in a date range | read |
 | `find_free_slots` | Free slots of a given minimum length within a date range and working hours | read |
+| `get_event` | One event with its full notes, recurrence rule and changed occurrences | read |
 | `get_focus_status` | Current session and remaining time | read |
 | `create_task`, `update_task`, `complete_task` | Manage tasks | read_write |
-| `create_event`, `update_event` | Manage events | read_write |
-| `schedule_task` | Plan a task as a time block | read_write |
+| `create_event`, `update_event` | Manage events: a single one, one occurrence or a series | read_write |
+| `schedule_task` | Plan a task as a time block, or move one | read_write |
 | `start_focus`, `stop_focus` | Control the focus timer | read_write |
 | `move_to_trash`, `restore_from_trash` | Reversible deletion | read_write |
 

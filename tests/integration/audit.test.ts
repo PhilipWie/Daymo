@@ -262,6 +262,18 @@ const scenarios: Record<string, Scenario[]> = {
       ];
     },
   ],
+  "focus.checkStart": [
+    async () => {
+      const one = await task();
+      return [[], () => focus.checkStart(ui, { kind: "focus", taskId: one.id }, db())];
+    },
+  ],
+  "focus.getSession": [
+    async () => {
+      const one = await over();
+      return [[], () => focus.getSession(ui, one.id, db())];
+    },
+  ],
   "focus.getFocus": [
     async () => {
       await start();
