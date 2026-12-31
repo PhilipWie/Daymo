@@ -455,5 +455,32 @@
     "yearlyOn": "{interval, plural, one {Jährlich am {date}} other {Alle # Jahre am {date}}}",
     "until": "{rule}, bis {date}",
     "count": "{rule}, insgesamt {count, plural, one {# Mal} other {# Mal}}"
+  },
+  "QuickAdd": {
+    "open": "Schnell erfassen",
+    "openWithKey": "Schnell erfassen (Taste {key})",
+    "title": "Schnell erfassen",
+    "field": "Neue Aufgabe in einem Satz",
+    "hint": "Zum Beispiel: {examples}",
+    "examples": "Zahnarzt morgen 14 Uhr · Müll jeden Montag !hoch",
+    "preview": "So wird gespeichert",
+    "recognised": "Erkannt: {parts}",
+    "tag": "Tag",
+    "newTag": "neu",
+    "remove": "Entfernen: {part}",
+    "goesTo": "Kommt nach: {name}",
+    "unknownProject": "Es gibt kein Projekt „{name}“. Es wird keines angelegt, der Text bleibt im Titel.",
+    "archivedProject": "Das Projekt „{name}“ ist archiviert. Der Text bleibt im Titel.",
+    "add": "Anlegen",
+    "details": "Mehr Angaben",
+    "shortcut": "Mit der Taste {key} öffnen",
+    "sending": "„{title}“ wird gespeichert …",
+    "created": "„{title}“ angelegt.",
+    "showList": "Liste ansehen",
+    "stillLoading": "Die Vorschau lädt noch. Dein Text bleibt stehen.",
+    "unavailable": "Die Vorschau kann nicht geladen werden. Dein Text bleibt stehen.",
+    "signedOut": "Deine Sitzung ist beendet. Dein Text bleibt stehen.",
+    "failures": "{count, plural, one {Eine Aufgabe wurde nicht gespeichert.} other {# Aufgaben wurden nicht gespeichert.}}",
+    "showFailure": "Ansehen"
   }
 }
