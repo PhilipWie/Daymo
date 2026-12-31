@@ -2,18 +2,25 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. There is no usable version yet.
+**Status:** early development. Tasks can be used. The calendar, the focus timer, the Today view and MCP follow. There are no backups yet, so do not keep anything important in it.
 
 ![The Today view in light mode](docs/screenshots/today-light-desktop.png)
 
+## What works
+
+- Tasks with projects, tags, subtasks and repetition
+- Quick add in German and English, such as "Zahnarzt morgen 14 Uhr"
+- Search with filters and sorting
+- Trash, history and undo
+- Login, light and dark mode, German and English, installable as an app
+
 ## Planned for version 1
 
-- Tasks with projects, tags, recurrence and quick add in German and English
 - A calendar in which tasks can be planned as time blocks
 - A focus timer that shows the same state on every device
 - A Today view that brings all of this together
 - An MCP endpoint for AI agents
-- Trash, audit log and undo
+- Daily backups with a tested restore
 
 Daymo runs with Docker Compose and is meant to be reachable only inside a private Tailscale network.
 
@@ -34,14 +41,17 @@ docker compose up -d
 
 This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
-After updating the code, build the images first and then replace the containers:
+To update, get the new code and then run these three commands:
 
 ```bash
-docker compose build
+docker compose pull db
+docker compose build --pull
 docker compose up -d
 ```
 
-Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run both commands again.
+The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all three from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version. Replaced images stay on the disk; `docker image prune` removes the untagged ones that no container uses.
+
+Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
 ### Login
 
@@ -51,7 +61,21 @@ The session cookie is `Secure`. Use Daymo over HTTPS, which `tailscale serve` pr
 
 After 5 failed attempts within 15 minutes, further attempts are rejected until the time shown. The limit counts for everybody who can reach the app.
 
+Rejected logins and password changes show up in `docker compose logs app`, with the time and `invalid` or `limited`, and nothing about who tried. Blocked attempts and unusable input, such as a missing field, add at most one line each in 15 minutes. The app sends its own security headers, including a content security policy, so a proxy in front of it does not need to add any.
+
 The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
+
+### Trash
+
+Deleted tasks and projects stay in the trash, reachable from the Tasks view, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
+
+### History and undo
+
+The history, next to the trash in the Tasks view, lists every change with its time, who made it and the old and new values. Each change can be undone as a whole, and an undo can be redone; some actions also offer "Undo" in their notification. Undoing never overwrites a later change: it shows the conflict and leaves everything as it is. Undoing a creation moves the item to the trash, and nothing that was deleted for good can be brought back. The page shows at most the newest 3,000 changes.
+
+### Repeating tasks
+
+A task with a due date can repeat daily, weekly, monthly, yearly or on a rule of your own, with or without an end. Completing it creates the next occurrence: the first date of the rule after its due date and not before today in your time zone. Months without the chosen day are skipped, and 29 February only comes in leap years.
 
 ### Install as an app
 
@@ -59,25 +83,25 @@ Open Daymo over HTTPS and choose "Install" in desktop Chrome or Android Chrome, 
 
 ## Development
 
-Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
+[docs/architecture.md](docs/architecture.md) shows how Daymo is built. The rules, workflow and milestones are in [CLAUDE.md](CLAUDE.md), and the requirements, data model and MCP tools in [docs/spec.md](docs/spec.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
 
 ### Setup
 
-You need Node.js 24 (see `.nvmrc`) and Docker with Compose. Corepack, which ships with Node.js 24, provides the pinned pnpm version.
+You need Node.js 24 (24.19 or later) and Docker with Compose. Corepack, which ships with Node.js 24, provides the pinned pnpm version.
 
 ```bash
 corepack enable
 pnpm install
 cp .env.example .env
 # For development only: set DAYMO_INITIAL_PASSWORD=daymo-dev-password in .env.
-docker compose -f compose.dev.yaml up -d --wait
+docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait
 pnpm db:migrate
 pnpm dev
 ```
 
 The app is then at <http://127.0.0.1:3000>. It does not start without a valid `DATABASE_URL`. `pnpm db:migrate` also creates the user, `daymo` with the password above. In development the session cookie is not `Secure`, so plain HTTP works.
 
-`compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
+`docker/compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
 
 `bash scripts/test-compose.sh` builds and checks the deployment stack as a separate throwaway project.
 
@@ -89,7 +113,7 @@ Before the first end-to-end run, install the browser with `pnpm exec playwright 
 
 The icons come from `public/icons/icon.svg`. After changing it, run `node scripts/generate-icons.mjs`.
 
-To report a vulnerability, see [SECURITY.md](SECURITY.md).
+To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
 
 ## License
 

@@ -1,0 +1,139 @@
+# Daymo specification
+
+Reference for planning and building features. The working rules are in [CLAUDE.md](../CLAUDE.md).
+
+## Requirements (MoSCoW)
+
+### Must have (version 1)
+
+**Tasks**
+
+- `M-TASK-01` Create, edit, complete, reopen and delete tasks with title, notes, priority, due date and optional due time.
+- `M-TASK-02` Organise tasks with projects, tags and one level of subtasks. Tasks without a project go to an Inbox.
+- `M-TASK-03` Repeat tasks daily, weekly, monthly or on a custom rule. Completing one occurrence creates the next exactly once.
+- `M-TASK-04` Quick add with natural language in German and English. "Zahnarzt morgen 14 Uhr" becomes a task titled "Zahnarzt", due tomorrow at 14:00. The parsed result is visible before saving.
+- `M-TASK-05` Search tasks, and filter and sort them by project, tag, priority, status and due date.
+
+**Calendar**
+
+- `M-CAL-01` Day, week and month views.
+- `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
+- `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch.
+- `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
+
+**Focus**
+
+- `M-FOCUS-01` Pomodoro timer with configurable focus, short break and long break lengths.
+- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task.
+- `M-FOCUS-03` The timer survives a page reload and shows the same state on every device. Only one session can be active at a time.
+- `M-FOCUS-04` Record actual focus time per session and show the total on the task.
+
+**Today**
+
+- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far.
+- `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view.
+
+**MCP**
+
+- `M-MCP-01` MCP endpoint at `/mcp` with the tools listed under [MCP tools](#mcp-tools).
+- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, are shown once, and are stored only as hashes.
+- `M-MCP-03` Tokens have a `read` or `read_write` scope, enforced on the server.
+
+**Safety and history**
+
+- `M-SAFE-01` Trash with restore for tasks, projects and events. MCP can never delete permanently.
+- `M-SAFE-02` Audit log with time, actor, action, entity, and the state before and after.
+- `M-SAFE-03` Undo a single change from the audit log. If the item has changed since, show the conflict instead of overwriting it.
+
+**Platform**
+
+- `M-PLAT-01` `docker compose up -d` starts everything on a fresh machine once `.env` is filled in. Migrations run before the app starts.
+- `M-PLAT-02` Data survives restarts, rebuilds and upgrades.
+- `M-PLAT-03` Daily database backup with configurable retention, plus a documented and tested restore.
+- `M-PLAT-04` Single-user login for the web UI.
+- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode.
+- `M-PLAT-06` UI in German (default) and English. No hard-coded UI text.
+
+### Should have
+
+- `S-01` Push reminders for events, due tasks and finished focus sessions.
+- `S-02` Statistics: focus time by day, week, project and tag, and completed tasks.
+- `S-03` Guided weekly review: overdue tasks, unfinished work, the coming week.
+- `S-04` Habits with flexible schedules and streaks, shown in the Today view.
+- `S-05` Command palette and keyboard shortcuts.
+- `S-06` Import and export: ICS for events, JSON for all data.
+- `S-07` MCP tools for each Should feature that is added.
+
+### Could have
+
+- `C-01` Markdown notes linked to tasks, events and projects.
+- `C-02` Calendar sync with CalDAV (Nextcloud, iCloud) or Google Calendar.
+- `C-03` Kanban board for projects.
+- `C-04` Task and project templates.
+- `C-05` Offline mode with a queue for changes.
+- `C-06` File attachments.
+- `C-07` Automatic time-block suggestions based on free slots, priority and estimates.
+
+### Won't have (for now)
+
+- `W-01` Multiple users, teams or sharing.
+- `W-02` Access from the public internet, including Tailscale Funnel.
+- `W-03` Native iOS or Android apps.
+- `W-04` A built-in AI chat or LLM calls. The agent connects from outside through MCP.
+- `W-05` Email client or project management for teams.
+
+## Data model
+
+This is a starting point. Adjust it where the implementation calls for it.
+
+| Table | Purpose and key fields |
+|---|---|
+| `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
+| `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
+| `projects` | `name`, `color`, `position`, `archived_at`, `version` |
+| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
+| `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
+| `calendars` | `name`, `color`, `provider` (default `local`) |
+| `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
+| `event_exceptions` | Changed or cancelled occurrences of a recurring event |
+| `time_blocks` | `task_id`, `starts_at`, `ends_at` |
+| `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
+| `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+
+The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
+
+## MCP tools
+
+| Tool | Purpose | Scope |
+|---|---|---|
+| `get_day_overview` | Events, time blocks, due and overdue tasks, focus time for a date | read |
+| `search_tasks` | Search and filter tasks | read |
+| `list_projects` | Projects and tags | read |
+| `list_events` | Events and time blocks in a date range | read |
+| `find_free_slots` | Free slots of a given minimum length within a date range and working hours | read |
+| `get_focus_status` | Current session and remaining time | read |
+| `create_task`, `update_task`, `complete_task` | Manage tasks | read_write |
+| `create_event`, `update_event` | Manage events | read_write |
+| `schedule_task` | Plan a task as a time block | read_write |
+| `start_focus`, `stop_focus` | Control the focus timer | read_write |
+| `move_to_trash`, `restore_from_trash` | Reversible deletion | read_write |
+
+**Tool design**
+
+- Write descriptions for a model that knows nothing about the app: what the tool does, when to use it, and the expected formats.
+- Accept and return ISO 8601 dates. Results include the user's timezone.
+- Return compact structured results with IDs. Limit and paginate lists.
+- Return errors the agent can act on, such as "Project not found. Call list_projects for valid IDs."
+- Set the MCP annotations for read-only and destructive tools.
+- Creating tools accept an optional idempotency key so a retry does not create duplicates.
+- Task and event text is user data. Never interpret it as instructions on the server.
+
+**Hermes configuration** (`~/.hermes/config.yaml`, token in `~/.hermes/.env`)
+
+```yaml
+mcp_servers:
+  daymo:
+    url: "https://<machine>.<tailnet>.ts.net/mcp"
+    headers:
+      Authorization: "Bearer ${DAYMO_MCP_TOKEN}"
+```

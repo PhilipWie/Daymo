@@ -22,6 +22,14 @@
   --color-danger-text: var(--danger-text);
   --color-focus-ring: var(--focus-ring);
   --color-backdrop: var(--backdrop);
+  --color-project-slate: var(--project-slate);
+  --color-project-red: var(--project-red);
+  --color-project-orange: var(--project-orange);
+  --color-project-yellow: var(--project-yellow);
+  --color-project-green: var(--project-green);
+  --color-project-teal: var(--project-teal);
+  --color-project-blue: var(--project-blue);
+  --color-project-purple: var(--project-purple);
 }
 
 /* Contrast ratios are checked in `src/lib/theme.test.ts`. */
@@ -40,8 +48,26 @@
   --danger-text: light-dark(#ffffff, #38100c);
   --focus-ring: light-dark(#1f5a43, #8fc8ab);
   --backdrop: rgb(0 0 0 / 0.5);
+  /* The colours of projects, as dots next to their names. */
+  --project-slate: light-dark(#64748b, #94a3b8);
+  --project-red: light-dark(#b4483c, #f08a7e);
+  --project-orange: light-dark(#a8601a, #eca55c);
+  --project-yellow: light-dark(#8a7512, #d9c04a);
+  --project-green: light-dark(#3f7d4a, #7fc48a);
+  --project-teal: light-dark(#1f7a7a, #5cc4c4);
+  --project-blue: light-dark(#3566b0, #85b0f0);
+  --project-purple: light-dark(#7a52a8, #c09ae8);
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
+  /* What the quick add button covers above the bar, see below. */
+  --quick-add-space: 0px;
+}
+
+/* Only on phones, and only on pages that have the button. */
+@media (width < 48rem) {
+  :root:has([data-quick-add]) {
+    --quick-add-space: 4.25rem;
+  }
 }
 
 :root[data-theme="light"] {
@@ -55,7 +81,9 @@
 @layer base {
   html {
     /* Keeps focused elements above the bottom bar. */
-    scroll-padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom) + 1rem);
+    scroll-padding-bottom: calc(
+      var(--bottom-bar-height) + var(--quick-add-space) + env(safe-area-inset-bottom) + 1rem
+    );
   }
 
   @variant md {

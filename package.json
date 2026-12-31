@@ -18,7 +18,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate --config=src/server/db/drizzle.config.ts",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
     "db:check": "bash scripts/check-migrations.sh"
   },
@@ -30,6 +30,7 @@
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "rrule-temporal": "^2.3.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -22,6 +22,41 @@
       "when": 1798655999668,
       "tag": "0002_login_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798663007858,
+      "tag": "0003_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798663008126,
+      "tag": "0004_task_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798665409821,
+      "tag": "0005_task_recurrence",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798682226522,
+      "tag": "0006_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798703808581,
+      "tag": "0007_task_search",
+      "breakpoints": true
     }
   ]
 }

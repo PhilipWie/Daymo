@@ -1,4 +1,4 @@
-// Checks the rule against hard-coded UI text in `eslint.config.mjs`.
+// Checks the project's own rules in `eslint.config.mjs`.
 import { ESLint } from "eslint";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -108,6 +108,20 @@ describe("known limits of the rule", () => {
   });
 });
 
+describe("rule against style attributes", () => {
+  it.each([
+    "<div style={{ top: 1 }} />",
+    '<div style="top: 1px" />',
+    "<Block style={t} />",
+  ])("reports %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(1);
+  });
+
+  it.each(['<div className="top-1" />', "<ThemeStyle styles={t} />"])("accepts %s", async (jsx) => {
+    expect(await reported(jsx)).toBe(0);
+  });
+});
+
 describe("rule against a second way to format", () => {
   it.each([
     'import { useFormatter } from "next-intl";',
@@ -118,5 +132,66 @@ describe("rule against a second way to format", () => {
     const rules = result!.messages.map((message) => message.ruleId);
 
     expect(rules).toContain("no-restricted-imports");
+  });
+});
+
+describe("rule against writes that skip the audit log", () => {
+  const reportedInService = async (code: string, file = "src/server/services/sample.ts") => {
+    const [result] = await eslint.lintText(`${code}\n`, { filePath: file });
+    return result!.messages.filter((message) => message.ruleId === "no-restricted-syntax").length;
+  };
+
+  it.each([
+    "await db.insert(tasks).values({});",
+    "await tx.update(projects).set({});",
+    "await db.delete(tags);",
+    "await db.delete(schema.taskTags);",
+    "await db.insert(auditLog).values([]);",
+    "await db.update(auditLog).set({ before: null, after: null });",
+    "await db.delete(projects);",
+    "await db.delete(taskTags);",
+    "await db.execute(sql`delete from tasks`);",
+    "await db.execute(sql`update ${tasks} set title = ''`);",
+    'await client.query("insert into task_tags values ($1, $2)");',
+    'await client.query("update public.tasks set title = $1");',
+    "await client.query('delete from \"public\".\"tags\"');",
+    "await db.execute(sql`truncate table public.audit_log`);",
+    "await db.execute(sql`insert into public.${tasks} default values`);",
+    'import { tasks as t } from "../db/schema";',
+    'import { users, taskTags as links } from "@/server/db/schema";',
+  ])("reports %s", async (code) => {
+    expect(await reportedInService(code)).toBe(1);
+  });
+
+  it.each([
+    "await db.select().from(tasks);",
+    "await db.update(users).set({});",
+    "await change.update('update', 'task', [id], {});",
+    "await db.execute(sql`select * from tasks for update`);",
+  ])("accepts %s", async (code) => {
+    expect(await reportedInService(code)).toBe(0);
+  });
+
+  it.each([
+    'import { tasks, users } from "../db/schema";',
+    'import { tasks as taskService } from "./elsewhere";',
+  ])("accepts the import %s", async (code) => {
+    expect(await reportedInService(code)).toBe(0);
+  });
+
+  // Not reported although it writes. The audit test has to catch these.
+  it.each([
+    "const t = tasks; await db.delete(t);",
+    "const { tasks: t } = schema; await db.delete(t);",
+    'await db["delete"](tasks);',
+    'await client.query("delete from " + "tasks");',
+  ])("does not see %s", async (code) => {
+    expect(await reportedInService(code)).toBe(0);
+  });
+
+  it("allows them in change.ts", async () => {
+    const code = "await tx.insert(auditLog).values([]);";
+
+    expect(await reportedInService(code, "src/server/services/change.ts")).toBe(0);
   });
 });

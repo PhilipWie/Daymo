@@ -1,17 +1,45 @@
-import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  time,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 // Relative, because drizzle-kit does not resolve path aliases.
 import { defaultLocale, locales } from "../../lib/locale.ts";
+import {
+  auditActions,
+  auditedEntities,
+  taskPriorities,
+  taskStatuses,
+} from "../../lib/task-values.ts";
 import { defaultTimeZone } from "../../lib/time-zone.ts";
+import { actors } from "../services/actor.ts";
 
 const id = () =>
   uuid()
     .primaryKey()
     .default(sql`uuidv7()`);
 
-// The supported locales as SQL string literals. Check constraints take no parameters.
-const localeList = sql.raw(locales.map((locale) => `'${locale}'`).join(", "));
+// Values as SQL string literals. Check constraints take no parameters.
+const literals = (values: readonly string[]) =>
+  sql.raw(values.map((value) => `'${value}'`).join(", "));
+const localeList = literals(locales);
 
 const timestamptz = () => timestamp({ withTimezone: true });
 
@@ -76,4 +104,204 @@ export const loginFailures = pgTable(
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [index("login_failures_created_at_index").on(table.createdAt)],
+);
+
+// Projects, tasks, tags and their history. Only `services/change.ts` writes to
+// these tables, so that every change is recorded.
+
+/** The trigger that sets `updated_at` also counts `version` up. */
+const version = () => integer().notNull().default(1);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    name: text().notNull(),
+    color: text().notNull(),
+    // Exact, so that there is always room between two neighbours.
+    position: numeric().notNull(),
+    archivedAt: timestamptz(),
+    deletedAt: timestamptz(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("projects_name_check", sql`length(btrim(${table.name})) > 0`),
+    check("projects_color_check", sql`${table.color} ~ '^#[0-9a-f]{6}$'`),
+    index("projects_position_index").on(table.position),
+  ],
+);
+
+/**
+ * Text as the search compares it: without case and in one Unicode form, so that
+ * "STRASSE" finds "Straße". The built-in collation gives the same result on every
+ * operating system. The column `search_text` uses it, and so must what is searched.
+ */
+export const searchable = (value: SQLWrapper) =>
+  // Folding can take a letter apart, so it is normalised again.
+  sql`normalize(casefold(normalize(${value}, NFC) collate "pg_unicode_fast"), NFC)`;
+
+/** An enum, so that sorting follows the order of the values. */
+export const taskPriority = pgEnum("task_priority", taskPriorities);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    title: text().notNull(),
+    notes: text().notNull().default(""),
+    status: text({ enum: taskStatuses }).notNull().default("open"),
+    priority: taskPriority().notNull().default("none"),
+    dueDate: date(),
+    dueTime: time(),
+    projectId: uuid().references(() => projects.id),
+    parentId: uuid(),
+    estimateMinutes: integer(),
+    position: numeric().notNull(),
+    completedAt: timestamptz(),
+    // The rule of a repeating task, in the form of `lib/recurrence/rule.ts`, and
+    // the date that it counts from, like DTSTART.
+    recurrenceRule: text(),
+    recurrenceStart: date(),
+    // The occurrence that this one follows. Unique: there is one next occurrence.
+    previousId: uuid(),
+    deletedAt: timestamptz(),
+    // The project or parent task that took this task into the trash with it.
+    trashedWith: uuid(),
+    version: version(),
+    ...timestamps,
+    // These two limit subtasks to one level: the foreign key below only accepts
+    // a parent that is not a subtask itself. The database checks this also for
+    // parallel writes.
+    isSubtask: boolean()
+      .notNull()
+      .generatedAlwaysAs(sql`parent_id is not null`),
+    parentIsSubtask: boolean()
+      .notNull()
+      .generatedAlwaysAs(sql`false`),
+    // Title and notes, folded once when they are written. Folding them in every
+    // search takes several times longer than the search may.
+    searchText: text()
+      .notNull()
+      .generatedAlwaysAs((): SQL => searchable(sql`title || ' ' || notes`)),
+  },
+  (table) => [
+    unique("tasks_id_is_subtask_unique").on(table.id, table.isSubtask),
+    foreignKey({
+      name: "tasks_parent_fk",
+      columns: [table.parentId, table.parentIsSubtask],
+      foreignColumns: [table.id, table.isSubtask],
+    }),
+    foreignKey({
+      name: "tasks_previous_fk",
+      columns: [table.previousId],
+      foreignColumns: [table.id],
+    }).onDelete("set null"),
+    unique("tasks_previous_id_unique").on(table.previousId),
+    check("tasks_previous_id_check", sql`${table.previousId} <> ${table.id}`),
+    check(
+      "tasks_recurrence_start_check",
+      sql`(${table.recurrenceRule} is null) = (${table.recurrenceStart} is null)`,
+    ),
+    check(
+      "tasks_recurrence_due_date_check",
+      sql`${table.recurrenceRule} is null or ${table.dueDate} is not null`,
+    ),
+    check(
+      "tasks_recurrence_top_level_check",
+      sql`${table.recurrenceRule} is null or ${table.parentId} is null`,
+    ),
+    check("tasks_title_check", sql`length(btrim(${table.title})) > 0`),
+    check("tasks_status_check", sql`${table.status} in (${literals(taskStatuses)})`),
+    check(
+      "tasks_completed_at_check",
+      sql`(${table.status} = 'completed') = (${table.completedAt} is not null)`,
+    ),
+    check("tasks_due_time_check", sql`${table.dueTime} is null or ${table.dueDate} is not null`),
+    check("tasks_estimate_minutes_check", sql`${table.estimateMinutes} > 0`),
+    check(
+      "tasks_trashed_with_check",
+      sql`${table.trashedWith} is null or ${table.deletedAt} is not null`,
+    ),
+    index("tasks_project_id_position_index").on(table.projectId, table.position),
+    index("tasks_parent_id_position_index").on(table.parentId, table.position),
+    index("tasks_trashed_with_index").on(table.trashedWith),
+  ],
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: id(),
+    name: text().notNull(),
+    version: version(),
+    ...timestamps,
+  },
+  () => [
+    check("tags_name_check", sql`length(btrim(name)) > 0`),
+    // One tag per name, whatever its case or Unicode form. The built-in
+    // collation gives the same result on every operating system.
+    uniqueIndex("tags_name_unique").on(
+      // Folding can take a letter apart, so it is normalised again.
+      sql`normalize(casefold(normalize(name, NFC) collate "pg_unicode_fast"), NFC)`,
+    ),
+  ],
+);
+
+export const taskTags = pgTable(
+  "task_tags",
+  {
+    taskId: uuid()
+      .notNull()
+      .references(() => tasks.id),
+    tagId: uuid()
+      .notNull()
+      .references(() => tags.id),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.tagId] }),
+    index("task_tags_tag_id_index").on(table.tagId),
+  ],
+);
+
+// One row for each changed item. Content of items is only in `before` and
+// `after`. Rows are never updated, with one exception: deleting an item for good
+// sets both to null in all its rows. A row without content is exactly one where
+// both are null, any other row has at least one of them.
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: id(),
+    // The order of the history. It does not depend on the clock: actions take
+    // turns, and each row gets the next number.
+    seq: bigint({ mode: "number" }).generatedAlwaysAsIdentity().unique("audit_log_seq_unique"),
+    // Shared by all rows of one action of a user, so they can be undone together.
+    changeId: uuid().notNull(),
+    actor: text({ enum: actors }).notNull(),
+    // The API token of an MCP change. Its table follows with milestone 5.
+    tokenId: uuid(),
+    action: text({ enum: auditActions }).notNull(),
+    entityType: text({ enum: auditedEntities }).notNull(),
+    entityId: uuid().notNull(),
+    // On the rows of an undo: the `changeId` of the change that it took back.
+    undoOf: uuid(),
+    before: jsonb().$type<Record<string, unknown>>(),
+    after: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    check("audit_log_actor_check", sql`${table.actor} in (${literals(actors)})`),
+    check("audit_log_action_check", sql`${table.action} in (${literals(auditActions)})`),
+    check(
+      "audit_log_entity_type_check",
+      sql`${table.entityType} in (${literals(auditedEntities)})`,
+    ),
+    index("audit_log_change_id_index").on(table.changeId),
+    index("audit_log_undo_of_index")
+      .on(table.undoOf)
+      .where(sql`${table.undoOf} is not null`),
+    index("audit_log_entity_index").on(table.entityType, table.entityId),
+    index("audit_log_created_at_index").on(table.createdAt),
+  ],
 );

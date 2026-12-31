@@ -4,12 +4,9 @@ Closes #
 
 ## How it was tested
 
-## Screenshots
-<!-- For UI changes, with invented demo data only. -->
-
 ## Checklist
 - [ ] The acceptance criteria of the issue are met
-- [ ] Lint, type checks, tests and build pass
+- [ ] Lint, type checks and the affected tests pass locally, and CI passes before the merge
 - [ ] UI text exists in German and English
 - [ ] Documentation and `.env.example` are up to date
 - [ ] No secrets, personal data or real machine names are included

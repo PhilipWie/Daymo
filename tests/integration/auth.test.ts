@@ -16,7 +16,11 @@ import {
   logoutOtherDevices,
 } from "@/server/services/auth";
 import { createInitialUser } from "@/server/services/initial-user";
-import { setUserLocale } from "@/server/services/user-settings";
+import {
+  getUserTimeZone,
+  setUserLocale,
+  setUserTimeZone,
+} from "@/server/services/user-settings";
 
 import { createTestDatabase, withClient } from "./support/database";
 
@@ -459,6 +463,72 @@ describe("settings", () => {
     await setUserLocale(await sessionFor(token), "en", db);
 
     expect((await sessionFor(token)).locale).toBe("en");
+  });
+
+  it("stores only a known time zone with the user", async () => {
+    const session = await sessionFor(await signIn());
+    expect(await getUserTimeZone(session, db)).toBe("Europe/Berlin");
+
+    expect(await setUserTimeZone(session, "pacific/auckland", db)).toBe(true);
+    for (const value of ["+01:00", "Mars/Olympus", "", null]) {
+      expect(await setUserTimeZone(session, value, db)).toBe(false);
+    }
+
+    expect(await getUserTimeZone(session, db)).toBe("Pacific/Auckland");
+  });
+});
+
+describe("log of rejected attempts", () => {
+  const line = (action: string, kind: string) =>
+    expect.stringMatching(new RegExp(`^\\d{4}-[\\d-]{5}T[\\d:.]{12}Z Rejected ${action}: ${kind}$`));
+  const lines = () => logged.map((args) => args.join(" "));
+
+  // A day apart, so that the limit of one test does not silence the next one.
+  let day = 0;
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2100, 0, ++day));
+  });
+
+  it("has one line for each failure, and one per window for blocked attempts", async () => {
+    await signIn();
+    expect(lines()).toEqual([]);
+    for (let index = 0; index < 5; index++) await attempt({ password: "not-the-password" });
+    for (let index = 0; index < 3; index++) await attempt();
+
+    expect(lines()).toEqual([
+      ...Array.from({ length: 5 }, () => line("login", "invalid")),
+      line("login", "limited"),
+    ]);
+
+    vi.mocked(Date.now).mockReturnValue(Date.UTC(2100, 0, day, 0, 15));
+    await attempt();
+
+    expect(lines()).toHaveLength(7);
+  });
+
+  it("logs a new block after a successful login", async () => {
+    const block = async () => {
+      for (let index = 0; index < 6; index++) await attempt({ password: "not-the-password" });
+    };
+    const limited = () => lines().filter((text) => text.endsWith("limited"));
+
+    await block();
+    await query("delete from login_failures");
+    await signIn();
+    await block();
+
+    expect(limited()).toHaveLength(2);
+  });
+
+  it("covers password changes", async () => {
+    const session = await sessionFor(await signIn());
+    const input = { currentPassword: "not-the-password", newPassword };
+    for (let index = 0; index < 7; index++) await changePassword(session, input, db);
+
+    expect(lines()).toEqual([
+      ...Array.from({ length: 5 }, () => line("password change", "invalid")),
+      line("password change", "limited"),
+    ]);
   });
 });
 

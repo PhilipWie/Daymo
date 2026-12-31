@@ -1,5 +1,5 @@
 // Logins and sessions. They are not user data that could be undone, so they are
-// not part of the audit log. Nothing here logs.
+// not part of the audit log. Only rejected attempts are logged, by `login-log.ts`.
 import { createHash, randomBytes } from "node:crypto";
 
 import { and, eq, gt, lt, lte, ne, or, sql } from "drizzle-orm";
@@ -11,6 +11,7 @@ import { sessions, users } from "../db/schema";
 
 import type { Actor } from "./actor";
 import { clearFailures, reserveAttempt } from "./login-limit";
+import { logRejected } from "./login-log";
 import { withoutQueryDetails } from "./query-error";
 
 export const SESSION_MAX_DAYS = 90;
@@ -78,7 +79,7 @@ export function login(
   input: { username: string; password: string; previousToken?: string },
   db: Database = getDb(),
 ): Promise<LoginResult> {
-  return withoutQueryDetails(async () => {
+  return withoutQueryDetails<LoginResult>(async () => {
     const attempt = await reserveAttempt(db);
     if (!attempt.allowed) return { status: "limited", retryInMinutes: attempt.retryInMinutes };
 
@@ -120,7 +121,7 @@ export function login(
     if (!expiresAt) return { status: "invalid" };
 
     return { status: "ok", token, expiresAt, locale: user.locale };
-  });
+  }).then(logRejected("login"));
 }
 
 export function logout(session: Session, db: Database = getDb()): Promise<void> {
@@ -155,7 +156,7 @@ export function changePassword(
   input: { currentPassword: string; newPassword: string },
   db: Database = getDb(),
 ): Promise<ChangePasswordResult> {
-  return withoutQueryDetails(async () => {
+  return withoutQueryDetails<ChangePasswordResult>(async () => {
     const attempt = await reserveAttempt(db);
     if (!attempt.allowed) return { status: "limited", retryInMinutes: attempt.retryInMinutes };
 
@@ -189,5 +190,5 @@ export function changePassword(
       await clearFailures(tx);
       return { status: "ok", token, expiresAt: renewed.expiresAt };
     });
-  });
+  }).then(logRejected("password change"));
 }

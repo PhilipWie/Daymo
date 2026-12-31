@@ -76,6 +76,18 @@ describe("proxy", () => {
     expect(response.headers.get("x-middleware-request-x-daymo-path")).toBe("/tasks?a=1");
   });
 
+  it("sets a policy with a new nonce on every answer, and hands it to Next.js", () => {
+    const cookie = { cookie: `${sessionCookieName}=anything` };
+    const [page, redirect, api] = [call("/", cookie), call("/"), call("/api/tasks")];
+    const policy = (response: Response) => response.headers.get("content-security-policy");
+
+    for (const response of [page, redirect, api]) {
+      expect(policy(response)).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/);
+    }
+    expect(page.headers.get("x-middleware-request-content-security-policy")).toBe(policy(page));
+    expect(policy(call("/", cookie))).not.toBe(policy(page));
+  });
+
   it("ignores an empty session cookie", () => {
     expect(call("/tasks", { cookie: `${sessionCookieName}=` }).status).toBe(303);
   });

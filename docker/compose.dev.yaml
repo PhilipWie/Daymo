@@ -1,0 +1,25 @@
+# PostgreSQL for development and tests only. The credentials are not secrets.
+# It lies outside the root, so Compose needs `--env-file .env` to read `DEV_DB_PORT`.
+name: daymo-dev
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: daymo
+      POSTGRES_PASSWORD: daymo-dev-password
+      POSTGRES_DB: daymo
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18 keeps its data in a version directory below this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # TCP, so that the temporary server during first initialisation is not healthy.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=daymo", "--dbname=daymo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

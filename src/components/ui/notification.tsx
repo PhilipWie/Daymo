@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleAlert, X } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -9,8 +10,21 @@ import { Button } from "./button";
 import { subscribeToDialogs, topLayer } from "./open-dialogs";
 import { useAnnouncement } from "./use-announcement";
 
+const linkClass = "inline-flex min-h-11 items-center font-semibold underline";
+
 /** A new `id` is a new message, even with the same text. */
-export type NotificationMessage = { id: string | number; text: string };
+export type NotificationMessage = {
+  id: string | number;
+  /** Line breaks are kept. */
+  text: string;
+  /**
+   * Opens in a new tab, so that the page stays as it is. With `here`, it leads
+   * to another page of the app and closes the message.
+   */
+  link?: { href: string; text: string; here?: boolean };
+  /** A button that does something and closes the message. */
+  action?: { text: string; run: () => void };
+};
 
 type NotificationProps = {
   /** `null` hides the notification. Keep the component mounted, so that changes are announced. */
@@ -20,6 +34,22 @@ type NotificationProps = {
   /** Milliseconds until it disappears. Errors stay until dismissed, unless this is set. */
   duration?: number;
 };
+
+/**
+ * Adds room below the page for as long as the message is shown, so that
+ * everything it covers can be scrolled out from under it.
+ */
+function makeRoom(box: HTMLDivElement | null) {
+  if (!box || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() => {
+    document.body.style.paddingBottom = box.offsetHeight ? `${box.offsetHeight + 16}px` : "";
+  });
+  observer.observe(box);
+  return () => {
+    observer.disconnect();
+    document.body.style.paddingBottom = "";
+  };
+}
 
 /** Shown at the edge of the page, or inside the open dialog. It never takes the focus. */
 export function Notification({
@@ -69,12 +99,13 @@ export function Notification({
   if (!target) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
+    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
       <p role="status" className="sr-only">
         {announcement}
       </p>
       {message && (
         <div
+          ref={makeRoom}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onFocus={(event) => {
@@ -96,7 +127,32 @@ export function Notification({
           {tone === "error" && (
             <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
           )}
-          <p className="min-w-0 flex-1 py-2 break-words">{message.text}</p>
+          <div className="min-w-0 flex-1 py-2 break-words">
+            <p className="whitespace-pre-line">{message.text}</p>
+            {message.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (focused) previousFocus.current?.focus();
+                  onDismiss();
+                  message.action!.run();
+                }}
+                className={`${linkClass} mr-4 min-w-11`}
+              >
+                {message.action.text}
+              </button>
+            )}
+            {message.link &&
+              (message.link.here ? (
+                <Link href={message.link.href} onClick={onDismiss} className={linkClass}>
+                  {message.link.text}
+                </Link>
+              ) : (
+                <a href={message.link.href} target="_blank" rel="noopener" className={linkClass}>
+                  {message.link.text}
+                </a>
+              ))}
+          </div>
           <Button
             variant="quiet"
             aria-label={t("dismiss")}

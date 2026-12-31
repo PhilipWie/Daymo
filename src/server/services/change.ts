@@ -1,0 +1,307 @@
+// The only module that writes to projects, tasks, tags, task_tags and audit_log.
+// A lint rule rejects such writes elsewhere. Services get read access and the
+// methods of `Change`, which record the state before and after every write.
+import { randomUUID } from "node:crypto";
+
+import { and, eq, sql, SQL } from "drizzle-orm";
+import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
+
+import type { AuditAction, AuditedEntity } from "../../lib/task-values";
+import type { Database } from "../db/client";
+import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
+
+import type { Actor } from "./actor";
+import { withoutQueryDetails } from "./query-error";
+import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
+import { notFound, ok, type Outcome, type WriteResult } from "./results";
+
+/** Who makes a change. MCP also names the token that it used. */
+export type Author = Actor | { actor: Actor; tokenId: string };
+
+// Arbitrary, but it must stay the same across releases.
+const LOCK_ID = 3_270_003;
+const AUDIT_BATCH = 1_000;
+
+const tables = { task: tasks, project: projects, tag: tags };
+type Table<E extends AuditedEntity> = (typeof tables)[E];
+
+export type Change = {
+  read: Reader;
+  /** The time of this action, taken once it was its turn. */
+  now: SQL;
+  /** Returns the ID of the new item. */
+  insert<E extends AuditedEntity>(entity: E, values: PgInsertValue<Table<E>>): Promise<string>;
+  /** Writes only the items for which a value differs. */
+  update<E extends AuditedEntity>(
+    action: AuditAction,
+    entity: E,
+    ids: string[],
+    values: PgUpdateSetSource<Table<E>>,
+  ): Promise<void>;
+  setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
+  /**
+   * The IDs for a set of tags, given by ID and by name. Missing names become new
+   * tags. Null if an ID does not exist.
+   */
+  resolveTags(tagIds: string[], names: string[]): Promise<string[] | null>;
+  /** Removes the tag from all tasks, also from those in the trash, and deletes it. */
+  deleteTag(tagId: string): Promise<void>;
+  /**
+   * Deletes tasks and projects for good, and removes their content from the
+   * history. The caller has to leave no reference to them behind.
+   */
+  purge(ids: { taskIds: string[]; projectIds: string[] }): Promise<void>;
+  /** Marks this action as the undo of another change, in its audit rows. */
+  undoes(changeId: string): void;
+};
+
+type Tracked = {
+  entity: AuditedEntity;
+  id: string;
+  action: AuditAction;
+  before: Items[AuditedEntity] | null;
+};
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+function recorder(tx: Transaction, now: SQL) {
+  // The first action and state of each item count.
+  const tracked = new Map<string, Tracked>();
+  const isTracked = (id: string) => tracked.has(id);
+  let undoOf: string | null = null;
+
+  function remember(action: AuditAction, entity: AuditedEntity, items: Items[AuditedEntity][]) {
+    for (const before of items) {
+      if (!isTracked(before.id)) {
+        tracked.set(before.id, { entity, id: before.id, action, before });
+      }
+    }
+  }
+
+  async function track(action: AuditAction, entity: AuditedEntity, ids: string[]) {
+    const fresh = ids.filter((id) => !isTracked(id));
+    remember(action, entity, await loadItems(tx, entity, fresh));
+  }
+
+  // Changes the tags of a task, so it gets a new version.
+  const touch = (ids: string[]) =>
+    tx
+      .update(tasks)
+      .set({ updatedAt: sql`now()` })
+      .where(isAnyOf(tasks.id, ids));
+
+  const change: Change = {
+    read: tx,
+    now,
+
+    undoes(changeId) {
+      undoOf = changeId;
+    },
+
+    async insert(entity, values) {
+      const table = tables[entity] as typeof tags;
+      const [row] = await tx
+        .insert(table)
+        .values({ createdAt: now, ...(values as typeof tags.$inferInsert), updatedAt: now })
+        .returning({ id: table.id });
+      const { id } = row!;
+      tracked.set(id, { entity, id, action: "create", before: null });
+      return id;
+    },
+
+    async update(action, entity, ids, values) {
+      const wanted = Object.entries(values);
+      const changed = (await loadItems(tx, entity, ids)).filter((item) =>
+        wanted.some(
+          ([key, value]) =>
+            value !== undefined &&
+            (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
+        ),
+      );
+      if (changed.length === 0) return;
+      remember(action, entity, changed);
+      const table = tables[entity] as typeof tags;
+      await tx
+        .update(table)
+        .set(values as PgUpdateSetSource<typeof tags>)
+        .where(
+          isAnyOf(
+            table.id,
+            changed.map((item) => item.id),
+          ),
+        );
+    },
+
+    async setTaskTags(action, taskId, tagIds) {
+      const task = (await loadItem(tx, "task", taskId))!;
+      const added = tagIds.filter((id) => !task.tagIds.includes(id));
+      const removed = task.tagIds.filter((id) => !tagIds.includes(id));
+      if (added.length === 0 && removed.length === 0) return;
+      await track(action, "task", [taskId]);
+      if (removed.length > 0) {
+        await tx
+          .delete(taskTags)
+          .where(and(eq(taskTags.taskId, taskId), isAnyOf(taskTags.tagId, removed)));
+      }
+      if (added.length > 0) {
+        await tx.insert(taskTags).values(added.map((tagId) => ({ taskId, tagId })));
+      }
+      // A task that this action created keeps its first version.
+      if (tracked.get(taskId)!.before) await touch([taskId]);
+    },
+
+    async resolveTags(tagIds, names) {
+      const found = tagIds.length
+        ? await tx.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
+        : [];
+      if (found.length !== tagIds.length) return null;
+      const ids = new Set(tagIds);
+      // One after the other: two spellings of one new name make one tag.
+      for (const name of names) {
+        ids.add((await tagNamed(tx, name)) ?? (await change.insert("tag", { name })));
+      }
+      return [...ids].sort();
+    },
+
+    async deleteTag(tagId) {
+      const links = await tx
+        .select({ taskId: taskTags.taskId })
+        .from(taskTags)
+        .where(eq(taskTags.tagId, tagId));
+      const taskIds = links.map((link) => link.taskId);
+      await track("update", "task", taskIds);
+      await track("delete", "tag", [tagId]);
+      if (taskIds.length > 0) {
+        await tx.delete(taskTags).where(eq(taskTags.tagId, tagId));
+        await touch(taskIds);
+      }
+      await tx.delete(tags).where(eq(tags.id, tagId));
+    },
+
+    async purge({ taskIds, projectIds }) {
+      if (taskIds.length > 0) {
+        await tx.delete(taskTags).where(isAnyOf(taskTags.taskId, taskIds));
+        // In one statement, so that parents and subtasks can go together.
+        await tx.delete(tasks).where(isAnyOf(tasks.id, taskIds));
+      }
+      if (projectIds.length > 0) {
+        await tx.delete(projects).where(isAnyOf(projects.id, projectIds));
+      }
+      for (const [entity, ids] of [
+        ["task", taskIds],
+        ["project", projectIds],
+      ] as const) {
+        if (ids.length === 0) continue;
+        // The text must not stay in the database, so only the facts remain.
+        await tx
+          .update(auditLog)
+          .set({ before: null, after: null })
+          .where(and(eq(auditLog.entityType, entity), isAnyOf(auditLog.entityId, ids)));
+        // Its own row has no content either: there is no state before or after.
+        for (const id of ids) tracked.set(id, { entity, id, action: "delete", before: null });
+      }
+    },
+  };
+
+  /** Writes one audit row for each changed item and returns their shared ID. */
+  async function writeAudit(by: Author): Promise<string | null> {
+    if (tracked.size === 0) return null;
+    const author = typeof by === "string" ? { actor: by, tokenId: null } : by;
+    const changeId = randomUUID();
+    const after = new Map<string, Items[AuditedEntity]>();
+    for (const entity of ["task", "project", "tag"] as const) {
+      const ids = [...tracked.values()].filter((item) => item.entity === entity);
+      for (const item of await loadItems(
+        tx,
+        entity,
+        ids.map((item) => item.id),
+      )) {
+        after.set(item.id, item);
+      }
+    }
+    const rows = [...tracked.values()].map(({ entity, id, action, before }) => ({
+      changeId,
+      actor: author.actor,
+      tokenId: author.tokenId,
+      action,
+      entityType: entity,
+      entityId: id,
+      before,
+      after: after.get(id) ?? null,
+      createdAt: now,
+      undoOf,
+    }));
+    for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
+      await tx.insert(auditLog).values(rows.slice(start, start + AUDIT_BATCH));
+    }
+    return changeId;
+  }
+
+  return { change, writeAudit };
+}
+
+/** Carries a failure out of the transaction, which rolls it back. */
+class Rejected {
+  constructor(readonly outcome: unknown) {}
+}
+
+/**
+ * Runs one action of a user in a transaction, together with its audit rows.
+ * Actions take turns: they all hold one lock until they commit, so what an
+ * action reads cannot change before it writes, and they cannot deadlock. One
+ * user needs no more.
+ */
+export function runChange<T, F extends { status: string } = never>(
+  by: Author,
+  db: Database,
+  run: (change: Change) => Promise<Outcome<T> | NoInfer<F>>,
+): Promise<WriteResult<T> | F> {
+  return withoutQueryDetails(async () => {
+    try {
+      return await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
+        // Not `now()`: that is the start of the transaction, before the wait.
+        const clock = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
+        const { change, writeAudit } = recorder(tx, sql`${clock.rows[0]!.now}::timestamptz`);
+        const outcome = await run(change);
+        if (outcome.status !== "ok") throw new Rejected(outcome);
+        const { value } = outcome as { value: T };
+        return { status: "ok" as const, value, changeId: await writeAudit(by) };
+      });
+    } catch (error) {
+      if (error instanceof Rejected) return error.outcome as WriteResult<T>;
+      throw error;
+    }
+  });
+}
+
+/**
+ * An action on one existing item: finds it, checks the expected version and
+ * returns the item as it is afterwards. Items in the trash are not found, unless
+ * `withTrashed` is set. An item that is `done`, already as the action would
+ * leave it, is returned without a version check: there is nothing to overwrite.
+ */
+export function changeItem<E extends AuditedEntity>(
+  by: Author,
+  db: Database,
+  target: {
+    entity: E;
+    id: string;
+    expectedVersion?: number;
+    withTrashed?: boolean;
+    done?: (item: Items[E]) => boolean;
+  },
+  run: (change: Change, item: Items[E]) => Promise<Outcome<Items[E]> | void>,
+): Promise<WriteResult<Items[E]>> {
+  const { entity, id, expectedVersion, withTrashed, done } = target;
+  return runChange<Items[E]>(by, db, async (change) => {
+    const item = await loadItem(change.read, entity, id);
+    if (!item || (!withTrashed && "deletedAt" in item && item.deletedAt)) return notFound;
+    if (done?.(item)) return ok(item);
+    if (expectedVersion !== undefined && item.version !== expectedVersion) {
+      return { status: "conflict", current: item };
+    }
+    // A deleted item is returned as it was.
+    return (await run(change, item)) ?? ok((await loadItem(change.read, entity, id)) ?? item);
+  });
+}
