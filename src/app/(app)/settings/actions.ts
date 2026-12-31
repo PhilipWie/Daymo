@@ -65,12 +65,6 @@ export const logoutOtherDevices = protectedAction(
   },
 );
 
-export const logout = protectedAction(async (session): Promise<void> => {
-  await auth.logout(session);
-  await deleteSessionCookie();
-  redirect("/login");
-});
-
 export type TimeZoneState = { attempt: number; saved?: boolean };
 
 export const setTimeZone = protectedAction(

@@ -48,10 +48,17 @@ test("logging out ends the session, also for a copy of the cookie", async ({ pag
   await logIn(page);
   const copy = (await sessionCookie(page))!;
   await page.goto("/settings");
+  await page.evaluate(() => Object.assign(window, { beforeLogout: true }));
   await button(page, "Abmelden").click();
 
   await expect(page).toHaveURL("/login");
   await expect.poll(() => sessionCookie(page)).toBeUndefined();
+  // A new document: nothing in memory is left.
+  expect(await page.evaluate(() => "beforeLogout" in window)).toBe(false);
+
+  await page.goBack();
+  await expect(heading(page)).toHaveText("Anmelden");
+  await expect(page.getByText("Andere Geräte abmelden")).toHaveCount(0);
 
   await page.context().addCookies([copy]);
   await page.goto("/settings");
