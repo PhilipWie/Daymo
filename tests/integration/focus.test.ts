@@ -4,19 +4,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { instantOf, today as dateIn } from "@/lib/due-date";
 import { addDays } from "@/lib/recurrence/dates";
+import { defaultTimeZone } from "@/lib/time-zone";
 import * as focus from "@/server/services/focus";
 import { loadItem } from "@/server/services/records";
 import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
-import { readFocusLengths, setFocusLengths } from "@/server/services/user-settings";
+import { readFocusLengths, readTimeZone, setFocusLengths } from "@/server/services/user-settings";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { mcp, ui, userId } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
   database = await openServiceDatabase();
-  await database.pool.query("insert into users (username, password_hash) values ('demo', 'x')");
+  await database.pool.query(
+    `insert into users (id, username, password_hash) values ('${userId}', 'demo', 'x')`,
+  );
 });
 afterAll(async () => {
   await database?.close();
@@ -34,18 +38,18 @@ const { db, query, done, task, undo, undone, history, entry, auditCount } = h;
 const unknownId = "0198a000-0000-7000-8000-000000000000";
 
 const startResult = (input: object = {}) =>
-  focus.startFocus("ui", { kind: "focus", ...input }, db());
+  focus.startFocus(ui, { kind: "focus", ...input }, db());
 const start = async (input: object = {}) => done<focus.FocusSession>(startResult(input));
 const act = (
   name: "pauseFocus" | "resumeFocus" | "finishFocus" | "cancelFocus" | "removeFocus",
   id: string,
   input: object = {},
-) => focus[name]("ui", id, input, db());
+) => focus[name](ui, id, input, db());
 
 const get = async (id: string) => (await loadItem(db(), "focus_session", id))!;
-const state = async () => value(await focus.getFocus("ui", db()));
+const state = async () => value(await focus.getFocus(ui, db()));
 const totals = async (...taskIds: string[]) =>
-  value(await focus.focusTotals("ui", { taskIds }, db()));
+  value(await focus.focusTotals(ui, { taskIds }, db()));
 
 /** Moves all times of a session into the past, as if that much time had gone by. */
 const pass = (id: string, seconds: number) =>
@@ -89,9 +93,9 @@ describe("startFocus", () => {
   it("refuses what cannot be", async () => {
     const one = await task();
     const finished = await task();
-    value(await tasks.completeTask("ui", finished.id, {}, db()));
+    value(await tasks.completeTask(ui, finished.id, {}, db()));
     const gone = await task();
-    value(await tasks.trashTask("ui", gone.id, {}, db()));
+    value(await tasks.trashTask(ui, gone.id, {}, db()));
 
     expect(await startResult({ kind: "short_break", taskId: one.id })).toMatchObject({
       reason: "break_with_task",
@@ -271,6 +275,15 @@ describe("when the time is up", () => {
     ]);
   });
 
+  it("is the system also if a token asked, in the history too", async () => {
+    const { value: one } = await start();
+    await pass(one.id, 2000);
+    await focus.getFocus(mcp(unknownId), db());
+    const rows = await query("select actor, token_id, action from audit_log order by seq");
+    expect(rows.at(-1)).toEqual({ actor: "system", token_id: null, action: "complete" });
+    expect((await history()).entries[0]).toMatchObject({ actor: "system", tokenId: null });
+  });
+
   it("keeps the pauses in the planned end", async () => {
     const { value: one } = await start();
     await act("pauseFocus", one.id);
@@ -361,7 +374,7 @@ describe("when the time is up", () => {
 
 describe("the day", () => {
   const list = async (date: string) =>
-    value(await focus.listFocus("ui", { date }, db())).map((session) => session.id);
+    value(await focus.listFocus(ui, { date }, db())).map((session) => session.id);
 
   // The days of the clock changes have 23 and 25 hours.
   it.each([
@@ -473,14 +486,14 @@ describe("totals", () => {
       [parent.id]: about(300),
       [child.id]: about(200),
     });
-    value(await tasks.trashTask("ui", child.id, {}, db()));
+    value(await tasks.trashTask(ui, child.id, {}, db()));
     expect(await totals(parent.id, child.id)).toEqual({ [parent.id]: about(100) });
   });
 
   it("is kept when the task is completed", async () => {
     const one = await task();
     const { value: running } = await start({ taskId: one.id });
-    value(await tasks.completeTask("ui", one.id, {}, db()));
+    value(await tasks.completeTask(ui, one.id, {}, db()));
     expect((await get(running.id)).status).toBe("running");
     await pass(running.id, 5000);
     expect(await totals(one.id)).toEqual({ [one.id]: 1500 });
@@ -537,7 +550,7 @@ describe("a task that goes", () => {
   it("leaves the session running in the trash, without its title", async () => {
     const one = await task({ title: "Secret" });
     const { value: session } = await start({ taskId: one.id });
-    value(await tasks.trashTask("ui", one.id, {}, db()));
+    value(await tasks.trashTask(ui, one.id, {}, db()));
     expect((await state()).session).toMatchObject({
       id: session.id,
       title: null,
@@ -561,7 +574,7 @@ describe("a task that goes", () => {
   ])("does not push the deleted task out of the history behind its %s", async (_name, insert) => {
     const one = await task();
     await database.pool.query(insert, [one.id]);
-    value(await tasks.trashTask("ui", one.id, {}, db()));
+    value(await tasks.trashTask(ui, one.id, {}, db()));
     const { changeId } = await emptyTrash();
     const found = await entry(changeId);
     expect(found.totalItems).toBe(52);
@@ -575,7 +588,7 @@ describe("a task that goes", () => {
     const { value: removed } = await start({ taskId: one.id });
     await act("finishFocus", removed.id);
     const removal = await done(act("removeFocus", removed.id));
-    value(await tasks.trashTask("ui", one.id, {}, db()));
+    value(await tasks.trashTask(ui, one.id, {}, db()));
     await emptyTrash();
 
     expect(await get(kept.id)).toMatchObject({ taskId: null, status: "completed" });
@@ -588,7 +601,7 @@ describe("a task that goes", () => {
     expect(own.map((item) => item.purged)).not.toContain(true);
     await undone(removal.changeId);
     expect(await get(removed.id)).toMatchObject({ taskId: null });
-    expect((await trash.listTrash("ui", {}, db())).status).toBe("ok");
+    expect((await trash.listTrash(ui, {}, db())).status).toBe("ok");
   });
 });
 
@@ -601,7 +614,7 @@ describe("lengths", () => {
   it("can be changed within their limits", async () => {
     const lengths = { focusMinutes: 180, shortBreakMinutes: 60, longBreakMinutes: 120 };
     expect(await setFocusLengths(await session(), lengths, db())).toBe(true);
-    expect(await readFocusLengths("ui", db())).toEqual(lengths);
+    expect(await readFocusLengths(ui, db())).toEqual(lengths);
     for (const wrong of [
       { ...lengths, focusMinutes: 181 },
       { ...lengths, shortBreakMinutes: 0 },
@@ -610,13 +623,24 @@ describe("lengths", () => {
     ]) {
       expect(await setFocusLengths(await session(), wrong, db())).toBe(false);
     }
-    expect(await readFocusLengths("ui", db())).toEqual(lengths);
+    expect(await readFocusLengths(ui, db())).toEqual(lengths);
+  });
+
+  it("are those of the user who acts, not of any user", async () => {
+    await setFocusLengths(await session(), { focusMinutes: 50 }, db());
+    await query("update users set timezone = 'Asia/Tokyo'");
+    expect(await readFocusLengths(ui, db())).toMatchObject({ focusMinutes: 50 });
+    expect(await readTimeZone(ui, db())).toBe("Asia/Tokyo");
+    // The database has room for one user, so another one only gets the defaults.
+    const other = { ...ui, userId: unknownId };
+    expect(await readFocusLengths(other, db())).toMatchObject({ focusMinutes: 25 });
+    expect(await readTimeZone(other, db())).toBe(defaultTimeZone);
   });
 
   it("changes only those that are given", async () => {
-    const before = await readFocusLengths("ui", db());
+    const before = await readFocusLengths(ui, db());
     expect(await setFocusLengths(await session(), { shortBreakMinutes: 7 }, db())).toBe(true);
-    expect(await readFocusLengths("ui", db())).toEqual({ ...before, shortBreakMinutes: 7 });
+    expect(await readFocusLengths(ui, db())).toEqual({ ...before, shortBreakMinutes: 7 });
   });
 });
 

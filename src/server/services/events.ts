@@ -20,7 +20,8 @@ import { knownZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { calendars, events } from "../db/schema";
 
-import { changeItem, runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,

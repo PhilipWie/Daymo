@@ -5,6 +5,7 @@ import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -20,11 +21,11 @@ beforeEach(async () => {
 });
 
 const task = async (title: string, input: object = {}) =>
-  value(await tasks.createTask("ui", { title, ...input }, db()));
+  value(await tasks.createTask(ui, { title, ...input }, db()));
 const project = async (name: string) =>
-  value(await projects.createProject("ui", { name, color: "#112233" }, db()));
+  value(await projects.createProject(ui, { name, color: "#112233" }, db()));
 const due = async (from: string, to: string) =>
-  value(await tasks.listDueTasks("ui", { from, to }, db()));
+  value(await tasks.listDueTasks(ui, { from, to }, db()));
 const titles = (items: { title: string }[]) => items.map(({ title }) => title);
 
 describe("listDueTasks", () => {
@@ -53,11 +54,11 @@ describe("listDueTasks", () => {
     await task("Child", { parentId: parent.id, dueDate });
     await task("Inbox", { dueDate });
     await task("Archived", { projectId: cellar.id, dueDate });
-    value(await projects.archiveProject("ui", cellar.id, {}, db()));
+    value(await projects.archiveProject(ui, cellar.id, {}, db()));
     const done = await task("Done", { dueDate });
-    value(await tasks.completeTask("ui", done.id, {}, db()));
+    value(await tasks.completeTask(ui, done.id, {}, db()));
     const trashed = await task("Trashed", { dueDate });
-    value(await tasks.trashTask("ui", trashed.id, {}, db()));
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
 
     const found = await due(dueDate, dueDate);
 
@@ -87,7 +88,7 @@ describe("listDueTasks", () => {
     { from: "3000-01-01", to: "3000-01-02" },
     { from: "2027-03-01" },
   ])("refuses the range %o", async (range) => {
-    expect(await tasks.listDueTasks("ui", range, db())).toMatchObject({
+    expect(await tasks.listDueTasks(ui, range, db())).toMatchObject({
       status: "invalid",
       reason: "invalid_input",
     });

@@ -1,7 +1,7 @@
 // What the tests of the history and of undoing share.
 import { expect } from "vitest";
 
-import type { Author } from "@/server/services/change";
+import type { Author } from "@/server/services/actor";
 import { listHistory } from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItem, loadItems } from "@/server/services/records";
@@ -11,6 +11,7 @@ import * as trash from "@/server/services/trash";
 import { undoChange } from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./services";
+import { ui } from "./authors";
 
 export type ServiceDatabase = Awaited<ReturnType<typeof openServiceDatabase>>;
 
@@ -29,19 +30,19 @@ export function helpers(database: () => ServiceDatabase) {
   }
 
   const task = async (input: object = {}) =>
-    value(await tasks.createTask("ui", { title: "Task", ...input }, db()));
+    value(await tasks.createTask(ui, { title: "Task", ...input }, db()));
   const project = async (input: object = {}) =>
-    value(await projects.createProject("ui", { name: "Project", ...input }, db()));
-  const tag = async (name: string) => value(await tags.createTag("ui", { name }, db()));
+    value(await projects.createProject(ui, { name: "Project", ...input }, db()));
+  const tag = async (name: string) => value(await tags.createTag(ui, { name }, db()));
 
   const getTask = async (id: string) => (await loadItem(db(), "task", id))!;
   const getProject = async (id: string) => (await loadItem(db(), "project", id))!;
   const getTag = (id: string) => loadItem(db(), "tag", id);
 
-  const undo = (changeId: string, by: Author = "ui") => undoChange(by, changeId, db());
-  const undone = (changeId: string, by: Author = "ui") =>
+  const undo = (changeId: string, by: Author = ui) => undoChange(by, changeId, db());
+  const undone = (changeId: string, by: Author = ui) =>
     done<{ undone: string }>(undo(changeId, by));
-  const history = async (input: object = {}) => value(await listHistory("ui", input, db()));
+  const history = async (input: object = {}) => value(await listHistory(ui, input, db()));
   const entry = async (changeId: string) =>
     (await history({ limit: 100 })).entries.find((found) => found.changeId === changeId)!;
 
@@ -69,8 +70,8 @@ export function helpers(database: () => ServiceDatabase) {
 
   /** Deletes what is in the trash for good. */
   const emptyTrash = async () => {
-    const { mark } = value(await trash.listTrash("ui", {}, db()));
-    return done(trash.emptyTrash("ui", { mark }, db()));
+    const { mark } = value(await trash.listTrash(ui, {}, db()));
+    return done(trash.emptyTrash(ui, { mark }, db()));
   };
 
   return {

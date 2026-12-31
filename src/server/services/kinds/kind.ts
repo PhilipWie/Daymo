@@ -5,6 +5,7 @@ import { getTableColumns, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../../lib/task-values";
+import type { Author } from "../actor";
 import type { Change } from "../change";
 import type { Ordered } from "../position";
 import type { Reader } from "../queries";
@@ -186,7 +187,7 @@ export type KindDescription = {
      */
     creation?(rows: ChangedItem[]): (current: Snapshot) => Snapshot;
     /** Refuses what the services would not allow. */
-    check?(read: Reader, plan: Plan): Promise<void>;
+    check?(read: Reader, plan: Plan, by: Author): Promise<void>;
     /** Writes the planned values, instead of one item after the other. */
     apply?(change: Change, updates: KindPlan["updates"]): Promise<void>;
     /** Takes back a creation, for a kind without a trash, instead of `Change.remove`. */

@@ -10,7 +10,8 @@ import {
 import { getDb, type Database } from "../db/client";
 import { tags } from "../db/schema";
 
-import { changeItem, runChange, type Author } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import {
   isAnyOf,

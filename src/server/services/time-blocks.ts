@@ -21,7 +21,8 @@ import { defaultTimeZone, localTimeAt, parseTimeZone } from "../../lib/time-zone
 import { getDb, type Database } from "../db/client";
 import { auditLog, projects, tasks, timeBlocks } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import { idOfAnotherKind, isAnyOf, loadItem, notTrashed, type Items, type Reader } from "./records";
 import {

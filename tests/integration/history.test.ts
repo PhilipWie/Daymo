@@ -8,6 +8,7 @@ import * as tasks from "@/server/services/tasks";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase } from "./support/services";
+import { mcp, system, ui } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
@@ -29,10 +30,10 @@ describe("the history", () => {
   });
 
   it("has one entry for each change, the newest first", async () => {
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "A" }, db()));
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "A" }, db()));
     const tokenId = "0198a000-0000-7000-8000-000000000001";
     const completed = await done(
-      tasks.completeTask({ actor: "mcp", tokenId }, made.value.id, {}, db()),
+      tasks.completeTask(mcp(tokenId), made.value.id, {}, db()),
     );
 
     const { entries } = await history();
@@ -72,9 +73,9 @@ describe("the history", () => {
     const label = await tag("urgent");
     const parent = await task({ title: "Parent" });
     const one = await task({ title: "One" });
-    const moved = await done(tasks.moveTask("ui", one.id, { parentId: parent.id }, db()));
-    const assigned = await done(tags.assignTags("ui", one.id, { tagIds: [label.id] }, db()));
-    const homed = await done(tasks.moveTask("ui", parent.id, { projectId: home.id }, db()));
+    const moved = await done(tasks.moveTask(ui, one.id, { parentId: parent.id }, db()));
+    const assigned = await done(tags.assignTags(ui, one.id, { tagIds: [label.id] }, db()));
+    const homed = await done(tasks.moveTask(ui, parent.id, { projectId: home.id }, db()));
 
     const fields = async (changeId: string) => (await entry(changeId)).items[0]!.fields;
     expect(await fields(moved.changeId)).toEqual([
@@ -87,7 +88,7 @@ describe("the history", () => {
       { field: "projectId", before: null, after: { id: home.id, name: "Home" } },
     ]);
 
-    await tags.deleteTag("ui", label.id, {}, db());
+    await tags.deleteTag(ui, label.id, {}, db());
     expect(await fields(assigned.changeId)).toEqual([
       { field: "tagIds", before: [], after: [{ id: label.id, name: null }] },
     ]);
@@ -96,7 +97,7 @@ describe("the history", () => {
   it("shows a change of the order as a move without differences", async () => {
     await task();
     const two = await task();
-    const { changeId } = await done(tasks.moveTask("ui", two.id, { after: null }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, two.id, { after: null }, db()));
     expect((await entry(changeId)).items[0]).toMatchObject({
       action: "move",
       reordered: true,
@@ -107,8 +108,8 @@ describe("the history", () => {
   it("does not show what the action already says", async () => {
     const home = await project();
     await task({ projectId: home.id });
-    const trash = await done(projects.trashProject("ui", home.id, {}, db()));
-    const archive = await done(projects.restoreProject("ui", home.id, {}, db()));
+    const trash = await done(projects.trashProject(ui, home.id, {}, db()));
+    const archive = await done(projects.restoreProject(ui, home.id, {}, db()));
     for (const { changeId } of [trash, archive]) {
       expect((await entry(changeId)).items.flatMap((item) => item.fields)).toEqual([]);
     }
@@ -117,7 +118,7 @@ describe("the history", () => {
   it("cuts long text short and says so", async () => {
     const one = await task();
     const notes = `${"x".repeat(499)}😀${"y".repeat(100)}`;
-    const { changeId } = await done(tasks.updateTask("ui", one.id, { notes }, db()));
+    const { changeId } = await done(tasks.updateTask(ui, one.id, { notes }, db()));
     expect((await entry(changeId)).items[0]!.fields).toEqual([
       { field: "notes", before: "", after: `${"x".repeat(499)}…`, truncated: true },
     ]);
@@ -126,7 +127,7 @@ describe("the history", () => {
   it("lists a maximum of items and the total, projects first", async () => {
     const home = await project();
     for (let i = 0; i < 60; i++) await task({ projectId: home.id });
-    const { changeId } = await done(projects.trashProject("ui", home.id, {}, db()));
+    const { changeId } = await done(projects.trashProject(ui, home.id, {}, db()));
     const found = await entry(changeId);
     expect(found.totalItems).toBe(61);
     expect(found.items).toHaveLength(50);
@@ -137,8 +138,8 @@ describe("the history", () => {
 
   it("shows an undo, what it undid and that this is undone", async () => {
     const one = await task();
-    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
-    const undoing = await undone(completed.changeId, "system");
+    const completed = await done(tasks.completeTask(ui, one.id, {}, db()));
+    const undoing = await undone(completed.changeId, system);
 
     expect(await entry(completed.changeId)).toMatchObject({
       undoOf: null,
@@ -164,17 +165,17 @@ describe("the history", () => {
   it("says why a change cannot be undone", async () => {
     const label = await tag("label");
     const one = await task({ title: "One" });
-    const renamed = await done(tasks.updateTask("ui", one.id, { title: "B" }, db()));
-    await tasks.updateTask("ui", one.id, { title: "C" }, db());
+    const renamed = await done(tasks.updateTask(ui, one.id, { title: "B" }, db()));
+    await tasks.updateTask(ui, one.id, { title: "C" }, db());
     const removed = await done(
-      tags.assignTags("ui", (await task({ tagIds: [label.id] })).id, { tagIds: [] }, db()),
+      tags.assignTags(ui, (await task({ tagIds: [label.id] })).id, { tagIds: [] }, db()),
     );
-    await tags.deleteTag("ui", label.id, {}, db());
+    await tags.deleteTag(ui, label.id, {}, db());
 
     expect((await entry(renamed.changeId)).undo).toEqual({ possible: false, reason: "changed_since" });
     expect((await entry(removed.changeId)).undo).toEqual({ possible: false, reason: "tag_deleted" });
 
-    await tasks.trashTask("ui", one.id, {}, db());
+    await tasks.trashTask(ui, one.id, {}, db());
     const emptied = await emptyTrash();
     for (const { changeId } of [renamed, emptied]) {
       const found = await entry(changeId);
@@ -187,7 +188,7 @@ describe("the history", () => {
     const parent = await task({ title: "Parent" });
     for (let i = 0; i < 55; i++) await task({ parentId: parent.id });
     const last = await task({ title: "Last", parentId: parent.id });
-    const completed = await done(tasks.completeTask("ui", parent.id, {}, db()));
+    const completed = await done(tasks.completeTask(ui, parent.id, {}, db()));
     await task({ title: "Unrelated" });
 
     const item = { kind: "task", id: last.id };
@@ -207,7 +208,7 @@ describe("the history", () => {
     const parent = await task();
     for (let i = 0; i < 4; i++) await task({ parentId: parent.id });
     // A change with several rows, so that pages have to jump over them.
-    await done(tasks.completeTask("ui", parent.id, {}, db()));
+    await done(tasks.completeTask(ui, parent.id, {}, db()));
     for (let i = 0; i < 3; i++) await task();
     const all = (await history({ limit: 100 })).entries.map((found) => found.changeId);
     expect(all).toHaveLength(9);
@@ -226,7 +227,7 @@ describe("the history", () => {
   it.each([{ limit: 0 }, { limit: 101 }, { before: 0 }, { item: { kind: "note", id: "x" } }])(
     "refuses %j",
     async (input) => {
-      expect(await listHistory("ui", input, db())).toMatchObject({
+      expect(await listHistory(ui, input, db())).toMatchObject({
         status: "invalid",
         reason: "invalid_input",
       });

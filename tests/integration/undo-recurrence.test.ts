@@ -9,6 +9,7 @@ import * as trash from "@/server/services/trash";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
@@ -35,7 +36,7 @@ type Next = { nextOccurrence?: { id: string; outcome: string } };
 const weekly = (input: object = {}) =>
   task({ title: "Water", dueDate: "2027-03-01", recurrenceRule: "FREQ=WEEKLY", ...input });
 async function complete(id: string) {
-  const result = await tasks.completeTask("ui", id, {}, db());
+  const result = await tasks.completeTask(ui, id, {}, db());
   expect(result.status).toBe("ok");
   return result as typeof result & Next & { changeId: string };
 }
@@ -74,7 +75,7 @@ describe("undoing a completion of a repeating task", () => {
     expect(
       await h.query(`select 1 from tasks where trashed_with = '${next}' and deleted_at is not null`),
     ).toHaveLength(1);
-    const listed = value(await trash.listTrash("ui", {}, db()));
+    const listed = value(await trash.listTrash(ui, {}, db()));
     expect(listed.entries).toMatchObject([{ id: next, withdrawn: true, tasks: 1 }]);
 
     // The redo brings the same one back, not a second one.
@@ -106,8 +107,8 @@ describe("undoing a completion of a repeating task", () => {
   });
 
   it.each([
-    ["the next occurrence", (id: string) => tasks.updateTask("ui", id, { notes: "x" }, db())],
-    ["its completion", (id: string) => tasks.completeTask("ui", id, {}, db())],
+    ["the next occurrence", (id: string) => tasks.updateTask(ui, id, { notes: "x" }, db())],
+    ["its completion", (id: string) => tasks.completeTask(ui, id, {}, db())],
   ])("conflicts after a change of %s, also when it was brought back", async (_, change) => {
     const first = await weekly();
     const created = await complete(first.id);
@@ -126,7 +127,7 @@ describe("undoing a completion of a repeating task", () => {
     const label = await h.tag("garden");
     const first = await weekly({ tagIds: [label.id] });
     const completed = await complete(first.id);
-    await tags.deleteTag("ui", label.id, {}, db());
+    await tags.deleteTag(ui, label.id, {}, db());
 
     // The reopened task had the tag too, but the completion did not change it.
     await undone(completed.changeId);
@@ -145,9 +146,9 @@ describe("undoing a completion of a repeating task", () => {
   it("gives a deleted former occurrence its link back", async () => {
     const first = await weekly();
     const old = await nextId(first.id);
-    await tasks.trashTask("ui", old, {}, db());
-    await tasks.reopenTask("ui", first.id, {}, db());
-    await tasks.updateTask("ui", first.id, { recurrenceRule: "FREQ=DAILY" }, db());
+    await tasks.trashTask(ui, old, {}, db());
+    await tasks.reopenTask(ui, first.id, {}, db());
+    await tasks.updateTask(ui, first.id, { recurrenceRule: "FREQ=DAILY" }, db());
     const completed = await complete(first.id);
     const fresh = completed.nextOccurrence!.id;
     expect(await getTask(old)).toMatchObject({ previousId: null });
@@ -177,8 +178,8 @@ describe("undoing a completion of a repeating task", () => {
   it("leaves a next occurrence that the user deleted as deleted", async () => {
     const first = await weekly();
     const next = await nextId(first.id);
-    await tasks.trashTask("ui", next, {}, db());
-    await tasks.reopenTask("ui", first.id, {}, db());
+    await tasks.trashTask(ui, next, {}, db());
+    await tasks.reopenTask(ui, first.id, {}, db());
     const completed = await complete(first.id);
     await undone(completed.changeId);
 
@@ -191,7 +192,7 @@ describe("undoing other changes of a series", () => {
   it("completes again after a reopening, with the same next occurrence", async () => {
     const first = await weekly();
     const next = await nextId(first.id);
-    const reopened = await done(tasks.reopenTask("ui", first.id, {}, db()));
+    const reopened = await done(tasks.reopenTask(ui, first.id, {}, db()));
 
     const undoing = await undone(reopened.changeId);
     expect(await getTask(next)).toMatchObject({ deletedAt: null, trashedWith: null });
@@ -206,8 +207,8 @@ describe("undoing other changes of a series", () => {
     const first = await weekly();
     const completed = await complete(first.id);
     const next = completed.nextOccurrence!.id;
-    await tasks.reopenTask("ui", first.id, {}, db());
-    const restored = await done(tasks.restoreTask("ui", next, {}, db()));
+    await tasks.reopenTask(ui, first.id, {}, db());
+    const restored = await done(tasks.restoreTask(ui, next, {}, db()));
 
     await undone(restored.changeId);
     expect(await getTask(next)).toMatchObject({ trashedWith: first.id });
@@ -220,10 +221,10 @@ describe("undoing other changes of a series", () => {
   it("counts a deleted occurrence again after the new rule is undone", async () => {
     const first = await weekly();
     const next = await nextId(first.id);
-    await tasks.trashTask("ui", next, {}, db());
-    await tasks.reopenTask("ui", first.id, {}, db());
+    await tasks.trashTask(ui, next, {}, db());
+    await tasks.reopenTask(ui, first.id, {}, db());
     const changed = await done(
-      tasks.updateTask("ui", first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
+      tasks.updateTask(ui, first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
     );
 
     const undoing = await undone(changed.changeId);
@@ -239,7 +240,7 @@ describe("undoing other changes of a series", () => {
   it("gives a removed rule back with its start", async () => {
     const first = await weekly();
     const removed = await done(
-      tasks.updateTask("ui", first.id, { recurrenceRule: null }, db()),
+      tasks.updateTask(ui, first.id, { recurrenceRule: null }, db()),
     );
     await undone(removed.changeId);
     expect(await getTask(first.id)).toMatchObject({
@@ -250,7 +251,7 @@ describe("undoing other changes of a series", () => {
 
   it("removes the tags that creating a task had made, and brings them back", async () => {
     const made = await done<{ id: string }>(
-      tasks.createTask("ui", { title: "New", tagNames: ["fresh"], subtasks: [{ title: "Sub" }] }, db()),
+      tasks.createTask(ui, { title: "New", tagNames: ["fresh"], subtasks: [{ title: "Sub" }] }, db()),
     );
     const undoing = await undone(made.changeId);
     expect(await h.query("select 1 from tags")).toHaveLength(0);
@@ -263,16 +264,16 @@ describe("undoing other changes of a series", () => {
 describe("the rules of a repeating task", () => {
   it("refuse to remove the due date under a rule that was added since", async () => {
     const one = await task();
-    const dated = await done(tasks.updateTask("ui", one.id, { dueDate: "2027-03-02" }, db()));
-    await tasks.updateTask("ui", one.id, { recurrenceRule: "FREQ=DAILY" }, db());
+    const dated = await done(tasks.updateTask(ui, one.id, { dueDate: "2027-03-02" }, db()));
+    await tasks.updateTask(ui, one.id, { recurrenceRule: "FREQ=DAILY" }, db());
     expect(await refusal(dated.changeId)).toBe("recurrence_without_date");
   });
 
   it("refuse to make a task a subtask again that repeats by now", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id, dueDate: "2027-03-02" });
-    const moved = await done(tasks.moveTask("ui", sub.id, { parentId: null }, db()));
-    await tasks.updateTask("ui", sub.id, { recurrenceRule: "FREQ=DAILY" }, db());
+    const moved = await done(tasks.moveTask(ui, sub.id, { parentId: null }, db()));
+    await tasks.updateTask(ui, sub.id, { recurrenceRule: "FREQ=DAILY" }, db());
     expect(await refusal(moved.changeId)).toBe("recurrence_on_subtask");
   });
 });
@@ -281,12 +282,12 @@ describe("redoing a rule change", () => {
   it("starts the series again, although its next occurrence was deleted meanwhile", async () => {
     const first = await weekly();
     const daily = await done(
-      tasks.updateTask("ui", first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
+      tasks.updateTask(ui, first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
     );
     const undoing = await undone(daily.changeId);
     const next = await nextId(first.id);
-    await done(tasks.trashTask("ui", next, {}, db()));
-    await done(tasks.reopenTask("ui", first.id, {}, db()));
+    await done(tasks.trashTask(ui, next, {}, db()));
+    await done(tasks.reopenTask(ui, first.id, {}, db()));
     await undone(undoing.changeId);
 
     const completed = await complete(first.id);
@@ -303,11 +304,11 @@ describe("deleted items", () => {
     const undoing = await undone(completed.changeId);
     await undone(undoing.changeId);
     const edited = await done(
-      tasks.updateTask("ui", first.id, { title: "Secret other" }, db()),
+      tasks.updateTask(ui, first.id, { title: "Secret other" }, db()),
     );
     await undone(edited.changeId);
     for (const { id } of await series()) {
-      await tasks.trashTask("ui", id, {}, db());
+      await tasks.trashTask(ui, id, {}, db());
     }
     await h.emptyTrash();
 
@@ -325,7 +326,7 @@ describe("deleted items", () => {
 describe("a task that was planned since", () => {
   const plan = (taskId: string) =>
     done<{ id: string }>(
-      blocks.createBlock("ui", { taskId, start: "2027-03-08T09:00", minutes: 30 }, db()),
+      blocks.createBlock(ui, { taskId, start: "2027-03-08T09:00", minutes: 30 }, db()),
     );
   const planned = [
     ["itself", async (id: string) => id],
@@ -342,7 +343,7 @@ describe("a task that was planned since", () => {
     const next = await nextId(first.id);
     await plan(await target(next));
 
-    const reopened = await tasks.reopenTask("ui", first.id, {}, db());
+    const reopened = await tasks.reopenTask(ui, first.id, {}, db());
     expect(reopened).toMatchObject({ nextOccurrence: { id: next, outcome: "kept" } });
     expect((await getTask(next)).deletedAt).toBeNull();
     // Completing again finds it, and there is no second one.
@@ -364,13 +365,13 @@ describe("a task that was planned since", () => {
     expect(await refusal(redo.changeId)).toBe("task_planned");
 
     // Without the block it can be taken back again.
-    await done(blocks.removeBlock("ui", block.value.id, {}, db()));
+    await done(blocks.removeBlock(ui, block.value.id, {}, db()));
     await undone(redo.changeId);
     expect((await getTask(next)).deletedAt).not.toBeNull();
   });
 
   it("is not taken back by undoing its creation", async () => {
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "Task" }, db()));
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "Task" }, db()));
     await plan(made.value.id);
     expect(await refusal(made.changeId)).toBe("task_planned");
   });

@@ -23,7 +23,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Without lists: only the projects, tags and counts of the navigation.
   return (
     <TaskShell
-      snapshot={await readSnapshot([])}
+      snapshot={await readSnapshot(session, [])}
       names={{ focus: <FocusNavLabel initial={focus} /> }}
     >
       {children}

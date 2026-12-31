@@ -6,6 +6,7 @@ import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 const count = 70_000;
 
@@ -21,18 +22,18 @@ afterAll(async () => {
 
 describe(`a project with ${count} tasks`, () => {
   it("is listed, trashed and restored", async () => {
-    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+    const home = value(await projects.createProject(ui, { name: "Home" }, db()));
     await database.pool.query(
       `insert into tasks (title, position, project_id)
        select 'Task ' || n, n, $1 from generate_series(1, $2::int) as n`,
       [home.id, count],
     );
-    const list = async () => value(await tasks.listTasks("ui", { projectId: home.id }, db()));
+    const list = async () => value(await tasks.listTasks(ui, { projectId: home.id }, db()));
     expect(await list()).toHaveLength(count);
 
-    value(await projects.trashProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
     expect(await list()).toHaveLength(0);
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
 
     expect(await list()).toHaveLength(count);
     const { rows } = await database.pool.query("select count(*)::int as count from audit_log");

@@ -16,7 +16,7 @@ export default async function TasksPage() {
   const session = await requireSession();
   return (
     <AllTasksView
-      snapshot={await readSnapshot([all])}
+      snapshot={await readSnapshot(session, [all])}
       timeZone={await getUserTimeZone(session)}
       now={new Date().getTime()}
     />

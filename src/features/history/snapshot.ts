@@ -14,6 +14,7 @@ import type { Locale } from "@/lib/locale";
 import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import type { AuditedEntity } from "@/lib/task-values";
+import { authorOf } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import { listHistory, type HistoryEntry, type HistoryItem } from "@/server/services/history";
 import type { Ref } from "@/server/services/history-values";
@@ -419,7 +420,7 @@ export async function readHistorySnapshot(
   const entries: HistoryEntry[] = [];
   let before: number | undefined;
   for (let page = 0; page < pages; page++) {
-    const result = await listHistory("ui", { before, limit: pageSize });
+    const result = await listHistory(authorOf(session), { before, limit: pageSize });
     if (result.status !== "ok") throw new Error(`The history could not be read: ${result.status}`);
     entries.push(...result.value.entries);
     before = result.value.nextBefore ?? undefined;
