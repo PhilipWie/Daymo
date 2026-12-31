@@ -17,7 +17,7 @@ import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 import type { EventException, EventExceptions, ExceptionTimes } from "./series";
-import { same } from "./snapshot";
+import { same, touchedOnly } from "./snapshot";
 
 /** Who makes a change. MCP also names the token that it used. */
 export type Author = Actor | { actor: Actor; tokenId: string };
@@ -368,8 +368,7 @@ function recorder(tx: Transaction, now: SQL) {
       action,
       entityType: entity,
       entityId: id,
-      before,
-      after: after.get(id) ?? null,
+      ...touchedOnly(before, after.get(id) ?? null),
       createdAt: now,
       undoOf,
     }));

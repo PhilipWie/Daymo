@@ -75,7 +75,7 @@ Dragging in the calendar is a second way to the same changes as the forms, never
 
 ## Decisions that shape the code
 
-- **One place for writes:** only `services/change.ts` writes tasks, projects, tags, events, time blocks and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.
+- **One place for writes:** only `services/change.ts` writes tasks, projects, tags, events, time blocks and the audit log. It records the state before and after each change, which the history and undo are built on. Of the changed dates of a repeating event, a change stores only those that it touched, so an audit row alone is not the full state of the event. A lint rule and tests enforce this.
 - **One description per kind of item:** `services/kinds` says for tasks, projects, tags, events and time blocks how to read, name, restore and delete them. A time block has no name and no trash: it is named after its task and deleted for good with it. The history, undo and the trash work from these descriptions, so a new kind is described there and not added to each of them. Only for the trash is there more to do: counting, restoring and the route of the trash are added separately, and the compiler asks for the count.
 - **One change at a time:** changes run one after the other. Edits carry the version they are based on, so that they do not silently overwrite an edit from another device.
 - **Trash first:** deleting tasks and projects only marks them. Only the user can delete them for good.
