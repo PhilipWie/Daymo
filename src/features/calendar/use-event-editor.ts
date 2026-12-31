@@ -48,6 +48,8 @@ export type Core = {
 
 export type EventEditor = {
   key: number;
+  /** The place among all dialogs, lowest first, see `useDialogTurn`. */
+  rank: number;
   /** The ID that a new event gets, so that sending it again creates no second one. */
   newId: string;
   /** The event as the user last saw it, or `null` for a new one. */
@@ -99,22 +101,29 @@ export function useEventEditor(core: Core) {
   }, [editors]);
   // A double click comes before the dialog shows that it is saving.
   const [sending] = useState(() => new Set<number>());
+  // The last dialog that closed because its event was saved or deleted.
+  const done = useRef<{ key: number; id: string }>(null);
 
   /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: EventEditor) {
     if (!latest.current.some((other) => other.key === next.key)) core.hush();
+    // One that comes back waits for the dialogs that are open by then.
+    const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? next : other))
-        : [...all, next],
+        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
+        : [...all, { ...next, rank }],
     );
   }
   const remove = ({ key }: EventEditor) =>
     setEditors((all) => all.filter((other) => other.key !== key));
 
   function open(base: EventView | null, draft: EventDraft, userZone: string) {
+    const key = core.nextKey();
     const editor: EventEditor = {
-      key: core.nextKey(),
+      key,
+      // Opened by the user, so before any that wait.
+      rank: -key,
       newId: crypto.randomUUID(),
       base,
       initial: draft,
@@ -139,6 +148,7 @@ export function useEventEditor(core: Core) {
 
   function succeeded(editor: EventEditor, intent: "save" | "trash", changeId: string | null) {
     remove(editor);
+    done.current = { key: editor.key, id: editor.base?.id ?? editor.newId };
     const title = (intent === "trash" ? editor.base!.title : editor.draft.title).trim();
     const key = intent === "trash" ? "trashed" : editor.base ? "saved" : "created";
     if (changeId) return core.undoable(t(`notice.${key}`, { title }), changeId, title);
@@ -300,6 +310,8 @@ export function useEventEditor(core: Core) {
 
   return {
     editor,
+    /** The dialog that closed because its event was saved or deleted. */
+    done: () => done.current,
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openNew,
     openEvent,

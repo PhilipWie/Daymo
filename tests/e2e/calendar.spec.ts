@@ -38,7 +38,8 @@ test("week, day and month show the event and the task, and back returns", async 
   expect(await violations(page)).toEqual([]);
 
   await event.click();
-  await expect(page.getByRole("dialog")).toContainText("12.03.2031, 09:00 – 10:30");
+  const title = page.getByRole("dialog").getByRole("textbox", { name: "Titel" });
+  await expect(title).toHaveValue("Zahnreinigung");
   expect(await violations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();

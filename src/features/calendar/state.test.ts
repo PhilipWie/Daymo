@@ -22,6 +22,13 @@ const late = timed("late", "2026-12-31T18:00", "2026-12-31T19:00");
 const day = allDay("day", "2026-12-31");
 
 describe("pending changes on top of a snapshot", () => {
+  it("marks a new event as pending, but not a changed one", () => {
+    const pending = (change: Change) =>
+      view({}, snapshot([early]), [change]).events.map((event) => event.pending);
+    expect(pending({ type: "create", event: late })).toEqual([undefined, true]);
+    expect(pending({ type: "update", event: early })).toEqual([undefined]);
+  });
+
   it("puts a new event where the server would list it", () => {
     const added = timed("new", "2026-12-31T12:00", "2026-12-31T13:00");
     expect(shown([day, early, late], { type: "create", event: added })).toEqual([

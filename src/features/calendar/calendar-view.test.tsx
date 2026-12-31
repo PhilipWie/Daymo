@@ -28,7 +28,8 @@ vi.mock("@/features/tasks/tasks-provider", () => ({
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
   useHoldErrors: () => {},
-  useChanges: () => ({ stamp: () => 1 }),
+  useDialogTurn: () => true,
+  useChanges: () => ({ stamp: () => 1, quiet: () => {} }),
 }));
 
 // Thursday, 31 December 2026, 14:00 in Berlin.
@@ -140,13 +141,6 @@ describe("CalendarView", () => {
     );
   });
 
-  it("opens an event to read it", () => {
-    withDialogs();
-    show("day", data);
-    fireEvent.click(screen.getByRole("button", { name: /Früh/ }));
-    expect(screen.getByRole("dialog").textContent).toContain("31.12.2026, 09:00 – 10:30");
-  });
-
   it("reads again after a change of a task and shows the newer state", async () => {
     show("week");
     vi.mocked(loadCalendar).mockResolvedValue(
@@ -231,20 +225,11 @@ describe("CalendarView", () => {
       "/calendar?view=day&date=2026-12-31",
     );
     fireEvent.click(screen.getByRole("button", { name: /^B/ }));
-    expect(screen.getByRole("dialog").textContent).toContain("31.12.2026, 09:00 – 10:00");
+    expect(screen.getByRole("dialog").querySelector("input")!.value).toBe("B");
     view.unmount();
 
     show("day", snapshot({ events: four }));
     expect(listed(todayName)).toHaveLength(4);
-  });
-
-  it("does not open an event again that was gone and is back", async () => {
-    withDialogs();
-    const view = show("day", snapshot({ events: four }));
-    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
-    view.rerender(page("day", snapshot({ readAt: now + 1 })));
-    view.rerender(page("day", snapshot({ readAt: now + 2, events: four })));
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("reads again when the window gets the focus after a while", async () => {

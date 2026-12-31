@@ -375,7 +375,6 @@
       "month": "Nothing this month."
     },
     "dayEmpty": "Nothing on this day.",
-    "zone": "Time zone of the event: {zone}",
     "notes": "Notes",
     "field": {
       "start": "Start",

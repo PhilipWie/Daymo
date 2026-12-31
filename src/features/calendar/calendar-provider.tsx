@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
-import { useChanges } from "@/components/changes/changes-provider";
+import { useChanges, useDialogTurn } from "@/components/changes/changes-provider";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { useReload } from "@/lib/changes/use-reload";
@@ -132,6 +132,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     hush,
   });
 
+  // The tasks have dialogs too.
+  const turn = useDialogTurn("calendar", events.editor?.rank);
+
   // Leaving the page would lose input and changes that are still on their way.
   useUnsaved(pending.length > 0 || events.unsaved);
 
@@ -160,7 +163,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={value}>
       {children}
-      <EventFormDialog events={events} hidden={onLogin} />
+      <EventFormDialog events={events} hidden={onLogin || !turn} />
     </Context>
   );
 }

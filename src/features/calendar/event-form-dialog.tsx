@@ -36,6 +36,15 @@ export function EventFormDialog({ events, hidden }: Props) {
   useHoldErrors(!!events.editor);
   useBackCloses(!!editor, events.close);
 
+  /** After saving or deleting: to the event if it is there, else to "New event". */
+  function returnFocus(opener: Element | null) {
+    const done = events.done();
+    if (!editor || done?.key !== editor.key) return [];
+    const shown = [...document.querySelectorAll(`[data-event="${done.id}"]`)];
+    const same = shown.find((element) => element === opener) ?? null;
+    return [same, ...shown, document.querySelector("[data-new-event]")];
+  }
+
   return (
     <Dialog
       // A new dialog for each event, which gets the focus again.
@@ -44,6 +53,7 @@ export function EventFormDialog({ events, hidden }: Props) {
       onClose={events.close}
       title={t(editor?.base ? "form.edit" : "form.new")}
       initialFocus={editor && !editor.base ? titleField : undefined}
+      returnFocus={returnFocus}
     >
       {editor && <EventForm editor={editor} events={events} titleField={titleField} />}
     </Dialog>

@@ -375,7 +375,6 @@
       "month": "In diesem Monat steht nichts an."
     },
     "dayEmpty": "An diesem Tag steht nichts an.",
-    "zone": "Zeitzone des Termins: {zone}",
     "notes": "Notizen",
     "field": {
       "start": "Beginn",

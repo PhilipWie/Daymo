@@ -2,8 +2,9 @@
 import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";
 
+import type { NewAt } from "./draft";
 import { layoutDay } from "./layout";
-import type { EventView } from "./types";
+import type { CalendarView, EventView } from "./types";
 
 const usualHour = 7;
 
@@ -27,4 +28,19 @@ export function openingHour(
   );
   if (starts.length === 0) return usualHour;
   return Math.max(Math.floor(Math.min(...starts) / 60) - 1, 0);
+}
+
+/**
+ * The start of an event from the "New event" button. For today it is "now".
+ * Another chosen day is all day in the month, and starts at 09:00 else.
+ */
+export function newEventAt(
+  view: CalendarView | null,
+  date: PlainDate,
+  today: PlainDate,
+  /** The address has no date, so it means today. */
+  followsToday: boolean,
+): NewAt {
+  if (date === today || followsToday) return "now";
+  return view === "month" ? { day: date } : { day: date, minute: 9 * 60 };
 }

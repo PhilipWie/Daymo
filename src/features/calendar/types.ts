@@ -7,7 +7,14 @@ import type { DueTask } from "@/server/services/tasks";
 
 export type CalendarView = "day" | "week" | "month";
 
-type EventBase = { id: string; title: string; notes: string; version: number };
+type EventBase = {
+  id: string;
+  title: string;
+  notes: string;
+  version: number;
+  /** New, and the server has not answered yet. */
+  pending?: boolean;
+};
 
 export type TimedEventView = EventBase & {
   allDay: false;
