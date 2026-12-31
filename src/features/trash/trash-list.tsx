@@ -1,14 +1,17 @@
 "use client";
 
-import { Folder, ListTodo, RotateCcw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ColorDot } from "@/features/tasks/color-dot";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { colorName, type ProjectColor } from "@/lib/project-colors";
 
 import { useTrash } from "./trash-provider";
 import type { TrashEntryView, TrashSnapshot } from "./types";
@@ -19,6 +22,18 @@ type FocusMove = { gone: string; then: string };
 const card = (id: string) => `[data-entry="${id}"]`;
 // The heading of the page, which is outside of this list.
 const afterAll = "[data-after-entries]";
+
+// Written out, so that Tailwind finds the classes.
+const inkClasses: Record<ProjectColor, string> = {
+  slate: "text-project-slate-ink",
+  red: "text-project-red-ink",
+  orange: "text-project-orange-ink",
+  yellow: "text-project-yellow-ink",
+  green: "text-project-green-ink",
+  teal: "text-project-teal-ink",
+  blue: "text-project-blue-ink",
+  purple: "text-project-purple-ink",
+};
 
 export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");
@@ -70,25 +85,27 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   }
 
   return (
-    <div ref={container} className="mt-2">
-      <p className="text-muted">{t("intro")}</p>
-
+    <div ref={container}>
       {entries.length === 0 && !more ? (
-        <EmptyState icon={Trash2} title={t("emptyTitle")} description={t("emptyDescription")} />
+        <div className={cardClass}>
+          <EmptyState icon={Trash2} title={t("emptyTitle")} description={t("emptyDescription")} />
+        </div>
       ) : (
         <>
-          <Button
-            variant="secondary"
-            className="mt-4 text-danger-ink!"
-            onClick={() => {
-              focusMove.current = { gone: "[data-entry]", then: afterAll };
-              ask({});
-            }}
-          >
-            <Trash2 aria-hidden="true" className="size-5" />
-            {t("empty")}
-          </Button>
-          <ul aria-label={t("list")} className="mt-4">
+          <div className="mb-3 flex justify-end">
+            <Button
+              variant="secondary"
+              className="text-danger-ink!"
+              onClick={() => {
+                focusMove.current = { gone: "[data-entry]", then: afterAll };
+                ask({});
+              }}
+            >
+              <Trash2 aria-hidden="true" className="size-5" />
+              {t("empty")}
+            </Button>
+          </div>
+          <ul aria-label={t("list")} className={cardClass}>
             {entries.map((entry) => (
               <Entry
                 key={entry.id}
@@ -144,8 +161,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
     else if (asked.current) restoreButton.current?.focus();
     asked.current = asking;
   }, [asking]);
-  const { kind, title, parentTitle, projectName } = entry;
-  const Icon = kind === "project" ? Folder : ListTodo;
+  const { kind, title, parentTitle, projectName, projectColor } = entry;
   const from =
     kind === "project"
       ? null
@@ -154,62 +170,73 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
         : projectName !== null
           ? t("from.project", { name: projectName })
           : t("from.inbox");
+  // The colour goes with the name, so only where the text names the project.
+  const ink =
+    parentTitle === null && projectColor !== null
+      ? `font-semibold ${inkClasses[colorName(projectColor)]}`
+      : "";
 
   return (
-    <li data-entry={entry.id} aria-labelledby={titleId} className="border-b border-border py-3">
-      <div className="flex gap-3">
-        <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted" />
-        <div className="min-w-0 flex-1">
-          <h2 id={titleId} className="font-medium break-words">
-            {title}
-          </h2>
-          <p className="text-sm break-words text-muted">
-            {t(`kind.${kind}`)}
-            {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
-          </p>
-          {entry.withdrawn && <p className="text-sm text-muted">{t("withdrawn")}</p>}
-          {entry.alsoDeleted > 0 && (
-            <p className="text-sm text-muted">{t("alsoDeleted", { count: entry.alsoDeleted })}</p>
+    <li
+      data-entry={entry.id}
+      aria-labelledby={titleId}
+      className="flex min-h-16 flex-wrap items-center gap-x-3.5 gap-y-1 rounded-control py-2 pr-2 pl-3.5 hover:bg-surface-hover"
+    >
+      {/* The grey of the Inbox without a project. */}
+      <ColorDot color={projectColor ?? "slate"} />
+      <div className="min-w-0 flex-[1_1_12rem]">
+        <h2 id={titleId} className="font-medium break-words">
+          {title}
+        </h2>
+        <p className="text-sm break-words text-muted">
+          {t(`kind.${kind}`)}
+          {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
+          {from && (
+            <>
+              {" · "}
+              <span className={ink}>{from}</span>
+            </>
           )}
-          <p className="text-sm break-words text-muted">
-            <time dateTime={entry.deletedAt}>{t("deleted", { date: entry.deletedLabel })}</time>
-            {from && <> · {from}</>}
-          </p>
-          {asking ? (
-            <div role="group" aria-labelledby={warningId} className="mt-2 flex flex-col gap-2">
-              <p id={warningId} role="alert" className="font-medium">
-                {t("twoCopies")}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button ref={keepButton} variant="secondary" onClick={() => setAsking(false)}>
-                  {t("keepInTrash")}
-                </Button>
-                <Button onClick={() => onRestore(entry)}>{t("restoreAnyway")}</Button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-2 flex flex-wrap gap-x-1 gap-y-2">
-              <Button
-                ref={restoreButton}
-                variant="secondary"
-                aria-label={t("restoreLabel", { title })}
-                onClick={() => (entry.withdrawn ? setAsking(true) : onRestore(entry))}
-              >
-                <RotateCcw aria-hidden="true" className="size-4" />
-                {t("restore")}
-              </Button>
-              <Button
-                variant="quiet"
-                className="px-2! text-danger-ink!"
-                aria-label={t("deleteLabel", { title })}
-                onClick={() => onDelete(entry)}
-              >
-                {t("delete")}
-              </Button>
-            </div>
-          )}
-        </div>
+          {" · "}
+          <time dateTime={entry.deletedAt}>{t("deleted", { date: entry.deletedLabel })}</time>
+        </p>
+        {entry.withdrawn && <p className="text-sm text-muted">{t("withdrawn")}</p>}
+        {entry.alsoDeleted > 0 && (
+          <p className="text-sm text-muted">{t("alsoDeleted", { count: entry.alsoDeleted })}</p>
+        )}
       </div>
+      {asking ? (
+        <div role="group" aria-labelledby={warningId} className="flex basis-full flex-col gap-2">
+          <p id={warningId} role="alert" className="font-medium">
+            {t("twoCopies")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button ref={keepButton} variant="secondary" onClick={() => setAsking(false)}>
+              {t("keepInTrash")}
+            </Button>
+            <Button onClick={() => onRestore(entry)}>{t("restoreAnyway")}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="ml-auto flex flex-wrap justify-end gap-1">
+          <Button
+            ref={restoreButton}
+            variant="soft"
+            aria-label={t("restoreLabel", { title })}
+            onClick={() => (entry.withdrawn ? setAsking(true) : onRestore(entry))}
+          >
+            {t("restore")}
+          </Button>
+          <Button
+            variant="quiet"
+            className="px-3! text-sm text-danger-ink!"
+            aria-label={t("deleteLabel", { title })}
+            onClick={() => onDelete(entry)}
+          >
+            {t("delete")}
+          </Button>
+        </div>
+      )}
     </li>
   );
 }
