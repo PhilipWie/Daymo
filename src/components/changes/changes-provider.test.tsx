@@ -70,6 +70,17 @@ describe("ChangesProvider", () => {
     expect(screen.getByText("Rückgängig gemacht: „Notiz“.")).not.toBeNull();
   });
 
+  it("has the participant load again if an undo brought no part for it", async () => {
+    vi.mocked(sendUndo).mockResolvedValue({
+      outcome: { status: "ok", changeId: "undo", versions: [] },
+      parts: {},
+    });
+    participant.take.mockReturnValueOnce(false);
+    await offerAndUndo();
+
+    expect(participant.reload).toHaveBeenCalled();
+  });
+
   it("shows a failure as an error that no later message replaces", async () => {
     vi.mocked(sendUndo).mockResolvedValue({ outcome: { status: "offline" } });
     await offerAndUndo();

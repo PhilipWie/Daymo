@@ -5,7 +5,7 @@ import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
 import { runChange, type Author, type Change } from "./change";
-import { kindNames, kindOf, type ItemKind } from "./kinds";
+import { kindNames, kindOf, type ItemKind, type TrashKind } from "./kinds";
 import type { TrashedItem } from "./kinds/kind";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, type Reader } from "./records";
@@ -22,7 +22,7 @@ import {
 import { alongIndex, isEntry, isWithdrawn, markOf, takenAlong } from "./trash-content";
 
 export type TrashEntry = {
-  kind: "task" | "project" | "event";
+  kind: TrashKind;
   id: string;
   title: string;
   deletedAt: Date;
@@ -68,14 +68,18 @@ export type Deleted = { projects: number; tasks: number; events: number; mark: s
 
 export type DeleteForGoodResult = WriteResult<Deleted> | Forbidden;
 
-type Item = TrashedItem & { kind: ItemKind };
+type Item = TrashedItem & { kind: TrashKind };
 
 /** Every item in the trash. */
 async function readTrash(read: Reader): Promise<Item[]> {
   const found: Item[] = [];
   for (const kind of kindNames()) {
-    const items = (await kindOf(kind).trash?.read(read)) ?? [];
-    found.push(...items.map((item) => ({ ...item, kind })));
+    const { trash } = kindOf(kind);
+    if (!trash) continue;
+    // `kindOf` loses which kinds have a trash. This one does.
+    const trashed = kind as TrashKind;
+    const items = await trash.read(read);
+    found.push(...items.map((item) => ({ ...item, kind: trashed })));
   }
   return found;
 }
@@ -105,12 +109,18 @@ function everything(trash: Item[]) {
 const idsOf = (items: Item[], kind: ItemKind) =>
   items.filter((item) => item.kind === kind).map((item) => item.id);
 
-/** How many there are of the kinds that the results name. */
-const countsOf = (items: Item[]) => ({
-  projects: idsOf(items, "project").length,
-  tasks: idsOf(items, "task").length,
-  events: idsOf(items, "event").length,
-});
+/** The name of each count in the results. A new kind with a trash needs one. */
+const countNames = {
+  task: "tasks",
+  project: "projects",
+  event: "events",
+} as const satisfies Record<TrashKind, string>;
+
+function countsOf(items: Item[]) {
+  const counts = { projects: 0, tasks: 0, events: 0 };
+  for (const item of items) counts[countNames[item.kind]]++;
+  return counts;
+}
 
 export async function listTrash(
   _by: Author,
@@ -150,15 +160,13 @@ export async function listTrash(
         const home = new Map(homes.map((row) => [row.id, row]));
 
         const takenWith = alongIndex(trash);
-        // The public result names the kinds that have a trash today.
-        const kindOfEntry = (item: Item) => item.kind as TrashEntry["kind"];
         const covered = roots.map((item): TrashRoot => {
           const along = takenWith([item.id]);
           const restored = along.filter(
             (other) => other.trashedWith === item.id && !isWithdrawn(other),
           ).length;
           return {
-            kind: kindOfEntry(item),
+            kind: item.kind,
             id: item.id,
             tasks: restored,
             alsoDeleted: along.length - restored,
@@ -228,7 +236,7 @@ async function deleteNow(
 }
 
 async function deleteEntry(
-  entity: TrashEntry["kind"],
+  entity: TrashKind,
   by: Author,
   id: string,
   input: unknown,
@@ -244,7 +252,10 @@ async function deleteEntry(
     const found = await loadItem(change.read, entity, item.data);
     if (!found) return notFound;
     if (!("deletedAt" in found) || !found.deletedAt) return invalid("not_in_trash");
-    const own = entriesOf(trash).filter((entry) => entry.id === found.id);
+    // Clients choose IDs, so items of two kinds can have the same one.
+    const own = entriesOf(trash).filter(
+      (entry) => entry.kind === entity && entry.id === found.id,
+    );
     if (own.length === 0) return invalid("part_of_another_entry");
     const items = [...own, ...takenAlong(trash, [found.id])];
     return ok({ items, mark: markOf(items) });

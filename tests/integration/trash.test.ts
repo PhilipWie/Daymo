@@ -77,6 +77,21 @@ async function places(text: string) {
   return found.sort();
 }
 
+describe("a task and a project with the same ID", () => {
+  it.each(["task", "project"] as const)("deletes only the %s", async (kind) => {
+    const id = unknownId;
+    await task("Demo task", { id });
+    value(await projects.createProject("ui", { id, name: "Demo project" }, db()));
+    await trashTask(id);
+    await trashProject(id);
+    const { mark } = (await list()).entries.find((found) => found.kind === kind)!;
+    const remove = kind === "task" ? trash.deleteTaskForGood : trash.deleteProjectForGood;
+
+    expect(await remove("ui", id, { mark }, db())).toMatchObject({ status: "ok" });
+    expect(await titles()).toEqual([kind === "task" ? "Demo project" : "Demo task"]);
+  });
+});
+
 describe("the list of the trash", () => {
   it("shows what the user put there, newest first, and counts what went along", async () => {
     const home = await project("Home");

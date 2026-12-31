@@ -91,7 +91,9 @@ export function columnValues(
   const result: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(item.values)) {
     const column = columns[name];
-    if (!column || same(value, item.current[name])) continue;
+    if (!column) continue;
+    // For an insert, `current` is empty and a null stays, not the default.
+    if (name in item.current && same(value, item.current[name])) continue;
     if (column.dataType !== "date" || value === null) result[name] = value;
     else result[name] = value === NOW ? now : new Date(value as string);
   }
