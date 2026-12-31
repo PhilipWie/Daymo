@@ -158,6 +158,14 @@ export function TimeGrid({
     // Not for a click, whose target would move away under the pointer.
     if (target === currentTarget || !target.matches(":focus-visible")) return;
     const box = target.getBoundingClientRect();
+    // The row above the axis of a day scrolls by itself. The browser does not do
+    // it, because of the margin that keeps the axis where it is.
+    const above = target.closest("[data-above]");
+    if (above) {
+      const row = above.getBoundingClientRect();
+      if (box.top < row.top) above.scrollTop -= row.top - box.top;
+      else if (box.bottom > row.bottom) above.scrollTop += box.bottom - row.bottom;
+    }
     const area = currentTarget.getBoundingClientRect();
     const corner = currentTarget.querySelector<HTMLElement>("[data-corner]")!;
     const covered = parseFloat(currentTarget.style.getPropertyValue("--covered")) || 0;

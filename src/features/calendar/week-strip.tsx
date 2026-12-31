@@ -8,10 +8,11 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, viewDays } from "./address";
 import type { CalendarView } from "./types";
+import type { Steps } from "./use-steps";
 
-type Props = { view: CalendarView | null; date: PlainDate; today: PlainDate };
+type Props = { view: CalendarView | null; date: PlainDate; today: PlainDate; steps: Steps };
 
-export function WeekStrip({ view, date: chosen, today }: Props) {
+export function WeekStrip({ view, date: chosen, today, steps }: Props) {
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const format = (date: PlainDate, options: Intl.DateTimeFormatOptions) =>
@@ -24,6 +25,7 @@ export function WeekStrip({ view, date: chosen, today }: Props) {
           <li key={date} className="min-w-0">
             <Link
               href={calendarAddress({ view, date })}
+              onNavigate={() => steps.go({ view, date })}
               aria-current={date === chosen ? "date" : undefined}
               className={`flex min-h-14 flex-col items-center justify-center rounded-control text-[0.8125rem] aria-[current]:bg-selected aria-[current]:text-on-selected ${
                 date === today ? "bg-accent-soft text-accent-soft-ink" : "text-muted"

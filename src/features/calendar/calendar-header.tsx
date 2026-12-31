@@ -47,12 +47,14 @@ export function CalendarHeader({ address, steps, today }: Props) {
       href: calendarAddress(target),
       onNavigate: () => go(target),
     });
+    // The view that was asked for last, whose steps these are.
+    const by = from.view ?? shown;
     const step = (direction: -1 | 1) =>
-      to({ view: from.view, date: stepDate(from.view ?? shown, from.date, direction) });
+      to({ view: from.view, date: stepDate(by, from.date, direction) });
     return (
       <div className={`flex-wrap items-center gap-3 ${className}`}>
         <div className="flex gap-1.5">
-          <Link {...step(-1)} aria-label={t(`previous.${shown}`)} className={linkClass}>
+          <Link {...step(-1)} aria-label={t(`previous.${by}`)} className={linkClass}>
             <ChevronLeft aria-hidden="true" className="size-5" />
           </Link>
           <Link
@@ -62,7 +64,7 @@ export function CalendarHeader({ address, steps, today }: Props) {
           >
             {t("today")}
           </Link>
-          <Link {...step(1)} aria-label={t(`next.${shown}`)} className={linkClass}>
+          <Link {...step(1)} aria-label={t(`next.${by}`)} className={linkClass}>
             <ChevronRight aria-hidden="true" className="size-5" />
           </Link>
         </div>
