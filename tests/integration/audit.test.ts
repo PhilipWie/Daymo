@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "@/server/db/schema";
 import type { AuditAction, AuditedEntity } from "@/lib/task-values";
+import * as events from "@/server/services/events";
 import * as history from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
@@ -17,7 +18,7 @@ import * as undo from "@/server/services/undo";
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { history, projects, tags, tasks, trash: trashService, undo };
+const modules = { events, history, projects, tags, tasks, trash: trashService, undo };
 // Reads the audited tables. Its functions get read access only.
 const readers = [
   "history-values",
@@ -32,6 +33,7 @@ const parts = [
   "occurrences",
   "kinds/index",
   "kinds/kind",
+  "kinds/event",
   "kinds/project",
   "kinds/tag",
   "kinds/task",
@@ -53,7 +55,7 @@ const others = [
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -69,8 +71,8 @@ function auditedTablesImported(source: string): string[] {
         .filter((name) => auditedImports.includes(name));
     });
 }
-const auditedTables = ["projects", "tasks", "tags", "task_tags"];
-const unauditedTables = ["users", "sessions", "login_failures"];
+const auditedTables = ["projects", "tasks", "tags", "task_tags", "events"];
+const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -163,7 +165,67 @@ const markFor = async (id: string) => (await listed()).entries.find((e) => e.id 
 /** Prepares data and returns the call, and the audit rows that it must write. */
 type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
 
+const times = { start: "2027-03-01T09:00", end: "2027-03-01T10:00" };
+const event = async () =>
+  value(await events.createEvent("ui", { title: "Event", ...times }, db()));
+const trashedEvent = async () => {
+  const one = await event();
+  return value(await events.trashEvent("ui", one.id, {}, db()));
+};
+
 const scenarios: Record<string, Scenario[]> = {
+  "events.createEvent": [
+    async () => [
+      [the("new", "event", "create")],
+      () => events.createEvent("ui", { title: "New", ...times }, db()),
+    ],
+  ],
+  "events.updateEvent": [
+    async () => {
+      const one = await event();
+      const input = { end: "2027-03-01T11:00" };
+      return [[the(one, "event", "update")], () => events.updateEvent("ui", one.id, input, db())];
+    },
+    // The same times again write nothing.
+    async () => {
+      const one = await event();
+      return [[], () => events.updateEvent("ui", one.id, times, db())];
+    },
+  ],
+  "events.trashEvent": [
+    async () => {
+      const one = await event();
+      return [[the(one, "event", "trash")], () => events.trashEvent("ui", one.id, {}, db())];
+    },
+  ],
+  "events.restoreEvent": [
+    async () => {
+      const one = await trashedEvent();
+      return [[the(one, "event", "restore")], () => events.restoreEvent("ui", one.id, {}, db())];
+    },
+  ],
+  "events.getEvent": [
+    async () => {
+      const one = await event();
+      return [[], () => events.getEvent("ui", one.id, db())];
+    },
+  ],
+  "events.listEvents": [
+    async () => [
+      [],
+      () => events.listEvents("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+    ],
+  ],
+  "trash.deleteEventForGood": [
+    async () => {
+      const one = await trashedEvent();
+      const mark = await markFor(one.id);
+      return [
+        [the(one, "event", "delete")],
+        () => trashService.deleteEventForGood("ui", one.id, { mark }, db()),
+      ];
+    },
+  ],
   "tasks.createTask": [
     async () => [[the("new", "task", "create")], () => tasks.createTask("ui", { title: "New" }, db())],
     // A tagged subtask of a completed task, which reopens it.
@@ -460,6 +522,7 @@ async function state() {
     ["task", "tasks"],
     ["project", "projects"],
     ["tag", "tags"],
+    ["event", "events"],
   ] as const) {
     const ids = (await query<{ id: string }>(`select id from ${table}`)).map((row) => row.id);
     for (const item of await loadItems(db(), entity, ids)) {

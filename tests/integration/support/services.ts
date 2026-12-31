@@ -19,7 +19,7 @@ export async function openServiceDatabase() {
   return {
     db,
     pool,
-    clear: () => pool.query("truncate audit_log, task_tags, tags, tasks, projects"),
+    clear: () => pool.query("truncate audit_log, task_tags, tags, tasks, projects, events"),
     close: async () => {
       await pool.end();
       await database.drop();

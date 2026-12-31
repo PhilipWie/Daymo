@@ -1,5 +1,6 @@
 // What a kind of item has to say about itself, so that the history, undo and the
 // trash can handle it. Without database access.
+import type { EventWhen } from "../../../lib/event-time";
 import { getTableColumns, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
@@ -40,7 +41,9 @@ export type UndoRefusal =
   | "recurrence_without_date"
   | "recurrence_on_subtask"
   /** Another task is the next occurrence by now. */
-  | "occurrence_exists";
+  | "occurrence_exists"
+  /** The start or the end of the event changed since, so the two would not fit. */
+  | "event_end_before_start";
 
 /** Ends the check of an undo, which then writes nothing. */
 export class Refusal {
@@ -111,6 +114,8 @@ export type TrashedItem = {
   projectId?: string | null;
   parentId?: string | null;
   color?: string;
+  /** Of an event, when it is. */
+  when?: EventWhen;
 };
 
 export type KindDescription = {

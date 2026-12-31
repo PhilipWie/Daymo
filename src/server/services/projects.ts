@@ -14,7 +14,7 @@ import { projects, tasks } from "../db/schema";
 import { changeItem, runChange, type Author, type Change } from "./change";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
-import { loadItem, notTrashed, type Project } from "./records";
+import { idOfAnotherKind, loadItem, notTrashed, type Project } from "./records";
 import { invalid, notFound, ok, parse, type ReadResult, type WriteResult } from "./results";
 
 export async function createProject(
@@ -32,6 +32,9 @@ export async function createProject(
     if (givenId) {
       const existing = await loadItem(change.read, "project", givenId);
       if (existing) return existing.deletedAt ? notFound : ok(existing);
+      if (await idOfAnotherKind(change.read, "project", [givenId])) {
+        return invalid("invalid_input", { fields: ["id"] });
+      }
     }
     const position = (await positionIn(change.read, projects, undefined, {}))!;
     const given = givenId ? { id: givenId } : {};

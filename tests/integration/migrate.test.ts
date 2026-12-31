@@ -1,7 +1,11 @@
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -55,6 +59,8 @@ describe("migrations", () => {
     const tables = new Set(result.columns.map((column) => column.table_name));
     expect([...tables]).toEqual([
       "audit_log",
+      "calendars",
+      "events",
       "login_failures",
       "projects",
       "sessions",
@@ -64,6 +70,45 @@ describe("migrations", () => {
       "users",
     ]);
     expect(result.applied).toHaveLength(migrationCount);
+  });
+
+  it("adds events to a database with tasks and history", async () => {
+    // The migrations as they were before the events.
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0008_events"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await client.query("insert into tasks (title, position) values ('Water the plants', 1)");
+        await client.query(
+          `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+           select uuidv7(), 'ui', 'create', 'task', id, to_jsonb(tasks) from tasks`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      const count = async (table: string) =>
+        (await client.query(`select 1 from ${table}`)).rowCount;
+      expect([await count("tasks"), await count("audit_log"), await count("calendars")]).toEqual([
+        1, 1, 1,
+      ]);
+      await client.query(
+        `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+         values (uuidv7(), 'ui', 'create', 'event', uuidv7(), '{}')`,
+      );
+    });
   });
 
   it("changes nothing when run again", async () => {

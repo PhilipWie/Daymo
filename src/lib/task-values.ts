@@ -1,4 +1,4 @@
-// The fixed values of tasks, projects, tags and their history. The database
+// The fixed values of tasks, projects, tags, events and their history. The database
 // constraints in `schema.ts` are built from these lists, so keep this file free
 // of dependencies.
 
@@ -9,7 +9,9 @@ export type TaskPriority = (typeof taskPriorities)[number];
 export const taskStatuses = ["open", "completed"] as const;
 export type TaskStatus = (typeof taskStatuses)[number];
 
-export const auditedEntities = ["task", "project", "tag"] as const;
+export const calendarProviders = ["local"] as const;
+
+export const auditedEntities = ["task", "project", "tag", "event"] as const;
 export type AuditedEntity = (typeof auditedEntities)[number];
 
 export const auditActions = [

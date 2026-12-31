@@ -151,7 +151,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
   }, [asking]);
   const { kind, title, parentTitle, projectName, projectColor } = entry;
   const from =
-    kind === "project"
+    kind !== "task"
       ? null
       : parentTitle !== null
         ? t("from.parent", { title: parentTitle })
@@ -178,6 +178,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
         </h2>
         <p className="text-sm break-words text-muted">
           {t(`kind.${kind}`)}
+          {entry.whenLabel && <> · {entry.whenLabel}</>}
           {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
           {from && (
             <>

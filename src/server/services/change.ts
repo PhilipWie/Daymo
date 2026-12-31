@@ -1,4 +1,5 @@
-// The only module that writes to projects, tasks, tags, task_tags and audit_log.
+// The only module that writes to projects, tasks, tags, task_tags, events and
+// audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
@@ -56,6 +57,10 @@ export type Change = {
   /** Marks this action as the undo of another change, in its audit rows. */
   undoes(changeId: string): void;
 };
+
+// Two instants are the same value, also as two objects.
+const differs = (a: unknown, b: unknown) =>
+  a instanceof Date && b instanceof Date ? a.getTime() !== b.getTime() : a !== b;
 
 type Tracked = {
   entity: AuditedEntity;
@@ -118,7 +123,7 @@ function recorder(tx: Transaction, now: SQL) {
         wanted.some(
           ([key, value]) =>
             value !== undefined &&
-            (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
+            (value instanceof SQL || differs((item as Record<string, unknown>)[key], value)),
         ),
       );
       if (changed.length === 0) return;

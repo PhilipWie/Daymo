@@ -7,6 +7,7 @@
 //
 // A kind comes before the kinds that it refers to: they are deleted for good in
 // this order, and written by an undo in the reverse one.
+import { eventKind } from "./event";
 import type { ItemKind, KindDescription } from "./kind";
 import { projectKind } from "./project";
 import { tagKind } from "./tag";
@@ -18,6 +19,7 @@ export const kinds = {
   task: taskKind,
   project: projectKind,
   tag: tagKind,
+  event: eventKind,
 } satisfies Record<ItemKind, KindDescription>;
 
 /** The kinds whose description has a trash. */

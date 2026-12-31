@@ -94,7 +94,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
-| `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
+| `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |

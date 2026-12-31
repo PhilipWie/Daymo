@@ -13,11 +13,13 @@ import {
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { Database } from "../db/client";
-import { projects, tags, tasks } from "../db/schema";
+import { events, projects, tags, tasks } from "../db/schema";
 
 /** Read access to the database or to a transaction. */
 export type Reader = Pick<Database, "select">;
 
+// `Event` is taken by the DOM.
+export type CalendarEvent = typeof events.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 // The database derives these from other columns: two from `parentId`, and
 // `searchText` from the title and the notes.
@@ -29,7 +31,7 @@ const taskColumns = Object.fromEntries(
 export type Tag = typeof tags.$inferSelect;
 
 /** The one condition that keeps the trash out of normal queries. */
-export const notTrashed = (table: typeof tasks | typeof projects) => isNull(table.deletedAt);
+export const notTrashed = (table: typeof tasks | typeof projects | typeof events) => isNull(table.deletedAt);
 
 /** The list of a task: the subtasks of its parent, else a project or the Inbox. */
 export function taskList(parentId: string | null, projectId: string | null) {

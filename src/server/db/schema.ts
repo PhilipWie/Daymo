@@ -25,6 +25,7 @@ import { defaultLocale, locales } from "../../lib/locale.ts";
 import {
   auditActions,
   auditedEntities,
+  calendarProviders,
   taskPriorities,
   taskStatuses,
 } from "../../lib/task-values.ts";
@@ -262,6 +263,73 @@ export const taskTags = pgTable(
   (table) => [
     primaryKey({ columns: [table.taskId, table.tagId] }),
     index("task_tags_tag_id_index").on(table.tagId),
+  ],
+);
+
+export const calendars = pgTable(
+  "calendars",
+  {
+    id: id(),
+    name: text().notNull(),
+    color: text().notNull(),
+    provider: text({ enum: calendarProviders }).notNull().default("local"),
+    ...timestamps,
+  },
+  (table) => [
+    check("calendars_name_check", sql`length(btrim(${table.name})) > 0`),
+    check("calendars_color_check", sql`${table.color} ~ '^#[0-9a-f]{6}$'`),
+    check("calendars_provider_check", sql`${table.provider} in (${literals(calendarProviders)})`),
+  ],
+);
+
+/**
+ * An event is either timed, with two points in time and the zone in which they
+ * are meant, or all-day, with its first and its last day.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: id(),
+    calendarId: uuid()
+      .notNull()
+      .references(() => calendars.id),
+    title: text().notNull(),
+    notes: text().notNull().default(""),
+    allDay: boolean().notNull(),
+    startsAt: timestamptz(),
+    endsAt: timestamptz(),
+    timezone: text(),
+    startDate: date(),
+    /** The last day, inclusive. */
+    endDate: date(),
+    // For repetition and for a later sync. Empty for now.
+    recurrenceRule: text(),
+    externalId: text(),
+    externalEtag: text(),
+    deletedAt: timestamptz(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("events_title_check", sql`length(btrim(${table.title})) > 0`),
+    check(
+      "events_form_check",
+      sql`case when ${table.allDay}
+        then num_nulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nonnulls(${table.startDate}, ${table.endDate}) = 2
+        else num_nonnulls(${table.startsAt}, ${table.endsAt}, ${table.timezone}) = 3
+          and num_nulls(${table.startDate}, ${table.endDate}) = 2
+        end`,
+    ),
+    check("events_ends_at_check", sql`${table.endsAt} >= ${table.startsAt}`),
+    check("events_end_date_check", sql`${table.endDate} >= ${table.startDate}`),
+    // For reading a range. The end first: most events are over by then.
+    index("events_timed_range_index")
+      .on(table.endsAt, table.startsAt)
+      .where(sql`${table.deletedAt} is null`),
+    index("events_day_range_index")
+      .on(table.endDate, table.startDate)
+      .where(sql`${table.deletedAt} is null`),
   ],
 );
 

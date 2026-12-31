@@ -150,12 +150,12 @@
       "projectGone": "„{title}“ wurde nicht gespeichert: Das Projekt liegt im Papierkorb. Wähle ein anderes oder speichere in den Eingang.",
       "tagGone": "„{title}“ wurde nicht gespeichert: Ein Tag wurde woanders gelöscht. Prüfe die Tags und speichere noch einmal.",
       "parentGone": "„{title}“ wurde nicht gespeichert: Die übergeordnete Aufgabe gibt es nicht mehr.",
-      "nextDue": "„{title}“ wiederholt sich: Nächster Termin am {date}.",
-      "seriesEnded": "„{title}“ war der letzte Termin: Die Serie ist beendet.",
-      "noNext": "Kein neuer Termin für „{title}“: Du hast den nächsten früher gelöscht.",
-      "nextTaken": "Der nächste Termin von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Der nächste Termin von „{title}“ am {date} bleibt, weil er geändert wurde.",
-      "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist kein nächster Termin entstanden.",
+      "nextDue": "„{title}“ wiederholt sich: Nächste Wiederholung am {date}.",
+      "seriesEnded": "„{title}“ war die letzte Wiederholung: Die Serie ist beendet.",
+      "noNext": "Keine neue Wiederholung für „{title}“: Du hast die nächste früher gelöscht.",
+      "nextTaken": "Die nächste Wiederholung von „{title}“ am {date} wurde zurückgenommen.",
+      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert wurde.",
+      "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
       "saved": "„{title}“ wurde gespeichert."
     },
@@ -215,24 +215,24 @@
         "count": "Nach einer Anzahl"
       },
       "until": "Letztes Datum",
-      "count": "Anzahl der Termine",
-      "countHint": "Zählt jeden Termin der Regel, auch übersprungene.",
-      "loading": "Nächste Termine werden berechnet …",
-      "failed": "Die nächsten Termine lassen sich gerade nicht anzeigen. Speichern geht trotzdem.",
-      "last": "Kein weiterer Termin: Die Serie endet mit dieser Aufgabe.",
+      "count": "Anzahl der Wiederholungen",
+      "countHint": "Zählt jede Wiederholung der Regel, auch übersprungene.",
+      "loading": "Nächste Wiederholungen werden berechnet …",
+      "failed": "Die nächsten Wiederholungen lassen sich gerade nicht anzeigen. Speichern geht trotzdem.",
+      "last": "Keine weitere Wiederholung: Die Serie endet mit dieser Aufgabe.",
       "next": "Danach: {dates}",
       "shortMonths": "Monate ohne den {day}. werden übersprungen.",
       "leapYears": "Nur in Schaltjahren.",
       "proposed": "Eine Wiederholung braucht ein Fälligkeitsdatum, daher ist {date}, heute, eingetragen.",
       "unsupported": "Diese Aufgabe hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
       "scope": "Änderungen gelten für diese Aufgabe und alle, die aus ihr folgen.",
-      "scopeDone": "Diese ist erledigt. Änderungen hier ändern keine schon vorhandenen Termine.",
+      "scopeDone": "Diese ist erledigt. Änderungen hier ändern keine schon vorhandenen Wiederholungen.",
       "notForSubtasks": "Unteraufgaben wiederholen sich nicht einzeln. Sie kommen mit, wenn sich ihre Aufgabe wiederholt.",
       "restart": "Serie ab diesem Datum neu beginnen",
       "restartHint": "Sonst bleibt der Rhythmus wie bisher und nur diese Aufgabe verschiebt sich.",
       "countAgain": "Die Anzahl von {count} beginnt ab diesem Fälligkeitsdatum neu.",
-      "blockedDeleted": "Du hast den nächsten Termin gelöscht, deshalb entsteht beim Erledigen keiner. Mit einer anderen Regel beginnt eine neue Serie.",
-      "blockedExists": "Den nächsten Termin gibt es schon. Beim Erledigen entsteht kein weiterer."
+      "blockedDeleted": "Du hast die nächste Wiederholung gelöscht, deshalb entsteht beim Erledigen keine. Mit einer anderen Regel beginnt eine neue Serie.",
+      "blockedExists": "Die nächste Wiederholung gibt es schon. Beim Erledigen entsteht keine weitere."
     },
     "important": "Wichtig",
     "openCount": "{count} offen",
@@ -257,7 +257,8 @@
     "emptyDescription": "Was du in den Papierkorb legst, erscheint hier und lässt sich wiederherstellen.",
     "kind": {
       "task": "Aufgabe",
-      "project": "Projekt"
+      "project": "Projekt",
+      "event": "Termin"
     },
     "along": "mit {count, plural, one {# Aufgabe} other {# Aufgaben}}",
     "deleted": "Gelöscht am {date}",
@@ -278,7 +279,7 @@
       "emptyTitle": "Papierkorb leeren?",
       "task": "„{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # weiteren Aufgabe} other {, zusammen mit # weiteren Aufgaben}}, auch der Inhalt im Verlauf.",
       "project": "Das Projekt „{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # Aufgabe} other {, zusammen mit # Aufgaben}}, auch der Inhalt im Verlauf.",
-      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}} und {tasks, plural, one {# Aufgabe} other {# Aufgaben}}.",
+      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}}, {tasks, plural, one {# Aufgabe} other {# Aufgaben}} und {events, plural, one {# Termin} other {# Termine}}.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "rest": "Was du schon vorher einzeln in den Papierkorb gelegt hast, bleibt dort.",
       "cancel": "Abbrechen",
@@ -286,14 +287,17 @@
       "trashChanged": "Der Papierkorb hat sich geändert.",
       "entryChanged": "„{title}“ hat sich geändert.",
       "notRestored": "„{title}“ wurde nicht wiederhergestellt und würde mitgelöscht.",
-      "accept": "Neuen Inhalt bestätigen"
+      "accept": "Neuen Inhalt bestätigen",
+      "eventTitle": "Diesen Termin endgültig löschen?",
+      "event": "„{title}“ wird gelöscht, auch der Inhalt im Verlauf."
     },
     "restored": {
       "project": "Das Projekt „{title}“ ist wiederhergestellt{count, plural, =0 {} one {, mit # Aufgabe} other {, mit # Aufgaben}}.",
       "subtask": "„{title}“ ist wieder Unteraufgabe von „{parent}“.",
       "back": "„{title}“ ist wieder {home, select, inbox {im Eingang} project {im Projekt „{name}“} other {da}}.",
       "withoutParent": "Die übergeordnete Aufgabe von „{title}“ ist nicht mehr da. Sie ist jetzt eine normale Aufgabe{home, select, inbox { im Eingang} project { im Projekt „{name}“} other {}}.",
-      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang."
+      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang.",
+      "event": "„{title}“ ist wiederhergestellt."
     },
     "notice": {
       "already": "„{title}“ war schon wiederhergestellt.",
@@ -331,8 +335,8 @@
     },
     "show": "Anzeigen",
     "alsoDeleted": "Endgültiges Löschen entfernt auch {count, plural, one {# zurückgenommene Aufgabe} other {# zurückgenommene Aufgaben}}.",
-    "withdrawn": "Zurückgenommen, weil der vorherige Termin wieder geöffnet wurde.",
-    "twoCopies": "Ist der vorherige Termin noch offen, hast du danach zwei offene Kopien.",
+    "withdrawn": "Zurückgenommen, weil die vorherige Wiederholung wieder geöffnet wurde.",
+    "twoCopies": "Ist die vorherige Wiederholung noch offen, hast du danach zwei offene Kopien.",
     "restoreAnyway": "Trotzdem wiederherstellen",
     "keepInTrash": "Im Papierkorb lassen"
   },
@@ -599,7 +603,7 @@
     "intro": "Jede Änderung, die neueste zuerst. Endgültig Gelöschtes lässt sich nicht zurückholen.",
     "list": "Änderungen",
     "emptyTitle": "Noch keine Änderungen",
-    "emptyDescription": "Was du an Aufgaben, Projekten und Tags änderst, erscheint hier und lässt sich rückgängig machen.",
+    "emptyDescription": "Was du an Aufgaben, Terminen, Projekten und Tags änderst, erscheint hier und lässt sich rückgängig machen.",
     "more": "Ältere anzeigen",
     "show": "Zum Verlauf",
     "details": "Details",
@@ -619,10 +623,10 @@
       "agentNamed": "Agent „{name}“",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Projekt} tag {Tag} other {Aufgabe}}",
-    "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
-    "untitled": "{kind, select, project {Projekt} tag {Tag} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
-    "deletedForGood": "{kind, select, project {Projekt} tag {Tag} other {Aufgabe}} endgültig gelöscht",
+    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}}",
+    "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} event {Termin „{title}“ {action, select, create {angelegt} trash {in den Papierkorb gelegt} restore {wiederhergestellt} delete {gelöscht} other {geändert}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
+    "untitled": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
+    "deletedForGood": "{kind, select, project {Projekt} tag {Tag} event {Termin} other {Aufgabe}} endgültig gelöscht",
     "withOthers": "{text}, mit {count, plural, one {einem weiteren Eintrag} other {# weiteren Einträgen}}",
     "field": {
       "title": "Titel",
@@ -639,6 +643,14 @@
       "recurrenceRule": "Wiederholung",
       "recurrenceStart": "Serie ab",
       "color": "Farbe",
+      "allDay": "Ganztägig",
+      "startsAt": "Beginn",
+      "startsAtYours": "Beginn (deine Zeit)",
+      "endsAt": "Ende",
+      "endsAtYours": "Ende (deine Zeit)",
+      "startDate": "Erster Tag",
+      "endDate": "Letzter Tag",
+      "timezone": "Zeitzone",
       "other": "Weitere Angabe",
       "deletedAt": "Papierkorb",
       "completedAt": "Erledigt am",
@@ -677,8 +689,9 @@
       "due_time_without_date": "Die Uhrzeit hätte dann kein Datum mehr. Entferne zuerst die Uhrzeit.",
       "recurrence_without_date": "Die Wiederholung hätte dann kein Datum mehr. Beende zuerst die Wiederholung.",
       "recurrence_on_subtask": "Eine Unteraufgabe kann sich nicht wiederholen. Beende zuerst die Wiederholung.",
-      "occurrence_exists": "Es gibt inzwischen einen anderen nächsten Termin. Lege ihn in den Papierkorb, lösche ihn dort endgültig und versuche es erneut.",
-      "nothing_to_undo": "Hier gibt es nichts mehr zu ändern: Was umsortiert wurde, liegt inzwischen in einer anderen Liste."
+      "occurrence_exists": "Es gibt inzwischen eine andere nächste Wiederholung. Lege sie in den Papierkorb, lösche sie dort endgültig und versuche es erneut.",
+      "nothing_to_undo": "Hier gibt es nichts mehr zu ändern: Was umsortiert wurde, liegt inzwischen in einer anderen Liste.",
+      "event_end_before_start": "Beginn oder Ende wurden inzwischen geändert, sodass das Ende vor dem Beginn läge. Ändere den Termin selbst."
     },
     "conflict": {
       "title": "Nicht rückgängig gemacht: Inzwischen wurde weiter geändert.",
@@ -703,8 +716,8 @@
       "signedOut": "„{title}“ wurde nicht rückgängig gemacht: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
       "nothing": "„{title}“: Es gab nichts mehr rückgängig zu machen."
     },
-    "nextCreated": "Nächster Termin von „{title}“ angelegt",
-    "nextWithdrawn": "Nächster Termin von „{title}“ zurückgenommen",
+    "nextCreated": "Nächste Wiederholung von „{title}“ angelegt",
+    "nextWithdrawn": "Nächste Wiederholung von „{title}“ zurückgenommen",
     "cutOff": "Ältere Änderungen werden hier nicht angezeigt.",
     "redoNotice": {
       "done": "Wiederholt: „{title}“.",

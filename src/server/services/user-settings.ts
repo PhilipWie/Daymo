@@ -31,7 +31,7 @@ export function getUserTimeZone(session: Session, db: Database = getDb()): Promi
 }
 
 /** The same without a session: there is one user. */
-export function readTimeZone(_by: Author, db: Database = getDb()): Promise<string> {
+export function readTimeZone(_by: Author, db: Pick<Database, "select"> = getDb()): Promise<string> {
   return withoutQueryDetails(async () => {
     const [user] = await db.select({ timeZone: users.timezone }).from(users).limit(1);
     return user?.timeZone ?? defaultTimeZone;
