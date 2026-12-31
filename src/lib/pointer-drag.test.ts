@@ -38,7 +38,7 @@ function start(pointerType = "mouse", more = { longPress: true }, pointerId = 1)
   return cancel;
 }
 const move = (clientX: number, clientY: number, pointerId = 1) =>
-  fireEvent.pointerMove(window, { pointerId, clientX, clientY });
+  fireEvent.pointerMove(window, { pointerId, buttons: 1, clientX, clientY });
 const up = (pointerId = 1) => fireEvent.pointerUp(window, { pointerId, clientX: 10, clientY: 40 });
 /** Whether a click still arrives. */
 function clicks() {
@@ -113,6 +113,64 @@ describe("a mouse", () => {
     up(2);
     expect(calls).toEqual(["start", "move 10 30"]);
   });
+});
+
+describe("a lost release", () => {
+  it("is noticed by a move without a button", () => {
+    start();
+    move(10, 30);
+    fireEvent.pointerMove(window, { pointerId: 1, buttons: 0, clientX: 10, clientY: 60 });
+    expect(calls).toEqual(["start", "move 10 30", "cancel"]);
+  });
+
+  it("does not start with ctrl", () => {
+    const press = { button: 0, ctrlKey: true, pointerId: 1, clientX: 10, clientY: 10 };
+    const none = () => {};
+    const handlers = { element, onStart: none, onMove: none, scroll: () => false, onEnd: none };
+    expect(startPointerDrag(press, handlers)).toBeNull();
+  });
+
+  it("gives up on the context menu of a mouse, and the next click counts", () => {
+    start();
+    move(10, 30);
+    expect(fireEvent.contextMenu(element)).toBe(true);
+    expect(calls.at(-1)).toBe("cancel");
+    fireEvent.pointerDown(window, { pointerId: 1 });
+    up();
+    expect(clicks()).toBe(true);
+  });
+});
+
+it("follows a scroll under a resting pointer, only while dragging", () => {
+  start();
+  fireEvent.scroll(element);
+  expect(calls).toEqual([]);
+  move(10, 30);
+  fireEvent.scroll(element);
+  expect(calls).toEqual(["start", "move 10 30", "move 10 30"]);
+  up();
+  const count = calls.length;
+  fireEvent.scroll(element);
+  expect(calls).toHaveLength(count);
+});
+
+it("starts where the finger is after the long press", () => {
+  const starts: unknown[] = [];
+  const press = { button: 0, pointerId: 1, pointerType: "touch", clientX: 10, clientY: 10 };
+  const none = () => {};
+  cancels.push(
+    startPointerDrag(press, {
+      element,
+      longPress: true,
+      onStart: (point) => starts.push(point),
+      onMove: none,
+      scroll: () => false,
+      onEnd: none,
+    })!,
+  );
+  move(14, 16);
+  vi.advanceTimersByTime(LONG_PRESS);
+  expect(starts).toEqual([{ x: 14, y: 16 }]);
 });
 
 describe("a finger", () => {

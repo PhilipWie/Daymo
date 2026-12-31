@@ -19,6 +19,7 @@ export type Press = {
   button: number;
   pointerId: number;
   pointerType?: string;
+  ctrlKey?: boolean;
   clientX: number;
   clientY: number;
 };
@@ -30,7 +31,7 @@ export type DragHandlers = {
   vertical?: boolean;
   /** A finger drags only after a rest, so that it can scroll before. */
   longPress?: boolean;
-  /** The drag begins. */
+  /** The drag begins. After a long press, at the point where the finger is then. */
   onStart: (start: Point) => void;
   onMove: (point: Point) => void;
   /** Scrolls a step if the pointer is near an edge. True if it did. */
@@ -68,7 +69,8 @@ function swallowClick(wait: number) {
  * is ignored.
  */
 export function startPointerDrag(press: Press, handlers: DragHandlers): (() => void) | null {
-  if (press.button !== 0 || busy) return null;
+  // With ctrl, macOS opens the context menu, which can swallow the release.
+  if (press.button !== 0 || press.ctrlKey || busy) return null;
   busy = true;
   const { pointerId, pointerType } = press;
   const { element } = handlers;
@@ -84,7 +86,9 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     if (!element.isConnected) return end(false);
     dragging = true;
     document.body.classList.add("select-none");
-    handlers.onStart(start);
+    // What a resting finger moved must not move what it lifts.
+    handlers.onStart(waits ? point : start);
+    window.addEventListener("scroll", scrolled, { capture: true, passive: true });
     frame = requestAnimationFrame(tick);
   }
 
@@ -94,8 +98,16 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     frame = requestAnimationFrame(tick);
   }
 
+  // The wheel scrolls under a pointer that rests.
+  function scrolled() {
+    if (!element.isConnected) return end(false);
+    handlers.onMove(point);
+  }
+
   function move(next: PointerEvent) {
     if (next.pointerId !== pointerId) return;
+    // The release got lost: nothing is held any more.
+    if (pointerType !== "touch" && !(next.buttons & 1)) return end(false);
     point = { x: next.clientX, y: next.clientY };
     if (!dragging) {
       const far = handlers.vertical
@@ -125,7 +137,8 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     window.removeEventListener("pointercancel", cancel);
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("touchmove", hold);
-    window.removeEventListener("contextmenu", noMenu, true);
+    window.removeEventListener("contextmenu", menu, true);
+    window.removeEventListener("scroll", scrolled, true);
     window.removeEventListener("pagehide", leave);
     if (!dragging) return;
     document.body.classList.remove("select-none");
@@ -133,12 +146,15 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     if (released) swallowClick(wait);
     else {
       // Given up while still pressed: the click comes with the release.
+      // A new press shows that the release got lost.
       const release = (next: PointerEvent) => {
         if (next.pointerId !== pointerId) return;
         window.removeEventListener("pointerup", release, true);
         window.removeEventListener("pointercancel", release, true);
+        window.removeEventListener("pointerdown", release, true);
         if (next.type === "pointerup") swallowClick(wait);
       };
+      window.addEventListener("pointerdown", release, true);
       window.addEventListener("pointerup", release, true);
       window.addEventListener("pointercancel", release, true);
     }
@@ -167,9 +183,11 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
   function hold(touch: TouchEvent) {
     if ((dragging || pointerType === "pen") && touch.cancelable) touch.preventDefault();
   }
-  // A long press of a finger or pen would open the menu.
-  function noMenu(event: Event) {
+  // A long press of a finger or pen would open the menu. For a mouse it opens,
+  // and may swallow the release.
+  function menu(event: Event) {
     if (pointerType === "touch" || pointerType === "pen") event.preventDefault();
+    else end(false, false);
   }
 
   window.addEventListener("pointermove", move);
@@ -177,7 +195,7 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
   window.addEventListener("pointercancel", cancel);
   window.addEventListener("keydown", key, true);
   window.addEventListener("touchmove", hold, { passive: false });
-  window.addEventListener("contextmenu", noMenu, true);
+  window.addEventListener("contextmenu", menu, true);
   window.addEventListener("pagehide", leave);
   return () => end(false, false);
 }

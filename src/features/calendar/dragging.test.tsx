@@ -16,7 +16,7 @@ import { loadCalendar, sendChange, type Outcome } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { allDay, occurrence, timed } from "./test-events";
-import type { CalendarSnapshot, CalendarView as View } from "./types";
+import type { CalendarSnapshot, CalendarView as View, EventView, TimedEventView } from "./types";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -32,6 +32,8 @@ vi.mock("@/features/tasks/tasks-provider", () => ({
 const monday = "2026-12-28";
 const now = Date.parse("2026-12-31T13:00:00Z");
 const dayNumber = (date: string) => (Date.parse(date) - Date.parse(monday)) / 86_400_000;
+/** The column of a day, in whichever week is shown. */
+const weekday = (date: string) => ((dayNumber(date) % 7) + 7) % 7;
 
 const rect = (x: number, y: number, width: number, height: number) =>
   ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height }) as DOMRect;
@@ -45,19 +47,20 @@ beforeAll(() => {
   };
 });
 let month = false;
+let current: CalendarSnapshot;
 beforeEach(() => {
   vi.useFakeTimers({ now });
   window.innerHeight = 5000;
   month = false;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const data = (this as HTMLElement).dataset;
-    if (data.day) return rect(dayNumber(data.day) * 100, 0, 100, 1440);
+    if (data.day) return rect(weekday(data.day) * 100, 0, 100, 1440);
     if (data.dropDay) {
       // The month starts on 30 November.
       const index = dayNumber(data.dropDay) + 28;
       return month
         ? rect((index % 7) * 100, Math.floor(index / 7) * 100, 100, 100)
-        : rect(dayNumber(data.dropDay) * 100, 2000, 100, 100);
+        : rect(weekday(data.dropDay) * 100, 2000, 100, 100);
     }
     return rect(0, 0, 2000, 3000);
   });
@@ -119,14 +122,15 @@ const snapshot: CalendarSnapshot = {
   unplanned: { tasks: [unplanned], total: 1 },
 };
 
-function show(view: View = "week") {
+function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026-12-31") {
   month = view === "month";
-  const data = month ? { ...snapshot, from: "2026-11-30" } : snapshot;
+  current = month ? { ...of, from: "2026-11-30" } : of;
+  const data = current;
   renderWithMessages(
     <ChangesProvider>
       <PlanningProvider>
         <CalendarProvider>
-          <CalendarView snapshot={data} address={{ view, date: "2026-12-31" }} followsToday={false} now={now} />
+          <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
         </CalendarProvider>
       </PlanningProvider>
     </ChangesProvider>,
@@ -144,7 +148,7 @@ const spot = (date: string, hours: number) => ({
 const press = (element: Element, point: object, pointerType = "mouse") =>
   fireEvent.pointerDown(element, { button: 0, pointerId: 1, pointerType, ...point });
 const moveTo = (point: object) =>
-  act(() => void fireEvent.pointerMove(window, { pointerId: 1, ...point }));
+  act(() => void fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, ...point }));
 // With the click of a release over, which is swallowed.
 const release = async (point: object) =>
   act(async () => {
@@ -388,6 +392,171 @@ describe("an occurrence of a series", () => {
   });
 });
 
+describe("the series of a changed occurrence", () => {
+  // Wednesdays 10 to 11, but this week's was set to 14 to 15.
+  const moved = timed("Kurs", "2026-12-30T14:00", "2026-12-30T15:00");
+  const changed = occurrence(moved, true);
+  const series: TimedEventView = {
+    ...changed.series,
+    startsAt: at("2026-12-23", "10:00"),
+    endsAt: at("2026-12-23", "11:00"),
+  };
+  const key = "Kurs@2026-12-30";
+  const withCourse = (event: EventView, of: EventView = series): CalendarSnapshot => ({
+    ...snapshot,
+    series: { Kurs: of },
+    events: [event],
+  });
+  const wholeSeries = async () =>
+    act(async () =>
+      void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ganze Serie" })),
+    );
+  const field = (name: string) => within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>(name);
+  const times = () =>
+    ["Beginn", "Beginn, Uhrzeit", "Ende", "Ende, Uhrzeit"].map((name) => field(name).value);
+  const form = (...expected: string[]) => {
+    expect(field("Ganze Serie").checked).toBe(true);
+    expect(times()).toEqual(expected);
+    expect(sendChange).not.toHaveBeenCalled();
+  };
+
+  it("gets only the longer length, in the form", async () => {
+    show("week", withCourse(changed.event));
+    await drag(handle(key), spot("2026-12-30", 15), spot("2026-12-30", 16));
+    await wholeSeries();
+    form("2026-12-23", "10:00", "2026-12-23", "12:00");
+  });
+
+  it("gets only the difference of a move on the same day", async () => {
+    show("week", withCourse(changed.event));
+    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
+    await wholeSeries();
+    form("2026-12-23", "12:00", "2026-12-23", "13:00");
+  });
+
+  it("gets the days and the time of a move to another day", async () => {
+    show("week", withCourse(changed.event));
+    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-31", 13.5));
+    await wholeSeries();
+    form("2026-12-24", "09:00", "2026-12-24", "10:00");
+  });
+
+  it("opens with its own values if too little would be left", async () => {
+    const long = timed("Kurs", "2026-12-30T14:00", "2026-12-30T18:00");
+    show("week", withCourse(occurrence(long, true).event));
+    await drag(handle(key), spot("2026-12-30", 18), spot("2026-12-30", 15));
+    await wholeSeries();
+    form("2026-12-23", "10:00", "2026-12-23", "11:00");
+  });
+
+  it("opens a timed series with its own values for an all-day exception", async () => {
+    const event = { ...allDay("Kurs", "2026-12-30"), occurrenceDate: "2026-12-30", changed: true };
+    show("week", withCourse(event));
+    const bar = () => document.querySelector(`[data-drop-day] [data-event="${key}"]`)!;
+    await drag(bar(), { clientX: 250, clientY: 2050 }, { clientX: 350, clientY: 2050 });
+    await wholeSeries();
+    form("2026-12-23", "10:00", "2026-12-23", "11:00");
+  });
+
+  it("opens an all-day series with its own values for a timed exception", async () => {
+    const days = { ...allDay("Kurs", "2026-12-23"), recurrenceRule: "FREQ=WEEKLY" };
+    show("week", withCourse(changed.event, days));
+    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
+    await wholeSeries();
+    expect(field("Ganze Serie").checked).toBe(true);
+    expect(field("Beginn").value).toBe("2026-12-23");
+    expect(sendChange).not.toHaveBeenCalled();
+  });
+
+  it("says that the series changed, not where the occurrence is", async () => {
+    answer(ok);
+    show();
+    await drag(handle(key), spot("2026-12-30", 11), spot("2026-12-30", 12));
+    await wholeSeries();
+    expect(sent()).toMatchObject({
+      type: "update",
+      input: { start: "2026-12-23T10:00", end: "2026-12-23T12:00" },
+    });
+    expect(screen.getByText("Dauer der Serie „Kurs“ geändert")).toBeDefined();
+  });
+});
+
+describe("clock changes", () => {
+  it("shows a start in the repeated hour of the zone of the event as it is saved", async () => {
+    vi.setSystemTime(Date.parse("2026-10-31T10:00:00Z"));
+    answer(ok);
+    const event = timed("Fern", "2026-11-01T14:00Z", "2026-11-01T14:30Z", "America/New_York");
+    const week = { from: "2026-10-26", to: "2026-11-01", events: [event], blocks: [], series: {} };
+    show("week", { ...snapshot, ...week }, "2026-11-01");
+    const column = (hours: number) => ({
+      clientX: weekday("2026-11-01") * 100 + 50,
+      clientY: hours * 60,
+    });
+    // 15:00 in Berlin. 07:30 there is the second 01:30 in New York.
+    press(entry("Fern"), column(15));
+    moveTo(column(7.5));
+    // The first 01:30, which the server takes: 06:30 in Berlin. Half an hour
+    // later is the repeated hour again, so the end gets the length on the clock.
+    expect(preview()).toBe("06:30 – 08:00");
+    await release(column(7.5));
+    expect(sent()).toMatchObject({
+      input: { start: "2026-11-01T01:30", end: "2026-11-01T02:00", timeZone: "America/New_York" },
+    });
+  });
+});
+
+describe("a block in the repeated hour", () => {
+  it("keeps its length, also in the preview, which keeps a height", async () => {
+    vi.setSystemTime(Date.parse("2026-10-24T10:00:00Z"));
+    answerBlock();
+    const early = { ...block, startsAt: at("2026-10-25", "00:00"), endsAt: at("2026-10-25", "01:00") };
+    const week = { from: "2026-10-19", to: "2026-10-25", events: [], blocks: [early], series: {} };
+    show("week", { ...snapshot, ...week }, "2026-10-25");
+    const column = (hours: number) => ({
+      clientX: weekday("2026-10-25") * 100 + 50,
+      clientY: hours * 60,
+    });
+    press(entry("block"), column(0.5));
+    moveTo(column(2.5));
+    // One hour after 02:00 is 02:00 again, in its second pass.
+    expect(preview()).toBe("02:00 – 02:00");
+    expect(document.querySelector<HTMLElement>("[data-preview]")!.style.height).toBe("calc(0.5 * var(--hour))");
+    await release(column(2.5));
+    expect(sentBlock()).toMatchObject({ input: { start: "2026-10-25T02:00" } });
+    expect(sentBlock()).not.toHaveProperty("input.minutes");
+  });
+});
+
+describe("what lies over the grid", () => {
+  afterEach(() => {
+    delete (document as Partial<Document>).elementFromPoint;
+  });
+
+  it("is outside", async () => {
+    const nav = document.body.appendChild(document.createElement("nav"));
+    document.elementFromPoint = () => nav;
+    show();
+    await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12));
+    expect(sendChange).not.toHaveBeenCalled();
+    nav.remove();
+  });
+});
+
+describe("the question after the drop", () => {
+  it("opens the form without the messages that were there", async () => {
+    answer({ status: "offline" });
+    show();
+    await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12));
+    const message = /„Termin“ wurde vielleicht nicht gespeichert/;
+    expect(screen.getByText(message)).toBeDefined();
+    await drag(entry("Kurs@2026-12-30"), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
+    await act(async () =>
+      void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ganze Serie" })),
+    );
+    expect(screen.queryByText(message)).toBeNull();
+  });
+});
+
 describe("by whole days", () => {
   const above = (date: string) => ({ clientX: dayNumber(date) * 100 + 50, clientY: 2050 });
   const cell = (date: string) => {
@@ -402,6 +571,19 @@ describe("by whole days", () => {
     show();
     await drag(bar("2026-12-30"), above("2026-12-30"), above("2027-01-01"));
     expect(sent()).toMatchObject({ input: { startDate: "2026-12-31", endDate: "2027-01-01" } });
+  });
+
+  it("counts the day that was grabbed once, at the press", async () => {
+    answer(ok);
+    show();
+    const cellOfBar = bar("2026-12-30").closest<HTMLElement>("[data-drop-day]")!;
+    press(bar("2026-12-30"), above("2026-12-30"));
+    moveTo(above("2026-12-31"));
+    cellOfBar.dataset.dropDay = "2026-12-28";
+    moveTo(above("2027-01-01"));
+    cellOfBar.dataset.dropDay = "2026-12-30";
+    await release(above("2027-01-01"));
+    expect(sent()).toMatchObject({ input: { startDate: "2026-12-31" } });
   });
 
   it("keeps the time of an event in the month", async () => {

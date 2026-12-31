@@ -113,27 +113,30 @@ function PieceButton({
               className={`h-11 max-h-full ${check.className}`}
             />
           )}
-          <button
-            type="button"
-            data-event={eventKey(event)}
-            data-event-id={event.id}
-            aria-disabled={event.pending || undefined}
-            onPointerDown={dragged("move")}
-            onClick={() => {
-              if (!event.pending) onOpen(event);
-            }}
-            className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
-          >
-            <span
-              className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
+          {/* The lower edge lies over this only, not over the check box. */}
+          <div className="relative flex min-w-0 flex-1">
+            <button
+              type="button"
+              data-event={eventKey(event)}
+              data-event-id={event.id}
+              aria-disabled={event.pending || undefined}
+              onPointerDown={dragged("move")}
+              onClick={() => {
+                if (!event.pending) onOpen(event);
+              }}
+              className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
             >
-              <span className="sr-only">{planning("plannedTask")}: </span>
-              {event.title}
-              {block.completed && <span className="sr-only">, {planning("done")}</span>}
-            </span>{" "}
-            <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
-          </button>
-          {handle}
+              <span
+                className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
+              >
+                <span className="sr-only">{planning("plannedTask")}: </span>
+                {event.title}
+                {block.completed && <span className="sr-only">, {planning("done")}</span>}
+              </span>{" "}
+              <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+            </button>
+            {handle}
+          </div>
         </div>
       </Positioned>
     );

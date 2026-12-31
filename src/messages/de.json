@@ -483,7 +483,9 @@
       "cancelled": "„{title}“ an diesem Tag wurde entfernt.",
       "reset": "„{title}“ folgt wieder der Serie.",
       "moved": "„{title}“ verschoben auf {when}",
-      "resized": "Dauer von „{title}“ geändert: {when}"
+      "resized": "Dauer von „{title}“ geändert: {when}",
+      "seriesMoved": "Serie „{title}“ verschoben",
+      "seriesResized": "Dauer der Serie „{title}“ geändert"
     },
     "error": {
       "titleMissing": "Gib einen Titel ein.",

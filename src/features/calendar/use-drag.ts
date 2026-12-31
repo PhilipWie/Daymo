@@ -13,8 +13,10 @@ import {
   type PointerEvent,
 } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { maxBlockMinutes, suggestedBlockMinutes } from "@/lib/block-length";
+import { instantOf } from "@/lib/due-date";
 import { eventTimeText } from "@/lib/event-time";
 import { formatTime, type PlainDate } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
@@ -23,21 +25,23 @@ import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { localTimeAt } from "@/lib/time-zone";
 
 import { useCalendarContext } from "./calendar-provider";
-import { draftOf, viewOf, type EventDraft } from "./draft";
+import { checkDraft, draftOf, isChanged, viewOf, type EventDraft } from "./draft";
 import {
   axisMinute,
+  carried,
   draftTimes,
   instantAt,
   movedStart,
   plannedStart,
   resized,
+  sentStart,
   shiftDays,
   shifted,
   wallOf,
   withLength,
   type Times,
 } from "./drag-math";
-import { dayMinutes } from "./layout";
+import { dayMinutes, minPieceMinutes } from "./layout";
 import { eventDays } from "./rows";
 import { eventKey, type CalendarSnapshot, type EventView, type TimedEventView } from "./types";
 
@@ -62,7 +66,14 @@ type Drag = {
 export const DragContext = createContext<Drag>({ preview: null });
 export const useDrag = () => useContext(DragContext);
 
-export type DropQuestion = { title: string; when: string; one: () => void; series: () => void };
+export type DropQuestion = {
+  /** The place among all dialogs, see `useDialogTurn`. */
+  rank: number;
+  title: string;
+  when: string;
+  one: () => void;
+  series: () => void;
+};
 
 type Spot = { day: PlainDate; minute: number; days: PlainDate[] };
 
@@ -77,12 +88,23 @@ function visibleArea(grid: HTMLElement) {
 const inside = (box: { left: number; right: number; top: number; bottom: number }, { x, y }: Point) =>
   x >= box.left && x < box.right && y >= box.top && y <= box.bottom;
 
+/**
+ * Something lies over `area` at this point, such as the navigation or a dialog.
+ * The preview lets the pointer through or is part of the area.
+ */
+function covered(area: Element, { x, y }: Point) {
+  // jsdom has no `elementFromPoint`.
+  const top = document.elementFromPoint?.(x, y);
+  return !!top && !area.contains(top);
+}
+
 /** The day and minute under the pointer on a time axis. */
 function onAxis(point: Point): Spot | null {
   for (const axis of document.querySelectorAll<HTMLElement>("[data-axis][data-day]")) {
     const box = axis.getBoundingClientRect();
     const grid = axis.closest<HTMLElement>("[data-scrolls]");
     if (!grid || !inside(box, point) || !inside(visibleArea(grid), point)) continue;
+    if (covered(grid, point)) continue;
     const days = [...grid.querySelectorAll<HTMLElement>("[data-axis][data-day]")].map(
       (each) => each.dataset.day!,
     );
@@ -97,6 +119,8 @@ function onDay(point: Point): PlainDate | null {
     if (!inside(cell.getBoundingClientRect(), point)) continue;
     const grid = cell.closest<HTMLElement>("[data-scrolls]");
     if (grid && point.x < visibleArea(grid).left) continue;
+    // The cells have round corners, where the one around them is hit.
+    if (covered(grid ?? cell.parentElement!, point)) continue;
     return cell.dataset.dropDay!;
   }
   return null;
@@ -154,6 +178,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const planned = useTranslations("Planning");
   const locale = useLocale() as Locale;
   const planning = usePlanning();
+  const { stamp } = useChanges();
   const { events: editing } = useCalendarContext();
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [question, setQuestion] = useState<DropQuestion | null>(null);
@@ -187,8 +212,9 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     refocus: () => void,
   ) {
     const before = draftOf(event, timeZone);
+    if (!isChanged(before, draft)) return;
     // As the server will have it, to say and show it.
-    const next = viewOf(
+    let next = viewOf(
       draft.allDay
         ? { startDate: draft.startDate, endDate: draft.endDate }
         : {
@@ -202,14 +228,24 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     );
     const key = type === "resize" ? "resized" : "moved";
     const { title, block } = event;
-    if (block && !next.allDay) {
-      const length = Date.parse(next.endsAt) - Date.parse(next.startsAt);
-      const start = localTimeAt(new Date(next.startsAt), timeZone);
+    if (block && !event.allDay && !next.allDay) {
+      let { startsAt, endsAt } = next;
+      // A moved block keeps its elapsed length on the server, whatever the
+      // clock says in between.
+      if (type !== "resize") {
+        const from = instantOf(draft.startDate, draft.startTime, draft.timeZone);
+        const elapsed = Date.parse(event.endsAt) - Date.parse(event.startsAt);
+        startsAt = from.toISOString();
+        endsAt = new Date(from.getTime() + elapsed).toISOString();
+        next = { ...next, startsAt, endsAt };
+      }
+      const length = Date.parse(endsAt) - Date.parse(startsAt);
+      const start = localTimeAt(new Date(startsAt), timeZone);
       return planning.drop({
         block,
         task: { id: block.taskId, title },
-        startsAt: next.startsAt,
-        endsAt: next.endsAt,
+        startsAt,
+        endsAt,
         input: type === "resize" ? { minutes: Math.round(length / 60_000) } : { start, timeZone },
         text: planned(`notice.${key}`, { title, when: when(next) }),
         after: refocus,
@@ -221,6 +257,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
 
     const series = snapshot.series[event.id]!;
     setQuestion({
+      rank: -stamp(),
       title,
       when: when(next),
       one: () => {
@@ -229,14 +266,19 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
       },
       series: () => {
         const from = draftOf(series, timeZone);
-        const days = daysBetween(before.startDate, draft.startDate);
-        const startDate = addDays(from.startDate, days)!;
-        const span = daysBetween(draft.startDate, draft.endDate);
-        const { startTime, endTime } = draft;
-        const changed = { ...from, startDate, startTime, endTime, endDate: addDays(startDate, span)! };
-        // Another day can change what the rule means: the user checks it.
-        if (days !== 0) return editing.openChanged(series, changed, event);
-        editing.move(series, changed, null, text, refocus);
+        const changed = carried(before, draft, from, type === "resize");
+        const problems = changed && checkDraft(changed, series, timeZone);
+        if (!changed || Object.keys(problems!).length > 0) {
+          return editing.openChanged(series, from, event);
+        }
+        // The user checks it first: an occurrence with its own values may not
+        // stand for the series, and another day can change what the rule means.
+        // Also if nothing is left to save, which must not pass unsaid.
+        if (event.changed || changed.startDate !== from.startDate || !isChanged(from, changed)) {
+          return editing.openChanged(series, changed, event);
+        }
+        const said = t(type === "resize" ? "notice.seriesResized" : "notice.seriesMoved", { title });
+        editing.move(series, changed, null, said, refocus);
         refocus();
       },
     });
@@ -255,7 +297,10 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     let times: Times = present;
     if (next !== edge && type === "move") {
       const length = present.endsAt.getTime() - present.startsAt.getTime();
-      times = withLength(instantAt(next, first, timeZone), length, zone);
+      const startsAt = sentStart(instantAt(next, first, timeZone), present.startsAt, zone);
+      times = event.block
+        ? { startsAt, endsAt: new Date(startsAt.getTime() + length) }
+        : withLength(startsAt, length, zone);
     } else if (next !== edge) {
       const max = event.block ? maxBlockMinutes : undefined;
       times = resized(present, next, first, timeZone, zone, max);
@@ -270,8 +315,14 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   }
 
   function axisPreview(times: Times, days: PlainDate[]): DragPreview {
-    const start = wallOf(times.startsAt, days[0]!, timeZone);
-    const end = wallOf(times.endsAt, days[0]!, timeZone);
+    let start = wallOf(times.startsAt, days[0]!, timeZone);
+    let end = wallOf(times.endsAt, days[0]!, timeZone);
+    // A clock change can leave no height, or less.
+    if (end <= start) {
+      const day = Math.floor(start / dayMinutes);
+      start = Math.min(start, (day + 1) * dayMinutes - minPieceMinutes);
+      end = start + minPieceMinutes;
+    }
     const parts = days.flatMap((day, index) => {
       const top = Math.max(start - index * dayMinutes, 0);
       const height = Math.min(end - index * dayMinutes, dayMinutes) - top;
@@ -314,7 +365,10 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     const length = daysBetween(first, last);
     const landing = Array.from({ length: length + 1 }, (_, index) => addDays(from, index)!);
     const draft = draftOf(event, timeZone);
-    const next = shiftDays(draft, days);
+    const present = event.allDay
+      ? undefined
+      : { startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) };
+    const next = shiftDays(draft, days, present, !!event.block);
     return {
       preview: {
         type: "days",
@@ -336,7 +390,8 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     // Without its series, a change would hit all occurrences.
     if (series && !snapshot.series[source.event.id]) return;
     const box = element.closest<HTMLElement>("[data-drag-box]") ?? element;
-    const grabbedDay = element.closest<HTMLElement>("[data-drop-day], [data-grab-day]");
+    const grabbed = element.closest<HTMLElement>("[data-drop-day], [data-grab-day]")?.dataset;
+    const grabbedDay = grabbed?.dropDay ?? grabbed?.grabDay;
     let grab: Spot | null = null;
     let proposal: Proposal = null;
     let focused = false;
@@ -360,8 +415,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
       onMove: (point) => {
         if (source.type === "days") {
           const to = onDay(point);
-          const from = grabbedDay?.dataset.dropDay ?? grabbedDay?.dataset.grabDay;
-          return show(to && from ? byDays(source.event, from, to) : null);
+          return show(to && grabbedDay ? byDays(source.event, grabbedDay, to) : null);
         }
         const to = onAxis(point);
         if (!to) return show(null);

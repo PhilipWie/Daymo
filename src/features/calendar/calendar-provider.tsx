@@ -174,6 +174,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         quiet();
         events.openEvent(event, series);
       },
+      openChanged: (...args) => {
+        quiet();
+        events.openChanged(...args);
+      },
     },
   };
 

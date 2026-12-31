@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   axisMinute,
+  carried,
   instantAt,
   movedStart,
   plannedStart,
   resized,
+  sentStart,
   shiftDays,
   shifted,
   wallOf,
@@ -124,5 +126,61 @@ describe("moving by days", () => {
       startDate: "2026-12-28",
       endDate: "2026-12-30",
     });
+  });
+});
+
+describe("a start as it is sent", () => {
+  // New York repeats 01:00 to 02:00 on 1 November 2026.
+  const ny = "America/New_York";
+  const second = new Date("2026-11-01T06:30:00Z");
+
+  it("takes the first pass of a repeated hour, but keeps the present one", () => {
+    expect(iso(sentStart(second, new Date("2026-11-01T14:00:00Z"), ny))).toBe("2026-11-01T05:30:00.000Z");
+    expect(sentStart(second, second, ny)).toBe(second);
+  });
+});
+
+describe("local times by days over midnight", () => {
+  const night = (from: string, to: string) => draftOf(timed("a", from, to), zone);
+  const times = { startTime: "22:00", endTime: "06:00" };
+
+  it.each([
+    ["spring", "2026-03-27", "2026-03-28", "2026-03-29"],
+    ["autumn", "2026-10-23", "2026-10-24", "2026-10-25"],
+  ])("keeps both times of an event in %s, and the length of a block", (_, day1, day2, day3) => {
+    const draft = night(`${day1}T22:00`, `${day2}T06:00`);
+    expect(shiftDays(draft, 1)).toMatchObject({ startDate: day2, endDate: day3, ...times });
+    const block = shiftDays(draft, 1, undefined, true);
+    expect(block).toMatchObject({ startDate: day2, startTime: "22:00", endDate: day3 });
+    expect(block.endTime).toBe(day3 === "2026-03-29" ? "07:00" : "05:00");
+  });
+
+  it("keeps the length if a clock change leaves no such times", () => {
+    // From the first 02:30 to the second 02:15, 45 minutes.
+    const event = timed("a", "2026-10-25T00:30Z", "2026-10-25T01:15Z");
+    const present = { startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) };
+    expect(shiftDays(draftOf(event, zone), 1, present)).toMatchObject({ startTime: "02:30", endTime: "03:15" });
+  });
+});
+
+describe("what a drag carries to the series", () => {
+  const draft = (from: string, to: string) => draftOf(timed("a", from, to), zone);
+  const series = draft("2026-12-23T10:00", "2026-12-23T11:00");
+  const before = draft("2026-12-30T23:00", "2026-12-30T23:30");
+
+  it("shifts over midnight and keeps the length of the series", () => {
+    expect(carried(before, draft("2026-12-31T00:00", "2026-12-31T00:30"), series, false)).toMatchObject({
+      startDate: "2026-12-23",
+      startTime: "11:00",
+      endTime: "12:00",
+    });
+  });
+
+  it("is nothing between all day and timed, or without a length left", () => {
+    const whole = draftOf(allDay("a", "2026-12-30"), zone);
+    expect(carried(whole, whole, series, false)).toBeNull();
+    expect(carried(series, series, whole, false)).toBeNull();
+    const long = draft("2026-12-30T10:00", "2026-12-30T14:00");
+    expect(carried(long, draft("2026-12-30T10:00", "2026-12-30T11:00"), series, true)).toBeNull();
   });
 });
