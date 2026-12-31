@@ -298,6 +298,6 @@ describe("focus sessions in the history", () => {
     ]);
     expect(first!.items[0]!.fields[0]!.after).toBe("value.sessionStatus.completed");
     expect(second!.title).toContain("kindName");
-    expect(second!.undo).toEqual({ state: "never", reason: "refused.session_not_undoable" });
+    expect(second!.undo).toEqual({ state: "never", reason: "" });
   });
 });

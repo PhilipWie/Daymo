@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks can be used. The calendar, the focus timer, the Today view and MCP follow. There are no backups yet, so do not keep anything important in it.
+**Status:** early development. Tasks, the calendar and the focus timer can be used. The Today view and MCP follow. There are no backups yet, so do not keep anything important in it.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 

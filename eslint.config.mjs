@@ -147,6 +147,7 @@ const offered = {
   tasks: ["tasks-provider", "types", "paths"],
   planning: ["planning-provider", "planned-time", "types"],
   "quick-add": ["shortcut"],
+  search: ["api"],
 };
 
 const restrictImports = (patterns = []) => ({

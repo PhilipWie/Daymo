@@ -233,7 +233,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
               )}
             </p>
           )}
-          {!isDone && undo.state === "never" && (
+          {!isDone && undo.state === "never" && undo.reason && (
             <p className="text-sm text-muted">{undo.reason}</p>
           )}
           {undo.state === "changed" && !attempt && (

@@ -400,7 +400,12 @@ function entryView(say: Words, entry: HistoryEntry): EntryView {
         ? { state: "done" }
         : undo.reason === "changed_since"
           ? { state: "changed" }
-          : { state: "never", reason: t(`refused.${undo.reason}`) },
+          : {
+              state: "never",
+              // Every start and pause would say it, where no one looks for an undo.
+              reason:
+                undo.reason === "session_not_undoable" ? "" : t(`refused.${undo.reason}`),
+            },
   };
 }
 

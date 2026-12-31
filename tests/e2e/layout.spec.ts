@@ -31,7 +31,11 @@ test("touch targets are at least 44 px on phones", { tag: "@phone" }, async ({ p
       [...document.querySelectorAll<HTMLElement>("a, button, input, select, textarea, summary")]
         // The skip link only appears with the focus.
         .filter((element) => !element.matches('[href="#content"]') && element.checkVisibility())
-        .map((element) => ({ element, box: element.getBoundingClientRect() }))
+        // A radio button or checkbox is touched at its label.
+        .map((element) => {
+          const label = element.matches("[type=radio], [type=checkbox]") && element.closest("label");
+          return { element, box: (label || element).getBoundingClientRect() };
+        })
         .filter(({ box }) => box.width < 44 || box.height < 44)
         .map(({ element }) => element.outerHTML),
     );

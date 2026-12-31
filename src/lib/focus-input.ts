@@ -29,8 +29,11 @@ export const focusTotalsSchema = z.strictObject({
 });
 
 const minutes = (max: number) => z.int().min(1).max(max);
-export const focusLengthsSchema = z.strictObject({
-  focusMinutes: minutes(maxFocusMinutes.focus),
-  shortBreakMinutes: minutes(maxFocusMinutes.short_break),
-  longBreakMinutes: minutes(maxFocusMinutes.long_break),
-});
+/** Only the lengths to change, at least one. */
+export const focusLengthsSchema = z
+  .strictObject({
+    focusMinutes: minutes(maxFocusMinutes.focus).optional(),
+    shortBreakMinutes: minutes(maxFocusMinutes.short_break).optional(),
+    longBreakMinutes: minutes(maxFocusMinutes.long_break).optional(),
+  })
+  .refine((lengths) => Object.values(lengths).some((value) => value !== undefined));

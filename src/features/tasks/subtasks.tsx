@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { maxLength } from "@/lib/task-input";
 
 import { CheckButton } from "./check-button";
-import { focusBeside } from "./focus";
+import { focusBeside } from "@/components/focus-beside";
 import { OrderMenu } from "./order-menu";
 import { useTasks } from "./tasks-provider";
 import type { TaskView } from "./types";

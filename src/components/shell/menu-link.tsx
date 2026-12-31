@@ -33,7 +33,7 @@ export function useMenuLink() {
 type MenuLinkProps = {
   href: string;
   icon: ReactNode;
-  name: string;
+  name: ReactNode;
   count?: number;
   /** The count in words, for screen readers. */
   countText?: string;
