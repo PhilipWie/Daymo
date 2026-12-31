@@ -145,10 +145,10 @@ describe("Dialog", () => {
     );
 
     screen.getByRole<HTMLDialogElement>("dialog").close();
-    await act(tick);
 
+    // It opens some moments after the event, which itself arrives late.
+    expect(await screen.findByRole("dialog", { name: heading })).toBeDefined();
     expect(onClose).toHaveBeenCalledOnce();
-    expect(screen.getByRole("dialog", { name: heading })).toBeDefined();
   });
 
   it("reports when the browser closes it anyway", async () => {
