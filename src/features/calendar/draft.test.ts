@@ -48,6 +48,20 @@ describe("editing the times", () => {
     expect(setStart(cleared, { startDate: "2027-01-02" }).endDate).toBe("2027-01-02");
   });
 
+  it("leaves out a day that the event only touches at midnight", () => {
+    const late = draftOf(timed("Late", "2026-12-30T22:00", "2027-01-01T00:00"), zone);
+    const days = setAllDay(late, true);
+    expect(days.endDate).toBe("2026-12-31");
+    expect(setAllDay(days, false)).toEqual(late);
+    // Other days: through the last of them.
+    expect(times(setAllDay({ ...days, endDate: "2027-01-02" }, false))).toBe(
+      "2026-12-30 22:00 - 2027-01-03 00:00",
+    );
+    const one = draftOf(timed("Evening", "2026-12-31T22:00", "2027-01-01T00:00"), zone);
+    expect(setAllDay(one, true).endDate).toBe("2026-12-31");
+    expect(setAllDay(setAllDay(one, true), false)).toEqual(one);
+  });
+
   it("keeps the days for all day and brings the times back", () => {
     const days = setAllDay(draft, true);
     expect(days).toMatchObject({ startDate: "2026-12-31", endDate: "2026-12-31" });

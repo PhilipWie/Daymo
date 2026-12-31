@@ -24,6 +24,8 @@ export type EventDraft = {
   timeZone: string;
   /** The last start that was complete, while it is being typed, see `setStart`. */
   movedFrom?: { date: string; time: string };
+  /** An end at midnight, whose day was left out on switching to all day. */
+  endsAtMidnight?: boolean;
 };
 
 export type FieldName = "title" | "notes" | "startDate" | "startTime" | "endDate" | "endTime";
@@ -121,11 +123,23 @@ export function setStart(
   return { ...next, endDate: end.date, endTime: end.time };
 }
 
-/** The days stay. Back to times, the earlier ones return if they still fit. */
+/**
+ * The days stay, without one that the event only touches by ending at midnight.
+ * Back to times, the earlier ones return if they still fit.
+ */
 export function setAllDay(draft: EventDraft, allDay: boolean): EventDraft {
-  const next = { ...draft, allDay, movedFrom: undefined };
-  const reversed =
-    !allDay && draft.startDate === draft.endDate && draft.endTime < draft.startTime;
+  const next = { ...draft, allDay, movedFrom: undefined, endsAtMidnight: undefined };
+  const { startDate, endDate, endTime } = draft;
+  if (allDay) {
+    const touched = endTime === "00:00" && isDay(startDate) && isDay(endDate);
+    const before = touched && endDate > startDate ? addDays(endDate, -1) : null;
+    return before ? { ...next, endDate: before, endsAtMidnight: true } : next;
+  }
+  // Ends at the midnight after the last day, whichever that is now.
+  if (draft.endsAtMidnight && isDay(endDate)) {
+    return { ...next, endDate: addDays(endDate, 1) ?? endDate };
+  }
+  const reversed = startDate === endDate && endTime < draft.startTime;
   return reversed ? { ...next, ...usualTimes } : next;
 }
 

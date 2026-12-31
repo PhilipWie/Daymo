@@ -378,6 +378,25 @@
     "zone": "Zeitzone des Termins: {zone}",
     "notes": "Notizen",
     "loading": "Kalender wird geladen",
+    "field": {
+      "start": "Beginn",
+      "startTime": "Beginn, Uhrzeit",
+      "end": "Ende",
+      "endTime": "Ende, Uhrzeit",
+      "lastDay": "Letzter Tag"
+    },
+    "form": {
+      "new": "Neuer Termin",
+      "edit": "Termin bearbeiten",
+      "timesIn": "Zeiten in {zone}",
+      "gone": "Diesen Termin gibt es nicht mehr: Er wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
+      "saveAsNew": "Als neuen Termin speichern"
+    },
+    "conflict": {
+      "title": "Dieser Termin wurde woanders geändert",
+      "save": "Deine Änderung ist noch nicht gespeichert. So sieht der Termin jetzt aus:",
+      "trash": "Der Termin ist noch nicht im Papierkorb. So sieht er jetzt aus:"
+    },
     "notice": {
       "created": "„{title}“ wurde angelegt.",
       "saved": "„{title}“ wurde gespeichert.",

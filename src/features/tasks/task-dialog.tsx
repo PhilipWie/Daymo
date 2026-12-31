@@ -1,11 +1,12 @@
 "use client";
 
-import { CircleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { DiscardQuestion } from "@/components/ui/discard-question";
+import { FailureMessage } from "@/components/ui/failure-message";
 import { TextField } from "@/components/ui/text-field";
 import { today } from "@/lib/due-date";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -74,7 +75,6 @@ function TaskForm(props: TaskFormProps) {
   const projectFieldId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
-  const keepButton = useRef<HTMLButtonElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
@@ -87,9 +87,6 @@ function TaskForm(props: TaskFormProps) {
   // Whether the date had a value when its field got the focus, or since.
   const hadDate = useRef(false);
 
-  useEffect(() => {
-    if (confirming) keepButton.current?.focus();
-  }, [confirming]);
   // The button that answered a question goes away with it, and had the focus.
   useEffect(() => {
     const asking = confirming || !!conflict;
@@ -378,41 +375,13 @@ function TaskForm(props: TaskFormProps) {
       )}
 
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
-      {failure && !saving && (
-        <p role="alert" className="flex gap-2 rounded-control border border-danger-ink bg-surface p-3">
-          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
-          <span className="min-w-0 break-words">
-            {failure}
-            {editor.signedOut && (
-              <>
-                {" "}
-                <a href="/login" target="_blank" rel="noopener" className="font-semibold underline">
-                  {t("loginAgain")}
-                </a>
-              </>
-            )}
-          </span>
-        </p>
-      )}
+      {failure && !saving && <FailureMessage failure={failure} signedOut={editor.signedOut} />}
 
       {confirming ? (
-        <div role="group" aria-labelledby={`${notesId}-discard`} className="flex flex-col gap-2">
-          <p id={`${notesId}-discard`} role="alert" className="font-semibold">
-            {t("discardQuestion")}
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              ref={keepButton}
-              variant="secondary"
-              onClick={() => onChange({ ...editor, confirming: false })}
-            >
-              {t("keepEditing")}
-            </Button>
-            <Button variant="danger" onClick={() => onDiscard(editor)}>
-              {t("discard")}
-            </Button>
-          </div>
-        </div>
+        <DiscardQuestion
+          onKeep={() => onChange({ ...editor, confirming: false })}
+          onDiscard={() => onDiscard(editor)}
+        />
       ) : (
         !conflict && (
           <div className="flex flex-wrap justify-between gap-2">

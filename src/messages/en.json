@@ -378,6 +378,25 @@
     "zone": "Time zone of the event: {zone}",
     "notes": "Notes",
     "loading": "Loading the calendar",
+    "field": {
+      "start": "Start",
+      "startTime": "Start time",
+      "end": "End",
+      "endTime": "End time",
+      "lastDay": "Last day"
+    },
+    "form": {
+      "new": "New event",
+      "edit": "Edit event",
+      "timesIn": "Times in {zone}",
+      "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
+      "saveAsNew": "Save as a new event"
+    },
+    "conflict": {
+      "title": "This event was changed elsewhere",
+      "save": "Your change is not saved yet. This is the event now:",
+      "trash": "The event is not in the trash yet. This is the event now:"
+    },
     "notice": {
       "created": "“{title}” was created.",
       "saved": "“{title}” was saved.",

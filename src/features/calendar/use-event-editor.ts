@@ -213,7 +213,7 @@ export function useEventEditor(core: Core) {
   function takeOver(editor: EventEditor) {
     const { current } = editor.conflict!;
     const draft = draftOf(current, editor.userZone);
-    put({ ...editor, base: current, draft, errors: {}, conflict: undefined });
+    put({ ...editor, base: current, draft, errors: {}, conflict: undefined, failure: undefined });
   }
 
   /** Sends one change of an editor. A second one while it is on its way is dropped. */

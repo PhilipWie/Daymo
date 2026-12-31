@@ -3,6 +3,7 @@
 // Everything about the calendar that must survive navigation inside the app and
 // an ended session: what the server last sent, changes on their way, and the
 // dialog with its input. Like the tasks, see `TasksProvider`.
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
@@ -14,6 +15,7 @@ import { isUnknown } from "@/lib/request";
 import { defaultTimeZone } from "@/lib/time-zone";
 
 import { loadCalendar, sendChange, type Answer, type Outcome, type Range } from "./api";
+import { EventFormDialog } from "./event-form-dialog";
 import { keep, type Change, type Store } from "./state";
 import type { CalendarSnapshot } from "./types";
 import { useEventEditor, type Command } from "./use-event-editor";
@@ -55,6 +57,7 @@ const reasons = {
 
 export function CalendarProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Calendar");
+  const onLogin = usePathname() === "/login";
   const { report, settle, undoable, announce, quiet, hush, stamp, latestVersion, sendInTurn } =
     useChanges();
   const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
@@ -140,16 +143,24 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     reload,
     events: {
       ...events,
+      // Without a calendar page before, there is no range to send a change with.
       openNew: (at) => {
+        if (!shown.current) return;
         quiet();
         events.openNew(at);
       },
       openEvent: (event) => {
+        if (!shown.current) return;
         quiet();
         events.openEvent(event);
       },
     },
   };
 
-  return <Context value={value}>{children}</Context>;
+  return (
+    <Context value={value}>
+      {children}
+      <EventFormDialog events={events} hidden={onLogin} />
+    </Context>
+  );
 }
