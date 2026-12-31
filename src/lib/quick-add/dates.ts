@@ -8,6 +8,7 @@ import type { Token } from "./tokens";
 import {
   amountWords,
   isOpen,
+  monthNames,
   nextWord,
   nextWords,
   numberWords,
@@ -17,20 +18,6 @@ import {
   wordAt,
 } from "./words";
 
-const monthNames = table({
-  januar: 1, january: 1, jänner: 1, jan: 1,
-  februar: 2, february: 2, feb: 2,
-  märz: 3, maerz: 3, march: 3, mär: 3, mar: 3,
-  april: 4, apr: 4,
-  mai: 5, may: 5,
-  juni: 6, june: 6, jun: 6,
-  juli: 7, july: 7, jul: 7,
-  august: 8, aug: 8,
-  september: 9, sep: 9, sept: 9,
-  oktober: 10, october: 10, okt: 10, oct: 10,
-  november: 11, nov: 11,
-  dezember: 12, december: 12, dez: 12, dec: 12,
-});
 /** Month names that can stand before the day, as in "Dec 24". */
 const monthFirst = set(
   "january february march april may june july august september october november december " +
@@ -117,6 +104,8 @@ function numericDate(tokens: Token[], index: number): Match | null {
     : calendarDate(Number(dotted![2]), Number(dotted![1]), fullYear(dotted![3]));
   if (!value) return null;
   const found = dateMatch(tokens, index, index + 1, value);
+  // "Sprint 10.11.12" is a number and not a date in 2012.
+  if (dotted?.[3]?.length === 2) found.upcoming = true;
   // `wordEnd` would cut off the dot of "24.12.".
   if (dotted && !dotted[3]) found.end = token.start + token.lower.replace(/[^.\d].*$/, "").length;
   return found;

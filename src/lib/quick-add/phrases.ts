@@ -7,7 +7,7 @@ import { marked } from "./marked";
 import { after, type Match, type Skip } from "./matches";
 import { dayPeriodAt, timePeriodAt } from "./periods";
 import { monthDayAt, ordinalWeekdayAt, repeatAt } from "./repeats";
-import { timeAt } from "./times";
+import { timeAt, type Dots } from "./times";
 import type { Token } from "./tokens";
 import {
   amountWords,
@@ -26,6 +26,8 @@ const articles = set("der die das den dem des ein eine einen einem einer the a a
 const deadlineWords = set("bis by until till due vor before spätestens spaetestens");
 const followsDeadline = set("zum spätestens spaetestens am on um at by bis");
 const startWords = set("ab from starting");
+/** After these, "15.10" can be a date, as German writes it. */
+const germanDeadlineWords = set("bis vor spätestens spaetestens");
 const rangeStarts = set("von vom from zwischen between um at ab am on");
 const listWords = set("und and oder or & +");
 const followsBareHour = set("with mit");
@@ -107,6 +109,29 @@ function timesAt(tokens: Token[], index: number): Skip | null {
   return found;
 }
 
+const dayAndMonth =
+  /^(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(\.(\d\d|\d{4})?)?[,;:!?]*$/;
+
+/**
+ * "24.12 bis 31.12", "von 1.3 bis Freitag": a range with a date that lacks its
+ * last dot. Without this, its end would be read as a deadline.
+ */
+function numberRangeAt(tokens: Token[], index: number): Skip | null {
+  const starts = isConnector(tokens, index, set("von vom from"));
+  const at = starts || isConnector(tokens, index, rangeStarts) ? index + 1 : index;
+  const first = tokens[at];
+  const joiner = tokens[at + 1];
+  if (!first || !dayAndMonth.test(first.lower) || !joiner) return null;
+  // "24.12." ends with a dot but goes on.
+  if (!(first.open || /\d\.$/.test(first.lower))) return null;
+  if (!rangeWords.has(joiner.lower) || !joiner.open) return null;
+  let end = at + 2;
+  if (wordAt(tokens, end) === "zum") end += 1;
+  if (dayAndMonth.test(tokens[end]?.lower ?? "")) return { kind: "skip", to: end + 1 };
+  const date = starts ? dateAt(tokens, end) : null;
+  return date ? { kind: "skip", to: after(date) } : null;
+}
+
 type DateElement = { to: number; isDate: boolean };
 
 function dateElement(tokens: Token[], index: number): DateElement | null {
@@ -184,11 +209,14 @@ function deadlineAt(tokens: Token[], index: number): Match | null {
   let at = index + 1;
   for (let round = 0; round < 3 && isConnector(tokens, at, followsDeadline); round += 1) at += 1;
   const connector = wordAt(tokens, at - 1);
+  const date = dateAt(tokens, at);
+  if (date) return date;
+  if (connector === "um" || connector === "at") return introducedTime(tokens, at);
+  // "by 1.5 million" is neither a date nor a time.
+  const german = germanDeadlineWords.has(wordAt(tokens, index));
   return (
-    dateAt(tokens, at) ??
-    (connector === "um" || connector === "at"
-      ? introducedTime(tokens, at)
-      : (timeAt(tokens, at, true, false) ?? undottedDate(tokens, at)))
+    timeAt(tokens, at, true, german ? "unlessDate" : "none") ??
+    (german ? undottedDate(tokens, at) : null)
   );
 }
 
@@ -205,8 +233,8 @@ function connectedAt(tokens: Token[], index: number, repeats: boolean): Match | 
   if (word === "um" || word === "at") return introducedTime(tokens, index + 1);
   if (timeConnectors.has(word)) {
     // "ab 15.10" is neither: only a repetition makes "ab" begin with a date.
-    const startsDate = startWords.has(word);
-    const time = timeAt(tokens, index + 1, true, !startsDate);
+    const dots: Dots = word === "ab" ? "unlessDate" : startWords.has(word) ? "none" : "time";
+    const time = timeAt(tokens, index + 1, true, dots);
     if (time) return time;
   }
   if (word === "im" && /^(monat|month)$/.test(nextWord(tokens, index + 2))) {
@@ -214,7 +242,7 @@ function connectedAt(tokens: Token[], index: number, repeats: boolean): Match | 
   }
   // Where a repetition begins.
   if (!repeats || !startWords.has(word)) return null;
-  return dateAt(tokens, index + 1) ?? undottedDate(tokens, index + 1);
+  return dateAt(tokens, index + 1) ?? (word === "ab" ? undottedDate(tokens, index + 1) : null);
 }
 
 /**
@@ -226,6 +254,7 @@ export function phraseAt(tokens: Token[], index: number, repeats: boolean): Matc
   return (
     ordinalWeekdayAt(tokens, index) ??
     monthDayAt(tokens, index) ??
+    numberRangeAt(tokens, index) ??
     datesAt(tokens, index) ??
     contentAt(tokens, index) ??
     timesAt(tokens, index) ??

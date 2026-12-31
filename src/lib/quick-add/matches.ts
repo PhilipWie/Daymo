@@ -40,6 +40,8 @@ export type Match = Found & {
    * its words, or `null` if one word says both, as in "Freitagabend".
    */
   period?: { name: PeriodName; own: { from: number; to: number; end: number } | null };
+  /** A date that only counts if it is not before today. */
+  upcoming?: boolean;
 };
 
 /** Tokens in which nothing is recognised, such as a range of times. */

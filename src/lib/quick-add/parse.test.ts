@@ -129,6 +129,19 @@ describe("parts", () => {
     expect(remainingRemovals("A #one", removed)).toEqual([removed[0]]);
   });
 
+  it("names the day of the remaining words once a time after midnight is removed", () => {
+    const text = "Anruf morgen Abend um 12";
+    expect(parse(text)).toMatchObject({ dueDate: "2027-01-01", dueTime: "00:00" });
+    const time = parse(text).parts.filter((part) => part.kind === "time");
+    const after = parseQuickAdd({ text, now, timeZone, removed: time.map((part) => part.removal) });
+    expect(after).toMatchObject({
+      title: "Anruf um 12",
+      dueDate: "2026-12-31",
+      dueTime: null,
+      parts: [{ kind: "date", value: "2026-12-31" }],
+    });
+  });
+
   const without = (text: string, pick: (kind: QuickAddKind) => boolean) => {
     const removed = parse(text)
       .parts.filter((part) => pick(part.kind))

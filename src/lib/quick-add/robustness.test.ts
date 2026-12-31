@@ -51,6 +51,7 @@ const fragments = [
   "to", "-", "ab", "the", "nachts", "Nacht", "morning", "weekly",
   "bis", "15.10", "12", "24.12.27", "ersten", "first", "letzten", "am", "morgen", "Freitag,",
   "4.", "Januar", "heute", "abends",
+  "von", "24.12", "1.3", "-", "15.30", "10.11.12", "nachts", "Monat", "August", "9",
   "u\u0308", "İ", "\0", "  ", "\n", "\u00a0", "constructor", "__proto__", "toString",
 ];
 

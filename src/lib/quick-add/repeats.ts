@@ -102,14 +102,22 @@ const ordinal =
 /** These mean "every other" unless a month is named: "jeden zweiten Montag". */
 const otherOrdinal = /^(zweite[nrs]?|second|2\.|2nd)$/;
 
+const beforeOrdinal = set("am on the dem den");
+
 /**
  * "jeden ersten Montag im Monat", "every first Monday": a weekday by its place in
  * the month, which no rule here can say. Nothing in it is recognised, also not
  * the weekday.
  */
 export function ordinalWeekdayAt(tokens: Token[], index: number): Skip | null {
-  const counted = every.has(wordAt(tokens, index)) && isOpen(tokens, index);
-  const at = counted ? index + 1 : index;
+  // "jeden Monat am ersten Montag", "every month on the first Monday".
+  const lead = sequence(tokens, index, monthly);
+  const counted = lead === 0 && every.has(wordAt(tokens, index)) && isOpen(tokens, index);
+  let at = index + (lead || (counted ? 1 : 0));
+  if (lead > 0) {
+    while (isOpen(tokens, at - 1) && beforeOrdinal.has(wordAt(tokens, at))) at += 1;
+    if (!isOpen(tokens, at - 1)) return null;
+  }
   const written = tokens[at]?.lower ?? "";
   const other = otherOrdinal.test(written);
   if (!other && !ordinal.test(written)) return null;
@@ -119,7 +127,7 @@ export function ordinalWeekdayAt(tokens: Token[], index: number): Skip | null {
   const { to } = weekdayList(tokens, at + 1, first);
   const tail = isOpen(tokens, to - 1) ? sequence(tokens, to, [...monthly, ...ofTheMonth]) : 0;
   // Without "jeden", only a month makes it a rule: "last Monday" is a day.
-  if (tail === 0 && (!counted || other)) return null;
+  if (lead === 0 && tail === 0 && (!counted || other)) return null;
   return { kind: "skip", to: to + tail };
 }
 

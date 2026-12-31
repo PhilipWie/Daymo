@@ -3,7 +3,16 @@
 import { match, type Match, type TimeValue } from "./matches";
 import { timeAdverbs, timePeriodAt, type PeriodName } from "./periods";
 import type { Token } from "./tokens";
-import { isArticle, isOpen, nextWord, numberWords, set, wordAt } from "./words";
+import {
+  amountWords,
+  isArticle,
+  isOpen,
+  monthNames,
+  nextWord,
+  numberWords,
+  set,
+  wordAt,
+} from "./words";
 
 const timeMatch = (
   tokens: Token[],
@@ -73,14 +82,36 @@ function englishDayAt(tokens: Token[], index: number): boolean {
 }
 
 /**
- * "14 Uhr", "14:30", "14.30 Uhr", "2pm", "2:30 p.m." and "noon". `dots` says
- * that "14.30" is a time without "Uhr".
+ * Whether "14.30" without "Uhr" is a time: always after "um" or "at", and after
+ * "bis", "ab" and the like only if no date can be meant, because there is no
+ * month 30.
  */
+export type Dots = "time" | "unlessDate" | "none";
+
+/** Whether what surrounds "9 am" says that "am" is not the German word. */
+function morningAt(tokens: Token[], index: number): boolean {
+  const am = tokens[index + 1]!;
+  const after = tokens[index + 2];
+  const before = tokens[index - 1];
+  const dayBefore =
+    before?.open && (englishDays.has(before.word) || englishWeekdays.has(before.word));
+  return (
+    // Punctuation, the end, a tag, a project or a priority follow.
+    !am.open ||
+    !after ||
+    /^[#@!]/.test(after.lower) ||
+    monthNames.has(after.word) ||
+    !!dayBefore ||
+    englishDayAt(tokens, index + 2)
+  );
+}
+
+/** "14 Uhr", "14:30", "14.30 Uhr", "2pm", "2:30 p.m." and "noon". */
 function clockTime(
   tokens: Token[],
   index: number,
   introduced: boolean,
-  dots = introduced,
+  dots: Dots = introduced ? "time" : "none",
 ): Match | null {
   const token = tokens[index]!;
   if (token.word === "noon" || token.word === "mittags") {
@@ -100,9 +131,7 @@ function clockTime(
     to += 1;
   } else if (!half && (following === "am" || following === "a.m")) {
     // "am" is also German, as in "2 am Bahnhof".
-    const atEnd = index + 2 === tokens.length;
-    const english = englishDayAt(tokens, index + 2);
-    if (following === "a.m" || separator === ":" || introduced || atEnd || english) {
+    if (following === "a.m" || separator === ":" || introduced || morningAt(tokens, index)) {
       half = "a";
       to += 1;
     }
@@ -114,7 +143,10 @@ function clockTime(
   }
   if (hour > 23) return null;
   if (following === "uhr") return timeMatch(tokens, index, index + 2, hour, { offset: minute });
-  if (separator === ":" || (separator === "." && dots)) {
+  const dotted =
+    separator === "." &&
+    (dots === "time" || (dots === "unlessDate" && minute > 12 && !amountWords.has(following)));
+  if (separator === ":" || dotted) {
     return timeMatch(tokens, index, index + 1, hour, { offset: minute });
   }
   return null;
@@ -158,7 +190,7 @@ export function timeAt(
   tokens: Token[],
   index: number,
   introduced = false,
-  dots = introduced,
+  dots: Dots = introduced ? "time" : "none",
 ): Match | null {
   if (!tokens[index]) return null;
   // "abends um 8", "morgens 7 Uhr".

@@ -12,6 +12,7 @@
 // - "8 Uhr abends" is 20:00. Words that contradict the number leave it as written.
 //   "12" in the evening is midnight, the start of the next day.
 // - "heute Nacht um 2" is the coming 02:00: today if it is earlier than that.
+//   Midnight after an evening cannot repeat, so there its time is not read.
 // - A day with a part of the day gets a time: morning 09:00, noon 12:00,
 //   afternoon 15:00, evening 19:00. An explicit time wins. The default time is a
 //   part of its own, with an empty range if one word says both ("Freitagabend",
@@ -20,15 +21,18 @@
 // - One date, time, repetition, project and priority count. If there are several,
 //   the last one does and the others stay in the title. Every tag counts.
 // - A date without a year is the next one that is not in the past. "24.12.27" is
-//   in 2027, but "1.2.10" stays: it may be a version.
-// - After "bis", "by", "vor" and the like, "15.10" without "um", "at" or "Uhr" is
-//   15 October. After "ab" or "from" it is one only with a repetition.
+//   in 2027, but "1.2.10" and "10.11.12" stay: a two-digit year never names a
+//   day that is over.
+// - After "bis", "vor" and "spätestens", "15.10" without "um" or "Uhr" is
+//   15 October, and after "ab" only with a repetition. "15.30" there is a time,
+//   unless an amount follows. After "by" or "from", neither is read.
 // - A weekday directly before its date belongs to it: "Montag, 4. Januar". If the
 //   two name different days, the weekday stays in the title.
 // - A weekday by its place in the month, as in "jeden ersten Montag", cannot be
 //   repeated here, so nothing in it is recognised. "jeden zweiten Montag" without
 //   a month is every other week.
-// - "9 am tomorrow" is a time: an English day after "am" is not German.
+// - "9 am" is a time before an English day or a month, a tag, punctuation or the
+//   end, and after an English day. "2 am Bahnhof" and "9 am Montag" are not.
 // - A weekday, with or without "next" or "nächsten", is the first such day after
 //   today, so on a Monday "Monday" is in a week.
 // - A time without a date is today, or tomorrow if it has passed on the clock of
@@ -122,6 +126,8 @@ type Candidate = Match & {
   removal: QuickAddRemoval;
   /** For a default time: the day that it belongs to. */
   owner?: Candidate;
+  /** For a date: the day after it, as long as the time counts. */
+  nextDay?: boolean;
 };
 
 type Found = Match & { start: number };
@@ -155,7 +161,8 @@ function findMatches(tokens: Token[], today: number): Found[] {
       index += 1;
       continue;
     }
-    if (found.kind !== "skip") {
+    const over = found.kind === "date" && found.upcoming && found.value(today) < today;
+    if (found.kind !== "skip" && !over) {
       const next = { ...found, start: tokens[index]!.start };
       const before = matches.at(-1);
       const merged = before && weekdayWithDate(tokens, before, next, today);
@@ -234,25 +241,29 @@ function applyToTime(selected: Candidate[], clock: WallClock): Candidate[] {
   const minutes = minutesOf(time.value, day);
   const early = minutes < 6 * 60 && (period === "night" || period === "evening");
   // "tonight at 12" and "morgen Abend um 12" are the midnight after that evening.
-  const midnight = early && period === "evening" && time.value.hour === 12;
-  // "heute Nacht um 2" is the coming 02:00, which at 00:30 is still today.
-  const passed =
-    early && !!owner && todayPhrases.has(owner.removal.phrase) && minutes * 60 < clock.seconds;
+  const { hour, exact } = time.value;
+  const midnight = early && period === "evening" && (hour === 12 || (exact && hour === 0));
   const date = selected.find((candidate) => candidate.kind === "date");
+  // "heute Nacht um 2" and "heute um 2 Uhr nachts" are the coming 02:00, which
+  // at 00:30 is still today.
+  const today = [owner, time.value.period ? date : undefined].some(
+    (candidate) => candidate && todayPhrases.has(candidate.removal.phrase),
+  );
+  const passed = early && today && minutes * 60 < clock.seconds;
+  // A rule has no way to say "the midnight after each Friday evening".
+  const unsayable = midnight && selected.some((candidate) => candidate.kind === "repeat");
 
-  return selected.map((candidate) => {
+  return selected.flatMap((candidate) => {
     if (candidate === time) {
+      if (unsayable) return [];
       const value = { ...time.value, hour: 0, offset: minutes, exact: true, period: undefined };
-      return { ...time, value };
+      return [{ ...time, value }];
     }
     // The words of the part of the day go with the date.
     const own = candidate === owner && owner.period?.own;
     const extended = own ? { ...candidate, end: own.end } : candidate;
-    if (extended !== date && candidate !== date) return extended;
-    if (extended.kind !== "date" || !(midnight || passed)) return extended;
-    const { value } = extended;
-    // From today, not from the written date: "heute" plus one day.
-    return { ...extended, value: (today: number) => value(today) + 1 };
+    const moves = candidate === date && (midnight || passed);
+    return [moves ? { ...extended, nextDay: true } : extended];
   });
 }
 
@@ -354,9 +365,16 @@ export function parseQuickAdd(input: QuickAddInput): QuickAddResult {
   const all = applyPeriod(tokens, select(findCandidates(tokens, clock.today)), clock);
   const isRemoved = (candidate: Candidate) =>
     removed.some((removal) => sameRemoval(removal, candidate.removal));
-  const active = all.filter(
+  const kept = all.filter(
     (candidate) => !isRemoved(candidate) && !(candidate.owner && isRemoved(candidate.owner)),
   );
+  // Without the time, the date is the one that the remaining words name.
+  const timed = kept.some((candidate) => candidate.kind === "time");
+  const active = kept.map((candidate) => {
+    if (candidate.kind !== "date" || !candidate.nextDay || !timed) return candidate;
+    const { value } = candidate;
+    return { ...candidate, value: (today: number) => value(today) + 1 };
+  });
   const { day, time, repetition } = resolveDue(active, clock);
   const dueDate = day === null ? null : formatDay(day);
   const dueTime = time === null ? null : formatTime(time);

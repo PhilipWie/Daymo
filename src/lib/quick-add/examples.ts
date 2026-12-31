@@ -211,7 +211,6 @@ export const examples: [string, Expected][] = [
 
   // Without its last dot, a date needs a word before it, and a time "um".
   ["Steuererklärung bis 15.10", { title: "Steuererklärung", dueDate: "2027-10-15" }],
-  ["Report by 15.10, please", { title: "Report please", dueDate: "2027-10-15" }],
   ["Abgabe vor 2.1", { title: "Abgabe", dueDate: "2027-01-02" }],
   ["Abgabe bis um 15.10", { title: "Abgabe", dueDate: "2026-12-30", dueTime: "15:10" }],
   ["Abgabe bis 15.10 Uhr", { title: "Abgabe", dueDate: "2026-12-30", dueTime: "15:10" }],
@@ -238,6 +237,30 @@ export const examples: [string, Expected][] = [
   // Two digits for the year.
   ["Geschenke 24.12.27", { title: "Geschenke", dueDate: "2027-12-24" }],
   ["Geschenke bis 01.02.28.", { title: "Geschenke", dueDate: "2028-02-01" }],
+
+  // "9 am" before a marker or a month, and after an English day.
+  ["dentist tomorrow 9 am #health", { title: "dentist", dueDate: "2026-12-31", dueTime: "09:00", tags: ["health"] }],
+  ["dentist tomorrow 9 am !high", { title: "dentist", dueDate: "2026-12-31", dueTime: "09:00", priority: "high" }],
+  ["dentist tomorrow 9 am @Home", { title: "dentist", dueDate: "2026-12-31", dueTime: "09:00", project: "Home" }],
+  ["tomorrow 9 am dentist", { title: "dentist", dueDate: "2026-12-31", dueTime: "09:00" }],
+  ["dentist 9 am August 4", { title: "dentist", dueDate: "2027-08-04", dueTime: "09:00" }],
+  ["dentist 9 am April 4", { title: "dentist", dueDate: "2027-04-04", dueTime: "09:00" }],
+  ["9 am Montag", { title: "9", dueDate: "2027-01-04" }],
+
+  // After a German word, a time with a dot that cannot be a date.
+  ["Abgabe bis 15.30", { title: "Abgabe", dueDate: "2026-12-30", dueTime: "15:30" }],
+  ["Party Samstag ab 20.30", { title: "Party", dueDate: "2027-01-02", dueTime: "20:30" }],
+  ["Warten bis 15.30", { title: "Warten", dueDate: "2026-12-30", dueTime: "15:30" }],
+
+  // "nachts" today, once it is over, is the coming night.
+  ["Anruf heute um 12 Uhr nachts", { title: "Anruf", dueDate: "2026-12-31", dueTime: "00:00" }],
+  ["Server heute um 2 Uhr nachts", { title: "Server", dueDate: "2026-12-31", dueTime: "02:00" }],
+
+  // The midnight after an evening cannot repeat, so it stays in the title.
+  ["jeden Freitagabend um 12", { title: "um 12", dueDate: "2027-01-01", recurrenceRule: "FREQ=WEEKLY;BYDAY=FR" }],
+  ["Anruf jeden Freitagabend um 12", { title: "Anruf um 12", dueDate: "2027-01-01", recurrenceRule: "FREQ=WEEKLY;BYDAY=FR" }],
+  ["Call tomorrow night at 12am", { title: "Call", dueDate: "2027-01-01", dueTime: "00:00" }],
+  ["Call tomorrow night at 12", { title: "Call", dueDate: "2027-01-01", dueTime: "00:00" }],
 
   // Without a title, the text stays the title.
   ["morgen 14 Uhr", { title: "morgen 14 Uhr", dueDate: "2026-12-31", dueTime: "14:00" }],
@@ -318,7 +341,6 @@ export const lookalikes = [
   "Lesen ab 1.12",
   "Download from 15.10",
   "Preis steigt bis 2.5 Prozent",
-  "Warten bis 15.30",
   "Putzen jeden ersten Montag im Monat",
   "Putzen jeden letzten Freitag des Monats",
   "Cleaning every first Monday",
@@ -328,4 +350,18 @@ export const lookalikes = [
   "Update auf 1.2.10",
   "Release 24.12.27",
   "Build 3.1.27",
+  "Urlaub 24.12 bis 31.12",
+  "Urlaub von 1.3 bis 5.3",
+  "Urlaub 24.12. bis 31.12",
+  "Urlaub von 1.3 bis Freitag",
+  "24.12 - 31.12",
+  "Report by 15.10, please",
+  "Increase budget by 1.5 million",
+  "Raise score by 2.5 points",
+  "Fix login before 2.1 release",
+  "2 am Bahnhof abholen",
+  "Putzen jeden Monat am ersten Montag",
+  "every month on the first Monday",
+  "Sparen bis 2.50 Euro",
+  "Sprint 10.11.12 aufräumen",
 ];
