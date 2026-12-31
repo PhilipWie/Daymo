@@ -1,8 +1,8 @@
-// Input that the two password actions reject before any check is logged, but not
+// Input that the actions with a password reject before any check is logged, but not
 // more than once per window.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { changePassword } from "./(app)/settings/actions";
+import { changePassword, createToken } from "./(app)/settings/actions";
 import { login } from "./login/actions";
 
 vi.mock("@/server/auth/session", () => ({
@@ -11,6 +11,9 @@ vi.mock("@/server/auth/session", () => ({
   setSessionCookie: async () => {},
   deleteSessionCookie: async () => {},
 }));
+
+// Nothing here reaches the database.
+vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
@@ -37,6 +40,7 @@ describe("unusable input", () => {
       "password change",
       async (fields: Record<string, string>) => changePassword({ attempt: 0 }, form(fields)),
     ],
+    ["token creation", async (fields: Record<string, string>) => createToken(fields)],
   ])("writes one line for a %s", async (action, send) => {
     await send({});
     await send({ username: tooLong, password: tooLong, currentPassword: tooLong });

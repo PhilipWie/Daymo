@@ -10,7 +10,7 @@ import { getDb, type Database } from "../db/client";
 import { sessions, users } from "../db/schema";
 
 import type { Actor } from "./actor";
-import { clearFailures, reserveAttempt } from "./login-limit";
+import { clearFailures, reserveAttempt, type Transaction } from "./login-limit";
 import { logRejected } from "./login-log";
 import { withoutQueryDetails } from "./query-error";
 
@@ -139,6 +139,58 @@ export function logoutOtherDevices(session: Session, db: Database = getDb()): Pr
   });
 }
 
+export type PasswordCheck =
+  | { status: "ok"; passwordHash: string }
+  | { status: "wrongPassword" }
+  | { status: "limited"; retryInMinutes: number };
+
+/**
+ * Checks the current password of a logged in user, against the same limit of
+ * failed attempts as the login. The failures stay until the caller has made its
+ * change: in that transaction it calls `lockPassword` and `clearFailures`.
+ */
+export async function checkCurrentPassword(
+  session: Session,
+  password: string,
+  db: Database,
+): Promise<PasswordCheck> {
+  const attempt = await reserveAttempt(db);
+  if (!attempt.allowed) return { status: "limited", retryInMinutes: attempt.retryInMinutes };
+
+  const [user] = await db.select().from(users).where(eq(users.id, session.userId));
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    return { status: "wrongPassword" };
+  }
+  return { status: "ok", passwordHash: user.passwordHash };
+}
+
+/**
+ * Locks the row of the user until the end of the transaction. False if the
+ * password is no longer the checked one.
+ */
+export async function lockPassword(
+  tx: Transaction,
+  userId: string,
+  checkedHash: string,
+): Promise<boolean> {
+  const [current] = await tx
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  return current?.passwordHash === checkedHash;
+}
+
+/** Whether the session can still be used, as part of a transaction. */
+export async function isSessionUsable(tx: Transaction, session: Session): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, session.sessionId), usable()))
+    .for("update");
+  return !!found;
+}
+
 export type ChangePasswordResult =
   | { status: "ok"; token: string; expiresAt: Date }
   /** The current password is wrong. */
@@ -157,24 +209,18 @@ export function changePassword(
   db: Database = getDb(),
 ): Promise<ChangePasswordResult> {
   return withoutQueryDetails<ChangePasswordResult>(async () => {
-    const attempt = await reserveAttempt(db);
-    if (!attempt.allowed) return { status: "limited", retryInMinutes: attempt.retryInMinutes };
+    const check = await checkCurrentPassword(session, input.currentPassword, db);
+    if (check.status === "limited") return check;
+    if (check.status === "wrongPassword") return { status: "invalid" };
 
-    const [user] = await db.select().from(users).where(eq(users.id, session.userId));
-    if (!user || !(await verifyPassword(input.currentPassword, user.passwordHash))) {
-      return { status: "invalid" };
-    }
     const passwordHash = await hashPassword(input.newPassword);
     const token = newToken();
 
     return db.transaction<ChangePasswordResult>(async (tx) => {
-      const [current] = await tx
-        .select({ passwordHash: users.passwordHash })
-        .from(users)
-        .where(eq(users.id, user.id))
-        .for("update");
       // Another change won the race, so the checked password is not current.
-      if (current?.passwordHash !== user.passwordHash) return { status: "invalid" };
+      if (!(await lockPassword(tx, session.userId, check.passwordHash))) {
+        return { status: "invalid" };
+      }
 
       const [renewed] = await tx
         .update(sessions)
@@ -183,10 +229,10 @@ export function changePassword(
         .returning({ expiresAt: sessions.expiresAt });
       if (!renewed) return { status: "ended" };
 
-      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, session.userId));
       await tx
         .delete(sessions)
-        .where(and(eq(sessions.userId, user.id), ne(sessions.id, session.sessionId)));
+        .where(and(eq(sessions.userId, session.userId), ne(sessions.id, session.sessionId)));
       await clearFailures(tx);
       return { status: "ok", token, expiresAt: renewed.expiresAt };
     });

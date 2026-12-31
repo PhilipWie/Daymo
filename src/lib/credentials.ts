@@ -3,6 +3,8 @@ import { z } from "zod";
 
 export const passwordLength = { min: 12, max: 128 };
 export const usernameMaxLength = 64;
+/** For a password that is checked, not set: far above what can be set. */
+export const currentPasswordMaxLength = 1000;
 
 /** Characters, not UTF-16 units, after the same normalisation as for hashing. */
 const length = (value: string) => [...value.normalize("NFC")].length;
