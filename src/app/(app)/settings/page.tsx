@@ -5,6 +5,7 @@ import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
 import { LanguageSwitch } from "@/components/language-switch";
 import { PageHeader } from "@/components/page-header";
+import { RecordLinks } from "@/components/record-links";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { Section } from "@/components/ui/card";
@@ -41,6 +42,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
         </Section>
         <LengthSettings initial={focus} />
+        <RecordLinks />
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />
         <Section title={t("about", { name: appName })}>

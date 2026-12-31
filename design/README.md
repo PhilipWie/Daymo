@@ -41,8 +41,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
-- One sidebar holds main navigation, projects, tags, trash, history and settings. There is no second menu inside a page.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. Trash, history and settings must stay reachable there; no screen for that is drawn yet, so propose one.
+- One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
+- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**

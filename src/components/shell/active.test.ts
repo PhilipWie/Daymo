@@ -10,8 +10,6 @@ const entries = [
   "/tasks/projects/b",
   "/calendar",
   "/focus",
-  "/trash",
-  "/history",
   "/settings",
 ];
 
@@ -25,8 +23,8 @@ describe("the active entry", () => {
     ["/tasks/tags", "/tasks"],
     ["/calendar", "/calendar"],
     ["/focus", "/focus"],
-    ["/trash", "/trash"],
-    ["/history", "/history"],
+    ["/trash", "/settings"],
+    ["/history", "/settings"],
     ["/settings", "/settings"],
   ])("of %s is %s, and no other", (pathname, entry) => {
     expect(entries.filter((href) => currentOf(href, pathname))).toEqual([entry]);
@@ -39,6 +37,11 @@ describe("the active entry", () => {
   it("tells the page itself from the section around it", () => {
     expect(currentOf("/tasks", "/tasks")).toBe("page");
     expect(currentOf("/tasks", "/tasks/search")).toBe("true");
+  });
+
+  it.each(["/trash", "/history"])("marks the settings as the area of %s", (pathname) => {
+    expect(currentOf("/settings", pathname)).toBe("true");
+    expect(currentOf("/settings", pathname, activeTab)).toBe("true");
   });
 
   it.each(["/tasks", "/tasks/inbox", "/tasks/projects/a", "/tasks/search", "/tasks/tags"])(
