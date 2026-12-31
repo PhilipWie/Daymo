@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import { offlineColors } from "@/server/pwa/offline-page";
 
 import { projectColors } from "./project-colors";
-import { parseTheme, themeColors, parseThemeCookie } from "./theme";
+import {
+  navColors,
+  parseTheme,
+  themeColorEntries,
+  themeColors,
+  parseThemeCookie,
+} from "./theme";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
@@ -48,6 +54,20 @@ describe("theme", () => {
 
   it("gives the browser the background colour of the page", () => {
     expect(tokens.get("background")).toEqual(themeColors);
+  });
+
+  it("gives phones the colour of the page header", () => {
+    expect(tokens.get("nav")).toEqual(navColors);
+    expect(themeColorEntries("dark")).toEqual([
+      { media: "(max-width: 47.99rem)", color: navColors.dark },
+      { media: "all", color: themeColors.dark },
+    ]);
+    expect(themeColorEntries("system").map(({ media }) => media)).toEqual([
+      "(max-width: 47.99rem) and (prefers-color-scheme: light)",
+      "(max-width: 47.99rem) and (prefers-color-scheme: dark)",
+      "(prefers-color-scheme: light)",
+      "(prefers-color-scheme: dark)",
+    ]);
   });
 
   it("gives the offline page the same colours", () => {
