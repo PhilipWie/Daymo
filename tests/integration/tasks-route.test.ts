@@ -33,7 +33,7 @@ describe("/api/tasks", () => {
     const response = await POST(
       new Request(`${origin}/api/tasks`, {
         method: "POST",
-        headers: { Origin: origin, Host: "daymo.test" },
+        headers: { "Content-Type": "application/json", Origin: origin, Host: "daymo.test" },
         body: JSON.stringify({ type: "create", input: { title: "A" }, lists: ["all", "inbox"] }),
       }),
     );
