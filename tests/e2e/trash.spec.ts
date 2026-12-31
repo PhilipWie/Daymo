@@ -922,6 +922,10 @@ for (const which of ["its entry", "the whole trash"] as const) {
     await expect.poll(() => count("tasks where deleted_at is not null")).toBe(1);
     expect(await count("tasks")).toBe(3);
     expect(sent).toEqual(["restore"]);
+    // It stays after the restore has succeeded.
+    await expect(entry(page, "Doch nicht")).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+    await expect(notice(page, "Nichts wurde gelöscht: Du hast inzwischen")).toBeVisible();
   });
 }
 

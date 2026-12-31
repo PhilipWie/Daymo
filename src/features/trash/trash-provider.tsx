@@ -363,7 +363,8 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         case "dropped":
           settled.current.add(key);
           if (isShown(key)) show(undefined);
-          return reportFor(id, about, t("notice.deleteDropped"));
+          // Not about the entry, whose restore would settle it unread.
+          return tasks.report(t("notice.deleteDropped"), about);
       }
       const reason = reasons[outcome.status as FailureStatus];
       const failure = entry
