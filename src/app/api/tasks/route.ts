@@ -48,7 +48,7 @@ const bodySchema = z.strictObject({
 });
 
 async function answer<T>(
-  write: Promise<WriteResult<T> & Pick<tasks.CompletionResult, "nextOccurrence" | "seriesEnded">>,
+  write: Promise<WriteResult<T> & Pick<tasks.CompletionResult, "nextOccurrence" | "seriesEnded" | "ruleUnsupported">>,
   view: (value: T) => Item,
 ): Promise<TaskResult> {
   const result = await write;
@@ -66,6 +66,7 @@ async function answer<T>(
         versions: versions?.status === "ok" ? versions.value : [],
         nextOccurrence: result.nextOccurrence,
         seriesEnded: result.seriesEnded,
+        ruleUnsupported: result.ruleUnsupported,
       };
     }
     case "conflict":

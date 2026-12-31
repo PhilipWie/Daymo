@@ -1,11 +1,12 @@
 // The next occurrence of a repeating task. Everything here runs inside the action
 // of the caller and writes only through its `Change`, so that it is part of the
 // same transaction and the same entry in the history.
-import { and, asc, desc, eq, gt, inArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 
 import { today } from "../../lib/due-date";
 import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
 import { nextDueDate } from "../../lib/recurrence/expand";
+import { parseRule } from "../../lib/recurrence/rule";
 import { defaultTimeZone } from "../../lib/time-zone";
 import { auditLog, tags, tasks, users } from "../db/schema";
 
@@ -32,7 +33,10 @@ async function nextOf(read: Reader, id: string): Promise<Task | undefined> {
 const subtasksOf = (read: Reader, id: string, where: SQL) =>
   selectTasks(read, and(eq(tasks.parentId, id), where), asc(tasks.position), asc(tasks.id));
 
-/** The changes in which the task was completed. */
+/**
+ * The changes in which the task was completed as a repeating task of its own. A
+ * completion as a subtask wrote the next occurrence of its parent, not its own.
+ */
 const completionsOf = (read: Reader, id: string) =>
   read
     .select({ changeId: auditLog.changeId })
@@ -42,6 +46,8 @@ const completionsOf = (read: Reader, id: string) =>
         eq(auditLog.entityType, "task"),
         eq(auditLog.entityId, id),
         eq(auditLog.action, "complete"),
+        sql`${auditLog.before}->>'parentId' is null`,
+        sql`${auditLog.before}->>'recurrenceRule' is not null`,
       ),
     );
 
@@ -107,6 +113,49 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
   return !!reopened;
 }
 
+/** The last time the user changed the rule or started the series again. */
+async function lastNewSeries(read: Reader, id: string): Promise<number | undefined> {
+  const differs = (key: string) =>
+    sql`${auditLog.before}->>${key} is distinct from ${auditLog.after}->>${key}`;
+  const [last] = await read
+    .select({ seq: auditLog.seq })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, id),
+        eq(auditLog.action, "update"),
+        sql`(${differs("recurrenceRule")} or ${differs("recurrenceStart")})`,
+      ),
+    )
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  return last?.seq;
+}
+
+/**
+ * Whether the user deleted the next occurrence, and it counts: a new series that
+ * began afterwards has nothing to do with it.
+ */
+async function deletedByUser(read: Reader, previousId: string, nextId: string): Promise<boolean> {
+  if (await takenBack(read, previousId, nextId)) return false;
+  const since = await lastNewSeries(read, previousId);
+  if (since === undefined) return true;
+  const [trashed] = await read
+    .select({ seq: auditLog.seq })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, nextId),
+        eq(auditLog.action, "trash"),
+      ),
+    )
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  return !trashed || trashed.seq > since;
+}
+
 async function userZone(read: Reader): Promise<string> {
   const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
   return user?.timeZone ?? defaultTimeZone;
@@ -124,17 +173,39 @@ export function knownNext(read: Reader, previousId: string): Promise<NextOccurre
   });
 }
 
-/**
- * For a repeated completion: whether the series has no further date, so that
- * none was ever created, and not one that the user deleted.
- */
-export function knownEnd(read: Reader, task: Task): Promise<boolean> {
+/** Why a completion creates no next occurrence, where the user should know. */
+export type NoNext = "ended" | "unsupported";
+
+/** For a repeated completion: the same answer as the first one, without writing. */
+export function knownNoNext(read: Reader, task: Task): Promise<NoNext | null> {
   return withoutQueryDetails(async () => {
     const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
-    if (!rule || !start || !dueDate) return false;
-    if ((await nextOf(read, task.id)) || (await formerNext(read, task.id))) return false;
+    if (!rule || !start || !dueDate) return null;
+    if ((await nextOf(read, task.id)) || (await formerNext(read, task.id))) return null;
+    if (!("rule" in parseRule(rule))) return "unsupported";
     const day = today(new Date(), await userZone(read));
-    return !nextDueDate({ rule, start, dueDate, today: day });
+    return nextDueDate({ rule, start, dueDate, today: day }) ? null : "ended";
+  });
+}
+
+/**
+ * Why completing this saved task, with this rule and start, would create nothing:
+ * the next occurrence is there already, or the user deleted it.
+ */
+export function blockedNext(
+  read: Reader,
+  task: Task,
+  series: { rule: string; start: string },
+): Promise<"exists" | "deleted" | null> {
+  return withoutQueryDetails(async () => {
+    const next = await nextOf(read, task.id);
+    if (next && !next.deletedAt) return "exists";
+    const formerId = next?.id ?? (await formerNext(read, task.id));
+    // Saving another rule or start first begins a new series.
+    const begins =
+      series.rule !== task.recurrenceRule || series.start !== task.recurrenceStart;
+    if (!formerId || begins) return null;
+    return (await deletedByUser(read, task.id, formerId)) ? "deleted" : null;
   });
 }
 
@@ -148,15 +219,22 @@ export function knownEnd(read: Reader, task: Task): Promise<boolean> {
 export async function repeatTask(
   change: Change,
   task: Task,
-): Promise<NextOccurrence | "ended" | null> {
+): Promise<NextOccurrence | NoNext | null> {
   const next = await nextOf(change.read, task.id);
   if (next && !next.deletedAt) return { id: next.id, outcome: "kept", dueDate: next.dueDate };
   const formerId = next?.id ?? (await formerNext(change.read, task.id));
-  // The user deleted it.
-  if (formerId && !(await takenBack(change.read, task.id, formerId))) return null;
+  let revived = next;
+  if (formerId && !(await takenBack(change.read, task.id, formerId))) {
+    if (await deletedByUser(change.read, task.id, formerId)) return null;
+    // Deleted before the new series: it stays in the trash, as a task of its own.
+    if (next) await change.update("update", "task", [next.id], { previousId: null });
+    revived = undefined;
+  }
 
   const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
   if (!rule || !start || !dueDate) return null;
+  // Only from outside the services. Completing works, but nothing follows.
+  if (!("rule" in parseRule(rule))) return "unsupported";
   const due = nextDueDate({
     rule,
     start,
@@ -178,9 +256,9 @@ export async function repeatTask(
     position: task.position,
   };
   let id: string;
-  const action = next ? "restore" : "create";
-  if (next) {
-    id = next.id;
+  const action = revived ? "restore" : "create";
+  if (revived) {
+    id = revived.id;
     await change.update(action, "task", [id], {
       ...values,
       status: "open",
@@ -193,7 +271,7 @@ export async function repeatTask(
   }
   await change.setTaskTags(action, id, task.tagIds);
   await copySubtasks(change, task, id, daysBetween(dueDate, due));
-  return { id, outcome: next ? "restored" : "created", dueDate: due };
+  return { id, outcome: revived ? "restored" : "created", dueDate: due };
 }
 
 /** Open copies of the subtasks. The copies from last time are used again. */

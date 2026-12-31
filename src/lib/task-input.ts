@@ -85,6 +85,8 @@ export const updateTaskSchema = z.strictObject({
   dueDate: dueDate.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
   recurrenceRule: recurrenceRuleSchema.nullable().optional(),
+  /** The series counts from the due date again, also with the same rule. */
+  restartSeries: z.boolean().optional(),
   estimateMinutes: estimateMinutes.nullable().optional(),
   projectId: id.nullable().optional(),
   tagIds: tagIds.optional(),
