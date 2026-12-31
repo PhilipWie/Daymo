@@ -11,8 +11,10 @@ import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pill } from "@/components/ui/pill";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { useNow } from "@/features/tasks/use-now";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useReload } from "@/lib/changes/use-reload";
+import { today } from "@/lib/due-date";
 
 import { loadHistory } from "./api";
 import { historyPath } from "./paths";
@@ -50,6 +52,12 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
     snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
   const { entries, hasMore } = newest;
   const listed = new Set(entries.map((entry) => entry.changeId));
+  // Chosen here, so that a tab that stays open over midnight is right.
+  const current = today(useNow(rendered.readAt), newest.timeZone);
+  // Of the calendar date, so that a day of 23 or 25 hours makes no difference.
+  const previous = new Date(Date.parse(current) - 86_400_000).toISOString().slice(0, 10);
+  const dayName = ({ day, dayLabel }: EntryView) =>
+    day === current ? t("today") : day === previous ? t("yesterday") : dayLabel;
 
   const container = useRef<HTMLDivElement>(null);
   // The entry whose button was used, until its answer is there.
@@ -87,9 +95,8 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
   return (
     <div ref={container}>
       <ol aria-label={t("list")} className="flex flex-col gap-6">
-        {byDay(entries).map((group) => (
-          // A day can come twice, after a change of the time zone or clock.
-          <Day key={group[0]!.changeId} label={group[0]!.dayLabel}>
+        {byDay(entries).map(({ key, group }) => (
+          <Day key={key} label={dayName(group[0]!)}>
             {group.map((entry) => (
               <Entry
                 key={entry.changeId}
@@ -129,15 +136,25 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
   );
 }
 
-/** The entries, which are the newest first, in runs of the same day. */
-function byDay(entries: EntryView[]): EntryView[][] {
-  const groups: EntryView[][] = [];
+/**
+ * The entries, which are the newest first, in runs of the same day. The key stays
+ * when entries join a run, so that open details and the focus stay too.
+ */
+function byDay(entries: EntryView[]): { key: string; group: EntryView[] }[] {
+  const runs: { key: string; group: EntryView[] }[] = [];
+  // A day can come twice, after a change of the time zone or clock.
+  const seen = new Map<string, number>();
   for (const entry of entries) {
-    const last = groups.at(-1);
-    if (last?.[0]!.day === entry.day) last.push(entry);
-    else groups.push([entry]);
+    const last = runs.at(-1);
+    if (last?.group[0]!.day === entry.day) {
+      last.group.push(entry);
+      continue;
+    }
+    const before = seen.get(entry.day) ?? 0;
+    seen.set(entry.day, before + 1);
+    runs.push({ key: `${entry.day} ${before}`, group: [entry] });
   }
-  return groups;
+  return runs;
 }
 
 function Day({ label, children }: { label: string; children: ReactNode }) {

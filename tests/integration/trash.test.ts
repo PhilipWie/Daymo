@@ -94,9 +94,17 @@ describe("the list of the trash", () => {
     const result = await list();
 
     expect(result.entries).toMatchObject([
-      { kind: "project", title: "Home", tasks: 2, projectId: null, parentId: null },
+      {
+        kind: "project",
+        title: "Home",
+        tasks: 2,
+        projectId: null,
+        parentId: null,
+        projectColor: home.color,
+      },
       { kind: "task", title: "Parent", tasks: 1, parentTitle: null },
-      { kind: "task", title: "Alone", tasks: 0 },
+      // Of the Inbox.
+      { kind: "task", title: "Alone", tasks: 0, projectColor: null },
       { kind: "task", title: "Trashed early", tasks: 0, parentTitle: "Parent" },
     ]);
     expect(result.total).toEqual({ projects: 1, tasks: 6 });

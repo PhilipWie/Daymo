@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { listHistory } from "@/server/services/history";
 
@@ -19,10 +19,6 @@ const page = (nextBefore: number | null) => {
 };
 const session = {} as never;
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("readHistorySnapshot", () => {
   it("offers older changes, up to the last page that can be asked for", async () => {
     page(5);
@@ -34,8 +30,6 @@ describe("readHistorySnapshot", () => {
   });
 
   it("says the day of each change as the user has it, also around a clock change", async () => {
-    // 00:30 in Berlin on the day after the clocks went forward.
-    vi.useFakeTimers({ now: new Date("2027-03-28T22:30:00Z") });
     const item = { kind: "task", id: "a", title: "A", action: "update", fields: [] };
     const entry = (createdAt: string) => ({
       changeId: createdAt,
@@ -58,14 +52,15 @@ describe("readHistorySnapshot", () => {
       },
     });
 
-    const { entries } = await readHistorySnapshot(session, 1);
+    const { entries, timeZone } = await readHistorySnapshot(session, 1);
 
     expect(entries.map(({ day, dayLabel, timeLabel }) => [day, dayLabel, timeLabel])).toEqual([
-      ["2027-03-29", "today", "00:10"],
-      ["2027-03-28", "yesterday", "00:10"],
+      ["2027-03-29", "Montag, 29. März 2027", "00:10"],
+      ["2027-03-28", "Sonntag, 28. März 2027", "00:10"],
       ["2027-03-27", "Samstag, 27. März 2027", "23:10"],
     ]);
     expect(entries[0]).toMatchObject({ actorKind: "mcp" });
+    expect(timeZone).toBe("Europe/Berlin");
   });
 
   it("is complete at the end of the history", async () => {

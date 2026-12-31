@@ -43,21 +43,13 @@ async function words(session: Session) {
       ? t("actor.agentNamed", { name: tokenName })
       : t(`actor.${actor}`);
 
-  // Of the calendar date, so that a day of 23 or 25 hours makes no difference.
-  const current = today(new Date(), timeZone);
-  const previous = new Date(Date.parse(current) - 86_400_000).toISOString().slice(0, 10);
-  /** The heading under which a change is listed. */
+  /** When a change was made. The browser says "today" and "yesterday" itself. */
   function day(instant: Date) {
     const date = today(instant, timeZone);
-    const dayLabel =
-      date === current
-        ? t("today")
-        : date === previous
-          ? t("yesterday")
-          : formatPlainDate(date, {
-              locale,
-              options: { weekday: "long", day: "numeric", month: "long", year: "numeric" },
-            });
+    const dayLabel = formatPlainDate(date, {
+      locale,
+      options: { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+    });
     return { day: date, dayLabel, timeLabel: formatTime(instant, { locale, timeZone }) };
   }
 
@@ -163,7 +155,7 @@ async function words(session: Session) {
     };
   }
 
-  return { t, locale, time, day, actor, value, label, conflict };
+  return { t, locale, timeZone, time, day, actor, value, label, conflict };
 }
 
 type Words = Awaited<ReturnType<typeof words>>;
@@ -287,6 +279,7 @@ export async function readHistorySnapshot(
   return {
     readAt,
     pages,
+    timeZone: say.timeZone,
     entries: entries.map((entry) => entryView(say, entry)),
     hasMore: before !== undefined && pages < maxPages,
     cutOff: before !== undefined && pages >= maxPages,

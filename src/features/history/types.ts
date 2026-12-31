@@ -26,7 +26,7 @@ export type EntryView = {
   title: string;
   /** ISO 8601. */
   createdAt: string;
-  /** The day of it for the user, `YYYY-MM-DD`, and in words. */
+  /** The day of it for the user, `YYYY-MM-DD`, and in words as a full date. */
   day: string;
   dayLabel: string;
   /** The time of day, in their language and time zone. */
@@ -48,6 +48,8 @@ export type EntryView = {
 export type HistorySnapshot = {
   readAt: number;
   pages: number;
+  /** Of the user, to tell which day is today. */
+  timeZone: string;
   entries: EntryView[];
   hasMore: boolean;
   /** There are older changes than the last page that can be asked for. */
