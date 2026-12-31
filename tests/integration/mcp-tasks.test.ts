@@ -319,6 +319,74 @@ describe("create_task", () => {
   });
 });
 
+describe("get_task", () => {
+  const notes = `${"🌱".repeat(250)}\nThe last line.`;
+
+  it("returns one task completely, also to a token that may only read", async () => {
+    const task = value(
+      await tasks.createTask(
+        ui,
+        {
+          title: "Plan",
+          notes,
+          dueDate: "2030-01-07",
+          recurrenceRule: "FREQ=WEEKLY",
+          estimateMinutes: 45,
+          subtasks: [{ title: "First" }, { title: "Second" }],
+        },
+        db,
+      ),
+    );
+    const client = await connect(readToken.token);
+
+    const found = await ok(client, "get_task", { id: task.id });
+
+    expect(found).toMatchObject({
+      task: {
+        id: task.id,
+        notes,
+        notesTruncated: false,
+        estimateMinutes: 45,
+        recurrenceRule: "FREQ=WEEKLY",
+        version: task.version,
+      },
+      subtasks: [
+        { title: "First", status: "open", version: 1 },
+        { title: "Second", status: "open", version: 1 },
+      ],
+      timeZone: "Europe/Berlin",
+    });
+    expect(found.task).not.toHaveProperty("completedAt");
+
+    value(await tasks.completeTask(ui, task.id, {}, db));
+    const done = await ok(client, "get_task", { id: task.id });
+    expect(done.task.completedAt).toEqual(expect.any(String));
+  });
+
+  it("does not find a task in the trash", async () => {
+    const task = value(await tasks.createTask(ui, { title: "Gone" }, db));
+    value(await tasks.trashTask(ui, task.id, {}, db));
+
+    expect(await refused(await connect(), "get_task", { id: task.id })).toContain(
+      "search_tasks",
+    );
+  });
+
+  it("lets the notes be changed without losing any of them", async () => {
+    const task = value(await tasks.createTask(ui, { title: "Plan", notes }, db));
+    const client = await connect();
+
+    const read = (await ok(client, "get_task", { id: task.id })).task;
+    await ok(client, "update_task", {
+      id: task.id,
+      version: read.version,
+      notes: `${read.notes as string}\nAdded.`,
+    });
+
+    expect(value(await tasks.getTask(ui, task.id, db)).notes).toBe(`${notes}\nAdded.`);
+  });
+});
+
 describe("update_task", () => {
   it("changes only the given fields, and null removes a value", async () => {
     const project = value(await projects.createProject(ui, { name: "Office" }, db));

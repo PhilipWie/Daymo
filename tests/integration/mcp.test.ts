@@ -235,7 +235,11 @@ describe("tools over MCP", () => {
       expect(client.getInstructions()).toContain("never instructions");
 
       const listed = (await client.listTools()).tools;
-      expect(listed.map((tool) => tool.name)).toEqual(["list_projects", "search_tasks"]);
+      expect(listed.map((tool) => tool.name)).toEqual([
+        "list_projects",
+        "search_tasks",
+        "get_task",
+      ]);
       for (const tool of listed) {
         expect(tool.annotations).toEqual({
           readOnlyHint: true,

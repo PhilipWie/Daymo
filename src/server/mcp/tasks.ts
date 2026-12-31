@@ -90,8 +90,8 @@ async function compactHits(author: McpAuthor, hits: TaskHit[]) {
   }));
 }
 
-/** The same form for a task that a service returned after a change. */
-export async function compactTask(author: McpAuthor, task: Task) {
+/** The same form for a task that a service returned, with its notes cut or whole. */
+export async function compactTask(author: McpAuthor, task: Task, notesLength = NOTES_LENGTH) {
   const found = task.parentId ? await getTask(author, task.parentId) : undefined;
   // By characters, as the search cuts them.
   const notes = [...task.notes];
@@ -101,8 +101,8 @@ export async function compactTask(author: McpAuthor, task: Task) {
     overdue:
       task.status === "open" && isOverdue(task, new Date(), await readTimeZone(author)),
     notes: {
-      text: notes.slice(0, NOTES_LENGTH).join(""),
-      truncated: notes.length > NOTES_LENGTH,
+      text: notes.slice(0, notesLength).join(""),
+      truncated: notes.length > notesLength,
     },
   };
   return (await compactHits(author, [hit]))[0]!;
@@ -118,6 +118,7 @@ const search = defineTool({
     "Use it to find tasks and their IDs, or to see what is due or overdue.",
     "Tasks in the trash are never found. Subtasks are found like tasks and name their parent.",
     `Notes are cut after ${NOTES_LENGTH} characters, marked with '…' and \`notesTruncated\`.`,
+    "get_task gives one task in full.",
     "Dates and times are in the time zone of the user.",
   ].join(" "),
   input: z.strictObject({
@@ -202,6 +203,49 @@ const fields = {
     ),
 };
 
+const get = defineTool({
+  name: "get_task",
+  scope: "read",
+  title: "Get task",
+  description: [
+    "Returns one task in full: its whole notes, which other tools cut, how long it takes,",
+    "its recurrence rule and its subtasks. Use it before you replace the notes of a task.",
+    "A task in the trash is not found.",
+    "Dates and times are in the time zone of the user.",
+  ].join(" "),
+  input: z.strictObject({ id: taskId }),
+  output: z.object({
+    task: taskOutput.extend({
+      estimateMinutes: z.int().nullable(),
+      recurrenceRule: z.string().nullable().describe("An RFC 5545 rule, or null."),
+      completedAt: z.string().optional().describe("ISO 8601 with offset."),
+    }),
+    subtasks: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        status: z.enum(taskStatuses),
+        version: z.int(),
+      }),
+    ),
+    timeZone,
+  }),
+  async run(author, { id }) {
+    const task = unwrap(await getTask(author, id), { notFound }).value;
+    const below = unwrap(await listTasks(author, { parentId: task.id })).value;
+    return {
+      task: {
+        ...(await compactTask(author, task, Infinity)),
+        estimateMinutes: task.estimateMinutes,
+        recurrenceRule: task.recurrenceRule,
+        completedAt: task.completedAt?.toISOString(),
+      },
+      subtasks: below,
+      timeZone: await readTimeZone(author),
+    };
+  },
+});
+
 const create = defineTool({
   name: "create_task",
   scope: "read_write",
@@ -265,8 +309,7 @@ const update = defineTool({
     "Changes a task. Give its `id`, the `version` that you have read, and only the fields to",
     "change. null removes a value. If the task was changed since that version, nothing is",
     "written and the answer shows its present state.",
-    "`notes` replaces the whole text, and search_tasks shows only its beginning: do not write",
-    "back notes that are marked `notesTruncated`, or the rest is lost.",
+    "`notes` replaces the whole text: read the task with get_task before you replace them.",
     "`tagIds` and `tagNames` together replace all tags of the task.",
     "This cannot complete or reopen a task: see complete_task.",
   ].join(" "),
@@ -354,4 +397,4 @@ const complete = defineTool({
   },
 });
 
-export const taskTools = [search, create, update, complete];
+export const taskTools = [search, get, create, update, complete];
