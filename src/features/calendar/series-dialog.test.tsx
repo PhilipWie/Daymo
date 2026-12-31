@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
+import { chooseOption } from "@/test/select";
 
 import { loadCalendar, sendChange, type Outcome } from "./api";
 import { CalendarProvider, useCalendarContext } from "./calendar-provider";
@@ -233,7 +234,7 @@ describe("the dialog of an occurrence", () => {
     });
     start();
     choose("Ganze Serie");
-    fireEvent.change(field("Wiederholen"), { target: { value: "never" } });
+    chooseOption(field("Wiederholen"), "Nie");
     await press("Speichern");
     expect(sent()).toMatchObject({ input: { recurrenceRule: null } });
     await press("Zurück zum Bearbeiten");
@@ -388,8 +389,8 @@ describe("the dialog of a new event", () => {
     act(() => calendar.events.close());
     act(() => calendar.events.openNew({ day: "2026-12-31", minute: 600 }));
     type("Titel", "Probe");
-    fireEvent.change(field("Wiederholen"), { target: { value: "custom" } });
-    fireEvent.change(field("Endet"), { target: { value: "count" } });
+    chooseOption(field("Wiederholen"), "Benutzerdefiniert");
+    chooseOption(field("Endet"), "Nach einer Anzahl");
     type("Anzahl der Wiederholungen", "3");
     expect(within(dialog()).getByText(/insgesamt 3 Mal/)).toBeDefined();
     await press("Speichern");

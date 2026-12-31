@@ -4,12 +4,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ColorDot } from "@/components/ui/color-dot";
 import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
+import { Select } from "@/components/ui/select";
 import { TextField } from "@/components/ui/text-field";
 import { today } from "@/lib/due-date";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -78,8 +80,6 @@ function TaskForm(props: TaskFormProps) {
   const { onClose } = props;
   const t = useTranslations("Tasks");
   const notesId = useId();
-  const priorityId = useId();
-  const projectFieldId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
@@ -100,7 +100,7 @@ function TaskForm(props: TaskFormProps) {
     if (
       asked.current &&
       !asking &&
-      !document.activeElement?.matches("button, input, select, textarea")
+      !document.activeElement?.matches("button, input, textarea")
     ) {
       titleField.current?.focus();
     }
@@ -171,7 +171,8 @@ function TaskForm(props: TaskFormProps) {
     if (Object.keys(found).length === 0) return true;
     onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
-    form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+    // A list is found by `data-field`, as its `name` is on a hidden input.
+    form.current?.querySelector<HTMLElement>(`[data-field="${first}"], [name="${first}"]`)?.focus();
     return false;
   }
 
@@ -253,49 +254,36 @@ function TaskForm(props: TaskFormProps) {
         )}
       </div>
       {!parentId && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={projectFieldId} className="font-medium">
-            {t("field.project")}
-          </label>
-          <select
-            id={projectFieldId}
-            name="projectId"
-            value={draft.projectId}
-            aria-disabled={saving || undefined}
-            onChange={(event) => set({ projectId: event.target.value })}
-            className={`${inputClass} min-h-11`}
-          >
-            <option value="">{t("inbox")}</option>
-            {options.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-            {draft.projectId && !options.some((project) => project.id === draft.projectId) && (
-              <option value={draft.projectId}>{t("unknownProject")}</option>
-            )}
-          </select>
-        </div>
+        <Select
+          name="projectId"
+          label={t("field.project")}
+          value={draft.projectId}
+          disabled={saving}
+          options={[
+            { value: "", label: t("inbox") },
+            ...options.map((project) => ({
+              value: project.id,
+              label: project.name,
+              icon: <ColorDot color={project.color} />,
+            })),
+            ...(draft.projectId && !options.some((project) => project.id === draft.projectId)
+              ? [{ value: draft.projectId, label: t("unknownProject") }]
+              : []),
+          ]}
+          onChange={(projectId) => set({ projectId })}
+        />
       )}
-      <div className="flex flex-col gap-1">
-        <label htmlFor={priorityId} className="font-medium">
-          {t("field.priority")}
-        </label>
-        <select
-          id={priorityId}
-          name="priority"
-          value={draft.priority}
-          aria-disabled={saving || undefined}
-          onChange={(event) => set({ priority: event.target.value as TaskPriority })}
-          className={`${inputClass} min-h-11`}
-        >
-          {taskPriorities.map((priority) => (
-            <option key={priority} value={priority}>
-              {t(`priority.${priority}`)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select<TaskPriority>
+        name="priority"
+        label={t("field.priority")}
+        value={draft.priority}
+        disabled={saving}
+        options={taskPriorities.map((priority) => ({
+          value: priority,
+          label: t(`priority.${priority}`),
+        }))}
+        onChange={(priority) => set({ priority })}
+      />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           ref={dateField}

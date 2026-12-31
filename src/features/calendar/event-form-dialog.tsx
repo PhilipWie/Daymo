@@ -167,7 +167,7 @@ function EventForm({ editor, events, titleField }: FormProps) {
   // The button that answered a question goes away with it, and had the focus.
   useEffect(() => {
     const open = confirming || !!conflict || !!asking || !!dates;
-    const focused = document.activeElement?.matches("button, input, textarea, select");
+    const focused = document.activeElement?.matches("button, input, textarea");
     if (asked.current && !open && !focused) titleField.current?.focus();
     asked.current = open;
   }, [confirming, conflict, asking, dates, titleField]);
