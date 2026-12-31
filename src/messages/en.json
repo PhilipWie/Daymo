@@ -246,7 +246,8 @@
       "today": "Today",
       "upcoming": "Upcoming",
       "none": "No date"
-    }
+    },
+    "openAtLeast": "at least {count} open"
   },
   "Trash": {
     "title": "Trash",

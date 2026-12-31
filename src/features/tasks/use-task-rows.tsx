@@ -22,6 +22,9 @@ type FocusMove = { gone: string; then: string[]; afterDialog: boolean };
 const row = (section: "open" | "completed", id: string) =>
   `[data-section="${section}"] [data-task="${id}"]`;
 
+/** What every list keeps: its button to add, or the chosen filter. */
+const lastResort = "[data-add], [data-home]";
+
 /** Above this number, the subtasks of a task start collapsed. */
 const SHOWN_SUBTASKS = 5;
 
@@ -69,6 +72,7 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
         `${row(section, task.id)} ${control}`,
         ...(neighbour ? [`${row(section, neighbour.id)} ${control}`] : []),
         otherwise,
+        lastResort,
       ],
       afterDialog,
     };
@@ -90,7 +94,10 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
     if (task.status === "completed" && subtask.status === "completed") {
       focusMove.current = {
         gone: row("completed", task.id),
-        then: [`${row("open", task.id)} [data-subtask="${subtask.id}"] [role="checkbox"]`],
+        then: [
+          `${row("open", task.id)} [data-subtask="${subtask.id}"] [role="checkbox"]`,
+          lastResort,
+        ],
         afterDialog: false,
       };
       // It stays open over there.
@@ -101,7 +108,7 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
 
   function openRow(task: TaskView) {
     // In case it goes to the trash in the dialog.
-    moveFocus(task, "[data-title]", "[data-add], [data-home]", true);
+    moveFocus(task, "[data-title]", lastResort, true);
     openTask(task);
   }
 

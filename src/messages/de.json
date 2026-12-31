@@ -246,7 +246,8 @@
       "today": "Heute",
       "upcoming": "Demnächst",
       "none": "Ohne Datum"
-    }
+    },
+    "openAtLeast": "mindestens {count} offen"
   },
   "Trash": {
     "title": "Papierkorb",

@@ -128,82 +128,82 @@ export function TaskRow({
           </button>
           {(hasDetails || progress.total > 0) && (
             <div className="flex flex-wrap items-center gap-x-3 px-2 text-sm text-muted">
-          {hasDetails && (
-            <p id={detailsId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
-              {context}
-              {task.priority === "high" ? (
-                <Pill tone="danger">{t("important")}</Pill>
-              ) : (
-                task.priority !== "none" && (
-                  <span className="inline-flex items-center gap-1">
-                    <Flag aria-hidden="true" className="size-4" />
-                    {t(`priorityLabel.${task.priority}`)}
+            {hasDetails && (
+              <p id={detailsId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                {context}
+                {task.priority === "high" ? (
+                  <Pill tone="danger">{t("important")}</Pill>
+                ) : (
+                  task.priority !== "none" && (
+                    <span className="inline-flex items-center gap-1">
+                      <Flag aria-hidden="true" className="size-4" />
+                      {t(`priorityLabel.${task.priority}`)}
+                    </span>
+                  )
+                )}
+                {date && (
+                  <span
+                    className={`inline-flex items-center gap-1 ${overdue ? "font-medium text-danger-ink" : ""}`}
+                  >
+                    {overdue ? (
+                      <CircleAlert aria-hidden="true" className="size-4" />
+                    ) : (
+                      <CalendarClock aria-hidden="true" className="size-4" />
+                    )}
+                    <time dateTime={task.dueDate + (task.dueTime ? `T${task.dueTime}` : "")}>
+                      {task.dueTime
+                        ? t(overdue ? "overdueAt" : "dueAt", {
+                            date,
+                            time: formatPlainTime(task.dueTime, { locale }),
+                          })
+                        : t(overdue ? "overdueOn" : "dueOn", { date })}
+                    </time>
                   </span>
-                )
-              )}
-              {date && (
-                <span
-                  className={`inline-flex items-center gap-1 ${overdue ? "font-medium text-danger-ink" : ""}`}
-                >
-                  {overdue ? (
-                    <CircleAlert aria-hidden="true" className="size-4" />
-                  ) : (
-                    <CalendarClock aria-hidden="true" className="size-4" />
-                  )}
-                  <time dateTime={task.dueDate + (task.dueTime ? `T${task.dueTime}` : "")}>
-                    {task.dueTime
-                      ? t(overdue ? "overdueAt" : "dueAt", {
-                          date,
-                          time: formatPlainTime(task.dueTime, { locale }),
-                        })
-                      : t(overdue ? "overdueOn" : "dueOn", { date })}
-                  </time>
-                </span>
-              )}
-              {rule && (
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <Repeat aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="sr-only">{t("repeatPrefix")}</span>
-                  <span className="min-w-0 break-words">
-                    {parts ? recurrenceText(parts, words, locale) : t("repeat.other")}
+                )}
+                {rule && (
+                  <span className="inline-flex min-w-0 items-center gap-1">
+                    <Repeat aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="sr-only">{t("repeatPrefix")}</span>
+                    <span className="min-w-0 break-words">
+                      {parts ? recurrenceText(parts, words, locale) : t("repeat.other")}
+                    </span>
                   </span>
-                </span>
-              )}
-              {names.map((name) => (
-                <span key={name} className="inline-flex min-w-0 items-center gap-1">
-                  <Tag aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="sr-only">{t("tagPrefix")}</span>
-                  <span className="min-w-0 break-words">{name}</span>
-                </span>
-              ))}
-            </p>
-          )}
-          {progress.total > 0 && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => onExpand(task, !expanded)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-control hover:underline"
-            >
-              {expanded ? (
-                <ChevronDown aria-hidden="true" className="size-4" />
-              ) : (
-                <ChevronRight aria-hidden="true" className="size-4" />
-              )}
-              <svg aria-hidden="true" viewBox="0 0 48 5" className="h-[5px] w-12 rounded-chip">
-                <rect width="48" height="5" className="fill-control" />
-                <rect
-                  width={(48 * progress.done) / progress.total}
-                  height="5"
-                  className={fillClasses[colorName(color)]}
-                />
-              </svg>
-              {t("progress", {
-                done: formatNumber(progress.done, { locale }),
-                total: formatNumber(progress.total, { locale }),
-              })}
-            </button>
-          )}
+                )}
+                {names.map((name) => (
+                  <span key={name} className="inline-flex min-w-0 items-center gap-1">
+                    <Tag aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="sr-only">{t("tagPrefix")}</span>
+                    <span className="min-w-0 break-words">{name}</span>
+                  </span>
+                ))}
+              </p>
+            )}
+            {progress.total > 0 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => onExpand(task, !expanded)}
+                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-control hover:underline"
+              >
+                {expanded ? (
+                  <ChevronDown aria-hidden="true" className="size-4" />
+                ) : (
+                  <ChevronRight aria-hidden="true" className="size-4" />
+                )}
+                <svg aria-hidden="true" viewBox="0 0 48 5" className="h-[5px] w-12 rounded-chip">
+                  <rect width="48" height="5" className="fill-control" />
+                  <rect
+                    width={(48 * progress.done) / progress.total}
+                    height="5"
+                    className={fillClasses[colorName(color)]}
+                  />
+                </svg>
+                {t("progress", {
+                  done: formatNumber(progress.done, { locale }),
+                  total: formatNumber(progress.total, { locale }),
+                })}
+              </button>
+            )}
             </div>
           )}
           {note}

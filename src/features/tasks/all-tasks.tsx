@@ -117,7 +117,9 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
         {open.length === 0 && lists.completedTotal === 0 ? (
           <EmptyState icon={ListTodo} title={t("emptyTitle")} description={t("emptyAll")} />
         ) : (
-          shown.length === 0 && (
+          // With tasks left out, the group may only seem to be empty.
+          shown.length === 0 &&
+          !lists.more && (
             <p className="py-4 text-muted">{t(open.length ? "nothingHere" : "allDone")}</p>
           )
         )}
@@ -129,7 +131,9 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
                 {t(`filter.${group}`)}
               </h2>
               <span className="text-muted">
-                {t("openCount", { count: formatNumber(tasks.length, { locale }) })}
+                {t(lists.more && group === groups.at(-1)!.group ? "openAtLeast" : "openCount", {
+                  count: formatNumber(tasks.length, { locale }),
+                })}
               </span>
             </div>
             <ul
