@@ -18,6 +18,7 @@ import { ColorDot } from "@/features/tasks/color-dot";
 import { findTask } from "@/features/tasks/state";
 import { Subtasks } from "@/features/tasks/subtasks";
 import { TaskRow } from "@/features/tasks/task-row";
+import { cardClass } from "@/features/tasks/use-task-rows";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
 import type { Snapshot, State } from "@/features/tasks/types";
 import { useNow } from "@/features/tasks/use-now";
@@ -303,7 +304,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             {t("label")}
           </label>
           <div className="relative">
-            <Search aria-hidden="true" className="absolute top-3 left-3 size-5 text-muted" />
+            <Search aria-hidden="true" className="absolute top-3.5 left-3.5 size-5 text-muted" />
             <input
               ref={input}
               id={fieldId}
@@ -320,7 +321,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
               }}
               // Before a link or another field takes over.
               onBlur={field.flush}
-              className="min-h-11 w-full rounded-control border border-input bg-surface pr-3 pl-11"
+              className="min-h-12 w-full rounded-card border border-input bg-surface pr-3 pl-11 text-lg font-medium shadow-card"
             />
           </div>
           {tooManyWords && (
@@ -419,7 +420,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             ref={list}
             aria-label={t("results")}
             aria-busy={stale || undefined}
-            className={stale ? "rounded-control border border-dashed border-input" : undefined}
+            className={`${cardClass} ${stale ? "border border-dashed border-input" : ""}`}
           >
             {shown.rows.map((row) => (
               <ResultRow
