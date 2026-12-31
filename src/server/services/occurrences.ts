@@ -11,6 +11,7 @@ import { auditLog, tags, tasks, users } from "../db/schema";
 
 import type { Change } from "./change";
 import { positionIn } from "./position";
+import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, notTrashed, selectTasks, type Reader, type Task } from "./records";
 
 export type NextOccurrence = {
@@ -30,29 +31,110 @@ async function nextOf(read: Reader, id: string): Promise<Task | undefined> {
 const subtasksOf = (read: Reader, id: string, where: SQL) =>
   selectTasks(read, and(eq(tasks.parentId, id), where), asc(tasks.position), asc(tasks.id));
 
+/** The changes in which the task was completed. */
+const completionsOf = (read: Reader, id: string) =>
+  read
+    .select({ changeId: auditLog.changeId })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, id),
+        eq(auditLog.action, "complete"),
+      ),
+    );
+
 /**
- * Whether reopening the previous occurrence moved this one into the trash. Its
- * parent can never be the previous one then, so this differs from a subtask that
- * went into the trash with its parent.
+ * The next occurrence that a completion of `previousId` wrote last, also if it
+ * was deleted for good since. Of the tasks that such a change creates or brings
+ * back, it is written first, before the copies of the subtasks.
  */
-const withdrawn = (next: Task, previousId: string) =>
-  next.trashedWith === previousId && next.parentId === null;
+async function formerNext(read: Reader, previousId: string): Promise<string | undefined> {
+  const written = and(
+    eq(auditLog.entityType, "task"),
+    inArray(auditLog.action, ["create", "restore"]),
+    inArray(auditLog.changeId, completionsOf(read, previousId)),
+  );
+  const [last] = await read
+    .select({ changeId: auditLog.changeId })
+    .from(auditLog)
+    .where(written)
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  if (!last) return undefined;
+  const [first] = await read
+    .select({ id: auditLog.entityId })
+    .from(auditLog)
+    .where(and(written, eq(auditLog.changeId, last.changeId)))
+    .orderBy(asc(auditLog.seq))
+    .limit(1);
+  return first!.id;
+}
+
+/**
+ * Whether the next occurrence went to the trash because the previous one was
+ * reopened, by the action itself or by undoing the completion: both write that
+ * in one change. Otherwise the user deleted it. The history keeps this also
+ * after deleting for good.
+ */
+async function takenBack(read: Reader, previousId: string, nextId: string): Promise<boolean> {
+  const [trashed] = await read
+    .select({ changeId: auditLog.changeId })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, nextId),
+        eq(auditLog.action, "trash"),
+      ),
+    )
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  if (!trashed) return false;
+  const [reopened] = await read
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.changeId, trashed.changeId),
+        eq(auditLog.entityType, "task"),
+        eq(auditLog.entityId, previousId),
+        eq(auditLog.action, "reopen"),
+      ),
+    )
+    .limit(1);
+  return !!reopened;
+}
 
 async function userZone(read: Reader): Promise<string> {
   const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
   return user?.timeZone ?? defaultTimeZone;
 }
 
+/** For a repeated request: what is there, without writing anything. */
+export function knownNext(read: Reader, previousId: string): Promise<NextOccurrence | null> {
+  return withoutQueryDetails(async () => {
+    const next = await nextOf(read, previousId);
+    if (!next) return null;
+    if (!next.deletedAt) return { id: next.id, outcome: "kept" };
+    const back = await takenBack(read, previousId, next.id);
+    return back ? { id: next.id, outcome: "trashed" } : null;
+  });
+}
+
 /**
  * Creates the occurrence that follows the completed `task`, or brings back the
  * one that reopening it had moved to the trash, with the values of `task` as they
- * are now. There is never a second one.
+ * are now. There is never a second one, and one that the user deleted stays
+ * deleted. If the one that reopening took back was deleted for good, a new one
+ * is created.
  */
 export async function repeatTask(change: Change, task: Task): Promise<NextOccurrence | null> {
   const next = await nextOf(change.read, task.id);
   if (next && !next.deletedAt) return { id: next.id, outcome: "kept" };
+  const formerId = next?.id ?? (await formerNext(change.read, task.id));
   // The user deleted it.
-  if (next && !withdrawn(next, task.id)) return null;
+  if (formerId && !(await takenBack(change.read, task.id, formerId))) return null;
 
   const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
   if (!rule || !start || !dueDate) return null;
@@ -156,16 +238,6 @@ async function isUnchanged(read: Reader, previousId: string, next: Task): Promis
   const successor = await nextOf(read, next.id);
   if (successor && !successor.deletedAt) return false;
 
-  const completions = read
-    .select({ changeId: auditLog.changeId })
-    .from(auditLog)
-    .where(
-      and(
-        eq(auditLog.entityType, "task"),
-        eq(auditLog.entityId, previousId),
-        eq(auditLog.action, "complete"),
-      ),
-    );
   // The last completion that wrote the next occurrence.
   const [written] = await read
     .select({ changeId: auditLog.changeId })
@@ -174,7 +246,7 @@ async function isUnchanged(read: Reader, previousId: string, next: Task): Promis
       and(
         eq(auditLog.entityType, "task"),
         eq(auditLog.entityId, next.id),
-        inArray(auditLog.changeId, completions),
+        inArray(auditLog.changeId, completionsOf(read, previousId)),
       ),
     )
     .orderBy(desc(auditLog.seq))
@@ -182,12 +254,18 @@ async function isUnchanged(read: Reader, previousId: string, next: Task): Promis
   if (!written) return false;
 
   const rows = await read
-    .select({ after: auditLog.after })
+    .select({ action: auditLog.action, before: auditLog.before, after: auditLog.after })
     .from(auditLog)
     .where(and(eq(auditLog.changeId, written.changeId), eq(auditLog.entityType, "task")));
+  // Deleting for good blanks rows. A copy that the completion wrote is then gone,
+  // which is a change. Other blank rows are of subtasks of the previous one.
+  const lost = rows.some(
+    (row) => !row.before && !row.after && (row.action === "create" || row.action === "restore"),
+  );
+  if (lost) return false;
   const then = new Map(
     rows
-      .map((row) => row.after as unknown as Task)
+      .flatMap((row) => (row.after ? [row.after as unknown as Task] : []))
       .filter((task) => !task.deletedAt && (task.id === next.id || task.parentId === next.id))
       .map((task) => [task.id, task]),
   );

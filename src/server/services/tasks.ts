@@ -14,7 +14,13 @@ import { getDb, type Database } from "../db/client";
 import { tags, tasks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
-import { repeatTask, separateTies, withdrawNext, type NextOccurrence } from "./occurrences";
+import {
+  knownNext,
+  repeatTask,
+  separateTies,
+  withdrawNext,
+  type NextOccurrence,
+} from "./occurrences";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
@@ -178,7 +184,10 @@ export async function updateTask(
   });
 }
 
-/** Also completes the open subtasks, and creates the next occurrence. */
+/**
+ * Also completes the open subtasks, and creates the next occurrence. On a task
+ * that is already completed it writes nothing, and only tells about the next one.
+ */
 export async function completeTask(
   by: Author,
   id: string,
@@ -208,6 +217,8 @@ export async function completeTask(
     });
     next = await repeatTask(change, task);
   });
+  // The same request again: what is known about the next occurrence by now.
+  if (result.status === "ok" && !result.changeId) next = await knownNext(db, result.value.id);
   return withNext(result, next);
 }
 
@@ -234,6 +245,10 @@ export async function reopenTask(
     next = await reopen(change, task.id);
     next ??= await reopenParent(change, task.id);
   });
+  if (result.status === "ok" && !result.changeId) {
+    // Reopening a subtask concerns the next occurrence of its parent.
+    next = await knownNext(db, result.value.parentId ?? result.value.id);
+  }
   return withNext(result, next);
 }
 

@@ -3,7 +3,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
+import { runChange } from "@/server/services/change";
 import * as tasks from "@/server/services/tasks";
+import type { CompletionResult } from "@/server/services/tasks";
+import * as trashService from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
 
@@ -311,7 +314,10 @@ describe("completing a repeating task", () => {
       ]);
 
       expect(results.map((result) => result.status)).toEqual(["ok", "ok", "ok"]);
-      expect(results.filter((result) => "nextOccurrence" in result)).toHaveLength(1);
+      // One creates it, the repeated ones find it.
+      expect(
+        results.map((result) => (result as CompletionResult).nextOccurrence?.outcome).sort(),
+      ).toEqual(["created", "kept", "kept"]);
       expect(await count()).toBe(4);
     }
     const [done] = await query(
@@ -554,5 +560,101 @@ describe("the trash", () => {
 
     expect(await row(next.id)).toMatchObject({ trashed: true, trashed_with: first.id });
     expect(await complete(first.id)).toMatchObject({ nextOccurrence: { outcome: "restored" } });
+  });
+});
+
+describe("a repeated request", () => {
+  it("writes nothing and tells what is known", async () => {
+    const first = await weekly();
+    const child = await task({ parentId: first.id });
+    const next = await repeat(first.id);
+    const total = await count();
+    const known = (outcome: string) => ({
+      status: "ok",
+      changeId: null,
+      nextOccurrence: { id: next.id, outcome },
+    });
+
+    // Also with the version from before the first request.
+    expect(
+      await tasks.completeTask("ui", first.id, { expectedVersion: first.version }, db()),
+    ).toMatchObject(known("kept"));
+    value(await reopen(first.id));
+    expect(await reopen(first.id)).toMatchObject(known("trashed"));
+    // The subtask is open again only after its own request.
+    value(await complete(first.id));
+    value(await reopen(child.id));
+    expect(await reopen(child.id)).toMatchObject(known("trashed"));
+    expect(await count()).toBe(total);
+  });
+
+  it("tells nothing about an occurrence that the user deleted", async () => {
+    const first = await weekly();
+    const next = await repeat(first.id);
+    await trash(next.id);
+
+    expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
+  });
+
+  it("creates a repeating task once", async () => {
+    const id = "0198a000-0000-7000-8000-000000000001";
+    const input = { id, dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
+    await task(input);
+
+    expect(await tasks.createTask("ui", { title: "x", ...input }, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+  });
+});
+
+// What undoing a completion writes, see `undo.ts`: the task is reopened, and what
+// the completion created goes into the trash as items of their own.
+describe("after a completion was undone", () => {
+  async function undone() {
+    const first = await weekly();
+    await task({ title: "part", parentId: first.id });
+    const next = await repeat(first.id);
+    const [copy] = value(await tasks.listTasks("ui", { parentId: next.id }, db()));
+    value(
+      await runChange("ui", db(), async (change) => {
+        await change.update("reopen", "task", [first.id], { status: "open", completedAt: null });
+        await change.update("trash", "task", [next.id], { deletedAt: change.now });
+        await change.update("trash", "task", [copy!.id], {
+          deletedAt: change.now,
+          trashedWith: next.id,
+        });
+        return { status: "ok", value: null };
+      }),
+    );
+    return { first, next, copy: copy! };
+  }
+
+  it("brings the same occurrence back on completing again", async () => {
+    const { first, next, copy } = await undone();
+
+    expect(await complete(first.id)).toMatchObject({
+      nextOccurrence: { id: next.id, outcome: "restored" },
+    });
+    expect(await row(copy.id)).toMatchObject({ trashed: false, parent_id: next.id });
+  });
+
+  it("creates a new one if the trash was emptied", async () => {
+    const { first, next } = await undone();
+    const { mark } = value(await trashService.listTrash("ui", {}, db()));
+    value(await trashService.emptyTrash("ui", { mark }, db()));
+
+    const result = await complete(first.id);
+
+    expect(result).toMatchObject({ nextOccurrence: { outcome: "created" } });
+    expect(result).not.toMatchObject({ nextOccurrence: { id: next.id } });
+  });
+
+  it("respects a deletion by the user afterwards", async () => {
+    const { first, next } = await undone();
+    await restore(next.id);
+    await trash(next.id);
+
+    expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
   });
 });
