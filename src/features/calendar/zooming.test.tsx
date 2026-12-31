@@ -390,13 +390,37 @@ describe("the wheel", () => {
     expect(inline()).toBe("");
   });
 
-  it("goes back to the size before after a small movement", () => {
+  it("moves a step for each slow notch, which is only a few pixels on a Mac", () => {
+    show();
+    for (const step of [1, 2]) {
+      pinch(-4);
+      run(1000);
+      expect(size()).toBe(step);
+    }
+    pinch(4);
+    run(1000);
+    expect(size()).toBe(1);
+    expect(inline()).toBe("");
+  });
+
+  it("stays at its size after a turn there and back, or hardly any", () => {
     show();
     pinch(-10);
+    pinch(10);
+    run(1000);
+    pinch(-2);
     run(1000);
     expect(size()).toBe(0);
     expect(inline()).toBe("");
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("moves one step for a notch in the middle of small turns", () => {
+    show();
+    pinch(-5);
+    pinch(-100);
+    run(1000);
+    expect(size()).toBe(1);
   });
 
   it("stays between the smallest and the largest height", () => {

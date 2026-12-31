@@ -12,6 +12,11 @@ import { zoomMotion } from "./zoom-motion";
 const NOTCH = 40;
 /** How much a small turn changes the height, as a trackpad reports a pinch. */
 const PER_PIXEL = 0.01;
+/**
+ * A turn of the wheel by this much is meant, and moves at least one step: a slow
+ * notch of a mouse is only about 4 px on a Mac, and would slide back each time.
+ */
+const MEANT = 3;
 /** A wheel or trackpad has no end of its own: it is over after this pause. */
 export const QUIET = 150;
 
@@ -33,6 +38,8 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
     let live: "wheel" | "touch" | "gesture" | null = null;
     /** The height that the gesture asks for, which the next frame shows. */
     let wanted = 0;
+    /** The height before the wheel turned, or null if it only turns on after a step. */
+    let before: number | null = null;
     let quiet: ReturnType<typeof setTimeout> | undefined;
 
     function begin(source: NonNullable<typeof live>, y?: number) {
@@ -44,6 +51,7 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       // A wheel that turns on during a slide goes on from the step asked for,
       // or a notch could be lost. Fingers take the hours from where they are.
       wanted = (source === "wheel" && target) || motion.hour;
+      before = source === "wheel" && target === null ? wanted : null;
       return true;
     }
 
@@ -58,10 +66,20 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       clearTimeout(quiet);
     }
 
+    /** The step that the gesture leads to. */
+    function settled() {
+      const nearest = nearestZoom(wanted, motion.wide);
+      const present = presentZoom(shown.current);
+      if (before === null || nearest !== present) return nearest;
+      const turned = Math.log(wanted / before) / PER_PIXEL;
+      if (Math.abs(turned) < MEANT) return present;
+      return Math.min(Math.max(present + Math.sign(turned), minZoom), maxZoom);
+    }
+
     function settle() {
       if (!live) return;
       end();
-      const step = nearestZoom(wanted, motion.wide);
+      const step = settled();
       // Saving it moves the hours there, unless it is the size as before.
       if (!zoomTo(step, shown.current)) motion.slide(presentZoom(shown.current));
     }
@@ -86,7 +104,9 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       }
       if (!live && !begin("wheel", event.clientY)) return;
       if (live !== "wheel") return;
-      move(wanted * Math.exp(-delta * PER_PIXEL), event.clientY);
+      // A notch in the middle of small turns is one step too, not several.
+      const turn = Math.min(Math.max(delta, -NOTCH), NOTCH);
+      move(wanted * Math.exp(-turn * PER_PIXEL), event.clientY);
       clearTimeout(quiet);
       quiet = setTimeout(settle, QUIET);
     }
@@ -217,7 +237,7 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       element.removeEventListener("gestureend", gestureEnd);
       window.removeEventListener("resize", resized);
       // A gesture that is cut off keeps its size.
-      if (live) zoomTo(nearestZoom(wanted, motion.wide), shown.current);
+      if (live) zoomTo(settled(), shown.current);
       end();
       motion.stop();
     };
