@@ -21,7 +21,7 @@ Add `?theme=dark` to any page to see dark mode.
 
 ## Priorities when sources disagree
 
-1. `CLAUDE.md` decides requirements, architecture and workflow.
+1. `CLAUDE.md` decides architecture and workflow, and `docs/spec.md` the requirements.
 2. The HTML and CSS decide structure, spacing and colour.
 3. The screenshots show the intended result.
 
@@ -32,6 +32,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the sidebar.
 - Turn each group of classes into one React component. Suggested: `AppShell`, `Sidebar`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
 - Load Bricolage Grotesque and Instrument Sans with `next/font` so they are served by the app. The Google Fonts link in these pages is only for the reference.
+- The app allows no `style` attributes, unlike these pages. Fixed values become classes, and computed ones, such as the position of a block, are set with `element.style.setProperty()`.
 - All text goes through the message files, in German and English. The German text here is the default copy.
 - Names, tasks, times and counts are invented sample data. Use the real services instead.
 - Keep existing behaviour and tests. This is a change to the interface, not to the service layer or the data model.
@@ -39,6 +40,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 ## Rules
 
 **Layout**
+- Quick add is reachable from every screen, also from those that are drawn without it.
 - One sidebar holds main navigation, projects, tags, trash, history and settings. There is no second menu inside a page.
 - Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. Trash, history and settings must stay reachable there; no screen for that is drawn yet, so propose one.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
@@ -56,7 +58,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Controls**
 - Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
-- Keep the visible focus ring from `components.css`.
+- Keep a visible focus ring in the shape of `components.css`, in a colour with a contrast of at least 3:1.
 - Icon-only buttons need an accessible name.
 
 ## Behaviour by screen
@@ -84,7 +86,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - With no active session, show the length and a task picker with a start button in the same green panel.
 
 **History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
-- Each history row names who made the change: the user or the MCP token by name.
+- Each history row names who made the change: the user, the MCP token by name, or Daymo itself for changes by the system.
 - Revoking a token asks for confirmation first.
 
 ## Still to design
