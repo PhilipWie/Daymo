@@ -88,11 +88,11 @@ The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `d
 
 ### Trash
 
-Deleted tasks and projects stay in the trash, reachable from the Tasks view, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
+Deleted tasks and projects stay in the trash, reachable from the settings, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
 
 ### History and undo
 
-The history, next to the trash in the Tasks view, lists every change with its time, who made it and the old and new values. Each change can be undone as a whole, and an undo can be redone; some actions also offer "Undo" in their notification. Undoing never overwrites a later change: it shows the conflict and leaves everything as it is. Undoing a creation moves the item to the trash, and nothing that was deleted for good can be brought back. The page shows at most the newest 3,000 changes.
+The history, also reached from the settings, lists every change with its time, who made it and the old and new values. Each change can be undone as a whole, and an undo can be redone; some actions also offer "Undo" in their notification. Undoing never overwrites a later change: it shows the conflict and leaves everything as it is. Undoing a creation moves the item to the trash, and nothing that was deleted for good can be brought back. The page shows at most the newest 3,000 changes.
 
 ### Repeating tasks
 

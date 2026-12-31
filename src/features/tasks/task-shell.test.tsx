@@ -128,7 +128,7 @@ it("leads from a tag to the search, and to all tags if there are many", () => {
 });
 
 it("closes the menu of the phone for the page on screen, and one dialog per press of back", async () => {
-  window.history.replaceState(null, "", "/trash");
+  window.history.replaceState(null, "", "/settings");
   renderWithMessages(page(snapshot(1, 0)));
   const button = screen.getByRole("button", { name: "Menü" });
   const sheet = () => document.querySelector("dialog[open] nav")?.closest("dialog") ?? null;
@@ -137,10 +137,10 @@ it("closes the menu of the phone for the page on screen, and one dialog per pres
   fireEvent.click(button);
   const links = within(sheet()!);
   // A link to another page takes the place of the entry of the sheet.
-  expect(links.getByRole("link", { name: "Verlauf" }).getAttribute("data-replace")).toBe("true");
-  fireEvent.click(links.getByRole("link", { name: "Papierkorb" }));
+  expect(links.getByRole("link", { name: /^Eingang/ }).getAttribute("data-replace")).toBe("true");
+  fireEvent.click(links.getByRole("link", { name: "Einstellungen" }));
   await waitFor(() => expect(sheet()).toBeNull());
-  expect(window.location.pathname).toBe("/trash");
+  expect(window.location.pathname).toBe("/settings");
 
   await act(() => new Promise((done) => setTimeout(done, 50)));
   fireEvent.click(button);
@@ -151,4 +151,15 @@ it("closes the menu of the phone for the page on screen, and one dialog per pres
   expect(sheet()).not.toBeNull();
   act(() => window.history.back());
   await waitFor(() => expect(open()).toBe(0));
+});
+
+it("leads with the logo to Today, and only to the settings for trash and history", () => {
+  window.history.replaceState(null, "", "/history");
+  renderWithMessages(page(snapshot(1, 0)));
+
+  const logo = screen.getByRole("link", { name: "Daymo, zu Heute" });
+  expect(logo.getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("link", { name: /Papierkorb|Verlauf/ })).toBeNull();
+  const settings = within(sidebar()).getByRole("link", { name: "Einstellungen" });
+  expect(settings.getAttribute("aria-current")).toBe("true");
 });

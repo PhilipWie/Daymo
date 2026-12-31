@@ -24,8 +24,7 @@
     "focus": "Fokus",
     "settings": "Einstellungen",
     "menu": "Menü",
-    "trash": "Papierkorb",
-    "history": "Verlauf"
+    "home": "{name}, zu Heute"
   },
   "Common": {
     "close": "Schließen",
@@ -713,7 +712,13 @@
     "title": "Einstellungen",
     "appearance": "Darstellung",
     "about": "Über {name}",
-    "license": "Freie Software unter der MIT-Lizenz."
+    "license": "Freie Software unter der MIT-Lizenz.",
+    "back": "Zurück zu den Einstellungen",
+    "records": {
+      "title": "Papierkorb und Verlauf",
+      "trash": "Gelöschtes wiederherstellen oder endgültig löschen",
+      "history": "Alle Änderungen ansehen und rückgängig machen"
+    }
   },
   "ThemeSwitch": {
     "label": "Design",

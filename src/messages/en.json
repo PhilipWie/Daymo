@@ -24,8 +24,7 @@
     "focus": "Focus",
     "settings": "Settings",
     "menu": "Menu",
-    "trash": "Trash",
-    "history": "History"
+    "home": "{name}, go to Today"
   },
   "Common": {
     "close": "Close",
@@ -713,7 +712,13 @@
     "title": "Settings",
     "appearance": "Appearance",
     "about": "About {name}",
-    "license": "Free software under the MIT license."
+    "license": "Free software under the MIT license.",
+    "back": "Back to settings",
+    "records": {
+      "title": "Trash and history",
+      "trash": "Restore deleted items or delete them for good",
+      "history": "See every change and undo it"
+    }
   },
   "ThemeSwitch": {
     "label": "Theme",
