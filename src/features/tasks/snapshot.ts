@@ -36,8 +36,7 @@ async function readList(key: ListKey): Promise<TaskLists> {
         subtasks.filter((subtask) => subtask.parentId === task.id),
       ),
     );
-  const more = "more" in rest && rest.more === true;
-  return { open: views(open), completed: views(completed), completedTotal, more };
+  return { open: views(open), completed: views(completed), completedTotal, ...rest };
 }
 
 /** The lists that a change asks to have back with its answer. */

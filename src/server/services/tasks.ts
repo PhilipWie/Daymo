@@ -537,7 +537,12 @@ export async function listTasksByStatus(
   if (failure) return failure;
   const inList = and(list(null, data.projectId), notTrashed(tasks));
 
-  return readTopLevel(db, inList, [asc(tasks.position), asc(tasks.id)], data.completedLimit);
+  const order = [asc(tasks.position), asc(tasks.id)];
+  const result = await readTopLevel(db, inList, order, data.completedLimit);
+  if (result.status !== "ok") return result;
+  // A list without a limit has nothing left out.
+  const { open, completed, completedTotal, subtasks } = result.value;
+  return ok({ open, completed, completedTotal, subtasks });
 }
 
 /**
