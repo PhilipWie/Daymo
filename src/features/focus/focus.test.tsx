@@ -890,7 +890,11 @@ describe("the full screen", () => {
   it("stays when the time is up and offers the next session", async () => {
     await running();
     await openFull();
-    await wait(1_600_000);
+    // Only the last seconds run in steps, or the test takes too long beside others.
+    vi.setSystemTime(Date.now() + 1_490_000);
+    await wait(20_000);
+    // A press right after the change counts as the second one of a double press.
+    await wait(1_000);
     const over = screen.getByRole("dialog", { name: t.fullScreen.over });
     // The message that the time is up offers it too.
     const next = over.querySelector<HTMLElement>("[data-primary]")!;

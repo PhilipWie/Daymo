@@ -42,6 +42,7 @@ const hints: Partial<Record<InvalidReason, string>> = {
   parent_is_subtask: "A subtask cannot have subtasks. Use a task without a parent as parent.",
   project_differs_from_parent:
     "A subtask is in the project of its parent and cannot be moved alone. Leave projectId out.",
+  too_many_entries: "Too many entries. Ask for fewer days.",
 };
 
 function explain({ reason, fields, problem }: Invalid): string {
