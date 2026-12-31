@@ -713,6 +713,53 @@ test("an older completed task keeps its subtasks in the dialog", async ({ page }
   await expect(dialog(page)).toContainText("0 von 1 erledigt");
 });
 
+test("a subtask that could not be added from the search is not lost unseen", async ({
+  page,
+}) => {
+  const { bed } = await garden();
+  await seed("Uralt", { completed: true });
+  await query("update tasks set completed_at = '2020-01-01' where title = 'Uralt'");
+  await query(
+    `insert into tasks (title, position, status, completed_at)
+     select 'Neuer ' || n, 1000 + n, 'completed', now() from generate_series(1, 60) as n`,
+  );
+  await open(page, "/tasks/search?q=beet");
+  const held = await holdChanges(page);
+  const addTo = async (parent: string, title: string) => {
+    await button(results(page), parent).click();
+    const input = dialog(page).locator("[data-add-subtask]");
+    await input.fill(title);
+    await input.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await held.fail();
+  };
+
+  // The row of its parent shows it, with the way to try again.
+  await addTo("Beet umgraben", "Mulchen");
+  const entry = row(page, "Beet umgraben").locator("[data-failed]");
+  await expect(entry).toContainText("Mulchen");
+  await expect(entry.getByRole("button", { name: "Erneut versuchen" })).toBeVisible();
+  await entry.getByRole("button", { name: "Verwerfen" }).click();
+  expect(await query(`select title from tasks where parent_id = '${bed}'`)).toHaveLength(1);
+
+  // No row and no list has this parent: a message says it.
+  await page.unroute(changes);
+  const again = await holdChanges(page);
+  await field(page).fill("uralt");
+  await select(page, "Status").selectOption("Alle");
+  await button(results(page), "Uralt").click();
+  const input = dialog(page).locator("[data-add-subtask]");
+  await input.fill("Verstauen");
+  await input.press("Enter");
+  await page.keyboard.press("Escape");
+  await again.fail();
+  await expect(notice(page, "Verstauen")).toBeVisible();
+  // And the dialog still has it.
+  await button(results(page), "Uralt").click();
+  await expect(dialog(page).locator("[data-failed]")).toContainText("Verstauen");
+});
+
 test("a project that is trashed elsewhere leads to a new search", async ({ page }) => {
   const { project } = await garden();
   await open(page, `/tasks/search?project=${project}&project=inbox`);
