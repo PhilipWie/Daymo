@@ -3,7 +3,8 @@ import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
 
 import type { DeleteResult, RestoreResult, TrashReply, TrashRequest, TrashSnapshot } from "./types";
 
-export type Outcome = RestoreResult | DeleteResult | Failure;
+/** `dropped` is a deletion that was not sent, as the user has restored since. */
+export type Outcome = RestoreResult | DeleteResult | Failure | { status: "dropped" };
 export type Answer = Omit<TrashReply, "result"> & { outcome: Outcome };
 
 /** `cancel` ends a request that was given up, so that it does not arrive later. */
