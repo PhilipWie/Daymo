@@ -37,6 +37,15 @@ describe("error pages", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
+  it("applies the chosen colour set to the global error page", () => {
+    document.cookie = "daymo-color=purple";
+
+    renderWithMessages(<GlobalError retry={vi.fn()} />);
+
+    expect(document.documentElement.getAttribute("data-color")).toBe("purple");
+    document.cookie = "daymo-color=; max-age=0";
+  });
+
   it("applies the chosen theme to the global error page", () => {
     document.cookie = "daymo-theme=dark";
 

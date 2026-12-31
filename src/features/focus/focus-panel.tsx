@@ -1,6 +1,6 @@
 "use client";
 
-// The green panel of the focus page: the timer of the active session, or what is
+// The accent panel of the focus page: the timer of the active session, or what is
 // needed to start one.
 import { Maximize } from "lucide-react";
 import { useTranslations } from "next-intl";
