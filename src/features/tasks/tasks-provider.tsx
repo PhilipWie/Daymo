@@ -284,7 +284,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           pending: data.pending.filter((other) => other.key !== key),
         }));
         succeeded(outcome);
-        done(outcome);
+        done(outcome, snapshot);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
           void reload(lists);
         }
@@ -364,6 +364,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   function trash(task: TaskView) {
+    announce(t("announce.trashed", { title: task.title }));
     const key: number = send({
       change: { type: "trash", id: task.id },
       request: () => ({
@@ -376,6 +377,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (outcome.status === "ok") {
           return core.inform(t("notice.trashed", { title: task.title }));
         }
+        announce("");
         core.report(outcome, task.title, key, task.id);
       },
       late: (outcome) => {
