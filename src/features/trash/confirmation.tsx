@@ -51,7 +51,7 @@ export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps
             {question.entry
               ? t(`confirm.${question.entry.kind}`, {
                   title: question.entry.title,
-                  count: question.entry.tasks,
+                  count: question.entry.tasks + question.entry.alsoDeleted,
                 })
               : t("confirm.empty", question.total)}
           </p>

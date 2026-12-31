@@ -363,6 +363,15 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "trash.emptyTrash": [
+    // The next occurrence stays and no longer follows the deleted one.
+    async () => {
+      const first = await task(everyDay);
+      await done(first.id);
+      const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
+      await trash(first.id);
+      const input = { mark: (await listed()).mark };
+      return [[the(first, "task", "delete"), the(next!, "task", "update")], () => trashService.emptyTrash("ui", input, db())];
+    },
     async () => {
       const { home, parent, one, two } = await family();
       await projects.trashProject("ui", home.id, {}, db());

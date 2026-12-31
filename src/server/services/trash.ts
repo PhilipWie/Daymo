@@ -20,7 +20,7 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
-import { markOf, takenAlong } from "./trash-content";
+import { isEntry, isWithdrawn, markOf, takenAlong } from "./trash-content";
 
 export type TrashEntry = {
   kind: "task" | "project";
@@ -28,8 +28,15 @@ export type TrashEntry = {
   title: string;
   deletedAt: Date;
   version: number;
-  /** The tasks that went into the trash with it and are deleted with it. */
+  /** The tasks that went into the trash with it: restored and deleted with it. */
   tasks: number;
+  /**
+   * Further tasks that are deleted with it, but not restored: occurrences that
+   * reopening took back, and their subtasks. After restoring, they are entries.
+   */
+  alsoDeleted: number;
+  /** An occurrence that reopening the previous one took back. */
+  withdrawn: boolean;
   /** Pass it to delete this entry for good. */
   mark: string;
   /** Where it belonged. Always null for a project. */
@@ -74,6 +81,7 @@ async function readTrash(read: Reader) {
       projectId: tasks.projectId,
       parentId: tasks.parentId,
       trashedWith: tasks.trashedWith,
+      previousId: tasks.previousId,
     })
     .from(tasks)
     .where(isNotNull(tasks.deletedAt));
@@ -82,12 +90,18 @@ async function readTrash(read: Reader) {
 
 type Contents = Awaited<ReturnType<typeof readTrash>>;
 
+/** The tasks that are entries of their own. */
+function taskEntries(trash: Contents) {
+  const trashed = new Set(trash.tasks.map((task) => task.id));
+  return trash.tasks.filter((task) => isEntry(task, trashed));
+}
+
 /**
  * All entries and what went with them. A task that something else than the user
  * put there, along with an item that is not in the trash, is not part of it.
  */
 function everything(trash: Contents) {
-  const own = trash.tasks.filter((task) => !task.trashedWith);
+  const own = taskEntries(trash);
   const roots = [...trash.projects, ...own].map((item) => item.id);
   const all = [...own, ...takenAlong(trash.tasks, roots)];
   return {
@@ -113,9 +127,7 @@ export async function listTrash(
         const all = everything(trash);
         const roots = [
           ...trash.projects.map((item) => ({ kind: "project" as const, item })),
-          ...trash.tasks
-            .filter((task) => !task.trashedWith)
-            .map((item) => ({ kind: "task" as const, item })),
+          ...taskEntries(trash).map((item) => ({ kind: "task" as const, item })),
         ].sort(
           (a, b) =>
             b.item.deletedAt!.getTime() - a.item.deletedAt!.getTime() ||
@@ -144,13 +156,18 @@ export async function listTrash(
         const entries = page.map(({ kind, item }): TrashEntry => {
           const along = takenAlong(trash.tasks, [item.id]);
           const task = kind === "task" ? (item as Contents["tasks"][number]) : null;
+          const restored = along.filter(
+            (other) => other.trashedWith === item.id && !isWithdrawn(other),
+          ).length;
           return {
             kind,
             id: item.id,
             title: item.title,
             deletedAt: item.deletedAt!,
             version: item.version,
-            tasks: along.length,
+            tasks: restored,
+            alsoDeleted: along.length - restored,
+            withdrawn: !!task && isWithdrawn(task),
             mark: markOf([item, ...along]),
             projectId: task?.projectId ?? null,
             projectName: projectName.get(task?.projectId ?? "") ?? null,
@@ -173,7 +190,7 @@ export async function listTrash(
 /**
  * Deletes the items for good. What else refers to one of them stays, without the
  * reference: a task that was put into the trash on its own earlier becomes a
- * normal task, or one of the Inbox.
+ * normal task, or one of the Inbox, and a later occurrence follows none.
  */
 async function deleteAll(change: Change, projectIds: string[], taskIds: string[]) {
   const { read } = change;
@@ -196,6 +213,17 @@ async function deleteAll(change: Change, projectIds: string[], taskIds: string[]
     const position = (await positionIn(read, tasks, taskList(parentId, projectId), { id }))!;
     await change.update("move", "task", [id], { parentId, projectId, position });
   }
+  // Here and not by the foreign key, so that the history has it.
+  const followers = await read
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(isAnyOf(tasks.previousId, taskIds), sql`not (${isAnyOf(tasks.id, taskIds)})`));
+  await change.update(
+    "update",
+    "task",
+    followers.map((task) => task.id),
+    { previousId: null },
+  );
   await change.purge({ taskIds, projectIds });
 }
 
@@ -241,9 +269,9 @@ async function deleteEntry(
     const found = await loadItem(change.read, entity, item.data);
     if (!found) return notFound;
     if (!found.deletedAt) return invalid("not_in_trash");
-    if ("trashedWith" in found && found.trashedWith) return invalid("part_of_another_entry");
+    const own = entity === "task" ? taskEntries(trash).filter((task) => task.id === found.id) : [];
+    if (entity === "task" && own.length === 0) return invalid("part_of_another_entry");
     const along = takenAlong(trash.tasks, [found.id]);
-    const own = entity === "task" ? trash.tasks.filter((task) => task.id === found.id) : [];
     const chosen = {
       projects: trash.projects.filter((project) => project.id === found.id),
       tasks: [...own, ...along],
