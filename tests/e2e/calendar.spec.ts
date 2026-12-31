@@ -71,6 +71,21 @@ test("fits 320 px, with the day first and the month as numbers and a list", asyn
   const short = await page.getByRole("button", { name: /Anruf/ }).boundingBox();
   expect(short!.height).toBeGreaterThanOrEqual(44);
 
+  // Many tasks scroll above the axis. Going back to the first shows it again.
+  await query(
+    `insert into tasks (title, due_date, position)
+     select 'Karton ' || n, '2031-03-20', 10 + n from generate_series(1, 6) n`,
+  );
+  await open(page, "/calendar?date=2031-03-20");
+  const boxes = page.getByRole("link", { name: /Karton/ });
+  await boxes.first().focus();
+  for (let i = 1; i < 6; i += 1) await page.keyboard.press("Tab");
+  await expect(boxes.last()).toBeFocused();
+  await expect(boxes.first()).not.toBeInViewport();
+  for (let i = 1; i < 6; i += 1) await page.keyboard.press("Shift+Tab");
+  await expect(boxes.first()).toBeFocused();
+  await expect(boxes.first()).toBeInViewport({ ratio: 0.9 });
+
   await open(page, week);
   await expect(page.getByRole("button", { name: /Zahnreinigung/ })).toBeVisible();
   expect((await measure(page)).overflow).toBe(0);

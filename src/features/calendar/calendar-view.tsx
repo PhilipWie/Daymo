@@ -109,7 +109,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         <>
           {/* Without a view, CSS alone says which of the two is seen. */}
           <div className={`flex flex-col gap-3 ${view ? "" : "md:hidden"}`}>
-            <WeekStrip view={view} date={date} today={current} />
+            <WeekStrip view={view} date={date} today={current} steps={steps} />
             <div>
               {hint("day")}
               {grid("day", phoneHeight)}
