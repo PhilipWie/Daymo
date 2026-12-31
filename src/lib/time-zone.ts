@@ -59,3 +59,19 @@ export function localTimeAt(instant: Date, timeZone: string): string {
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
+
+/**
+ * `timeZone` if this runtime knows it, else `fallback`, else the default zone. A
+ * stored name may be unknown here, and nothing may fail on reading it.
+ */
+export function knownZone(timeZone: string, fallback: string = defaultTimeZone): string {
+  for (const zone of [timeZone, fallback]) {
+    try {
+      minutes(zone);
+      return zone;
+    } catch {
+      // Unknown here.
+    }
+  }
+  return defaultTimeZone;
+}

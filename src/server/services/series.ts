@@ -5,12 +5,14 @@ import type { PlainDate } from "../../lib/format";
 import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
 import { occurrencesBetween } from "../../lib/recurrence/expand";
 import { parseRule } from "../../lib/recurrence/rule";
-import { localTimeAt } from "../../lib/time-zone";
+import { knownZone, localTimeAt } from "../../lib/time-zone";
 
 import type { CalendarEvent } from "./records";
 
 /** An event may have this many changed or cancelled occurrences. */
 export const maxExceptions = 500;
+/** The characters of title and notes over all changed dates of one event. */
+export const maxExceptionText = 200_000;
 /** How many days after its first one an occurrence of a series may end. */
 export const maxSeriesSpanDays = 31;
 
@@ -42,16 +44,49 @@ type AnyTimes = Omit<EventTimes, "startsAt" | "endsAt"> & {
   endsAt: Date | string | null;
 };
 
+/**
+ * The event with zones that this server knows: an unknown one, of the event or of
+ * a changed date, reads as `userZone`. The same object if all are known. What is
+ * stored does not change by this.
+ */
+export function inKnownZones<E extends { timezone: string | null; exceptions?: EventExceptions }>(
+  event: E,
+  userZone: string,
+): E {
+  const unknown = (zone: string) => knownZone(zone, userZone) !== zone;
+  const exceptions = Object.entries(event.exceptions ?? {});
+  const own = !!event.timezone && unknown(event.timezone);
+  const inDates = exceptions.some(
+    ([, one]) => "timezone" in one && !!one.timezone && unknown(one.timezone),
+  );
+  if (!own && !inDates) return event;
+  return {
+    ...event,
+    ...(own && { timezone: knownZone(event.timezone!, userZone) }),
+    ...(inDates && {
+      exceptions: Object.fromEntries(
+        exceptions.map(([date, one]) => [
+          date,
+          "timezone" in one && one.timezone
+            ? { ...one, timezone: knownZone(one.timezone, userZone) }
+            : one,
+        ]),
+      ),
+    }),
+  };
+}
+
 /** The date that a series counts from: that of its start in its own zone. */
 export function seriesStart(event: AnyTimes): PlainDate {
   if (event.allDay) return event.startDate!;
-  return localTimeAt(new Date(event.startsAt!), event.timezone!).slice(0, 10);
+  return localTimeAt(new Date(event.startsAt!), knownZone(event.timezone!)).slice(0, 10);
 }
 
 /** The days from the first day of an occurrence to its last one. */
 export function spanDays(event: AnyTimes): number {
   if (event.allDay) return daysBetween(event.startDate!, event.endDate!);
-  const day = (at: Date | string) => localTimeAt(new Date(at), event.timezone!).slice(0, 10);
+  const zone = knownZone(event.timezone!);
+  const day = (at: Date | string) => localTimeAt(new Date(at), zone).slice(0, 10);
   return daysBetween(day(event.startsAt!), day(event.endsAt!));
 }
 
@@ -66,7 +101,7 @@ export function occurrenceTimes(event: EventTimes): (date: PlainDate) => EventTi
   if (event.allDay) {
     return (date) => ({ ...timesOfEvent(event), startDate: date, endDate: later(date, span) });
   }
-  const zone = event.timezone!;
+  const zone = knownZone(event.timezone!);
   const from = localTimeAt(event.startsAt!, zone).slice(10);
   const to = localTimeAt(event.endsAt!, zone).slice(10);
   const length = event.endsAt!.getTime() - event.startsAt!.getTime();
@@ -115,6 +150,12 @@ export function overriddenTimes(exception: EventException | undefined): EventTim
         timezone: times.timezone,
       };
 }
+
+export const exceptionText = (exceptions: EventExceptions) =>
+  Object.values(exceptions).reduce(
+    (sum, one) => (one.cancelled ? sum : sum + (one.title?.length ?? 0) + (one.notes?.length ?? 0)),
+    0,
+  );
 
 export const isOccurrence = (rule: string, start: PlainDate, date: PlainDate) =>
   occurrencesBetween(rule, start, date, date).length > 0;

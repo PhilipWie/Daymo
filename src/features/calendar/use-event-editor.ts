@@ -672,6 +672,11 @@ export function useEventEditor(core: Core) {
         }
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
+        // As in `finishTask`: the server has what an earlier attempt sent.
+        if (!answer.changed && editor.task!.lost.some((other) => other !== sent)) {
+          if (waiting) put({ ...sentBefore(waiting), savedLate });
+          return;
+        }
         const changed =
           !!waiting &&
           (isChanged(editor.draft, waiting.draft) ||

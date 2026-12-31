@@ -48,6 +48,10 @@ export type UndoRefusal =
   | "event_exception_without_occurrence"
   | "event_too_many_exceptions"
   | "event_series_too_long"
+  /** A task that would go into the trash is planned by now. */
+  | "task_planned"
+  /** The changed dates of the event would have too much text. */
+  | "event_too_much_text"
   /** The task of a time block is in the trash. */
   | "task_in_trash"
   /** The start or the end of the block changed since, so the two would not fit. */
@@ -70,6 +74,8 @@ export type Planned = {
   action: AuditAction;
   current: Snapshot;
   values: Snapshot;
+  /** The undo takes the whole item away, see `isWholeItem`. */
+  whole?: boolean;
   /** A new place in the order: a former one, or null for the end. */
   place?: string | null;
 };

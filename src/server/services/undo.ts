@@ -99,6 +99,7 @@ function planOf(rows: ChangedItem[], current: ReadonlyMap<string, Snapshot>): Pl
       continue;
     }
     const item: Planned = { id, action: inverse[row.action], current: now, values: {} };
+    item.whole = isWholeItem(row, rows);
     if (!before) {
       // It was created, so it goes into the trash.
       item.values = creations.get(kind)?.(now) ?? { deletedAt: NOW };

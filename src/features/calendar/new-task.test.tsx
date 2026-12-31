@@ -399,6 +399,28 @@ describe("an attempt without an answer", () => {
   });
 });
 
+describe("a late answer to a second attempt", () => {
+  it("keeps the changed input when the server has the first one", async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    await press("Speichern");
+    await timeOut();
+    type("title", "Steuer 2");
+    await press("Speichern");
+    await timeOut();
+
+    await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
+    await answered();
+    expect(field("title")!.value).toBe("Steuer 2");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
+  });
+});
+
 describe("a refused task", () => {
   async function refused(outcome: object) {
     sendBlock.mockResolvedValue({ outcome });

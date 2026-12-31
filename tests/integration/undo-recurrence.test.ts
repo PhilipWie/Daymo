@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
+import * as blocks from "@/server/services/time-blocks";
 import * as trash from "@/server/services/trash";
 
 import { helpers, type ServiceDatabase } from "./support/history";
@@ -318,5 +319,59 @@ describe("deleted items", () => {
     const page = await h.history({ limit: 100 });
     expect(JSON.stringify(page)).not.toContain("Secret");
     expect(await refusal(completed.changeId)).toBe("deleted_for_good");
+  });
+});
+
+describe("a task that was planned since", () => {
+  const plan = (taskId: string) =>
+    done<{ id: string }>(
+      blocks.createBlock("ui", { taskId, start: "2027-03-08T09:00", minutes: 30 }, db()),
+    );
+  const planned = [
+    ["itself", async (id: string) => id],
+    [
+      "a copied subtask of it",
+      async (id: string) =>
+        (await h.query<{ id: string }>(`select id from tasks where parent_id = '${id}'`))[0]!.id,
+    ],
+  ] as const;
+
+  it.each(planned)("stays when the previous one is reopened: %s", async (_, target) => {
+    const first = await weekly();
+    await task({ title: "Fill the can", parentId: first.id });
+    const next = await nextId(first.id);
+    await plan(await target(next));
+
+    const reopened = await tasks.reopenTask("ui", first.id, {}, db());
+    expect(reopened).toMatchObject({ nextOccurrence: { id: next, outcome: "kept" } });
+    expect((await getTask(next)).deletedAt).toBeNull();
+    // Completing again finds it, and there is no second one.
+    expect((await complete(first.id)).nextOccurrence).toMatchObject({ outcome: "kept" });
+    expect(await series()).toHaveLength(2);
+  });
+
+  it("is not taken back by undoing the completion, or the redo of it", async () => {
+    const first = await weekly();
+    await task({ title: "Fill the can", parentId: first.id });
+    const completed = await complete(first.id);
+    const next = completed.nextOccurrence!.id;
+    const redo = await undone((await undone(completed.changeId)).changeId);
+
+    const [part] = await h.query<{ id: string }>(
+      `select id from tasks where parent_id = '${next}'`,
+    );
+    const block = await plan(part!.id);
+    expect(await refusal(redo.changeId)).toBe("task_planned");
+
+    // Without the block it can be taken back again.
+    await done(blocks.removeBlock("ui", block.value.id, {}, db()));
+    await undone(redo.changeId);
+    expect((await getTask(next)).deletedAt).not.toBeNull();
+  });
+
+  it("is not taken back by undoing its creation", async () => {
+    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "Task" }, db()));
+    await plan(made.value.id);
+    expect(await refusal(made.changeId)).toBe("task_planned");
   });
 });

@@ -60,6 +60,7 @@ const refusals = [
   "not_recurring",
   "not_an_occurrence",
   "too_many_exceptions",
+  "too_much_changed_text",
   "series_too_long",
   "recurrence_ends_before_start",
   "exceptions_without_occurrence",
