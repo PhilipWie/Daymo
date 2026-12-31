@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { useChanges, useParticipant } from "@/components/changes/changes-provider";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useReload } from "@/lib/changes/use-reload";
 import { useUnsaved } from "@/lib/changes/unsaved";
@@ -34,7 +35,6 @@ import { FocusQuestion } from "./focus-question";
 import {
   applyAction,
   clockText,
-  DOUBLE_CLICK,
   estimateOffset,
   lengthOf,
   newest,

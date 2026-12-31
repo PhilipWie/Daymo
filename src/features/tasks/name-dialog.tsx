@@ -37,6 +37,7 @@ export function NameDialog({ editor, onClose, ...actions }: NameDialogProps) {
       key={editor?.key}
       open={!!editor}
       onClose={onClose}
+      onDismiss={editor && (() => actions.onDiscard(editor))}
       title={
         tag
           ? t(editor.base ? "editTag" : "newTag")

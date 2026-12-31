@@ -71,6 +71,7 @@ export function EventFormDialog({ events, hidden }: Props) {
       key={editor?.key}
       open={!!editor}
       onClose={events.close}
+      onDismiss={editor && (() => events.remove(editor))}
       title={t(editor?.base ? "form.edit" : asTask ? "form.newTask" : "form.new")}
       initialFocus={editor && !editor.base ? titleField : undefined}
       returnFocus={returnFocus}

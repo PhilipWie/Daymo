@@ -52,6 +52,7 @@ export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
       key={editor?.key}
       open={!!editor}
       onClose={onClose}
+      onDismiss={editor && (() => actions.onDiscard(editor))}
       title={
         editor?.base
           ? t(editor.base.parentId ? "editSubtask" : "editTask")

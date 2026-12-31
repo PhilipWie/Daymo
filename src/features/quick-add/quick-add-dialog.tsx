@@ -24,6 +24,7 @@ export function QuickAddDialog({ quickAdd, onClose, ...actions }: QuickAddDialog
       key={quickAdd?.key}
       open={!!quickAdd}
       onClose={onClose}
+      onDismiss={actions.onDiscard}
       title={t("title")}
       initialFocus={field}
     >

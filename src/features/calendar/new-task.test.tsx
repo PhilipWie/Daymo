@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PlanningProvider } from "@/features/planning/planning-provider";
@@ -183,6 +184,22 @@ describe("the choice of a new entry", () => {
     type("minutes", "15");
     await press("Abbrechen");
     expect(within(dialog()).getByRole("button", { name: /verwerfen/i })).toBeTruthy();
+  });
+
+  it("closes a task with the X at once, without saving", async () => {
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    type("minutes", "15");
+    await press("Abbrechen");
+    vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendBlock).not.toHaveBeenCalled();
+    expect(sendTask).not.toHaveBeenCalled();
+    await openNew();
+    expect(field("title")!.value).toBe("");
   });
 
   it("names what cannot be sent at its field", async () => {
