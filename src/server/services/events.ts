@@ -220,6 +220,14 @@ export async function updateEvent(
     let { title, notes } = data;
     let times = found.times;
     const next = times ?? timesOfEvent(event);
+    if (
+      data.keepDays &&
+      event.recurrenceRule &&
+      times &&
+      (seriesStart(next) !== seriesStart(event) || spanDays(next) !== spanDays(event))
+    ) {
+      return invalid("series_days_change");
+    }
     const rule = data.recurrenceRule === undefined ? event.recurrenceRule : data.recurrenceRule;
     // New times replace a zone that is unknown here, which may move the dates.
     const replaced = !!times && stored.timezone !== event.timezone;

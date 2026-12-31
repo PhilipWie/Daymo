@@ -156,8 +156,22 @@ const schedule = defineTool({
       if (!(error instanceof ToolError)) logFailure("tool schedule_task overlaps", error);
       note = "Overlaps could not be checked. See list_events.";
     }
+    // Nor a failure to read what names it.
+    let shown: z.input<typeof entrySchema>;
+    try {
+      shown = await view(author, block, zone);
+    } catch (error) {
+      if (!(error instanceof ToolError)) logFailure("tool schedule_task title", error);
+      shown = {
+        ...blockEntry({ ...block, title: "", completed: false }, zone),
+        taskCompleted: undefined,
+      };
+      note = [note, "The block was written, but its task could not be read."]
+        .filter(Boolean)
+        .join(" ");
+    }
     return {
-      block: await view(author, block, zone),
+      block: shown,
       created: blockId === undefined && changed,
       changed,
       overlaps: overlaps.slice(0, MAX_OVERLAPS),

@@ -34,6 +34,8 @@ export type InvalidReason =
    * without an occurrence. Send it again with `dropExceptions` to remove them.
    */
   | "exceptions_without_occurrence"
+  /** With `keepDays`: the new times are on other days than those of the series. */
+  | "series_days_change"
   | "too_many_exceptions"
   | "too_much_changed_text"
   /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
