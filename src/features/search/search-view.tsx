@@ -34,7 +34,7 @@ import {
 } from "@/lib/task-search";
 
 import { SearchFilters, FilterChips } from "./filters";
-import { toView, type Row } from "./rows";
+import { sameEntry, toView, type Entry, type Row } from "./rows";
 import { searchPath } from "./types";
 import { useResults } from "./use-results";
 
@@ -47,6 +47,15 @@ type Props = { snapshot: Snapshot; timeZone: string; now: number };
 
 const inAddress = () => parseSearchParams(new URLSearchParams(window.location.search));
 
+/** Tells the entries of the history apart, also those of the same address. */
+const ENTRY = "daymoSearch";
+
+/** The entry of the history, and its search. */
+const entry = (): Entry => ({
+  query: toSearchParams(inAddress()).toString(),
+  mark: (window.history.state as Record<string, unknown> | null)?.[ENTRY],
+});
+
 /**
  * The search of the address. A choice shows at once: `useSearchParams` follows a
  * moment later, and until then the controls would jump back.
@@ -57,17 +66,35 @@ function useAddress() {
   const [address, setAddress] = useState({ query: inUrl, seen: inUrl });
   // Changed by us and now there, or by going back or a link.
   if (inUrl !== address.seen) setAddress({ query: inUrl, seen: inUrl });
+  // Counts up when the fields are to show the search again.
+  const [revision, setRevision] = useState(0);
+  const redraw = () => setRevision((number) => number + 1);
+
+  // The entry that is on screen, to compare with the one that is gone back to.
+  // Recorded when this view writes it or goes to it, and for a new one from
+  // elsewhere, which gets a mark here. Not after every change of the address:
+  // after going back, React may render before the listener below runs.
+  const shown = useRef<Entry>(null);
+  useEffect(() => {
+    if (entry().mark !== undefined) return void (shown.current ??= entry());
+    const state = window.history.state as Record<string, unknown> | null;
+    window.history.replaceState({ ...state, [ENTRY]: crypto.randomUUID() }, "");
+    shown.current = entry();
+  }, [address.query]);
 
   // Going back shows at once too. `useSearchParams` alone can miss it: it does
   // not change if it has not caught up with the entry that is left.
+  const popped = useEffectEvent(() => {
+    if (window.location.pathname !== searchPath) return;
+    const now = entry();
+    if (!sameEntry(shown.current, now)) redraw();
+    shown.current = now;
+    setAddress((address) => ({ ...address, query: now.query }));
+  });
   useEffect(() => {
-    const popped = () => {
-      if (window.location.pathname !== searchPath) return;
-      const now = toSearchParams(inAddress()).toString();
-      setAddress((address) => ({ ...address, query: now }));
-    };
-    window.addEventListener("popstate", popped);
-    return () => window.removeEventListener("popstate", popped);
+    const listener = () => popped();
+    window.addEventListener("popstate", listener);
+    return () => window.removeEventListener("popstate", listener);
   }, []);
 
   function write(search: TaskSearch, mode: "push" | "replace") {
@@ -76,12 +103,14 @@ function useAddress() {
     const query = toSearchParams(search).toString();
     const url = query ? `${searchPath}?${query}` : searchPath;
     if (url === searchPath + window.location.search) return;
-    // Without state: Next.js then follows, and `useSearchParams` with it.
-    window.history[`${mode}State`](null, "", url);
+    const mark = mode === "push" ? crypto.randomUUID() : entry().mark;
+    // Without the state of Next.js: it then follows, and `useSearchParams` with it.
+    window.history[`${mode}State`]({ [ENTRY]: mark }, "", url);
+    shown.current = { query, mark };
     setAddress((now) => ({ ...now, query }));
   }
 
-  return { query: address.query, write };
+  return { query: address.query, write, revision, redraw };
 }
 
 /** The text field. It shows what the user typed, never what was made of it. */
@@ -149,7 +178,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
   const tasksT = useTranslations("Tasks");
   const locale = useLocale();
   const state = useTaskState(snapshot);
-  const { query, write } = useAddress();
+  const { query, write, revision, redraw } = useAddress();
   const asked = parseSearchParams(new URLSearchParams(query));
   const field = useSearchField(asked.text, write);
   const results = useResults(query);
@@ -170,18 +199,6 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
     results.cancelOpen();
     field.step(values, known, mode);
   };
-  // Counts up when the date fields are to show the search again.
-  const [revision, setRevision] = useState(0);
-  const redraw = () => setRevision((number) => number + 1);
-  const popped = useEffectEvent(() => {
-    // Not when going back only closed a dialog.
-    if (toSearchParams(inAddress()).toString() !== query) redraw();
-  });
-  useEffect(() => {
-    const listener = () => popped();
-    window.addEventListener("popstate", listener);
-    return () => window.removeEventListener("popstate", listener);
-  }, []);
   const reset = () => {
     redraw();
     step({ ...emptySearch, due: undefined, dueFrom: undefined, dueTo: undefined });
@@ -249,10 +266,12 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
   const added = useRef<number>(null);
   useEffect(() => {
     const from = added.current;
-    if (from === null || !shown || shown.rows.length <= from) return;
+    // A page with nothing left on it only takes the button away.
+    if (from === null || !shown || (shown.rows.length <= from && shown.more)) return;
     added.current = null;
     if (!shown.more && document.activeElement === document.body) {
-      list.current?.children[from]?.querySelector<HTMLElement>("[data-title]")?.focus();
+      const first = Math.min(from, shown.rows.length - 1);
+      list.current?.children[first]?.querySelector<HTMLElement>("[data-title]")?.focus();
     }
   }, [shown]);
 

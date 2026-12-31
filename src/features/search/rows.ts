@@ -4,7 +4,7 @@
 import type { Change } from "@/features/tasks/state";
 import type { TaskView } from "@/features/tasks/types";
 
-import type { RecheckReply, TaskHit } from "./types";
+import type { Dropped, RecheckReply, TaskHit } from "./types";
 
 export type Row = {
   hit: TaskHit;
@@ -127,6 +127,41 @@ export const occurrenceRows = (rows: Row[], id: string | undefined) =>
  */
 export const hasMore = (rows: Row[], total: number) =>
   total > rows.filter((row) => row.matches && !row.gone).length;
+
+/**
+ * Whether there is a further page after a check of the rows. The check never
+ * takes it away: only a page or a new search says that there is nothing more.
+ */
+export const moreAfterRecheck = (more: boolean, rows: Row[], total: number) =>
+  more || hasMore(rows, total);
+
+/**
+ * A project or tag of the search is gone since the rows on screen were read: the
+ * search is another one now.
+ */
+export const lostFilter = (now: Dropped, before: Dropped) =>
+  now.projects > before.projects || now.tags > before.tags;
+
+/**
+ * The rows to ask about after a change that touched `ids`. A reopening without
+ * answer may have taken back the next occurrence, and nothing says which row that
+ * is: then all of them, up to `limit`.
+ */
+export function toAsk(rows: Row[], ids: string[], unknownReopen: boolean, limit: number) {
+  if (!unknownReopen) return ids;
+  return [...new Set([...ids, ...rows.map((row) => row.hit.id)])].slice(0, limit);
+}
+
+/** An entry of the history: its mark, if the view gave it one, and its search. */
+export type Entry = { query: string; mark: unknown };
+
+/**
+ * Whether going back or forward stayed with the search on screen, as when it only
+ * closed a dialog, whose entry has the mark and the search of the one below. Two
+ * entries can have the same search, after typing replaced one.
+ */
+export const sameEntry = (before: Entry | null, now: Entry) =>
+  before?.query === now.query && before.mark === now.mark;
 
 /** The rows of `ids` as the server has them now. */
 export function applyRecheck(rows: Row[], ids: string[], reply: RecheckReply): Row[] {

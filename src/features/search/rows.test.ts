@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { affectedBy, append, applyRecheck, applyToRows, hasMore, occurrenceRows, toRow } from "./rows";
+import {
+  affectedBy,
+  append,
+  applyRecheck,
+  applyToRows,
+  hasMore,
+  lostFilter,
+  moreAfterRecheck,
+  occurrenceRows,
+  sameEntry,
+  toAsk,
+  toRow,
+} from "./rows";
 import type { RecheckReply, TaskHit } from "./types";
 
 const hit = (id: string, values: Partial<TaskHit> = {}): TaskHit => ({
@@ -80,5 +92,39 @@ describe("rows of the results", () => {
   it("adds a page without duplicates", () => {
     const after = append(rows, [hit("other", { title: "new name" }), hit("fourth")]);
     expect(after.map((row) => row.hit.title)).toEqual(["parent", "child", "new name", "fourth"]);
+  });
+});
+
+describe("after a check of the rows", () => {
+  it("never takes the further page away", () => {
+    const [shown] = applyToRows(rows, { type: "complete", id: "other" }).slice(2);
+    expect(moreAfterRecheck(true, [shown!], 1)).toBe(true);
+    expect(moreAfterRecheck(false, rows, rows.length)).toBe(false);
+    expect(moreAfterRecheck(false, rows, rows.length + 1)).toBe(true);
+  });
+
+  it("knows that a project or tag of the search is gone", () => {
+    const none = { projects: 0, tags: 0 };
+    expect(lostFilter(none, none)).toBe(false);
+    expect(lostFilter({ projects: 1, tags: 0 }, { projects: 1, tags: 0 })).toBe(false);
+    expect(lostFilter({ projects: 1, tags: 0 }, none)).toBe(true);
+    expect(lostFilter({ projects: 0, tags: 1 }, none)).toBe(true);
+  });
+
+  it("asks about every row after a reopening without answer, up to the limit", () => {
+    expect(toAsk(rows, ["child"], false, 10)).toEqual(["child"]);
+    expect(toAsk(rows, ["child"], true, 10)).toEqual(["child", "parent", "other"]);
+    expect(toAsk(rows, ["child"], true, 2)).toEqual(["child", "parent"]);
+  });
+});
+
+describe("going back", () => {
+  it("tells a closed dialog from another search", () => {
+    const shown = { query: "to=2027-01-31", mark: "a" };
+    expect(sameEntry(shown, { ...shown })).toBe(true);
+    expect(sameEntry(shown, { query: "", mark: "a" })).toBe(false);
+    // Typing replaced an entry with the search of the one below.
+    expect(sameEntry(shown, { ...shown, mark: undefined })).toBe(false);
+    expect(sameEntry(null, shown)).toBe(false);
   });
 });

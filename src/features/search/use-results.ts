@@ -11,7 +11,18 @@ import type { Failure } from "@/lib/request";
 import { searchLimits } from "@/lib/task-search";
 
 import { ask } from "./api";
-import { affectedBy, append, applyRecheck, applyToRows, hasMore, occurrenceRows, toRow, type Row } from "./rows";
+import {
+  affectedBy,
+  append,
+  applyRecheck,
+  applyToRows,
+  lostFilter,
+  moreAfterRecheck,
+  occurrenceRows,
+  toAsk,
+  toRow,
+  type Row,
+} from "./rows";
 import type { Dropped } from "./types";
 
 export type Results = {
@@ -56,6 +67,12 @@ export function useResults(query: string) {
   const updateRows = (change: (rows: Row[]) => Row[]) =>
     update((current) => current && { ...current, rows: change(current.rows) });
 
+  /** Runs the search again, which says what it leaves out. */
+  function searchAgain() {
+    changed.current.clear();
+    setAttempt((number) => number + 1);
+  }
+
   const recheck = useReload(async () => {
     const current = latest.current;
     const ids = [...changed.current.keys()].slice(0, searchLimits.recheck);
@@ -67,15 +84,8 @@ export function useResults(query: string) {
     // A newer search is on its way: ask again for what it shows.
     if (search !== searches.current) return false;
     receive(reply.snapshot);
-    // A project or tag of the search is gone since: the search is another one
-    // now, so run it, and say what it leaves out.
-    const { dropped } = reply;
-    if (
-      dropped.projects > current.dropped.projects ||
-      dropped.tags > current.dropped.tags
-    ) {
-      changed.current.clear();
-      setAttempt((number) => number + 1);
+    if (lostFilter(reply.dropped, current.dropped)) {
+      searchAgain();
       return true;
     }
     // Not about what was changed again since the question.
@@ -84,7 +94,8 @@ export function useResults(query: string) {
     update((shown) => {
       if (!shown) return shown;
       const rows = applyRecheck(shown.rows, answered, reply);
-      return { ...shown, rows, total: reply.total, more: hasMore(rows, reply.total) };
+      const more = moreAfterRecheck(shown.more, rows, reply.total);
+      return { ...shown, rows, total: reply.total, more };
     });
     return changed.current.size === 0;
   });
@@ -147,13 +158,15 @@ export function useResults(query: string) {
       const rows = latest.current?.rows ?? [];
       const next = outcome.status === "ok" ? outcome.nextOccurrence?.id : undefined;
       const ids = [...affectedBy(rows, change), ...occurrenceRows(rows, next)];
+      const unknownReopen = change.type === "reopen" && isUnknown(outcome);
+      const asked = toAsk(rows, ids, unknownReopen, searchLimits.recheck);
       if (outcome.status === "ok") updateRows((all) => applyToRows(all, change));
       else if (isUnknown(outcome)) {
         updateRows((all) =>
           all.map((row) => (ids.includes(row.hit.id) ? { ...row, unsure: true } : row)),
         );
       }
-      for (const id of ids) changed.current.set(id, stamp());
+      for (const id of asked) changed.current.set(id, stamp());
       void recheck();
     };
   });
@@ -181,6 +194,8 @@ export function useResults(query: string) {
     }
     receive(reply.snapshot);
     settle(message, stamp());
+    // Not a page of another search below the rows of this one.
+    if (lostFilter(reply.dropped, current.dropped)) return searchAgain();
     update(
       (shown) =>
         shown && {
