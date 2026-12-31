@@ -517,12 +517,19 @@ describe("plannedTimes", () => {
         ),
       );
     expect(await at("2027-05-01T00:00:00Z")).toEqual({
-      [id]: { blockId: first.id, startsAt: first.startsAt, endsAt: first.endsAt },
+      [id]: {
+        blockId: first.id,
+        startsAt: first.startsAt,
+        endsAt: first.endsAt,
+        version: 1,
+        more: 2,
+      },
     });
     expect((await at("2027-05-04T00:00:00Z"))[id]!.blockId).toBe(second.id);
-    expect((await at("2027-06-01T00:00:00Z"))[id]!.startsAt.toISOString()).toBe(
-      "2027-05-20T07:00:00.000Z",
-    );
+    expect((await at("2027-06-01T00:00:00Z"))[id]).toMatchObject({
+      startsAt: new Date("2027-05-20T07:00:00Z"),
+      more: 0,
+    });
   });
 });
 

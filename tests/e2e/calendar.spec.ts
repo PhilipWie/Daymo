@@ -66,7 +66,8 @@ test("fits 320 px, with the day first and the month as numbers and a list", asyn
 
   await open(page, "/calendar?date=2031-03-12");
   await expect(page.getByRole("button", { name: /Zahnreinigung/ })).toBeVisible();
-  await expect(page.getByRole("region")).toHaveCount(1);
+  // The day, and the tasks that are not planned.
+  await expect(page.getByRole("region")).toHaveCount(2);
   expect((await measure(page)).overflow).toBe(0);
   expect(await violations(page)).toEqual([]);
   const short = await page.getByRole("button", { name: /Anruf/ }).boundingBox();

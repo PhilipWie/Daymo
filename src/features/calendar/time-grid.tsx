@@ -7,10 +7,13 @@ import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, type FocusEvent } from "react";
 
+import { softClasses } from "@/components/ui/color-dot";
 import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
+import { colorName } from "@/lib/project-colors";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
+import { BlockCheck } from "./block-check";
 import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { TimeAxis, useFreePlace } from "./free-place";
@@ -52,15 +55,46 @@ function PieceButton({
   onOpen: OpenEvent;
 }) {
   const repeats = useTranslations("Calendar")("repeats");
+  const planning = useTranslations("Planning");
   const { event, start, end, column, columns } = piece;
   const length = end - start;
   const line = length <= 60;
+  const { block } = event;
+  const box = { top: start, height: length, left: column / columns, width: 1 / columns };
+
+  if (block) {
+    const color = softClasses[colorName(block.projectColor ?? "")];
+    return (
+      <Positioned as="li" box={box} className="px-px md:py-px">
+        <div
+          className={`flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
+        >
+          <BlockCheck block={block} className="h-11 max-h-full" />
+          <button
+            type="button"
+            data-event={eventKey(event)}
+            data-event-id={event.id}
+            aria-disabled={event.pending || undefined}
+            onClick={() => {
+              if (!event.pending) onOpen(event);
+            }}
+            className={`flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
+          >
+            <span
+              className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
+            >
+              <span className="sr-only">{planning("plannedTask")}: </span>
+              {event.title}
+              {block.completed && <span className="sr-only">, {planning("done")}</span>}
+            </span>{" "}
+            <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+          </button>
+        </div>
+      </Positioned>
+    );
+  }
   return (
-    <Positioned
-      as="li"
-      box={{ top: start, height: length, left: column / columns, width: 1 / columns }}
-      className="px-px md:py-px"
-    >
+    <Positioned as="li" box={box} className="px-px md:py-px">
       <button
         type="button"
         data-event={eventKey(event)}

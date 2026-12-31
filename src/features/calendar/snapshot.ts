@@ -1,7 +1,9 @@
 // The calendar as the browser gets it, only on the server.
+import { toBlockView } from "@/features/planning/types";
 import { defaultTimeZone, parseTimeZone } from "@/lib/time-zone";
 import { listCalendar, type ListedEvent } from "@/server/services/events";
 import { listDueTasks } from "@/server/services/tasks";
+import { listBlocks, listUnplanned, nextBlockEnd } from "@/server/services/time-blocks";
 import { readTimeZone } from "@/server/services/user-settings";
 
 import { toEventView, type CalendarSnapshot, type EventView } from "./types";
@@ -32,9 +34,15 @@ export async function readCalendarSnapshot({
   const timeZone = parseTimeZone(await readTimeZone("ui")) ?? defaultTimeZone;
   const found = await listCalendar("ui", { from, to, timeZone });
   // Too many must not break the page, which then says so.
-  const tooMany = found.status === "invalid" && found.reason === "too_many_entries";
+  const isTooMany = (result: { status: string; reason?: string }) =>
+    result.status === "invalid" && result.reason === "too_many_entries";
+  const planned = await listBlocks("ui", { from, to, timeZone });
+  const tooMany = isTooMany(found) || isTooMany(planned);
   const { events, series } = tooMany ? { events: [], series: [] } : value(found);
+  const blocks = tooMany ? [] : value(planned);
   const tasks = value(await listDueTasks("ui", { from, to }));
+  const unplanned = value(await listUnplanned("ui"));
+  const changesAt = value(await nextBlockEnd("ui"));
   return {
     readAt,
     from,
@@ -44,5 +52,8 @@ export async function readCalendarSnapshot({
     series: Object.fromEntries(series.map((event) => [event.id, toEventView(event)])),
     ...(tooMany && { tooMany }),
     tasks,
+    blocks: blocks.map(toBlockView),
+    unplanned,
+    ...(changesAt && { changesAt: changesAt.toISOString() }),
   };
 }

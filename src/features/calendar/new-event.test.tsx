@@ -17,7 +17,7 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn(), sendChange: vi.fn() }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
-vi.mock("@/features/tasks/tasks-provider", () => ({ useTasks: () => ({ watch: () => () => {} }) }));
+vi.mock("@/features/tasks/tasks-provider", () => ({ useTasks: () => ({ pending: [], watch: () => () => {} }) }));
 
 // Thursday, 31 December 2026, 14:00 in Berlin.
 const now = Date.parse("2026-12-31T13:00:00Z");

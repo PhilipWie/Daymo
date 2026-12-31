@@ -19,6 +19,7 @@ vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
 const watchers = vi.hoisted(() => new Set<() => void>());
 vi.mock("@/features/tasks/tasks-provider", () => ({
   useTasks: () => ({
+    pending: [],
     watch: (listener: () => void) => {
       watchers.add(listener);
       return () => watchers.delete(listener);

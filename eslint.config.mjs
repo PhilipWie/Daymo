@@ -143,7 +143,9 @@ const featureAreas = [["tasks", "quick-add", "search"]];
 
 /** The files that a feature offers to other areas. The others offer none. */
 const offered = {
+  calendar: ["types"],
   tasks: ["tasks-provider", "types", "paths"],
+  planning: ["planning-provider", "planned-time", "types"],
   "quick-add": ["shortcut"],
 };
 

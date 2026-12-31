@@ -40,6 +40,7 @@ export type ListedBlock = TimeBlock & {
   taskVersion: number;
   /** Set for a subtask. */
   parentId: string | null;
+  recurrenceRule: string | null;
   /** Null in the Inbox, as are its name and colour. */
   projectId: string | null;
   projectName: string | null;
@@ -60,7 +61,14 @@ export type UnplannedTask = {
   projectColor: string | null;
 };
 
-export type PlannedTime = { blockId: string; startsAt: Date; endsAt: Date };
+export type PlannedTime = {
+  blockId: string;
+  startsAt: Date;
+  endsAt: Date;
+  version: number;
+  /** Other blocks of the task that have not ended yet. */
+  more: number;
+};
 
 /** A range with more blocks is refused, as for events. */
 export const maxListedBlocks = 10_000;
@@ -255,6 +263,7 @@ export async function listBlocks(
         priority: tasks.priority,
         taskVersion: tasks.version,
         parentId: tasks.parentId,
+        recurrenceRule: tasks.recurrenceRule,
         projectId: tasks.projectId,
         projectName: projects.name,
         projectColor: projects.color,
@@ -377,6 +386,9 @@ export async function plannedTimes(
         blockId: timeBlocks.id,
         startsAt: timeBlocks.startsAt,
         endsAt: timeBlocks.endsAt,
+        version: timeBlocks.version,
+        // Without the block itself, which counts if it has not ended.
+        more: sql<number>`greatest(count(*) filter (where ${ahead}) over (partition by ${timeBlocks.taskId}) - 1, 0)::int`,
       })
       .from(timeBlocks)
       .innerJoin(tasks, eq(tasks.id, timeBlocks.taskId))
@@ -391,5 +403,24 @@ export async function plannedTimes(
     return ok(
       Object.fromEntries(rows.map(({ taskId, ...block }) => [taskId, block])),
     );
+  });
+}
+
+/**
+ * When the next block ends, or null if none is left: what is shown as planned
+ * or not planned changes then.
+ */
+export async function nextBlockEnd(
+  _by: Author,
+  db: Database = getDb(),
+): Promise<ReadResult<Date | null>> {
+  return withoutQueryDetails(async () => {
+    const [row] = await db
+      .select({ endsAt: timeBlocks.endsAt })
+      .from(timeBlocks)
+      .where(gt(timeBlocks.endsAt, new Date()))
+      .orderBy(asc(timeBlocks.endsAt))
+      .limit(1);
+    return ok(row?.endsAt ?? null);
   });
 }

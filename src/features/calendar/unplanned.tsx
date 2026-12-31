@@ -1,0 +1,61 @@
+"use client";
+
+// The open tasks without a block in the future, each a button that plans it.
+import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
+
+import { Button } from "@/components/ui/button";
+import { ColorDot } from "@/components/ui/color-dot";
+
+import type { CalendarSnapshot } from "./types";
+
+/** As many as are shown before the user asks for all. */
+const COLLAPSED = 8;
+
+type Task = NonNullable<CalendarSnapshot["unplanned"]>["tasks"][number];
+type Props = { tasks: Task[]; total: number; onPlan: (task: Task) => void };
+
+export function Unplanned({ tasks, total, onPlan }: Props) {
+  const t = useTranslations("Planning");
+  const id = useId();
+  const [all, setAll] = useState(false);
+  const shown = all ? tasks : tasks.slice(0, COLLAPSED);
+
+  return (
+    <section aria-labelledby={id} className="mt-5">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id={id} className="font-display text-xl font-semibold">
+          {t("unplanned.title")}
+        </h2>
+        {total > 0 && <span className="text-muted">{t("unplanned.total", { count: total })}</span>}
+      </div>
+      {total === 0 ? (
+        <p className="text-muted">{t("unplanned.empty")}</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {shown.map((task) => (
+            <li key={task.id} className="max-w-full">
+              <button
+                type="button"
+                aria-label={t("unplanned.plan", { title: task.title })}
+                onClick={() => onPlan(task)}
+                className="inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover"
+              >
+                <ColorDot color={task.projectColor ?? ""} />
+                <span className="min-w-0 break-words">{task.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tasks.length > COLLAPSED && (
+        <Button variant="quiet" className="mt-2 px-2!" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t("unplanned.showLess") : t("unplanned.showAll", { count: tasks.length })}
+        </Button>
+      )}
+      {all && total > tasks.length && (
+        <p className="text-sm text-muted">{t("unplanned.rest", { count: total - tasks.length })}</p>
+      )}
+    </section>
+  );
+}

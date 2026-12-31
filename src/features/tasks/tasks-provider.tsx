@@ -30,6 +30,7 @@ import {
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
+import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
@@ -323,6 +324,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       subtasks.unsaved ||
       quickAdds.unsaved,
   );
+
+  // Planning a task changes its planned time, and can open it from its block.
+  usePlanningParticipant({
+    ask: () => ({ lists: listsFor() }),
+    take: ({ tasks }) => {
+      if (tasks) receive(tasks);
+      return !!tasks;
+    },
+    reload: () => void reload(),
+    openTask: (task) => tasks.openTask(task),
+  });
 
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(

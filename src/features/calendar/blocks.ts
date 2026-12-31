@@ -1,0 +1,86 @@
+// Time blocks as the calendar shows them: beside the events, with the changes
+// that the server has not answered yet. Pure functions.
+import type { BlockChange, BlockView } from "@/features/planning/types";
+
+import type { CalendarSnapshot, EventView } from "./types";
+
+/** What is pending or settled for a task: completed, open again, or gone. */
+export type TaskMark = { id: string; type: "complete" | "reopen" | "trash" };
+
+function withChange(blocks: BlockView[], change: BlockChange, snapshot: CalendarSnapshot) {
+  const present = blocks.find((block) => block.id === change.id);
+  const others = blocks.filter((block) => block.id !== change.id);
+  if (change.type === "remove") return others;
+  const { id, taskId, title, startsAt, endsAt } = change;
+  const values = { id, taskId, title, startsAt, endsAt };
+  const task = snapshot.unplanned?.tasks.find((found) => found.id === change.taskId);
+  const block: BlockView = {
+    completed: false,
+    priority: "none",
+    version: 1,
+    taskVersion: task?.version ?? 1,
+    parentId: null,
+    recurrenceRule: null,
+    projectId: task?.projectId ?? null,
+    projectName: task?.projectName ?? null,
+    projectColor: task?.projectColor ?? null,
+    ...present,
+    ...values,
+    pending: true,
+  };
+  return [...others, block];
+}
+
+const asEvent = (block: BlockView, timeZone: string): EventView => ({
+  id: block.id,
+  title: block.title,
+  notes: "",
+  version: block.version,
+  occurrenceDate: null,
+  changed: false,
+  pending: block.pending,
+  allDay: false,
+  startsAt: block.startsAt,
+  endsAt: block.endsAt,
+  timezone: timeZone,
+  startDate: null,
+  endDate: null,
+  block,
+});
+
+/**
+ * The events with the blocks among them, and the tasks that are not planned,
+ * with what is still on its way.
+ */
+export function withBlocks(
+  snapshot: CalendarSnapshot,
+  changes: BlockChange[],
+  marks: TaskMark[],
+): CalendarSnapshot {
+  let blocks = changes.reduce(
+    (all, change) => withChange(all, change, snapshot),
+    snapshot.blocks ?? [],
+  );
+  for (const { id, type } of marks) {
+    blocks =
+      type === "trash"
+        ? blocks.filter((block) => block.taskId !== id && block.parentId !== id)
+        : blocks.map((block) =>
+            block.taskId === id ? { ...block, completed: type === "complete" } : block,
+          );
+  }
+  const planned = new Set(changes.flatMap((change) => (change.type === "create" ? change.taskId : [])));
+  const done = new Set(marks.flatMap(({ id, type }) => (type === "reopen" ? [] : id)));
+  const { unplanned } = snapshot;
+  const waiting = unplanned?.tasks.filter((task) => !planned.has(task.id) && !done.has(task.id));
+  return {
+    ...snapshot,
+    events: [...snapshot.events, ...blocks.map((block) => asEvent(block, snapshot.timeZone))],
+    ...(unplanned && {
+      unplanned: {
+        tasks: waiting!,
+        total: unplanned.total - (unplanned.tasks.length - waiting!.length),
+      },
+    }),
+  };
+}

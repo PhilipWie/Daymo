@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
+import { plannedTimes } from "@/server/services/time-blocks";
 import { countInbox, listAllTasks, listTasksByStatus } from "@/server/services/tasks";
 import { readTimeZone } from "@/server/services/user-settings";
 
@@ -39,6 +40,21 @@ async function readList(key: ListKey): Promise<TaskLists> {
   return { open: views(open), completed: views(completed), completedTotal, ...rest };
 }
 
+/** Gives the tasks of the lists their planned times, read in one go. */
+async function addPlanned(lists: TaskLists[]) {
+  const all = lists
+    .flatMap(({ open, completed }) => [...open, ...completed])
+    .flatMap((task) => [task, ...task.subtasks]);
+  if (all.length === 0) return;
+  const times = value(await plannedTimes("ui", { taskIds: all.map((task) => task.id) }));
+  for (const task of all) {
+    const found = times[task.id];
+    if (!found) continue;
+    const { startsAt, endsAt, ...rest } = found;
+    task.planned = { ...rest, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
+  }
+}
+
 /** The lists that a change asks to have back with its answer. */
 export const listsSchema = z
   .array(z.union([z.literal(inbox), z.literal(all), z.uuid()]))
@@ -52,6 +68,7 @@ export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {
   const readAt = Date.now();
   const lists: Snapshot["lists"] = {};
   for (const key of new Set(keys)) lists[key] = await readList(key);
+  await addPlanned(Object.values(lists));
   return {
     readAt,
     lists,

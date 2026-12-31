@@ -55,7 +55,7 @@ A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src
 | Repeating tasks | `src/features/tasks` | `occurrences.ts`, rules in `src/lib/recurrence` |
 | Quick add | `src/features/quick-add` | none of its own, parser in `src/lib/quick-add` |
 | Search | `src/features/search` | `task-search.ts` |
-| Calendar | `src/features/calendar` | `events.ts` with `series.ts` for repeating events, due tasks in `tasks.ts`, time blocks in `time-blocks.ts` (no UI yet) |
+| Calendar | `src/features/calendar` | `events.ts` with `series.ts` for repeating events, due tasks in `tasks.ts`, time blocks in `time-blocks.ts` |
 | Trash | `src/features/trash` | `trash.ts` |
 | History and undo | `src/features/history` | `history.ts`, `undo.ts` |
 | Messages, undo and sending changes | `src/components/changes`, shared by the features | none of its own |
@@ -64,6 +64,8 @@ A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src
 The calendar in the browser gets the occurrences of a range with their date, and what belongs to each series once. It does not expand rules itself: a change of one occurrence is shown at once, a change of a whole series is marked as pending until the server has answered with the new range.
 
 Focus timer, Today view and MCP follow in later milestones.
+
+Planning a task is a feature of its own, `src/features/planning`: the form of a time block and its changes on their way, for the task dialog, the task rows and the calendar. It is mounted around the tasks and the calendar and knows neither. They join it, as they join undoing: each says what its answer should bring, and takes its part. The calendar shows a block as a timed event of its own kind, so that it has one layout for both.
 
 ## Decisions that shape the code
 

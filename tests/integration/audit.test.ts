@@ -248,6 +248,12 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => blocks.listUnplanned("ui", {}, db())];
     },
   ],
+  "time-blocks.nextBlockEnd": [
+    async () => {
+      await planned();
+      return [[], () => blocks.nextBlockEnd("ui", db())];
+    },
+  ],
   "time-blocks.plannedTimes": [
     async () => {
       const { one } = await planned();
