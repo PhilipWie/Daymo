@@ -3,6 +3,7 @@
 // The days of a week, or one day, over a time axis of 24 hours. Each day is a
 // section with its heading and its lists, so that the page reads in order.
 import Link from "next/link";
+import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, type FocusEvent } from "react";
 
@@ -16,7 +17,7 @@ import { TimeAxis, useFreePlace } from "./free-place";
 import { capColumns, layoutDay, type Piece } from "./layout";
 import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
-import type { EventView } from "./types";
+import { eventKey, type EventView } from "./types";
 
 /** More rows than these above the axis of a week are counted instead. */
 const MAX_ROWS = 3;
@@ -28,11 +29,11 @@ const rowClasses = ["row-start-1", "row-start-2", "row-start-3"];
  * the tasks take the free ones.
  */
 export function aboveRows(items: AgendaItem[], bars: Bar[]) {
-  const rowOf = new Map(bars.map((bar) => [bar.event.id, bar.row]));
-  const taken = new Set(items.flatMap((item) => (item.kind === "bar" ? rowOf.get(item.event.id)! : [])));
+  const rowOf = new Map(bars.map((bar) => [eventKey(bar.event), bar.row]));
+  const taken = new Set(items.flatMap((item) => (item.kind === "bar" ? rowOf.get(eventKey(item.event))! : [])));
   let free = 0;
   const placed = items.map((item) => {
-    if (item.kind === "bar") return { item, row: rowOf.get(item.event.id)! };
+    if (item.kind === "bar") return { item, row: rowOf.get(eventKey(item.event))! };
     while (taken.has(free)) free += 1;
     return { item, row: free++ };
   });
@@ -50,6 +51,7 @@ function PieceButton({
   item: AgendaItem;
   onOpen: OpenEvent;
 }) {
+  const repeats = useTranslations("Calendar")("repeats");
   const { event, start, end, column, columns } = piece;
   const length = end - start;
   const line = length <= 60;
@@ -61,7 +63,8 @@ function PieceButton({
     >
       <button
         type="button"
-        data-event={event.id}
+        data-event={eventKey(event)}
+        data-event-id={event.id}
         // Not until the server has it, as with tasks.
         aria-disabled={event.pending || undefined}
         onClick={() => {
@@ -70,6 +73,12 @@ function PieceButton({
         className={`aria-disabled:cursor-default aria-disabled:opacity-60 flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
       >
         <span className={`font-semibold ${line ? "w-full truncate" : "break-words"}`}>
+          {event.occurrenceDate && (
+            <>
+              <Repeat aria-hidden="true" className="mr-1 inline size-3 align-[-1px]" />
+              <span className="sr-only">{repeats}: </span>
+            </>
+          )}
           {event.title}
         </span>{" "}
         <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
@@ -226,7 +235,7 @@ export function TimeGrid({
             : aboveRows(above, bars);
           const all = layoutDay(events, date, timeZone);
           const { shown: fitting, rest } = single ? { shown: all, rest: [] } : capColumns(all);
-          const pieces = new Map(fitting.map((piece) => [piece.event.id, piece]));
+          const pieces = new Map(fitting.map((piece) => [eventKey(piece.event), piece]));
           const long = formatPlainDate(date, {
             locale,
             options: { weekday: "long", day: "numeric", month: "long" },
@@ -300,10 +309,10 @@ export function TimeGrid({
                 {timed.length > 0 && (
                   <ul aria-label={t("timedList")} className="absolute inset-0">
                     {timed.map((item) => {
-                      const piece = item.kind === "timed" ? pieces.get(item.event.id) : undefined;
+                      const piece = item.kind === "timed" ? pieces.get(eventKey(item.event)) : undefined;
                       return (
                         piece && (
-                          <PieceButton key={piece.event.id} piece={piece} item={item} onOpen={onOpen} />
+                          <PieceButton key={eventKey(piece.event)} piece={piece} item={item} onOpen={onOpen} />
                         )
                       );
                     })}

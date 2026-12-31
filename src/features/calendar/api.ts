@@ -10,7 +10,19 @@ export type Answer = { outcome: Outcome; snapshot?: CalendarSnapshot };
 export type EventRequest =
   | { type: "create"; input: EventInput & { id: string } }
   | { type: "update"; id: string; input: EventInput & { expectedVersion: number } }
-  | { type: "trash"; id: string; input: { expectedVersion: number } };
+  | { type: "trash"; id: string; input: { expectedVersion: number } }
+  | {
+      type: "updateOccurrence";
+      id: string;
+      date: PlainDate;
+      input: EventInput & { expectedVersion: number };
+    }
+  | {
+      type: "cancelOccurrence" | "resetOccurrence";
+      id: string;
+      date: PlainDate;
+      input: { expectedVersion: number };
+    };
 
 export type Range = { from: PlainDate; to: PlainDate };
 

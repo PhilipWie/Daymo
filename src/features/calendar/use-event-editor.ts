@@ -2,6 +2,11 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import type { PlainDate } from "@/lib/format";
+import { addDays, daysBetween } from "@/lib/recurrence/dates";
+import { fieldOfProblem, ruleOf } from "@/lib/recurrence/repeat";
+import type { RuleProblem } from "@/lib/recurrence/rule";
+
 import { isUnknown } from "@/lib/request";
 
 import type { EventRequest, Outcome } from "./api";
@@ -10,16 +15,24 @@ import {
   checkDraft,
   draftOf,
   isChanged,
+  isDay,
   newDraft,
   rebase,
   sentDraft,
+  switchDraft,
   viewOf,
   type EventDraft,
   type FieldName,
   type NewAt,
+  type Problem,
 } from "./draft";
 import type { Change } from "./state";
-import type { EventView } from "./types";
+import { eventKey, type EventInput, type EventView } from "./types";
+
+/** Which of the two an occurrence of a series stands for. */
+export type Scope = "one" | "series";
+/** `cancel` removes one occurrence, `reset` has it follow its series again. */
+export type Intent = "save" | "trash" | "cancel" | "reset";
 
 export type Command = {
   change: Change;
@@ -52,8 +65,25 @@ export type EventEditor = {
   rank: number;
   /** The ID that a new event gets, so that sending it again creates no second one. */
   newId: string;
-  /** The event as the user last saw it, or `null` for a new one. */
+  /**
+   * The event as the user last saw it, or `null` for a new one. Of an occurrence
+   * it is the target of `scope`: the occurrence or the series.
+   */
   base: EventView | null;
+  /** Set together with `series` and `scope`, for an occurrence of a series. */
+  occurrence?: EventView;
+  series?: EventView;
+  scope?: Scope;
+  /** The draft of the other scope, to bring back its day and rule. */
+  other?: EventDraft;
+  /** A typed day or rule is only in `other`. */
+  dropped?: boolean;
+  /** Text typed for the other scope is what this one has already. */
+  typed?: boolean;
+  /** Asking before deleting an occurrence, or before a reset that loses input. */
+  asking?: "delete" | "reset";
+  /** Changed occurrences that saving the series would remove. Asking about them. */
+  dates?: PlainDate[];
   /** What a new event started with. */
   initial: EventDraft;
   draft: EventDraft;
@@ -72,13 +102,20 @@ export type EventEditor = {
   /** It failed because the session has ended. */
   signedOut?: boolean;
   /** The event was changed elsewhere, and this is what the user wanted to do. */
-  conflict?: { current: EventView; intent: "save" | "trash" };
+  conflict?: { current: EventView; intent: Intent };
 };
 
 const startOf = (editor: EventEditor) =>
   editor.base ? draftOf(editor.base, editor.userZone) : editor.initial;
 
-export const isUnsaved = (editor: EventEditor) => isChanged(startOf(editor), editor.draft);
+export const isUnsaved = (editor: EventEditor) =>
+  !!editor.dropped || !!editor.typed || isChanged(startOf(editor), editor.draft);
+
+/** What an action is about, and what a conflict compares. */
+const targetOf = (editor: EventEditor, intent: Intent): EventView | null => {
+  if (intent === "cancel" || intent === "reset") return editor.occurrence!;
+  return intent === "trash" ? (editor.series ?? editor.base) : editor.base;
+};
 
 /** The field of the form for a field that the server names. */
 const formFields: Record<string, FieldName> = {
@@ -88,10 +125,12 @@ const formFields: Record<string, FieldName> = {
   startDate: "startDate",
   end: "endTime",
   endDate: "endDate",
+  recurrenceRule: "repeat",
 };
 
 export function useEventEditor(core: Core) {
   const t = useTranslations("Calendar");
+  const tasks = useTranslations("Tasks");
   // The first one is shown. Others wait, for example after a failed save.
   const [editors, setEditors] = useState<EventEditor[]>([]);
   // For answers that arrive late, when the dialogs may have changed.
@@ -102,7 +141,7 @@ export function useEventEditor(core: Core) {
   // A double click comes before the dialog shows that it is saving.
   const [sending] = useState(() => new Set<number>());
   // The last dialog that closed because its event was saved or deleted.
-  const done = useRef<{ key: number; id: string }>(null);
+  const done = useRef<{ key: number; id: string; event: string }>(null);
 
   /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: EventEditor) {
@@ -118,7 +157,12 @@ export function useEventEditor(core: Core) {
   const remove = ({ key }: EventEditor) =>
     setEditors((all) => all.filter((other) => other.key !== key));
 
-  function open(base: EventView | null, draft: EventDraft, userZone: string) {
+  function open(
+    base: EventView | null,
+    draft: EventDraft,
+    userZone: string,
+    more?: Pick<EventEditor, "occurrence" | "series" | "scope">,
+  ) {
     const key = core.nextKey();
     const editor: EventEditor = {
       key,
@@ -133,64 +177,103 @@ export function useEventEditor(core: Core) {
       saving: false,
       confirming: false,
       lost: [],
+      ...more,
     };
     // Before any that still wait, which are kept.
     setEditors((all) => [editor, ...all]);
   }
-  function openEvent(event: EventView) {
+  function openEvent(event: EventView, series?: EventView) {
+    // Without its series, a change would hit all occurrences.
+    if (event.occurrenceDate && !series) return;
     const zone = core.timeZone();
-    open(event, draftOf(event, zone), zone);
+    const more = series && { occurrence: event, series, scope: "one" as const };
+    open(event, draftOf(event, zone), zone, more);
   }
   function openNew(at: NewAt = "now") {
     const zone = core.timeZone();
     open(null, newDraft(at, zone), zone);
   }
 
-  function succeeded(editor: EventEditor, intent: "save" | "trash", changeId: string | null) {
+  function succeeded(editor: EventEditor, intent: Intent, changeId: string | null) {
     remove(editor);
-    done.current = { key: editor.key, id: editor.base?.id ?? editor.newId };
-    const title = (intent === "trash" ? editor.base!.title : editor.draft.title).trim();
-    const key = intent === "trash" ? "trashed" : editor.base ? "saved" : "created";
+    const id = editor.base?.id ?? editor.newId;
+    const event = eventKey(editor.occurrence ?? { id, occurrenceDate: null });
+    done.current = { key: editor.key, id, event };
+    const named = intent === "save" ? editor.draft : targetOf(editor, intent)!;
+    const title = named.title.trim();
+    const keys = { trash: "trashed", cancel: "cancelled", reset: "reset" } as const;
+    const key = intent !== "save" ? keys[intent] : editor.base ? "saved" : "created";
     if (changeId) return core.undoable(t(`notice.${key}`, { title }), changeId, title);
     core.announce(t(`notice.${key}`, { title }));
   }
 
+  /** The event or occurrence is not there any more. */
+  function vanished(editor: EventEditor, intent: Intent, outcome: Outcome) {
+    // Nothing left to lose: the user wanted it gone, or had not typed anything.
+    if (intent !== "save" || !isUnsaved(editor)) {
+      remove(editor);
+      const title = editor.base?.title ?? editor.draft.title.trim();
+      return core.report(core.explain(outcome, title), editor.base?.id ?? editor.newId);
+    }
+    put({ ...editor, conflict: undefined, gone: true });
+  }
+
+  /** Where a refusal is shown in the form. */
+  function errorsOf(editor: EventEditor, outcome: Outcome): EventEditor["errors"] {
+    const errors: EventEditor["errors"] = {};
+    if (outcome.status !== "invalid") return errors;
+    const { reason, fields, problem } = outcome;
+    const ruleField = editor.draft.repeat.mode === "custom" ? "until" : "repeat";
+    if (reason === "recurrence_ends_before_start") {
+      errors[ruleField] = t("error.ruleEndsBeforeStart");
+      return errors;
+    }
+    for (const field of fields) {
+      const name = formFields[field];
+      if (!name) continue;
+      if (name === "repeat" && problem) {
+        errors[fieldOfProblem(problem)] = tasks(`error.rule.${problem}`);
+      } else if (reason === "series_too_long") {
+        errors[name] = t("error.seriesTooLong");
+      } else {
+        errors[name] = t(reason === "end_before_start" ? "error.endBeforeStart" : "error.rejected");
+      }
+    }
+    return errors;
+  }
+
   /** What an answer means for the editor. `editor` is as it was when it was sent. */
-  function finish(editor: EventEditor, intent: "save" | "trash", outcome: Outcome) {
+  function finish(editor: EventEditor, intent: Intent, outcome: Outcome) {
     const { base } = editor;
-    const kept = { ...editor, saving: false, confirming: false, failure: undefined };
+    const kept = {
+      ...editor,
+      saving: false,
+      confirming: false,
+      asking: undefined,
+      dates: undefined,
+      failure: undefined,
+    };
     const title = base?.title ?? editor.draft.title.trim();
 
     switch (outcome.status) {
       case "ok":
         // A new event that the server already had, from an attempt without answer.
         if (!base && !outcome.changed && intent === "save") {
-          return resend(kept, outcome.item, intent);
+          return resend(kept, { current: outcome.item }, intent);
         }
         return succeeded(editor, intent, outcome.changeId);
       case "conflict":
-        return resend(kept, outcome.current, intent);
-      case "not_found": {
-        // Nothing left to lose: the user wanted it gone, or had not typed anything.
-        if (intent === "trash" || !isUnsaved(editor)) {
-          remove(editor);
-          return core.report(core.explain(outcome, title), base?.id ?? editor.newId);
-        }
-        return put({ ...kept, conflict: undefined, gone: true });
-      }
+        return resend(kept, outcome, intent);
+      case "not_found":
+        return vanished(kept, intent, outcome);
       default: {
-        const errors: EventEditor["errors"] = {};
-        if (outcome.status === "invalid") {
-          const problem = outcome.reason === "end_before_start" ? "endBeforeStart" : undefined;
-          for (const field of outcome.fields) {
-            const name = formFields[field];
-            if (name) errors[name] = t(`error.${problem ?? "rejected"}`);
-          }
+        if (outcome.status === "invalid" && outcome.reason === "exceptions_without_occurrence") {
+          return put({ ...kept, conflict: undefined, dates: outcome.dates ?? [] });
         }
         const unknown = isUnknown(outcome) && intent === "save";
         return put({
           ...kept,
-          errors,
+          errors: errorsOf(editor, outcome),
           lost: unknown ? [...editor.lost, sentDraft(editor.draft)] : editor.lost,
           failure: core.explain(outcome, title),
           signedOut: outcome.status === "signed_out",
@@ -203,36 +286,116 @@ export function useEventEditor(core: Core) {
    * The event is not as the dialog expected. If only this page's own lost
    * attempts changed it, or nothing that the user sees, carry on, else ask.
    */
-  function resend(editor: EventEditor, current: EventView, intent: "save" | "trash") {
+  function resend(
+    editor: EventEditor,
+    found: { current: EventView; occurrence?: EventView | null },
+    intent: Intent,
+  ) {
+    const { current, occurrence } = found;
     const { base, lost, userZone } = editor;
-    const from = base && draftOf(base, userZone);
-    const now = draftOf(current, userZone);
-    const next = { ...editor, base: current, lost: [] };
+    let next: EventEditor = { ...editor, base: current, lost: [] };
+    if (editor.occurrence) {
+      const gone: Outcome = { status: "not_found" };
+      if (!current.recurrenceRule) {
+        // Not a series any more. There is no occurrence to act on.
+        if (intent === "cancel" || intent === "reset") {
+          remove(editor);
+          const title = editor.base!.title;
+          return core.report(t("notice.notRepeating", { title }), current.id);
+        }
+        const single = { occurrence: undefined, series: undefined, scope: undefined };
+        next = { ...next, ...single, other: undefined, dropped: false, typed: false };
+      } else {
+        if (occurrence === null) return vanished(editor, intent, gone);
+        const one = occurrence ?? editor.occurrence;
+        const scoped = editor.scope === "one" ? one : current;
+        next = { ...next, base: scoped, occurrence: one, series: current };
+        if (editor.other) {
+          // Only what was typed for the other target stays of its draft, too.
+          const [was, is] =
+            editor.scope === "one" ? [editor.series!, current] : [editor.occurrence, one];
+          const other = rebase(draftOf(was, userZone), editor.other, draftOf(is, userZone));
+          next = { ...next, other };
+        }
+      }
+    }
+    const before = base && targetOf(editor, intent);
+    const after = targetOf(next, intent)!;
+    const from = before && draftOf(before, userZone);
+    const now = draftOf(after, userZone);
     const sameInstants =
-      base && base.startsAt === current.startsAt && base.endsAt === current.endsAt;
+      before && before.startsAt === after.startsAt && before.endsAt === after.endsAt;
     const own =
       (from && sameInstants && !isChanged(from, now)) || lost.some((sent) => !isChanged(sent, now));
     // The draft is what the user wants, all of it.
-    if (own) return intent === "trash" ? trash(next) : save(next);
+    if (own) return run(next, intent);
     // What the user changed, on top of what is there now.
-    const draft = rebase(from ?? lost[0] ?? editor.draft, editor.draft, now);
-    put({ ...next, draft, conflict: { current, intent } });
+    const draft = rebase(
+      base ? draftOf(base, userZone) : (lost[0] ?? editor.draft),
+      editor.draft,
+      draftOf(next.base!, userZone),
+    );
+    put({ ...next, draft, conflict: { current: after, intent } });
   }
 
   /** Drops the input for what is there now. */
   function takeOver(editor: EventEditor) {
-    const { current } = editor.conflict!;
-    const draft = draftOf(current, editor.userZone);
-    put({ ...editor, base: current, draft, errors: {}, conflict: undefined, failure: undefined });
+    const draft = draftOf(editor.base!, editor.userZone);
+    const reset = { errors: {}, conflict: undefined, failure: undefined };
+    put({ ...editor, draft, ...reset, other: undefined, dropped: false, typed: false });
+  }
+
+  /** Between one occurrence and its series. What was typed stays. */
+  function setScope(editor: EventEditor, scope: Scope) {
+    if (sending.has(editor.key) || editor.scope === scope) return;
+    const { userZone, other } = editor;
+    const base = scope === "one" ? editor.occurrence! : editor.series!;
+    const to = draftOf(base, userZone);
+    const switched = switchDraft(startOf(editor), editor.draft, to);
+    let { draft } = switched;
+    // Text that was typed here before and is as it was left, also if the other
+    // target happens to have the same.
+    for (const field of ["title", "notes"] as const) {
+      if (other?.[field] === editor.draft[field]) draft = { ...draft, [field]: other[field] };
+    }
+    // The day and the rule that were typed here before.
+    if (other && other.startDate !== to.startDate) {
+      // A day that was cleared or half typed comes back as it is.
+      let { endDate } = other;
+      if (isDay(other.startDate)) {
+        const span = daysBetween(draft.startDate, draft.endDate);
+        endDate = addDays(other.startDate, span) ?? other.endDate;
+      }
+      const sameTimes = other.allDay === draft.allDay && other.startTime === draft.startTime;
+      // With the start before it was cleared, to keep the length.
+      const movedFrom = sameTimes ? other.movedFrom : undefined;
+      draft = { ...draft, startDate: other.startDate, endDate, movedFrom };
+    }
+    if (other && ruleOf(other.repeat) !== ruleOf(to.repeat)) {
+      draft = { ...draft, repeat: other.repeat };
+    }
+    const before = startOf(editor);
+    const typed =
+      !isChanged(to, draft) &&
+      (editor.draft.title !== before.title || editor.draft.notes !== before.notes);
+    put({
+      ...editor,
+      scope,
+      base,
+      draft,
+      other: editor.draft,
+      dropped: switched.dropped,
+      typed,
+      errors: {},
+      failure: undefined,
+      conflict: undefined,
+      asking: undefined,
+      dates: undefined,
+    });
   }
 
   /** Sends one change of an editor. A second one while it is on its way is dropped. */
-  function send(
-    editor: EventEditor,
-    intent: "save" | "trash",
-    change: Change,
-    request: () => EventRequest,
-  ) {
+  function send(editor: EventEditor, intent: Intent, change: Change, request: () => EventRequest) {
     sending.add(editor.key);
     put({ ...editor, saving: true, confirming: false, failure: undefined, errors: {} });
     core.send({
@@ -249,7 +412,7 @@ export function useEventEditor(core: Core) {
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
         if (waiting && isChanged(editor.draft, waiting.draft)) {
-          const gone = intent === "trash" || waiting.gone;
+          const gone = intent === "trash" || intent === "cancel" || waiting.gone;
           return put({ ...waiting, gone, failure: undefined, conflict: undefined });
         }
         succeeded(editor, intent, outcome.changeId);
@@ -257,13 +420,18 @@ export function useEventEditor(core: Core) {
     });
   }
 
-  function save(editor: EventEditor) {
+  /** `dropExceptions` after the user was asked about them. */
+  function save(editor: EventEditor, dropExceptions?: boolean) {
     if (sending.has(editor.key)) return;
     const { base, draft, userZone, newId } = editor;
     const problems = checkDraft(draft, base, userZone);
     const names = Object.keys(problems) as FieldName[];
     if (names.length > 0) {
-      const errors = Object.fromEntries(names.map((name) => [name, t(`error.${problems[name]!}`)]));
+      const say = (problem: Problem) =>
+        problem.startsWith("rule.")
+          ? tasks(`error.${problem as `rule.${RuleProblem}`}`)
+          : t(`error.${problem as Exclude<Problem, `rule.${RuleProblem}`>}`);
+      const errors = Object.fromEntries(names.map((name) => [name, say(problems[name]!)]));
       return put({ ...editor, errors, failure: undefined, confirming: false });
     }
     if (!base) {
@@ -271,30 +439,73 @@ export function useEventEditor(core: Core) {
       const change: Change = { type: "create", event: viewOf(input, null, newId, userZone) };
       return send(editor, "save", change, () => ({ type: "create", input }));
     }
-    const input = changeInput(draftOf(base, userZone), draft, editor.lost);
+    const changes: EventInput = changeInput(draftOf(base, userZone), draft, editor.lost);
+    const date = editor.scope === "one" ? base.occurrenceDate : null;
+    // One occurrence has no rule.
+    if (date) delete changes.recurrenceRule;
     // Nothing to send, for example because a lost attempt had saved all of it.
-    if (Object.keys(input).length === 0) return succeeded(editor, "save", null);
-    const change: Change = { type: "update", event: viewOf(input, base, base.id, userZone) };
+    if (Object.keys(changes).length === 0) return succeeded(editor, "save", null);
+    const input = { ...changes, ...(dropExceptions && { dropExceptions }) };
+    const expected = () => core.latestVersion(base.id, base.version);
+    const shown = () => viewOf(input, base, base.id, userZone);
+    if (date) {
+      const change: Change = { type: "occurrence", event: shown() };
+      return send(editor, "save", change, () => ({
+        type: "updateOccurrence",
+        id: base.id,
+        date,
+        input: { ...input, expectedVersion: expected() },
+      }));
+    }
+    // The browser does not calculate the occurrences of a series.
+    const change: Change = base.recurrenceRule
+      ? { type: "pending", id: base.id }
+      : { type: "update", event: shown() };
     send(editor, "save", change, () => ({
       type: "update",
       id: base.id,
-      input: { ...input, expectedVersion: core.latestVersion(base.id, base.version) },
+      input: { ...input, expectedVersion: expected() },
     }));
   }
 
+  /** The event, or the whole series. */
   function trash(editor: EventEditor) {
     if (sending.has(editor.key)) return;
-    const base = editor.base!;
-    send(editor, "trash", { type: "trash", id: base.id }, () => ({
+    const target = targetOf(editor, "trash")!;
+    send(editor, "trash", { type: "trash", id: target.id }, () => ({
       type: "trash",
-      id: base.id,
-      input: { expectedVersion: core.latestVersion(base.id, base.version) },
+      id: target.id,
+      input: { expectedVersion: core.latestVersion(target.id, target.version) },
     }));
+  }
+
+  /** Removes one occurrence, or has it follow its series again. */
+  function actOnOccurrence(editor: EventEditor, intent: "cancel" | "reset") {
+    if (sending.has(editor.key)) return;
+    const { id, version, occurrenceDate } = editor.occurrence!;
+    const date = occurrenceDate!;
+    const change: Change =
+      intent === "cancel" ? { type: "cancel", id, date } : { type: "pending", id };
+    send(editor, intent, change, () => ({
+      type: `${intent}Occurrence`,
+      id,
+      date,
+      input: { expectedVersion: core.latestVersion(id, version) },
+    }));
+  }
+
+  function run(editor: EventEditor, intent: Intent) {
+    if (intent === "save") return save(editor);
+    if (intent === "trash") return trash(editor);
+    actOnOccurrence(editor, intent);
   }
 
   /** For an event that is gone. */
   function saveAsNew(editor: EventEditor) {
-    save({ ...editor, base: null, newId: crypto.randomUUID(), gone: false, lost: [] });
+    const series = { occurrence: undefined, series: undefined, scope: undefined };
+    const unset = { gone: false, lost: [], dropped: false, typed: false };
+    const fresh = { newId: crypto.randomUUID(), ...unset };
+    save({ ...editor, ...series, ...fresh, base: null });
   }
 
   const editor = editors[0];
@@ -303,7 +514,12 @@ export function useEventEditor(core: Core) {
   function close() {
     if (!editor) return;
     // While saving, the input is kept until the server has it.
-    if (editor.saving || !isUnsaved(editor)) return remove(editor);
+    if (editor.saving) return remove(editor);
+    // Escape first answers an open question with "go back".
+    if (editor.asking || editor.dates) {
+      return put({ ...editor, asking: undefined, dates: undefined });
+    }
+    if (!isUnsaved(editor)) return remove(editor);
     // Never discards: a second Escape goes back to the form.
     put({ ...editor, confirming: !editor.confirming });
   }
@@ -318,6 +534,8 @@ export function useEventEditor(core: Core) {
     put,
     save,
     trash,
+    run,
+    setScope,
     takeOver,
     saveAsNew,
     close,

@@ -16,7 +16,7 @@ import { taskPriorities, type TaskPriority } from "@/lib/task-values";
 
 import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./draft";
 import { NewSubtasks } from "./new-subtasks";
-import { noRepeat, type Repeat } from "./repeat";
+import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
 import { RepeatField } from "./repeat-field";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";

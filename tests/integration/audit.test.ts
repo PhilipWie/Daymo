@@ -51,11 +51,12 @@ const others = [
   "query-error",
   "recurrence-preview",
   "results",
+  "series",
   "snapshot",
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -71,7 +72,14 @@ function auditedTablesImported(source: string): string[] {
         .filter((name) => auditedImports.includes(name));
     });
 }
-const auditedTables = ["projects", "tasks", "tags", "task_tags", "events"];
+const auditedTables = [
+  "projects",
+  "tasks",
+  "tags",
+  "task_tags",
+  "events",
+  "event_exceptions",
+];
 const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
@@ -90,7 +98,7 @@ beforeAll(async () => {
     begin
       insert into test_writes (table_name, operation, item_id) values (
         TG_TABLE_NAME, TG_OP,
-        coalesce(item->>'entity_id', item->>'task_id', item->>'id')::uuid
+        coalesce(item->>'entity_id', item->>'task_id', item->>'event_id', item->>'id')::uuid
       );
       return null;
     end $$;
@@ -168,6 +176,14 @@ type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status
 const times = { start: "2027-03-01T09:00", end: "2027-03-01T10:00" };
 const event = async () =>
   value(await events.createEvent("ui", { title: "Event", ...times }, db()));
+const series = async () =>
+  value(
+    await events.createEvent(
+      "ui",
+      { title: "Event", ...times, recurrenceRule: "FREQ=DAILY" },
+      db(),
+    ),
+  );
 const trashedEvent = async () => {
   const one = await event();
   return value(await events.trashEvent("ui", one.id, {}, db()));
@@ -192,6 +208,35 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => events.updateEvent("ui", one.id, times, db())];
     },
   ],
+  "events.updateOccurrence": [
+    async () => {
+      const one = await series();
+      const input = { title: "Other" };
+      return [
+        [the(one, "event", "update")],
+        () => events.updateOccurrence("ui", one.id, "2027-03-02", input, db()),
+      ];
+    },
+  ],
+  "events.cancelOccurrence": [
+    async () => {
+      const one = await series();
+      return [
+        [the(one, "event", "update")],
+        () => events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
+  "events.resetOccurrence": [
+    async () => {
+      const one = await series();
+      await events.cancelOccurrence("ui", one.id, "2027-03-02", {}, db());
+      return [
+        [the(one, "event", "update")],
+        () => events.resetOccurrence("ui", one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
   "events.trashEvent": [
     async () => {
       const one = await event();
@@ -214,6 +259,12 @@ const scenarios: Record<string, Scenario[]> = {
     async () => [
       [],
       () => events.listEvents("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
+    ],
+  ],
+  "events.listCalendar": [
+    async () => [
+      [],
+      () => events.listCalendar("ui", { from: "2027-03-01", to: "2027-03-02" }, db()),
     ],
   ],
   "trash.deleteEventForGood": [

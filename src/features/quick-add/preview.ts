@@ -8,7 +8,7 @@ import {
   tagNamed,
   type Draft,
 } from "@/features/tasks/draft";
-import { repeatFrom } from "@/features/tasks/repeat";
+import { repeatFrom } from "@/lib/recurrence/repeat";
 import type { ProjectView, TagView } from "@/features/tasks/types";
 import type {
   parseQuickAdd,

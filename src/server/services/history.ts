@@ -19,9 +19,12 @@ import { ok, parse, type ReadResult } from "./results";
 import {
   conflictsOf,
   differences,
+  differingKeys,
   isPurged,
   isWholeItem,
+  keyedFields,
   obstacleOf,
+  onKeys,
   same,
   type ChangedItem,
   type Obstacle,
@@ -340,8 +343,14 @@ export async function listHistory(
               ),
             }),
             fields: shownFields(row).map((field) => {
-              const from = show(row.kind, field, row.before?.[field]);
-              const to = show(row.kind, field, row.after?.[field]);
+              let [old, now] = [row.before?.[field], row.after?.[field]];
+              // Of an object by keys, only those that the change touched.
+              if (keyedFields.has(field)) {
+                const touched = differingKeys(old, now);
+                [old, now] = [onKeys(old, touched), onKeys(now, touched)];
+              }
+              const from = show(row.kind, field, old);
+              const to = show(row.kind, field, now);
               const cut = from.truncated || to.truncated;
               return {
                 field,

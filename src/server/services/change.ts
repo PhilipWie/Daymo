@@ -1,5 +1,5 @@
-// The only module that writes to projects, tasks, tags, task_tags, events and
-// audit_log.
+// The only module that writes to projects, tasks, tags, task_tags, events,
+// event_exceptions and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
@@ -9,13 +9,15 @@ import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
-import { auditLog, tags, tasks, taskTags } from "../db/schema";
+import { auditLog, eventExceptions, events, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
 import { kindNames, kindOf, kinds } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
+import type { EventException, EventExceptions, ExceptionTimes } from "./series";
+import { same } from "./snapshot";
 
 /** Who makes a change. MCP also names the token that it used. */
 export type Author = Actor | { actor: Actor; tokenId: string };
@@ -40,6 +42,12 @@ export type Change = {
     values: PgUpdateSetSource<Table<E>>,
   ): Promise<void>;
   setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
+  /** Makes these the exceptions of the event. Writes only the dates that differ. */
+  setEventExceptions(
+    action: AuditAction,
+    eventId: string,
+    exceptions: EventExceptions,
+  ): Promise<void>;
   /**
    * The IDs for a set of tags, given by ID and by name. Missing names become new
    * tags. Null if an ID does not exist.
@@ -61,6 +69,25 @@ export type Change = {
 // Two instants are the same value, also as two objects.
 const differs = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date ? a.getTime() !== b.getTime() : a !== b;
+
+function exceptionRow(eventId: string, occurrenceDate: string, exception: EventException) {
+  if (exception.cancelled) return { eventId, occurrenceDate, cancelled: true };
+  const times = exception as Partial<ExceptionTimes>;
+  return {
+    eventId,
+    occurrenceDate,
+    cancelled: false,
+    title: exception.title,
+    notes: exception.notes,
+    allDay: times.allDay,
+    ...(times.allDay === false && {
+      startsAt: new Date(times.startsAt!),
+      endsAt: new Date(times.endsAt!),
+      timezone: times.timezone,
+    }),
+    ...(times.allDay === true && { startDate: times.startDate, endDate: times.endDate }),
+  };
+}
 
 type Tracked = {
   entity: AuditedEntity;
@@ -108,9 +135,15 @@ function recorder(tx: Transaction, now: SQL) {
     async insert(entity, values) {
       // Typed as one of them: they share the columns that are used here.
       const table = kindOf(entity).table as typeof tags;
+      const derived = kindOf(entity).derive?.(values as Record<string, unknown>);
       const [row] = await tx
         .insert(table)
-        .values({ createdAt: now, ...(values as typeof tags.$inferInsert), updatedAt: now })
+        .values({
+          createdAt: now,
+          ...(values as typeof tags.$inferInsert),
+          ...derived,
+          updatedAt: now,
+        })
         .returning({ id: table.id });
       const { id } = row!;
       tracked.set(id, { entity, id, action: "create", before: null });
@@ -130,15 +163,46 @@ function recorder(tx: Transaction, now: SQL) {
       remember(action, entity, changed);
       // Typed as one of them: they share the columns that are used here.
       const table = kindOf(entity).table as typeof tags;
+      const write = (ids: string[], more?: Record<string, unknown>) =>
+        tx
+          .update(table)
+          .set({ ...(values as PgUpdateSetSource<typeof tags>), ...more })
+          .where(isAnyOf(table.id, ids));
+      const { derive } = kindOf(entity);
+      if (!derive) {
+        await write(changed.map((item) => item.id));
+        return;
+      }
+      // Each item has its own values, from what it will be.
+      for (const item of changed) {
+        const given = Object.fromEntries(wanted.filter(([, value]) => value !== undefined));
+        await write([item.id], derive({ ...item, ...given }));
+      }
+    },
+
+    async setEventExceptions(action, eventId, exceptions) {
+      const event = (await loadItem(tx, "event", eventId))!;
+      const dates = [
+        ...new Set([...Object.keys(event.exceptions), ...Object.keys(exceptions)]),
+      ].filter((date) => !same(event.exceptions[date], exceptions[date]));
+      if (dates.length === 0) return;
+      await track(action, "event", [eventId]);
       await tx
-        .update(table)
-        .set(values as PgUpdateSetSource<typeof tags>)
+        .delete(eventExceptions)
         .where(
-          isAnyOf(
-            table.id,
-            changed.map((item) => item.id),
+          and(
+            eq(eventExceptions.eventId, eventId),
+            sql`${eventExceptions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
           ),
         );
+      const rows = dates.flatMap((date) =>
+        exceptions[date] ? [exceptionRow(eventId, date, exceptions[date])] : [],
+      );
+      if (rows.length > 0) await tx.insert(eventExceptions).values(rows);
+      // An event that this action created keeps its first version.
+      if (tracked.get(eventId)!.before) {
+        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
+      }
     },
 
     async setTaskTags(action, taskId, tagIds) {

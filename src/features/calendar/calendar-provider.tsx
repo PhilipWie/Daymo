@@ -16,7 +16,7 @@ import { defaultTimeZone } from "@/lib/time-zone";
 
 import { loadCalendar, sendChange, type Answer, type Outcome, type Range } from "./api";
 import { EventFormDialog } from "./event-form-dialog";
-import { keep, type Change, type Store } from "./state";
+import { changedId, keep, type Change, type Store } from "./state";
 import type { CalendarSnapshot } from "./types";
 import { useEventEditor, type Command } from "./use-event-editor";
 
@@ -55,6 +55,16 @@ const reasons = {
   ok: "rejected",
 } as const;
 
+/** Refusals that have their own words. */
+const refusals = [
+  "not_recurring",
+  "not_an_occurrence",
+  "too_many_exceptions",
+  "series_too_long",
+  "recurrence_ends_before_start",
+  "exceptions_without_occurrence",
+] as const;
+
 export function CalendarProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Calendar");
   const onLogin = usePathname() === "/login";
@@ -92,7 +102,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   function send({ change, request, done, late }: Command) {
     const key = stamp();
     setData((data) => ({ ...data, pending: [...data.pending, { key, change }] }));
-    const item = change.type === "trash" ? change.id : change.event.id;
+    const item = changedId(change);
     const succeeded = ({ status }: Outcome) => {
       if (status === "ok") settle(item, key);
     };
@@ -130,7 +140,12 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     announce,
     undoable,
     report: (text, id) => report(text, stamp(), id),
-    explain: (outcome, title) => t(`notice.${reasons[outcome.status]}`, { title }),
+    explain: (outcome, title) => {
+      const refused =
+        outcome.status === "invalid" && refusals.find((reason) => reason === outcome.reason);
+      if (refused) return t(`reason.${refused}`, { title });
+      return t(`notice.${reasons[outcome.status]}`, { title });
+    },
     hush,
   });
 
@@ -154,10 +169,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         quiet();
         events.openNew(at);
       },
-      openEvent: (event) => {
+      openEvent: (event, series) => {
         if (!shown.current) return;
         quiet();
-        events.openEvent(event);
+        events.openEvent(event, series);
       },
     },
   };

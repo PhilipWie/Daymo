@@ -5,7 +5,7 @@ import type { PlainDate } from "@/lib/format";
 import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { localTimeAt } from "@/lib/time-zone";
 
-import type { DueTaskView, EventView } from "./types";
+import { eventKey, type DueTaskView, type EventView } from "./types";
 
 const DAY = 86_400_000;
 
@@ -45,7 +45,7 @@ function inOrder(events: EventView[], timeZone: string): Placed[] {
       end: event.allDay ? midnight(addDays(event.endDate, 1)!) : Date.parse(event.endsAt),
     }))
     .sort(
-      (a, b) => a.start - b.start || b.end - a.end || a.event.id.localeCompare(b.event.id),
+      (a, b) => a.start - b.start || b.end - a.end || eventKey(a.event).localeCompare(eventKey(b.event)),
     );
 }
 

@@ -24,17 +24,38 @@ export function timeZoneNames(current: string): string[] {
   return [...new Set([...Intl.supportedValuesOf("timeZone"), "UTC", current])].sort();
 }
 
+const maxFormats = 100;
+
+/**
+ * One format per zone for these options. Creating one costs far more than using
+ * it, and a calendar asks for thousands of local times.
+ */
+export function zoneFormats(options: Intl.DateTimeFormatOptions) {
+  const formats = new Map<string, Intl.DateTimeFormat>();
+  return (timeZone: string): Intl.DateTimeFormat => {
+    let format = formats.get(timeZone);
+    if (!format) {
+      // Throws for an unknown name, which is therefore not kept.
+      format = new Intl.DateTimeFormat("en-US", { ...options, timeZone });
+      if (formats.size >= maxFormats) formats.clear();
+      formats.set(timeZone, format);
+    }
+    return format;
+  };
+}
+
+const minutes = zoneFormats({
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 /** The local date and time of an instant in a zone, as `YYYY-MM-DDTHH:MM`. */
 export function localTimeAt(instant: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(instant);
+  const parts = minutes(timeZone).formatToParts(instant);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }

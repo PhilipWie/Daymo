@@ -3,7 +3,7 @@ import { parseRule, type RuleProblem } from "@/lib/recurrence/rule";
 import { createTaskSchema, maxTagsPerTask } from "@/lib/task-input";
 import type { TaskPriority } from "@/lib/task-values";
 
-import { fieldOfProblem, noRepeat, repeatFrom, ruleOf, type Repeat } from "./repeat";
+import { fieldOfProblem, noRepeat, repeatFrom, ruleOf, type Repeat } from "@/lib/recurrence/repeat";
 import type { TagView, TaskView } from "./types";
 
 /** The values of the form fields. No date, time or project is an empty string. */

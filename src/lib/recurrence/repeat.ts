@@ -5,7 +5,7 @@ import {
   weekdayCodes,
   type Frequency,
   type RuleProblem,
-} from "@/lib/recurrence/rule";
+} from "./rule";
 
 export const presets = ["daily", "weekly", "monthly", "yearly"] as const;
 type Preset = (typeof presets)[number];

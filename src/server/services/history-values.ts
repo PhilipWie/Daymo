@@ -1,6 +1,7 @@
 // How values of the history are shown: names instead of IDs, long text cut short.
 import { kindNames, kindOf, type ItemKind } from "./kinds";
 import { loadItems, type Reader } from "./records";
+import { keyedFields, type Keyed } from "./snapshot";
 
 export const MAX_TEXT = 500;
 
@@ -14,6 +15,24 @@ function shorten(text: string): Shown {
   // Not through the middle of a character that takes two units.
   const cut = text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, "");
   return { value: `${cut}…`, truncated: true };
+}
+
+/** Cuts the texts of the exceptions of an event. */
+function shortenByKey(value: Keyed): Shown {
+  let truncated = false;
+  const cut = (text: unknown) => {
+    if (typeof text !== "string") return text;
+    const shown = shorten(text);
+    truncated ||= !!shown.truncated;
+    return shown.value;
+  };
+  const entries = Object.entries(value).map(([key, entry]) => [
+    key,
+    Object.fromEntries(
+      Object.entries(entry as Keyed).map(([name, text]) => [name, cut(text)]),
+    ),
+  ]);
+  return { value: Object.fromEntries(entries), ...(truncated ? { truncated: true as const } : {}) };
 }
 
 const referenceOf = (kind: ItemKind, field: string) => kindOf(kind).references?.[field];
@@ -46,6 +65,7 @@ export async function shower(
     if (referenceOf(kind, field)) {
       return { value: Array.isArray(value) ? value.map(ref) : ref(value as string) };
     }
+    if (keyedFields.has(field)) return shortenByKey(value as Keyed);
     return typeof value === "string" ? shorten(value) : { value };
   };
 }

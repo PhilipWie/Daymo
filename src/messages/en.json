@@ -338,7 +338,8 @@
     "withdrawn": "Taken back because the previous occurrence was reopened.",
     "twoCopies": "If the previous occurrence is still open, you will then have two open copies.",
     "restoreAnyway": "Restore anyway",
-    "keepInTrash": "Keep in trash"
+    "keepInTrash": "Keep in trash",
+    "repeats": "Repeats"
   },
   "Calendar": {
     "title": "Calendar",
@@ -388,14 +389,21 @@
       "edit": "Edit event",
       "timesIn": "Times in {zone}",
       "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
-      "saveAsNew": "Save as a new event"
+      "saveAsNew": "Save as a new event",
+      "reset": "Reset to the series",
+      "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another."
     },
     "conflict": {
       "title": "This event was changed elsewhere",
       "save": "Your change is not saved yet. This is the event now:",
-      "trash": "The event is not in the trash yet. This is the event now:"
+      "trash": "The event is not in the trash yet. This is the event now:",
+      "cancel": "The event is not removed yet. This is what it looks like now:",
+      "reset": "The event is not reset yet. This is what it looks like now:",
+      "cancelAnyway": "Remove anyway",
+      "resetAnyway": "Reset anyway"
     },
     "notice": {
+      "notRepeating": "“{title}” no longer repeats: it was changed elsewhere. Nothing was done.",
       "created": "“{title}” was created.",
       "saved": "“{title}” was saved.",
       "trashed": "“{title}” is now in the trash.",
@@ -405,17 +413,48 @@
       "signedOut": "The change to “{title}” was not saved: your session has ended. Sign in in a new tab and try again here.",
       "gone": "“{title}” no longer exists. The event was moved to the trash elsewhere.",
       "rejected": "The change to “{title}” was not saved: Daymo did not accept the input.",
-      "changed": "The change to “{title}” was not saved: the event was changed elsewhere."
+      "changed": "The change to “{title}” was not saved: the event was changed elsewhere.",
+      "cancelled": "“{title}” on this day was removed.",
+      "reset": "“{title}” follows the series again."
     },
     "error": {
       "titleMissing": "Enter a title.",
       "endBeforeStart": "The end is before the start.",
       "invalidDate": "Enter a valid date.",
       "invalidTime": "Enter a valid time.",
-      "rejected": "This input was not accepted."
+      "rejected": "This input was not accepted.",
+      "ruleEndsBeforeStart": "The repetition ends before the start.",
+      "seriesTooLong": "An event of a series may end at most 31 days after it starts."
     },
     "due": "Due",
-    "stepping": "Loading …"
+    "stepping": "Loading …",
+    "repeats": "Repeats",
+    "tooMany": "There are too many events in these days to show. Choose a shorter view, or end series that you no longer need.",
+    "scope": {
+      "legend": "What do you want to change?",
+      "one": "Only this event",
+      "series": "Whole series",
+      "seriesHint": "Applies to all events of the series that have no changes of their own.",
+      "dropped": "The changed day or repetition was not taken along. Switch back and it is there again."
+    },
+    "ask": {
+      "deleteTitle": "What do you want to delete?",
+      "resetTitle": "Reset to the series?",
+      "resetText": "What you typed in this window is lost.",
+      "datesTitle": "Changed events no longer fit",
+      "dates": "The new series no longer has these changed or cancelled events: {dates}.",
+      "andMore": "{dates} and {count} more",
+      "datesRemove": "Remove these changes and save",
+      "back": "Back to editing"
+    },
+    "reason": {
+      "not_recurring": "“{title}” was not saved: the event no longer repeats.",
+      "not_an_occurrence": "“{title}” was not saved: the series no longer has an event on this day.",
+      "too_many_exceptions": "“{title}” was not saved: the series already has too many changed or cancelled events. Change the whole series.",
+      "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
+      "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
+      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
+    }
   },
   "Focus": {
     "title": "Focus",
@@ -723,6 +762,7 @@
       "startDate": "First day",
       "endDate": "Last day",
       "timezone": "Time zone",
+      "exceptions": "Single events",
       "other": "Other detail",
       "deletedAt": "Trash",
       "completedAt": "Completed on",
@@ -740,7 +780,9 @@
       "notInTrash": "not in the trash",
       "yes": "Yes",
       "no": "No",
-      "notCompleted": "Not completed"
+      "notCompleted": "Not completed",
+      "occurrence": "{date}: {what, select, cancelled {cancelled} reset {follows the series again} other {changed}}",
+      "moreDates": "and {count, plural, one {# more event} other {# more events}}"
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
@@ -763,7 +805,10 @@
       "recurrence_on_subtask": "A subtask cannot repeat. Stop it from repeating first.",
       "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again.",
       "nothing_to_undo": "There is nothing left to change here: what was reordered is in another list by now.",
-      "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself."
+      "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
+      "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
+      "event_too_many_exceptions": "The series would have too many changed dates.",
+      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself."
     },
     "conflict": {
       "title": "Not undone: there were further changes since.",
@@ -806,7 +851,8 @@
     },
     "detailsLabel": "Details: {text}",
     "today": "Today",
-    "yesterday": "Yesterday"
+    "yesterday": "Yesterday",
+    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}"
   },
   "QuickAdd": {
     "open": "Quick add",

@@ -15,7 +15,7 @@ import { useCalendarContext } from "./calendar-provider";
 import { MonthView } from "./month-view";
 import { newEventAt, openingHour } from "./opening";
 import { TimeGrid } from "./time-grid";
-import type { CalendarSnapshot, CalendarView as View } from "./types";
+import type { CalendarSnapshot, EventView, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
 import { useFollowToday } from "./use-follow-today";
 import { useShortcuts } from "./use-shortcuts";
@@ -47,6 +47,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   useShortcuts(steps, current);
   const { events: editing } = useCalendarContext();
 
+  const open = (event: EventView) => editing.openEvent(event, snapshot.series[event.id]);
+
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
   const agenda = (days: PlainDate[]) => agendaDays(events, tasks, days, { locale, timeZone });
@@ -59,7 +61,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     return agenda(days).every(({ items }) => items.length === 0);
   }
   const hint = (shown: View, className = "") =>
-    isEmpty(shown) && <p className={`mb-2 text-muted ${className}`}>{t(`empty.${shown}`)}</p>;
+    isEmpty(shown) && !snapshot.tooMany && <p className={`mb-2 text-muted ${className}`}>{t(`empty.${shown}`)}</p>;
 
   function grid(shown: "day" | "week", className: string) {
     const days = viewDays(shown, date);
@@ -74,7 +76,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         chosen={date}
         nowMinute={nowMinute}
         openAt={openingHour(events, days, timeZone, now)}
-        onOpen={editing.openEvent}
+        onOpen={open}
         onNew={editing.openNew}
         className={className}
       />
@@ -92,6 +94,11 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         today={current}
         onNew={() => editing.openNew(newEventAt(view, date, current, followsToday))}
       />
+      {snapshot.tooMany && (
+        <p role="alert" className="mb-2 rounded-control border border-danger-ink bg-surface p-3">
+          {t("tooMany")}
+        </p>
+      )}
       {view === "month" ? (
         <>
           {hint("month")}
@@ -99,7 +106,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
             days={agenda(viewDays("month", date))}
             date={date}
             today={current}
-            onOpen={editing.openEvent}
+            onOpen={open}
             onNew={editing.openNew}
           />
         </>

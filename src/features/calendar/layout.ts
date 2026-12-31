@@ -4,7 +4,7 @@ import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";
 
 import { eventDays, isBar } from "./rows";
-import type { EventView, TimedEventView } from "./types";
+import { eventKey, type EventView, type TimedEventView } from "./types";
 
 export const dayMinutes = 24 * 60;
 /** As high as a piece is drawn at least. */
@@ -54,7 +54,7 @@ function pieceOf(event: TimedEventView, day: PlainDate, timeZone: string) {
 export function layoutDay(events: EventView[], day: PlainDate, timeZone: string): Piece[] {
   const pieces: Piece[] = events
     .flatMap((event) => (event.allDay || isBar(event) ? [] : pieceOf(event, day, timeZone)))
-    .sort((a, b) => a.start - b.start || b.end - a.end || a.event.id.localeCompare(b.event.id));
+    .sort((a, b) => a.start - b.start || b.end - a.end || eventKey(a.event).localeCompare(eventKey(b.event)));
 
   // A group is a chain of overlaps. `ends` has the end of each of its columns.
   let group: Piece[] = [];

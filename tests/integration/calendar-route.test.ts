@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import * as events from "@/server/services/events";
 import * as tasks from "@/server/services/tasks";
+import { listTrash } from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
 
@@ -72,6 +73,8 @@ describe("/api/calendar", () => {
         timezone: "Europe/Berlin",
         startDate: null,
         endDate: null,
+        occurrenceDate: null,
+        changed: false,
       },
       expect.objectContaining({ title: "Holiday", allDay: true, endDate: "2027-01-03" }),
     ]);
@@ -211,5 +214,124 @@ describe("POST /api/calendar", () => {
     app.loggedIn = false;
     expect((await post(body)).status).toBe(401);
     expect(await stored()).toEqual([]);
+  });
+});
+
+describe("/api/calendar with a series", () => {
+  const series = {
+    id: eventId,
+    title: "Course",
+    // The clocks go forward between the first and the second date.
+    start: "2027-03-22T09:00",
+    end: "2027-03-22T10:00",
+    timeZone: "Europe/Berlin",
+    recurrenceRule: "FREQ=WEEKLY",
+  };
+  const date = "2027-03-29";
+  const weeks = { from: "2027-03-22", to: "2027-04-04" };
+  const act = async (body: object) => (await post({ ...body, range: weeks })).json();
+  const begin = () => act({ type: "create", input: series });
+  const change = (type: string, input: object = {}, on = date) =>
+    act({ type, id: eventId, date: on, input: { expectedVersion: 1, ...input } });
+
+  it("sends the occurrences, and what is of the series once", async () => {
+    await begin();
+    const response = await get(`?from=${weeks.from}&to=${weeks.to}`);
+    const body = await response.json();
+    expect(body.events).toMatchObject([
+      { occurrenceDate: "2027-03-22", startsAt: "2027-03-22T08:00:00.000Z", changed: false },
+      { occurrenceDate: date, startsAt: "2027-03-29T07:00:00.000Z" },
+    ]);
+    expect(body.events[0]).not.toHaveProperty("recurrenceRule");
+    expect(body.series).toEqual({
+      [eventId]: expect.objectContaining({
+        recurrenceRule: "FREQ=WEEKLY",
+        startsAt: "2027-03-22T08:00:00.000Z",
+        occurrenceDate: null,
+      }),
+    });
+  });
+
+  it("changes, cancels and resets one occurrence", async () => {
+    await begin();
+    const updated = await change("updateOccurrence", { title: "Other room" });
+    expect(updated.result).toMatchObject({ status: "ok", item: { title: "Course", version: 2 } });
+    expect(updated.snapshot.events).toMatchObject([
+      { title: "Course" },
+      { title: "Other room", changed: true },
+    ]);
+    const cancelled = await change("cancelOccurrence", { expectedVersion: 2 });
+    expect(cancelled.snapshot.events).toMatchObject([{ occurrenceDate: "2027-03-22" }]);
+    const reset = await change("resetOccurrence", { expectedVersion: 3 });
+    expect(reset.snapshot.events).toMatchObject([{}, { title: "Course", changed: false }]);
+  });
+
+  it("answers a conflict with the series and the occurrence", async () => {
+    await begin();
+    await change("updateOccurrence", { title: "Theirs" });
+    const reply = await change("updateOccurrence", { title: "Mine" });
+    expect(reply.result).toMatchObject({
+      status: "conflict",
+      current: { title: "Course", recurrenceRule: "FREQ=WEEKLY", version: 2 },
+      occurrence: { title: "Theirs", occurrenceDate: date },
+    });
+    await change("cancelOccurrence", { expectedVersion: 2 });
+    const gone = await change("resetOccurrence");
+    expect(gone.result).toMatchObject({ status: "conflict", occurrence: null });
+  });
+
+  it("names the dates that a new series would lose", async () => {
+    await begin();
+    await change("cancelOccurrence");
+    const input = { recurrenceRule: "FREQ=MONTHLY", expectedVersion: 2 };
+    const refused = await act({ type: "update", id: eventId, input });
+    expect(refused.result).toMatchObject({
+      status: "invalid",
+      reason: "exceptions_without_occurrence",
+      dates: [date],
+    });
+    const dropped = await act({
+      type: "update",
+      id: eventId,
+      input: { ...input, dropExceptions: true },
+    });
+    expect(dropped.result.status).toBe("ok");
+    const { version } = dropped.result.item;
+    await act({ type: "trash", id: eventId, input: { expectedVersion: version } });
+    expect(value(await listTrash("ui", {}, database.db)).entries).toMatchObject([
+      { repeats: true },
+    ]);
+  });
+
+  describe.each(["updateOccurrence", "cancelOccurrence", "resetOccurrence"])("%s", (type) => {
+    const body = { type, id: eventId, date, input: { expectedVersion: 1 }, range: weeks };
+
+    it("needs a session and the own origin", async () => {
+      await begin();
+      expect((await post(body, { Origin: "http://evil.test" })).status).toBe(403);
+      app.loggedIn = false;
+      expect((await post(body)).status).toBe(401);
+      expect(value(await events.listEvents("ui", weeks, database.db))).toHaveLength(2);
+    });
+
+    it.each([
+      ["no version", { ...body, input: {} }],
+      ["no date", { ...body, date: undefined }],
+      ["an unknown field", { ...body, actor: "system" }],
+    ])("refuses %s", async (_name, given) => {
+      await begin();
+      expect((await post(given)).status).toBe(400);
+    });
+
+    it("refuses a date without an occurrence and unknown input", async () => {
+      await begin();
+      const wrong = await change(type, {}, "2027-03-30");
+      expect(wrong.result).toMatchObject({ status: "invalid", reason: "not_an_occurrence" });
+      const response = await post({ ...body, input: { expectedVersion: 1, calendarId: "x" } });
+      // Without fields of its own, the route itself refuses them.
+      if (type === "updateOccurrence") {
+        expect((await response.json()).result).toMatchObject({ fields: ["calendarId"] });
+      } else expect(response.status).toBe(400);
+    });
   });
 });
