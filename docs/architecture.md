@@ -21,7 +21,7 @@ flowchart LR
 | `db` | Stores all data in a Docker volume. Has no published port. |
 | `migrate` | Updates the tables and creates the user on the first start, then exits. |
 | `app` | Serves the UI and contains all logic. Starts after `migrate` succeeded, and is published on `127.0.0.1` only. |
-| `backup` | Writes a checked dump of the database to a directory of the host every day, see [Backups](../README.md#backups). |
+| `backup` | Writes a checked dump of the database to a directory of the host every day, see [Backups](deployment.md#backups). |
 
 ## Layers
 

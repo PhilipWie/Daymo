@@ -4,8 +4,8 @@ Daymo has an MCP endpoint at `/mcp` (Streamable HTTP). Through it an agent reads
 
 ## What you need
 
-- A running Daymo that is reachable over HTTPS in your tailnet, for example through [`tailscale serve`](https://tailscale.com/kb/1242/tailscale-serve). A guide for the whole setup follows with version 1.
-- Hermes Agent on a machine in the same tailnet.
+- A running Daymo that is reachable over HTTPS in your tailnet, for example through [`tailscale serve`](https://tailscale.com/kb/1242/tailscale-serve). The [deployment guide](deployment.md) covers the whole setup.
+- Hermes Agent on a machine in the same tailnet, or on the server of Daymo. The deployment guide says [which address to use](deployment.md#connecting-an-agent).
 
 The examples use `https://daymo.example.ts.net/mcp`. Put the address of your Daymo there.
 
@@ -155,7 +155,7 @@ If the agent gives the `version` of an item, Daymo refuses a change that is base
 - Begin with **Read only**, and allow writing when you need it.
 - Use one token per agent, so that the history tells them apart and you can revoke one alone.
 - To revoke a token, choose **Revoke** next to it under **Access for agents**. It loses its access at once.
-- [Restoring a backup](../README.md#restoring) revokes all tokens. Create new ones afterwards.
+- [Restoring a backup](deployment.md#restoring) revokes all tokens. Create new ones afterwards.
 - Over all your tokens, Daymo works on at most 4 requests at once, lets 20 more wait for up to 10 seconds and takes at most 300 requests per minute. Whatever is above gets `429`.
 - After 20 failed attempts within 15 minutes, further wrong or missing tokens are answered with `429` until that time is over. Valid tokens keep working.
 - Titles, notes and names reach the agent and the model provider behind it. So they **may leave your tailnet**, even though Daymo itself does not.
