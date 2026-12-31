@@ -52,6 +52,8 @@ export type UndoRefusal =
   | "task_planned"
   /** The changed dates of the event would have too much text. */
   | "event_too_much_text"
+  /** Of a focus session, only removing it can be undone, and that undo. */
+  | "session_not_undoable"
   /** The task of a time block is in the trash. */
   | "task_in_trash"
   /** The start or the end of the block changed since, so the two would not fit. */
@@ -152,8 +154,8 @@ export type KindDescription = {
     defaults?: Record<string, unknown>;
     /** Fields that others say already on a new or deleted item. */
     hiddenWhenNew?: string[];
-    /** Listed after the items of other kinds in a change. */
-    listedLast?: boolean;
+    /** The items of a change are listed by rising rank of their kind, 0 if unset. */
+    listRank?: number;
     /** The project whose task list shows the item, null for the Inbox. */
     taskList?(item: Snapshot): string | null;
   };
@@ -170,6 +172,11 @@ export type KindDescription = {
    * also that of those which were removed before.
    */
   owner?: { kind: ItemKind; field: string; column: PgColumn };
+  /**
+   * For a kind whose items stay when the item that their `field` names is deleted
+   * for good: the field is cleared, also in their history.
+   */
+  detached?: { kind: ItemKind; field: string; column: PgColumn };
   /** Rows that go before the items when they are deleted for good. */
   links?: { table: PgTable; column: PgColumn }[];
   undo?: {

@@ -334,7 +334,7 @@ export const taskKind = {
     defaults: { status: "open", priority: "none" },
     // A new series starts on its due date, which says it already.
     hiddenWhenNew: ["recurrenceStart"],
-    listedLast: true,
+    listRank: 1,
     taskList: (item) => item.projectId as string | null,
   },
   list: { table: tasks, fields: ["parentId", "projectId"], of: listOf },

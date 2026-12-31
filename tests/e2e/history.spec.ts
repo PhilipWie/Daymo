@@ -7,7 +7,7 @@ import { expect, test, type Page } from "./support/test";
 async function clear() {
   // The audit log first: a page of the history that is still being read locks it
   // first, so this waits for it instead of running into a deadlock.
-  await query("truncate time_blocks, audit_log, projects, tasks, tags, task_tags");
+  await query("truncate focus_sessions, time_blocks, audit_log, projects, tasks, tags, task_tags");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }
 test.beforeEach(clear);

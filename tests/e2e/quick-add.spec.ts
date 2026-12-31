@@ -8,7 +8,7 @@ import { expect, test, type Page } from "./support/test";
 const now = new Date("2030-05-10T11:00:00Z");
 
 async function reset() {
-  await query("truncate time_blocks, projects, tasks, tags, task_tags, audit_log");
+  await query("truncate focus_sessions, time_blocks, projects, tasks, tags, task_tags, audit_log");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }
 test.beforeEach(async ({ page }) => {

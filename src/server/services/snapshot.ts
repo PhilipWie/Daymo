@@ -1,5 +1,6 @@
 // The items as the audit log stores them, and what an undo has to know about
 // them. Without database access.
+import { isActive } from "../../lib/focus";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 
 /** An item as JSON, the form of `before` and `after`. */
@@ -117,7 +118,20 @@ export function returningTags(item: ChangedItem): string[] {
   return ((item.before.tagIds ?? []) as string[]).filter((id) => !after.includes(id));
 }
 
-export type Obstacle = "deleted_for_good" | "tag_deleted" | "block_removed";
+export type Obstacle =
+  | "deleted_for_good"
+  | "tag_deleted"
+  | "block_removed"
+  | "session_removed"
+  | "session_not_undoable";
+
+/**
+ * Whether the row removed a session that was over, or brought one back. Only
+ * those can be undone: taking back anything else could make a second active
+ * session, or count time that nobody worked.
+ */
+const isRemovalOrReturn = ({ before, after }: ChangedItem) =>
+  (!before || !after) && !isActive((before ?? after)!.status);
 
 /**
  * Why a change can never be undone, as far as the items and tags show it.
@@ -129,12 +143,16 @@ export function obstacleOf(
   tagIds: ReadonlySet<string>,
 ): Obstacle | undefined {
   if (items.some(isPurged)) return "deleted_for_good";
+  if (items.some((i) => i.kind === "focus_session" && !isRemovalOrReturn(i))) {
+    return "session_not_undoable";
+  }
   // Undoing a deletion brings the tag back.
   const back = new Set(items.filter((i) => i.kind === "tag" && !i.after).map((i) => i.id));
   for (const item of items) {
     if (returningTags(item).some((id) => !tagIds.has(id) && !back.has(id))) return "tag_deleted";
     if (item.after && !current.has(item.id)) {
       if (item.kind === "time_block") return "block_removed";
+      if (item.kind === "focus_session") return "session_removed";
       return item.kind === "tag" ? "tag_deleted" : "deleted_for_good";
     }
   }

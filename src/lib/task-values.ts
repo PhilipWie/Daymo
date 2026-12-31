@@ -11,7 +11,14 @@ export type TaskStatus = (typeof taskStatuses)[number];
 
 export const calendarProviders = ["local"] as const;
 
-export const auditedEntities = ["task", "project", "tag", "event", "time_block"] as const;
+export const auditedEntities = [
+  "task",
+  "project",
+  "tag",
+  "event",
+  "time_block",
+  "focus_session",
+] as const;
 export type AuditedEntity = (typeof auditedEntities)[number];
 
 export const auditActions = [

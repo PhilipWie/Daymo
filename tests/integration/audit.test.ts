@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "@/server/db/schema";
 import type { AuditAction, AuditedEntity } from "@/lib/task-values";
 import * as events from "@/server/services/events";
+import * as focus from "@/server/services/focus";
 import * as history from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
@@ -22,6 +23,7 @@ import { openServiceDatabase, value } from "./support/services";
 // The modules whose functions write through `change.ts` or only read.
 const modules = {
   events,
+  focus,
   history,
   projects,
   tags,
@@ -49,6 +51,7 @@ const parts = [
   "kinds/tag",
   "kinds/task",
   "kinds/time-block",
+  "kinds/focus-session",
 ];
 // The other services. They must not import an audited table: a write of theirs
 // would not be seen here. Nor the kinds, which hand out their tables.
@@ -68,7 +71,7 @@ const others = [
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "focusSessions", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -92,6 +95,7 @@ const auditedTables = [
   "events",
   "event_exceptions",
   "time_blocks",
+  "focus_sessions",
 ];
 const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
 
@@ -111,8 +115,8 @@ beforeAll(async () => {
     begin
       insert into test_writes (table_name, operation, item_id) values (
         TG_TABLE_NAME, TG_OP,
-        -- A time block is an item of its own, its task is not written with it.
-        case when TG_TABLE_NAME = 'time_blocks' then (item->>'id')::uuid else
+        -- These are items of their own, their task is not written with them.
+        case when TG_TABLE_NAME in ('time_blocks', 'focus_sessions') then (item->>'id')::uuid else
           coalesce(item->>'entity_id', item->>'task_id', item->>'event_id', item->>'id')::uuid
         end
       );
@@ -214,7 +218,66 @@ async function planned() {
   return { one, block };
 }
 
+const start = async (input: object = {}) =>
+  value(await focus.startFocus("ui", { kind: "focus", ...input }, db()));
+const over = async (input: object = {}) => {
+  const one = await start(input);
+  return value(await focus.finishFocus("ui", one.id, {}, db()));
+};
+/** One action on a running session, or on a paused one. */
+const onSession = (
+  run: typeof focus.pauseFocus,
+  action: AuditAction,
+  paused = false,
+): Scenario =>
+  async () => {
+    const one = await start();
+    if (paused) await focus.pauseFocus("ui", one.id, {}, db());
+    return [[the(one, "focus_session", action)], () => run("ui", one.id, {}, db())];
+  };
+
 const scenarios: Record<string, Scenario[]> = {
+  "focus.startFocus": [
+    async () => [
+      [the("new", "focus_session", "create")],
+      () => focus.startFocus("ui", { kind: "focus" }, db()),
+    ],
+  ],
+  "focus.pauseFocus": [onSession(focus.pauseFocus, "update")],
+  "focus.resumeFocus": [onSession(focus.resumeFocus, "update", true)],
+  "focus.finishFocus": [
+    onSession(focus.finishFocus, "complete"),
+    onSession(focus.finishFocus, "complete", true),
+  ],
+  "focus.cancelFocus": [onSession(focus.cancelFocus, "update")],
+  "focus.removeFocus": [
+    async () => {
+      const one = await over();
+      return [
+        [the(one, "focus_session", "delete")],
+        () => focus.removeFocus("ui", one.id, {}, db()),
+      ];
+    },
+  ],
+  "focus.getFocus": [
+    async () => {
+      await start();
+      return [[], () => focus.getFocus("ui", db())];
+    },
+  ],
+  "focus.listFocus": [
+    async () => {
+      await start();
+      return [[], () => focus.listFocus("ui", { date: "2027-03-01" }, db())];
+    },
+  ],
+  "focus.focusTotals": [
+    async () => {
+      const one = await task();
+      await over({ taskId: one.id });
+      return [[], () => focus.focusTotals("ui", { taskIds: [one.id] }, db())];
+    },
+  ],
   "time-blocks.createBlock": [
     async () => {
       const one = await task();
@@ -635,6 +698,17 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "trash.emptyTrash": [
+    // The session of a deleted task stays, without it.
+    async () => {
+      const one = await task();
+      const session = await over({ taskId: one.id });
+      await trash(one.id);
+      const input = { mark: (await listed()).mark };
+      return [
+        [the(one, "task", "delete"), the(session, "focus_session", "update")],
+        () => trashService.emptyTrash("ui", input, db()),
+      ];
+    },
     // The next occurrence stays and no longer follows the deleted one.
     async () => {
       const first = await task(everyDay);
@@ -672,6 +746,7 @@ async function state() {
     ["tag", "tags"],
     ["event", "events"],
     ["time_block", "time_blocks"],
+    ["focus_session", "focus_sessions"],
   ] as const) {
     const ids = (await query<{ id: string }>(`select id from ${table}`)).map((row) => row.id);
     for (const item of await loadItems(db(), entity, ids)) {
@@ -807,9 +882,12 @@ describe("audit log", () => {
       // Removing a tag or a time block keeps its content, unlike deleting for good.
       const removal =
         row.entity_type === "tag" ||
-        (row.entity_type === "time_block" && !name.startsWith("trash."));
+        (row.entity_type === "time_block" && !name.startsWith("trash.")) ||
+        row.entity_type === "focus_session";
       const kept = purged(row) && !removal ? undefined : before.get(row.entity_id);
-      expect(row.before).toEqual(kept ?? null);
+      // The session of a task that is deleted for good loses it also here.
+      const cleared = row.entity_type === "focus_session" && name.startsWith("trash.");
+      expect(row.before).toEqual(cleared ? { ...(kept as object), taskId: null } : (kept ?? null));
       expect(row.after).toEqual(after.get(row.entity_id) ?? null);
     }
   });
