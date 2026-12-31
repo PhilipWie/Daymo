@@ -60,6 +60,7 @@ describe("migrations", () => {
     expect([...tables]).toEqual([
       "audit_log",
       "calendars",
+      "event_exceptions",
       "events",
       "login_failures",
       "projects",
@@ -108,6 +109,36 @@ describe("migrations", () => {
         `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
          values (uuidv7(), 'ui', 'create', 'event', uuidv7(), '{}')`,
       );
+    });
+  });
+
+  it("adds the exceptions of series to a database with events", async () => {
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0010_event_exceptions"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await client.query(
+          `insert into events (calendar_id, title, all_day, start_date, end_date)
+           select id, 'Holiday', true, '2027-03-01', '2027-03-02' from calendars`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      const found = await client.query("select recurrence_last_day, version from events");
+      expect(found.rows).toEqual([{ recurrence_last_day: null, version: 1 }]);
     });
   });
 

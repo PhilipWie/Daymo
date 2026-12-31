@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { daysBetween } from "./recurrence/dates";
+import { recurrenceRuleSchema } from "./recurrence/rule";
 import { dueDateSchema, expectedVersion, itemIdSchema, maxLength, name, text } from "./task-input";
 import { parseTimeZone } from "./time-zone";
 
@@ -59,6 +60,7 @@ export const createEventSchema = z
     title: name(maxLength.title),
     notes: text().max(maxLength.notes).default(""),
     ...times,
+    recurrenceRule: recurrenceRuleSchema.nullable().optional(),
   })
   .superRefine((value, context) => {
     oneForm(value, context);
@@ -72,6 +74,23 @@ export const createEventSchema = z
 
 /** Only the given fields change. Changing the form needs both ends of the new one. */
 export const updateEventSchema = z
+  .strictObject({
+    title: name(maxLength.title).optional(),
+    notes: text().max(maxLength.notes).optional(),
+    ...times,
+    /** Null ends the repetition: the event is then a single one. */
+    recurrenceRule: recurrenceRuleSchema.nullable().optional(),
+    /** Removes the changed occurrences that the new series no longer has. */
+    dropExceptions: z.boolean().optional(),
+    expectedVersion,
+  })
+  .superRefine(oneForm);
+
+/** The date of an occurrence in its series. */
+export const occurrenceDateSchema = day;
+
+/** Only the given fields of the occurrence change. */
+export const updateOccurrenceSchema = z
   .strictObject({
     title: name(maxLength.title).optional(),
     notes: text().max(maxLength.notes).optional(),

@@ -94,11 +94,13 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
-| `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `external_id`, `external_etag` |
-| `event_exceptions` | Changed or cancelled occurrences of a recurring event |
+| `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `recurrence_last_day`, `external_id`, `external_etag` |
+| `event_exceptions` | Changed or cancelled occurrences of a recurring event: `event_id`, `occurrence_date`, `cancelled`, and what differs in `title`, `notes` or the times |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+
+A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so.
 
 The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 

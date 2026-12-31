@@ -48,7 +48,7 @@ export type CalendarSnapshot = {
   tasks: DueTaskView[];
 };
 
-export function toEventView(event: CalendarEvent): EventView {
+export function toEventView(event: Omit<CalendarEvent, "exceptions">): EventView {
   const { id, title, notes, version } = event;
   const base = { id, title, notes, version };
   // The database makes sure that the fields of the form are there.

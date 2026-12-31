@@ -15,11 +15,16 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client";
 import { events, projects, tags, tasks } from "../db/schema";
 
+import type { EventException, EventExceptions } from "./series";
+
 /** Read access to the database or to a transaction. */
 export type Reader = Pick<Database, "select">;
 
 // `Event` is taken by the DOM.
-export type CalendarEvent = typeof events.$inferSelect;
+export type CalendarEvent = Omit<typeof events.$inferSelect, "recurrenceLastDay"> & {
+  /** The changed and cancelled occurrences of a series. */
+  exceptions: EventExceptions;
+};
 export type Project = typeof projects.$inferSelect;
 // The database derives these from other columns: two from `parentId`, and
 // `searchText` from the title and the notes.
@@ -29,6 +34,66 @@ const taskColumns = Object.fromEntries(
   Object.entries(getTableColumns(tasks)).filter(([name]) => !(name in derived)),
 ) as Omit<ReturnType<typeof getTableColumns<typeof tasks>>, keyof typeof derived>;
 export type Tag = typeof tags.$inferSelect;
+
+type ExceptionRow = {
+  occurrence_date: string;
+  cancelled: boolean;
+  title: string | null;
+  notes: string | null;
+  all_day: boolean | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  timezone: string | null;
+  start_date: string | null;
+  end_date: string | null;
+};
+
+// In the same query as the event, as the tags of a task.
+const exceptionRows = sql<ExceptionRow[]>`(
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.occurrence_date), '[]')
+  from event_exceptions x where x.event_id = events.id)`;
+
+const iso = (instant: string) => new Date(instant).toISOString();
+
+function exceptionOf(row: ExceptionRow): EventException {
+  if (row.cancelled) return { cancelled: true };
+  const text = {
+    ...(row.title !== null && { title: row.title }),
+    ...(row.notes !== null && { notes: row.notes }),
+  };
+  if (row.all_day === null) return text;
+  return row.all_day
+    ? { ...text, allDay: true, startDate: row.start_date!, endDate: row.end_date! }
+    : {
+        ...text,
+        allDay: false,
+        startsAt: iso(row.starts_at!),
+        endsAt: iso(row.ends_at!),
+        timezone: row.timezone!,
+      };
+}
+
+const derivedOfEvents = { recurrenceLastDay: true } as const;
+const eventColumns = Object.fromEntries(
+  Object.entries(getTableColumns(events)).filter(([name]) => !(name in derivedOfEvents)),
+) as Omit<ReturnType<typeof getTableColumns<typeof events>>, keyof typeof derivedOfEvents>;
+
+/** The events that match, with their exceptions. */
+export async function selectEvents(
+  read: Reader,
+  where: SQL | undefined,
+): Promise<CalendarEvent[]> {
+  const rows = await read
+    .select({ ...eventColumns, exceptions: exceptionRows })
+    .from(events)
+    .where(where);
+  return rows.map(({ exceptions, ...event }) => ({
+    ...event,
+    exceptions: Object.fromEntries(
+      exceptions.map((row) => [row.occurrence_date, exceptionOf(row)]),
+    ),
+  }));
+}
 
 /** The one condition that keeps the trash out of normal queries. */
 export const notTrashed = (table: typeof tasks | typeof projects | typeof events) => isNull(table.deletedAt);

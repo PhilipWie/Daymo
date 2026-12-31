@@ -26,11 +26,14 @@ import { notFound, ok, parse, type Invalid, type NotFound } from "./results";
 import {
   conflictsOf,
   differences,
+  differingKeys,
   isWholeItem,
+  keyedFields,
   obstacleOf,
   same,
   type ChangedItem,
   type FieldConflict,
+  type Keyed,
   type Snapshot,
 } from "./snapshot";
 import { undoneBy } from "./undo-links";
@@ -102,7 +105,16 @@ function planOf(rows: ChangedItem[], current: ReadonlyMap<string, Snapshot>): Pl
     } else {
       const changed = differences(before, after);
       for (const name of changed) {
-        if (name !== "position") item.values[name] = before[name] ?? null;
+        if (keyedFields.has(name)) {
+          // Only the keys of this change go back, the others stay as they are.
+          const value = { ...(now[name] as Keyed) };
+          for (const key of differingKeys(before[name], after[name])) {
+            const old = (before[name] as Keyed | undefined)?.[key];
+            if (old === undefined) delete value[key];
+            else value[key] = old;
+          }
+          item.values[name] = value;
+        } else if (name !== "position") item.values[name] = before[name] ?? null;
       }
       if (list) {
         const moved = list.fields.some((name) => changed.includes(name));

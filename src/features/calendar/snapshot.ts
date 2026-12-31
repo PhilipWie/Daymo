@@ -25,5 +25,8 @@ export async function readCalendarSnapshot({
   const timeZone = parseTimeZone(await readTimeZone("ui")) ?? defaultTimeZone;
   const events = value(await listEvents("ui", { from, to, timeZone }));
   const tasks = value(await listDueTasks("ui", { from, to }));
-  return { readAt, from, to, timeZone, events: events.map(toEventView), tasks };
+  // Occurrences of a series share its ID, and the dialog would change the whole
+  // series. They are left out until the calendar knows them (#66).
+  const single = events.filter((event) => event.occurrenceDate === null);
+  return { readAt, from, to, timeZone, events: single.map(toEventView), tasks };
 }

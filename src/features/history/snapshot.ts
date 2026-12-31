@@ -81,6 +81,8 @@ async function words(session: Session) {
         return t(raw ? "value.yes" : "value.no");
       case "dueTime":
         return formatPlainTime(String(raw), { locale });
+      case "exceptions":
+        return t("value.changedDates", { count: Object.keys(raw as object).length });
       case "recurrenceRule": {
         const rule = describeRule(String(raw), null);
         return rule ? recurrenceText(rule, recurrence, locale) : t("value.ownRule");
@@ -117,6 +119,7 @@ async function words(session: Session) {
     "startDate",
     "endDate",
     "timezone",
+    "exceptions",
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
 
@@ -183,6 +186,8 @@ const eventOrder = [
   "endsAt",
   "timezone",
   "notes",
+  "recurrenceRule",
+  "exceptions",
 ];
 
 /** The fields of an item as they are listed. Those of other kinds stay as they come. */

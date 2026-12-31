@@ -26,6 +26,19 @@ export type InvalidReason =
   | "project_differs_from_parent"
   /** An event cannot end before it starts. */
   | "end_before_start"
+  /** Only a repeating event has occurrences. */
+  | "not_recurring"
+  | "not_an_occurrence"
+  /**
+   * The change would leave changed or cancelled occurrences, named in `dates`,
+   * without an occurrence. Send it again with `dropExceptions` to remove them.
+   */
+  | "exceptions_without_occurrence"
+  | "too_many_exceptions"
+  /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
+  | "series_too_long"
+  /** A range with more entries than `listEvents` gives. */
+  | "too_many_entries"
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"
@@ -44,6 +57,8 @@ export type Invalid = {
   reason: InvalidReason;
   fields?: string[];
   existingId?: string;
+  /** Dates of occurrences. */
+  dates?: string[];
   /** Why a recurrence rule was not accepted. */
   problem?: RuleProblem;
 };

@@ -43,7 +43,11 @@ export type UndoRefusal =
   /** Another task is the next occurrence by now. */
   | "occurrence_exists"
   /** The start or the end of the event changed since, so the two would not fit. */
-  | "event_end_before_start";
+  | "event_end_before_start"
+  /** The rule or the start of the series changed since, so a changed date would not fit. */
+  | "event_exception_without_occurrence"
+  | "event_too_many_exceptions"
+  | "event_series_too_long";
 
 /** Ends the check of an undo, which then writes nothing. */
 export class Refusal {
@@ -123,6 +127,8 @@ export type KindDescription = {
   /** The items with these IDs in any order, including trashed ones. */
   load(read: Reader, ids: string[]): PromiseLike<{ id: string; version: number }[]>;
   titleField: string;
+  /** Columns that follow from others, for an item as it is about to be written. */
+  derive?(item: Snapshot): Record<string, unknown>;
   /** The fields that hold IDs of items, and of which kind. */
   references?: Record<string, ItemKind>;
   history?: {

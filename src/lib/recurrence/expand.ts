@@ -9,6 +9,52 @@ import { addDays } from "./dates";
 import { formatRule, parseRule } from "./rule";
 
 const compact = (date: PlainDate) => date.replaceAll("-", "");
+const instant = (date: PlainDate) => new Date(`${date}T00:00:00Z`);
+
+function expansionOf(rule: string, start: PlainDate) {
+  // Only a rule of the accepted subset gets to the library.
+  const parsed = parseRule(rule);
+  if (!("rule" in parsed)) throw new Error("Not a supported recurrence rule.");
+  return new RRuleTemporal({
+    rruleString: `DTSTART;VALUE=DATE:${compact(start)}\nRRULE:${formatRule(parsed.rule)}`,
+    includeDtstart: true,
+  });
+}
+
+// A rule that never matches again, such as day 31 every twelfth month from
+// February, ends at the limit of the library.
+const endsAtLimit = (error: unknown) =>
+  error instanceof Error && /^Maximum (iterations|candidate)/.test(error.message);
+
+/** A date as the library writes it. Null after 9999, with a sign and six digits. */
+function plainDate(found: { toString(): string } | null | undefined): PlainDate | null {
+  const date = found?.toString().split("T")[0];
+  return date && /^\d{4}-\d\d-\d\d$/.test(date) ? date : null;
+}
+
+/**
+ * The dates of the rule from `from` to `to`, both included, in order. The start
+ * counts as for `occurrenceFrom`. The library skips ahead to `from`, except
+ * with COUNT, which is at most 999, so a series that began long ago is as quick.
+ */
+export function occurrencesBetween(
+  rule: string,
+  start: PlainDate,
+  from: PlainDate,
+  to: PlainDate,
+): PlainDate[] {
+  const first = from > start ? from : start;
+  if (to < first) return [];
+  const expansion = expansionOf(rule, start);
+  try {
+    return expansion
+      .between(instant(first), instant(to), true)
+      .flatMap((found) => plainDate(found) ?? []);
+  } catch (error) {
+    if (!endsAtLimit(error)) throw error;
+    return first === start ? [start] : [];
+  }
+}
 
 /**
  * The first date of the rule on or after `from`, or null if there is none. The
@@ -16,27 +62,13 @@ const compact = (date: PlainDate) => date.replaceAll("-", "");
  * COUNT counts it.
  */
 export function occurrenceFrom(rule: string, start: PlainDate, from: PlainDate): PlainDate | null {
-  // Only a rule of the accepted subset gets to the library.
-  const parsed = parseRule(rule);
-  if (!("rule" in parsed)) throw new Error("Not a supported recurrence rule.");
-  const expansion = new RRuleTemporal({
-    rruleString: `DTSTART;VALUE=DATE:${compact(start)}\nRRULE:${formatRule(parsed.rule)}`,
-    includeDtstart: true,
-  });
-  let found;
+  const expansion = expansionOf(rule, start);
   try {
-    found = expansion.next(new Date(`${from}T00:00:00Z`), true);
+    return plainDate(expansion.next(instant(from), true));
   } catch (error) {
-    // A rule that never matches again, such as day 31 every twelfth month
-    // from February, ends at the limit of the library.
-    if (error instanceof Error && /^Maximum (iterations|candidate)/.test(error.message)) {
-      return null;
-    }
+    if (endsAtLimit(error)) return null;
     throw error;
   }
-  const date = found?.toString().split("T")[0];
-  // Later years are written with a sign and six digits.
-  return date && /^\d{4}-\d\d-\d\d$/.test(date) ? date : null;
 }
 
 /**
