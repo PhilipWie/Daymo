@@ -29,6 +29,8 @@ export type TaskView = {
   /** In their order. Empty for a subtask. */
   subtasks: TaskView[];
   position: number;
+  /** ISO 8601. */
+  createdAt: string;
   version: number;
   /** A new task that the server has not confirmed yet. */
   pending?: boolean;
@@ -57,15 +59,21 @@ export type TagView = {
 };
 
 export type TaskLists = {
-  /** The top level of one project or of the Inbox. */
+  /** The top level of one project, of the Inbox, or of all of them. */
   open: TaskView[];
   completed: TaskView[];
   completedTotal: number;
+  /** There are open tasks that the list of all tasks leaves out. */
+  more?: boolean;
 };
 
-/** `inbox` or the ID of a project. */
+/** `inbox`, `all` or the ID of a project. */
 export type ListKey = string;
 export const inbox = "inbox";
+/** The tasks of the Inbox and of all projects that are not archived. */
+export const all = "all";
+/** As many lists as one answer can bring. */
+export const maxLists = 5;
 export const listKey = (projectId: string | null): ListKey => projectId ?? inbox;
 
 /** What every task view needs, whichever list it shows. */
@@ -126,6 +134,7 @@ export function toTaskView(task: Task, subtasks: Task[] = []): TaskView {
     tags: task.tagIds,
     subtasks: subtasks.map((subtask) => toTaskView(subtask)),
     position: Number(task.position),
+    createdAt: task.createdAt.toISOString(),
     version: task.version,
   };
 }

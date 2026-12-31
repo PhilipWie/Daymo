@@ -104,6 +104,14 @@ it("shows the counts as they are now, also on a page without tasks", () => {
   expect(link(/^Aufgaben/)).toContain("3 offene Aufgaben");
 });
 
+it("counts no tasks of archived projects, as the list of all tasks leaves them out", () => {
+  const shown = snapshot(1, 3);
+  shown.meta.projects = [garden, { ...garden, id: tagId(99), name: "Keller", archived: true }];
+  renderWithMessages(page(shown));
+
+  expect(link(/^Aufgaben/)).toContain("5 offene Aufgaben");
+});
+
 it("leads from a tag to the search, and to all tags if there are many", () => {
   const { rerender } = renderWithMessages(page(snapshot(1, 0, 12)));
   const tag = within(sidebar()).getByRole("link", { name: "#tag3" });

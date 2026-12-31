@@ -1,6 +1,16 @@
+import type { Viewport } from "next";
+
 import { readSnapshot } from "@/features/tasks/snapshot";
 import { TaskShell } from "@/features/tasks/task-shell";
+import { themeColorEntries } from "@/lib/theme";
 import { requireSession } from "@/server/auth/session";
+import { getUserTheme } from "@/theme/theme";
+
+// Replaces the theme colour of the root layout: these pages have a header.
+export async function generateViewport(): Promise<Viewport> {
+  await requireSession();
+  return { themeColor: themeColorEntries(await getUserTheme()) };
+}
 
 // Pages that must not show the navigation, such as the login, stay outside this group.
 export default async function AppLayout({ children }: LayoutProps<"/">) {

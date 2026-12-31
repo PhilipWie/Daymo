@@ -233,7 +233,21 @@
       "countAgain": "The count of {count} begins again from this due date.",
       "blockedDeleted": "You deleted the next occurrence, so completing this task creates none. Choosing another rule starts a new series.",
       "blockedExists": "The next occurrence already exists. Completing this task creates no further one."
-    }
+    },
+    "important": "Important",
+    "openCount": "{count} open",
+    "openLimit": "Only the first {count} open tasks are shown.",
+    "openLimitSearch": "See all open tasks in the search",
+    "emptyAll": "The tasks of the Inbox and of all projects appear here.",
+    "nothingHere": "Nothing is open here right now.",
+    "filter": {
+      "label": "Time",
+      "all": "All",
+      "today": "Today",
+      "upcoming": "Upcoming",
+      "none": "No date"
+    },
+    "openAtLeast": "at least {count} open"
   },
   "Trash": {
     "title": "Trash",
@@ -734,6 +748,8 @@
     "unavailable": "The preview cannot be loaded. Your text stays.",
     "signedOut": "Your session has ended. Your text stays.",
     "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
-    "showFailure": "Show"
+    "showFailure": "Show",
+    "placeholder": "What is on your mind? For example: Dentist tomorrow 2pm",
+    "found": "Recognised:"
   }
 }

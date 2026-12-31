@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ColorDot } from "@/features/tasks/color-dot";
+import { ColorDot, inkClasses } from "@/features/tasks/color-dot";
 import { useTasks } from "@/features/tasks/tasks-provider";
-import { colorName, type ProjectColor } from "@/lib/project-colors";
+import { colorName } from "@/lib/project-colors";
 
 import { useTrash } from "./trash-provider";
 import type { TrashEntryView, TrashSnapshot } from "./types";
@@ -22,18 +22,6 @@ type FocusMove = { gone: string; then: string };
 const card = (id: string) => `[data-entry="${id}"]`;
 // The heading of the page, which is outside of this list.
 const afterAll = "[data-after-entries]";
-
-// Written out, so that Tailwind finds the classes.
-const inkClasses: Record<ProjectColor, string> = {
-  slate: "text-project-slate-ink",
-  red: "text-project-red-ink",
-  orange: "text-project-orange-ink",
-  yellow: "text-project-yellow-ink",
-  green: "text-project-green-ink",
-  teal: "text-project-teal-ink",
-  blue: "text-project-blue-ink",
-  purple: "text-project-purple-ink",
-};
 
 export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");

@@ -233,7 +233,21 @@
       "countAgain": "Die Anzahl von {count} beginnt ab diesem Fälligkeitsdatum neu.",
       "blockedDeleted": "Du hast den nächsten Termin gelöscht, deshalb entsteht beim Erledigen keiner. Mit einer anderen Regel beginnt eine neue Serie.",
       "blockedExists": "Den nächsten Termin gibt es schon. Beim Erledigen entsteht kein weiterer."
-    }
+    },
+    "important": "Wichtig",
+    "openCount": "{count} offen",
+    "openLimit": "Nur die ersten {count} offenen Aufgaben werden angezeigt.",
+    "openLimitSearch": "Alle offenen in der Suche ansehen",
+    "emptyAll": "Hier erscheinen die Aufgaben aus dem Eingang und allen Projekten.",
+    "nothingHere": "Hier ist gerade nichts offen.",
+    "filter": {
+      "label": "Zeitraum",
+      "all": "Alle",
+      "today": "Heute",
+      "upcoming": "Demnächst",
+      "none": "Ohne Datum"
+    },
+    "openAtLeast": "mindestens {count} offen"
   },
   "Trash": {
     "title": "Papierkorb",
@@ -734,6 +748,8 @@
     "unavailable": "Die Vorschau kann nicht geladen werden. Dein Text bleibt stehen.",
     "signedOut": "Deine Sitzung ist beendet. Dein Text bleibt stehen.",
     "failures": "{count, plural, one {Eine Aufgabe wurde nicht gespeichert.} other {# Aufgaben wurden nicht gespeichert.}}",
-    "showFailure": "Ansehen"
+    "showFailure": "Ansehen",
+    "placeholder": "Was steht an? Zum Beispiel: Zahnarzt morgen 14 Uhr",
+    "found": "Erkannt:"
   }
 }

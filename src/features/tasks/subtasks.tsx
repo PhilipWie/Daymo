@@ -20,8 +20,11 @@ export const sortItemClass =
 export function Subtasks({
   task,
   onToggle,
+  color,
 }: {
   task: TaskView;
+  /** The colour of the project. */
+  color?: string;
   /** For a list that moves the task when a subtask changes. */
   onToggle?: (subtask: TaskView) => void;
 }) {
@@ -74,7 +77,7 @@ export function Subtasks({
                   },
                 ]}
               />
-              <CheckButton task={subtask} onToggle={onToggle ?? toggle} />
+              <CheckButton task={subtask} color={color} onToggle={onToggle ?? toggle} />
               <button
                 type="button"
                 data-title

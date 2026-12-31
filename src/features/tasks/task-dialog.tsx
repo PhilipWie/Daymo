@@ -364,7 +364,10 @@ function TaskForm(props: TaskFormProps) {
             )}
           </h3>
           <p className="text-sm text-muted">{t("subtasksAtOnce")}</p>
-          <Subtasks task={task} />
+          <Subtasks
+            task={task}
+            color={meta.projects.find((other) => other.id === task.projectId)?.color}
+          />
         </section>
       )}
 

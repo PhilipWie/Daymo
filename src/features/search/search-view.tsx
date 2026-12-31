@@ -10,6 +10,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -303,7 +304,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             {t("label")}
           </label>
           <div className="relative">
-            <Search aria-hidden="true" className="absolute top-3 left-3 size-5 text-muted" />
+            <Search aria-hidden="true" className="absolute top-3.5 left-3.5 size-5 text-muted" />
             <input
               ref={input}
               id={fieldId}
@@ -320,7 +321,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
               }}
               // Before a link or another field takes over.
               onBlur={field.flush}
-              className="min-h-11 w-full rounded-control border border-input bg-surface pr-3 pl-11"
+              className="min-h-12 w-full rounded-card border border-input bg-surface pr-3 pl-11 text-lg font-medium shadow-card"
             />
           </div>
           {tooManyWords && (
@@ -419,7 +420,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             ref={list}
             aria-label={t("results")}
             aria-busy={stale || undefined}
-            className={stale ? "rounded-control border border-dashed border-input" : undefined}
+            className={`${cardClass} ${stale ? "border border-dashed border-input" : ""}`}
           >
             {shown.rows.map((row) => (
               <ResultRow
@@ -489,6 +490,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       now={now}
       timeZone={timeZone}
       tags={state.meta.tags}
+      color={project?.color}
       expanded={false}
       onExpand={() => {}}
       onMove={() => {}}
@@ -521,7 +523,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
               {note}
             </p>
           )}
-          {stored && <Subtasks task={stored} />}
+          {stored && <Subtasks task={stored} color={project?.color} />}
         </>
       }
     />

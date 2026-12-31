@@ -46,6 +46,8 @@ export type Editor = {
   gone?: boolean;
   /** Why the last attempt to save failed. */
   failure?: string;
+  /** A new task whose save failed waits until the user asks for it. */
+  held?: boolean;
   /** It failed because the session has ended. */
   signedOut?: boolean;
   /** The task was changed elsewhere, and this is what the user wanted to do. */
@@ -67,6 +69,8 @@ export type Quiet = {
   saved: () => void;
   /** It was not saved, so the dialog with the input waits now. */
   failed: () => void;
+  /** Whether the dialog may not appear by itself now, see `failed`. */
+  holds?: () => boolean;
 };
 
 export function useTaskEditors(core: Core, subtasks: Subtasks) {
@@ -84,7 +88,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
   /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: Editor) {
-    if (!latest.current.some((other) => other.key === next.key)) core.hush();
+    if (!next.held && !latest.current.some((other) => other.key === next.key)) core.hush();
     const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
@@ -148,8 +152,17 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     const failed = failedNew[0];
     if (!failed) return;
     const rank = -core.nextKey();
-    setEditors((all) => [{ ...failed, rank }, ...all.filter((other) => other.key !== failed.key)]);
+    setEditors((all) => [
+      { ...failed, rank, held: false },
+      ...all.filter((other) => other.key !== failed.key),
+    ]);
   }
+
+  /** Lets the held ones appear, once what they waited for is gone. */
+  const release = () =>
+    setEditors((all) =>
+      all.some((other) => other.held) ? all.map((other) => ({ ...other, held: false })) : all,
+    );
 
   function openNew(projectId: string | null = null, input: Partial<Draft> = {}) {
     const draft = { ...emptyDraft, projectId: projectId ?? "" };
@@ -306,6 +319,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         tags: resolveTags(draft.tags, tags),
         status: "open",
         position: Number.MAX_SAFE_INTEGER,
+        createdAt: new Date().toISOString(),
         version: 1,
         pending: true,
         subtasks: [],
@@ -347,11 +361,13 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       request,
       lists,
       done: (outcome, snapshot) => {
+        let held = false;
         if (quiet) {
           if (outcome.status === "ok" && outcome.changed) return quiet.saved();
+          held = !!quiet.holds?.();
           quiet.failed();
         }
-        finish(editor, "save", outcome, snapshot?.meta.tags);
+        finish({ ...editor, held }, "save", outcome, snapshot?.meta.tags);
       },
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
@@ -412,7 +428,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     save({ ...gone, draft, base: null, newId: crypto.randomUUID(), gone: false, lost: [] });
   }
 
-  const editor = editors[0];
+  const editor = editors.find((other) => !(other.held && !other.base && other.failure));
 
   /** Closes the dialog, unless that would lose input. Then it asks. */
   function close() {
@@ -432,6 +448,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     openNew,
     create,
     showFailed,
+    release,
     /** How many failed saves of new tasks wait for their dialog. */
     failures: failedNew.length,
     close,

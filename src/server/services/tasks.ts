@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 
 import {
   createTaskSchema,
   itemIdSchema,
+  listAllTasksSchema,
   listTasksByStatusSchema,
   listTasksSchema,
   maxTagsPerTask,
@@ -12,7 +13,7 @@ import {
 } from "../../lib/task-input";
 import { parseRule } from "../../lib/recurrence/rule";
 import { getDb, type Database } from "../db/client";
-import { tasks } from "../db/schema";
+import { projects, tasks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
 import {
@@ -535,27 +536,79 @@ export async function listTasksByStatus(
   const { data, failure } = parse(listTasksByStatusSchema, filter);
   if (failure) return failure;
   const inList = and(list(null, data.projectId), notTrashed(tasks));
-  const open = and(inList, eq(tasks.status, "open"));
-  const completed = and(inList, eq(tasks.status, "completed"));
+
+  const order = [asc(tasks.position), asc(tasks.id)];
+  const result = await readTopLevel(db, inList, order, data.completedLimit);
+  if (result.status !== "ok") return result;
+  // A list without a limit has nothing left out.
+  const { open, completed, completedTotal, subtasks } = result.value;
+  return ok({ open, completed, completedTotal, subtasks });
+}
+
+/**
+ * The top level of the Inbox and of all projects that are not archived, the open
+ * tasks by due date and time (without one last), priority and creation. `more`
+ * says that there are open tasks beyond the limit.
+ */
+export async function listAllTasks(
+  _by: Author,
+  filter: unknown = {},
+  db: Database = getDb(),
+): Promise<ReadResult<TasksByStatus & { more: boolean }>> {
+  const { data, failure } = parse(listAllTasksSchema, filter);
+  if (failure) return failure;
+  const active = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(isNull(projects.archivedAt), notTrashed(projects)));
+  const listed = and(
+    isNull(tasks.parentId),
+    or(isNull(tasks.projectId), inArray(tasks.projectId, active)),
+    notTrashed(tasks),
+  );
+  const order = [
+    asc(tasks.dueDate),
+    asc(tasks.dueTime),
+    desc(tasks.priority),
+    asc(tasks.createdAt),
+    asc(tasks.id),
+  ];
+
+  return readTopLevel(db, listed, order, data.completedLimit, data.openLimit);
+}
+
+/** One snapshot, so that no task is missing or listed twice. */
+function readTopLevel(
+  db: Database,
+  listed: SQL | undefined,
+  order: SQL[],
+  completedLimit: number,
+  openLimit?: number,
+): Promise<ReadResult<TasksByStatus & { more: boolean }>> {
+  const open = and(listed, eq(tasks.status, "open"));
+  const completed = and(listed, eq(tasks.status, "completed"));
 
   return withoutQueryDetails(() =>
-    // One snapshot, so that no task is missing or listed twice.
     db.transaction(
       async (tx) => {
         const [total] = await tx.select({ value: count() }).from(tasks).where(completed);
-        const openTasks = await selectTasks(tx, open, asc(tasks.position), asc(tasks.id));
+        const sorted = selectTasks(tx, open, ...order);
+        // One more than asked for tells whether there are more.
+        const found = await (openLimit ? sorted.limit(openLimit + 1) : sorted);
+        const openTasks = found.slice(0, openLimit);
         const done = await selectTasks(
           tx,
           completed,
           desc(tasks.completedAt),
           desc(tasks.id),
-        ).limit(data.completedLimit);
+        ).limit(completedLimit);
         const parents = [...openTasks, ...done].map((task) => task.id);
         const ofThem = and(isAnyOf(tasks.parentId, parents), notTrashed(tasks));
         return ok({
           open: openTasks,
           completed: done,
           completedTotal: total!.value,
+          more: found.length > openTasks.length,
           subtasks: parents.length
             ? await selectTasks(tx, ofThem, asc(tasks.position), asc(tasks.id))
             : [],

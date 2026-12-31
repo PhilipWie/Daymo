@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, FolderX, Pencil, Search, Tags } from "lucide-react";
+import { Archive, ArchiveRestore, FolderX, Pencil, Tags } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -14,23 +14,10 @@ import { searchPath } from "@/features/search/types";
 import { ColorDot } from "./color-dot";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { inboxPath, trashPath } from "./paths";
+import { SearchLink } from "./search-link";
 import { TaskList } from "./task-list";
 import { useTaskState, useTasks } from "./tasks-provider";
 import { inbox, type Snapshot } from "./types";
-
-/** In the header of a page, it is only its icon on phones. */
-function SearchLink({ href, inHeader }: { href: string; inHeader?: boolean }) {
-  const t = useTranslations("Projects");
-  return (
-    <Link
-      href={href}
-      className={`${buttonClass("secondary")} ${inHeader ? "max-md:size-12 max-md:rounded-card max-md:bg-nav-hover max-md:px-0 max-md:text-on-accent" : ""}`}
-    >
-      <Search aria-hidden="true" className="size-4" />
-      <span className={inHeader ? "max-md:sr-only" : undefined}>{t("search")}</span>
-    </Link>
-  );
-}
 
 type ViewProps = {
   /** As the server rendered the page. */

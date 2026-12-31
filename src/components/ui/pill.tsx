@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 const tones = {
   neutral: "bg-control-soft text-text",
   accent: "bg-accent-soft text-accent-soft-ink",
+  danger: "bg-danger-soft font-semibold text-danger-ink",
 };
 
 /** A short label, such as who made a change. */

@@ -3,6 +3,7 @@
 import { defaultTimeZone } from "@/lib/time-zone";
 
 import {
+  all,
   inbox,
   listKey,
   type ListKey,
@@ -117,26 +118,34 @@ function replaceTask(state: State, before?: TaskView, after?: TaskView): State {
 
   const from = before && listKey(before.projectId);
   const to = after && listKey(after.projectId);
+  // The list of all tasks leaves out archived projects.
+  const inAll = (task?: TaskView) =>
+    !!task &&
+    (task.projectId === null ||
+      meta.projects.some((project) => project.id === task.projectId && !project.archived));
   if (before) count(before, -1);
   if (after) count(after, 1);
 
-  for (const key of new Set([from, to])) {
+  const id = (before ?? after)!.id;
+  for (const key of new Set([from, to, all])) {
     const list = key === undefined ? undefined : lists[key];
     if (!list) continue;
     const next = { ...list };
     for (const section of ["open", "completed"] as const) {
-      const status = section === "open" ? "open" : "completed";
-      const had = key === from && before?.status === status;
-      const has = key === to && after?.status === status;
-      if (had && has) {
-        next[section] = next[section].map((task) => (task.id === before.id ? after : task));
-      } else if (had) {
-        next[section] = next[section].filter((task) => task.id !== before.id);
-      } else if (has) {
+      const other = section === "open" ? "completed" : "open";
+      const had = (key === all ? inAll(before) : key === from) && before?.status === section;
+      const has = (key === all ? inAll(after) : key === to) && after?.status === section;
+      // Lists read at different times can disagree with `before`.
+      const contained = list[section].some((task) => task.id === id);
+      if (has && contained) {
+        next[section] = next[section].map((task) => (task.id === id ? after! : task));
+      } else if (has && (!had || list[other].some((task) => task.id === id))) {
         next[section] =
-          section === "open" ? [...next.open, after].sort(byPosition) : [after, ...next.completed];
+          section === "open" ? [...next.open, after!].sort(byPosition) : [after!, ...next.completed];
+      } else if (!has && contained) {
+        next[section] = next[section].filter((task) => task.id !== id);
       }
-      if (section === "completed") next.completedTotal += Number(has) - Number(had);
+      if (section === "completed") next.completedTotal += Number(has) - Number(had || contained);
     }
     lists[key!] = next;
   }
@@ -214,10 +223,13 @@ export function applyChange(state: State, change: Change): State {
     case "reorder": {
       const found = findTask(state.lists, change.id);
       if (!found) return state;
-      const { parent, key } = found;
-      const list = state.lists[key]!;
+      const { task, parent } = found;
       const place = (tasks: TaskView[]) => placeAfter(tasks, change.id, change.after);
       if (!parent) {
+        // The list of all tasks has no order of its own.
+        const key = listKey(task.projectId);
+        const list = state.lists[key];
+        if (!list) return state;
         return { ...state, lists: { ...state.lists, [key]: { ...list, open: place(list.open) } } };
       }
       return replaceTask(state, parent, { ...parent, subtasks: place(parent.subtasks) });
@@ -275,7 +287,10 @@ export function view(store: Store, rendered: Snapshot | null, pending: Change[])
   const merged = rendered ? merge(store, rendered) : store;
   const state: State = {
     meta: merged.meta ?? { projects: [], tags: [], inboxOpen: 0, timeZone: defaultTimeZone },
-    lists: merged.lists,
+    // Newest first: a task that two lists hold is taken from the newer one.
+    lists: Object.fromEntries(
+      Object.entries(merged.lists).sort(([, a], [, b]) => b.readAt - a.readAt),
+    ),
   };
   return pending.reduce(applyChange, state);
 }

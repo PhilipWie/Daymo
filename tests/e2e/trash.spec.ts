@@ -117,13 +117,13 @@ test("tasks and projects are restored with their subtasks, tags and tasks", asyn
   expect(await count("projects where deleted_at is null")).toBe(1);
   expect(await count("tasks where parent_id is not null")).toBe(3);
   expect(await count("task_tags")).toBe(2);
-  await open(page, "/tasks");
+  await open(page, "/tasks/inbox");
   await expect(button(page, "Einkaufen")).toBeVisible();
 });
 
 test("after deleting for good the text is no longer in the database", async ({ page }) => {
   // Through the UI, so that there is a history.
-  await open(page, "/tasks");
+  await open(page, "/tasks/inbox");
   await button(page, "Neue Aufgabe").click();
   await dialog(page).getByLabel("Titel", { exact: true }).fill("Geheimwort Titel");
   await dialog(page).getByLabel("Notizen", { exact: true }).fill("Geheimwort Notiz");
