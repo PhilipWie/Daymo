@@ -32,6 +32,7 @@ export function WeekStrip({ view, date: chosen, today }: Props) {
               {/* Not an `aria-label`, which would not contain the short weekday. */}
               <span className="sr-only">
                 {format(date, { weekday: "long", day: "numeric", month: "long" })}
+                {date === today && `, ${t("today")}`}
               </span>
               <span aria-hidden="true">{format(date, { weekday: "short" })}</span>
               <span aria-hidden="true" className="text-lg font-semibold">

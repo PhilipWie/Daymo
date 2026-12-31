@@ -377,7 +377,8 @@
     "dayEmpty": "Nothing on this day.",
     "zone": "Time zone of the event: {zone}",
     "notes": "Notes",
-    "loading": "Loading the calendar"
+    "due": "Due",
+    "stepping": "Loading …"
   },
   "Focus": {
     "title": "Focus",

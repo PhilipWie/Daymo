@@ -77,3 +77,31 @@ export function layoutDay(events: EventView[], day: PlainDate, timeZone: string)
   close();
   return pieces;
 }
+
+/** In place of the overlapping pieces that have no column of their own. */
+export type Rest = Pick<Piece, "start" | "end" | "column" | "columns"> & { count: number };
+
+/**
+ * At most `max` columns. A group that needs more keeps all but the last one, in
+ * which the rest of its pieces are counted. Takes the result of `layoutDay`.
+ */
+export function capColumns(pieces: Piece[], max = 3): { shown: Piece[]; rest: Rest[] } {
+  const shown: Piece[] = [];
+  const rest: Rest[] = [];
+  let groupEnd = 0;
+  let counted: Rest | undefined;
+  for (const piece of pieces) {
+    if (piece.start >= groupEnd) counted = undefined;
+    groupEnd = Math.max(groupEnd, piece.end);
+    if (piece.columns <= max) shown.push(piece);
+    else if (piece.column < max - 1) shown.push({ ...piece, columns: max });
+    else if (counted) {
+      counted.end = Math.max(counted.end, piece.end);
+      counted.count += 1;
+    } else {
+      counted = { start: piece.start, end: piece.end, column: max - 1, columns: max, count: 1 };
+      rest.push(counted);
+    }
+  }
+  return { shown, rest };
+}

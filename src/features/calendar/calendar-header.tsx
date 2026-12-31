@@ -11,15 +11,16 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
 import type { CalendarView } from "./types";
+import type { Steps } from "./use-steps";
 
 const views = ["day", "week", "month"] as const;
 
 const linkClass =
   "flex min-h-11 min-w-11 items-center justify-center rounded-control bg-control px-4 font-semibold text-text-strong hover:brightness-95 aria-[current]:bg-selected aria-[current]:text-on-selected";
 
-type Props = { address: CalendarAddress; today: PlainDate };
+type Props = { address: CalendarAddress; steps: Steps; today: PlainDate };
 
-export function CalendarHeader({ address, today }: Props) {
+export function CalendarHeader({ address, steps, today }: Props) {
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const { view, date } = address;
@@ -40,18 +41,28 @@ export function CalendarHeader({ address, today }: Props) {
 
   /** For one of the widths if no view is given, else for all. */
   function controls(shown: CalendarView, className: string) {
+    const { from, go } = steps;
+    /** A real link, which also remembers where it leads. */
+    const to = (target: CalendarAddress) => ({
+      href: calendarAddress(target),
+      onNavigate: () => go(target),
+    });
     const step = (direction: -1 | 1) =>
-      calendarAddress({ view, date: stepDate(shown, date, direction) });
+      to({ view: from.view, date: stepDate(from.view ?? shown, from.date, direction) });
     return (
       <div className={`flex-wrap items-center gap-3 ${className}`}>
         <div className="flex gap-1.5">
-          <Link href={step(-1)} aria-label={t(`previous.${shown}`)} className={linkClass}>
+          <Link {...step(-1)} aria-label={t(`previous.${shown}`)} className={linkClass}>
             <ChevronLeft aria-hidden="true" className="size-5" />
           </Link>
-          <Link href={calendarAddress({ view })} className={linkClass}>
+          <Link
+            href={calendarAddress({ view: from.view })}
+            onNavigate={() => go({ view: from.view, date: today })}
+            className={linkClass}
+          >
             {t("today")}
           </Link>
-          <Link href={step(1)} aria-label={t(`next.${shown}`)} className={linkClass}>
+          <Link {...step(1)} aria-label={t(`next.${shown}`)} className={linkClass}>
             <ChevronRight aria-hidden="true" className="size-5" />
           </Link>
         </div>
@@ -59,7 +70,7 @@ export function CalendarHeader({ address, today }: Props) {
           {views.map((value) => (
             <Link
               key={value}
-              href={calendarAddress({ view: value, date })}
+              {...to({ view: value, date: from.date })}
               aria-current={value === shown ? "page" : undefined}
               className={linkClass}
             >
@@ -83,7 +94,7 @@ export function CalendarHeader({ address, today }: Props) {
           </>
         )}
       </PageHeader>
-      <div className="mb-4">
+      <div className="relative mb-4">
         {view ? (
           controls(view, "flex")
         ) : (
@@ -92,6 +103,10 @@ export function CalendarHeader({ address, today }: Props) {
             {controls("week", "hidden md:flex")}
           </>
         )}
+        {/* In the gap below, so that nothing moves. Always there, to be announced. */}
+        <p role="status" className="absolute top-full left-0 text-xs leading-4 text-muted">
+          {steps.pending && t("stepping")}
+        </p>
       </div>
     </>
   );

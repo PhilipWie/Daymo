@@ -36,7 +36,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
     <span className="min-w-0 flex-1">
       <span className={row ? "block break-words" : "block truncate"}>{title}</span>
       {row ? (
-        <span className="block text-sm font-normal">{item.time ?? t("allDay")}</span>
+        <span className="block text-sm font-normal">{item.time ?? t(item.kind === "task" ? "due" : "allDay")}</span>
       ) : (
         item.time && <span className="sr-only"> {item.time}</span>
       )}

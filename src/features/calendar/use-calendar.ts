@@ -1,6 +1,5 @@
 // The calendar as it is on screen: what the page was rendered with, or what was
 // read again since, whichever is newer.
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
@@ -22,10 +21,7 @@ export function useCalendar(
   rendered: CalendarSnapshot,
   /** The day that it is now. */
   today: PlainDate,
-  /** The address has no date, so it means today. */
-  followsToday: boolean,
 ): CalendarSnapshot {
-  const router = useRouter();
   const [loaded, setLoaded] = useState<CalendarSnapshot>();
   const snapshot = loaded && sameRange(loaded, rendered) ? newer(rendered, loaded)! : rendered;
 
@@ -73,14 +69,13 @@ export function useCalendar(
     };
   }, [reload]);
 
-  // At midnight. Without a date, other days may have to be shown.
+  // At midnight.
   const day = useRef(today);
   useEffect(() => {
     if (day.current === today) return;
     day.current = today;
-    if (followsToday) router.refresh();
     void reload();
-  }, [today, followsToday, router, reload]);
+  }, [today, reload]);
 
   return snapshot;
 }

@@ -18,7 +18,9 @@ import { openingHour } from "./opening";
 import { TimeGrid } from "./time-grid";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
+import { useFollowToday } from "./use-follow-today";
 import { useShortcuts } from "./use-shortcuts";
+import { useSteps } from "./use-steps";
 import { WeekStrip } from "./week-strip";
 
 type Props = {
@@ -36,13 +38,18 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const locale = useLocale();
   const now = useNow(serverNow);
   const today = todayIn(now, rendered.timeZone);
-  const snapshot = useCalendar(rendered, today, followsToday);
+  const snapshot = useCalendar(rendered, today);
   const { events, tasks, timeZone } = snapshot;
   // In the zone as last read.
   const current = todayIn(now, timeZone);
-  useShortcuts(address);
-  const [openId, setOpenId] = useState<string>();
   const { view, date } = address;
+  useFollowToday(followsToday, date, current);
+  const steps = useSteps(address);
+  useShortcuts(steps, current);
+  const [openId, setOpenId] = useState<string>();
+  const open = events.find((event) => event.id === openId);
+  // Gone, so that it does not open again by itself if it comes back.
+  if (openId !== undefined && !open) setOpenId(undefined);
 
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
@@ -68,6 +75,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         events={events}
         timeZone={timeZone}
         today={current}
+        chosen={date}
         nowMinute={nowMinute}
         openAt={openingHour(events, days, timeZone, now)}
         onOpen={(event) => setOpenId(event.id)}
@@ -81,7 +89,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
 
   return (
     <div data-wide>
-      <CalendarHeader address={address} today={current} />
+      <CalendarHeader address={address} steps={steps} today={current} />
       {view === "month" ? (
         <>
           {hint("month")}
@@ -116,7 +124,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         </>
       )}
       <EventDialog
-        event={events.find((event) => event.id === openId)}
+        event={open}
         timeZone={timeZone}
         onClose={() => setOpenId(undefined)}
       />

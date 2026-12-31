@@ -377,7 +377,8 @@
     "dayEmpty": "An diesem Tag steht nichts an.",
     "zone": "Zeitzone des Termins: {zone}",
     "notes": "Notizen",
-    "loading": "Kalender wird geladen"
+    "due": "Fällig",
+    "stepping": "Wird geladen …"
   },
   "Focus": {
     "title": "Fokus",
