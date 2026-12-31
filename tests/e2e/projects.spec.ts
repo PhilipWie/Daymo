@@ -129,6 +129,23 @@ async function goToList(page: Page, name: string) {
   await listLink(page, name).click();
 }
 
+/**
+ * How many changes were sent and answered, from now on. A state in the database
+ * that was there before a change says nothing about it.
+ */
+function countChanges(page: Page) {
+  const counts = { sent: 0, answered: 0 };
+  const isChange = (method: string, url: string) =>
+    method === "POST" && url.endsWith("/api/tasks");
+  page.on("request", (request) => {
+    if (isChange(request.method(), request.url())) counts.sent++;
+  });
+  page.on("response", (response) => {
+    if (isChange(response.request().method(), response.url())) counts.answered++;
+  });
+  return counts;
+}
+
 test("tasks without a project are in the Inbox, others in their project", async ({ page }) => {
   const garden = await seedProject("Garten");
   await seed("Ohne Projekt");
@@ -249,6 +266,7 @@ test("tags are chosen and created by keyboard without saving by accident", async
   await seedTag("Haushalt");
   await seed("Putzen");
   await open(page);
+  const changed = countChanges(page);
   await button(page, "Putzen").click();
 
   await tagField(page).focus();
@@ -273,7 +291,8 @@ test("tags are chosen and created by keyboard without saving by accident", async
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
-  expect(await query("select * from task_tags")).toEqual([]);
+  // Nothing was saved, and nothing is on its way.
+  expect(changed.sent).toBe(0);
 
   await save(page).click();
   await expect(dialog(page)).toBeHidden();
@@ -397,6 +416,7 @@ test("completing a task completes its subtasks, reopening one reopens it", async
   await seed("Packen", { parent });
   await seed("Fahren", { parent });
   await open(page);
+  const changed = countChanges(page);
   const held = await holdChanges(page);
 
   await checkbox(page, "Umzug").click();
@@ -410,9 +430,11 @@ test("completing a task completes its subtasks, reopening one reopens it", async
   await expect(checkbox(page, "Fahren")).toHaveAttribute("aria-checked", "true");
 
   await held.release();
-  await expect.poll(() => statusOf("Umzug")).toBe("open");
-  await expect.poll(() => statusOf("Packen")).toBe("open");
-  expect(await statusOf("Fahren")).toBe("completed");
+  // All three are open before the first request arrives.
+  await expect.poll(() => statusOf("Fahren")).toBe("completed");
+  await expect.poll(() => changed.answered).toBe(2);
+  expect(await statusOf("Umzug")).toBe("open");
+  expect(await statusOf("Packen")).toBe("open");
 
   // Editing right after these own changes is no conflict.
   await button(page, "Umzug").click();
@@ -594,10 +616,7 @@ test("Escape ends a drag without a change", async ({ page, isMobile }) => {
   await seed("Eins");
   await seed("Zwei");
   await open(page);
-  let sent = 0;
-  page.on("request", (request) => {
-    if (request.method() === "POST" && request.url().endsWith("/api/tasks")) sent++;
-  });
+  const changed = countChanges(page);
   const start = await middle(handle(page, "Zwei"));
 
   await page.mouse.move(start.x, start.y);
@@ -611,7 +630,7 @@ test("Escape ends a drag without a change", async ({ page, isMobile }) => {
   await page.mouse.up();
 
   await expect.poll(() => titles(openList(page))).toEqual(["Eins", "Zwei"]);
-  expect(sent).toBe(0);
+  expect(changed.sent).toBe(0);
   expect((await query("select version from tasks")).map((row) => row.version)).toEqual([1, 1]);
 });
 
@@ -665,10 +684,13 @@ test("a failed subtask stays with its text and is created once", async ({ page }
   await nav(page, "Kalender").click();
   await expect(heading(page, "Kalender")).toBeVisible();
   await nav(page, "Aufgaben").click();
+  const changed = countChanges(page);
   await button(failed, "Erneut versuchen").click();
 
   await expect(failed).toHaveCount(0);
   await expect.poll(() => titles(subtaskList(page, "Umzug"))).toEqual(["Da", "Packen"]);
+  // The first attempt has stored it, so the database says nothing before this.
+  await expect.poll(() => changed.answered).toBe(1);
   expect(await storedSubtasks(parent)).toEqual(["Da", "Packen"]);
 });
 
