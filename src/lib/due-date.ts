@@ -1,6 +1,7 @@
 // "Today" and "overdue", computed from a point in time and the user's time zone.
 // Never from the time zone of the server or the browser.
 import type { PlainDate } from "./format";
+import { defaultTimeZone } from "./time-zone";
 
 /** The wall clock of a point in time in a time zone. */
 function wallClock(instant: number, timeZone: string): number {
@@ -37,9 +38,13 @@ export function isKnownTimeZone(timeZone: string): boolean {
   }
 }
 
-/** The date on which the instant falls in the time zone. */
+/**
+ * The date on which the instant falls in the time zone. A stored name that this
+ * runtime does not know means the default zone, so that nothing fails on it.
+ */
 export function today(instant: Date, timeZone: string): PlainDate {
-  return new Date(wallClock(instant.getTime(), timeZone)).toISOString().slice(0, 10);
+  const zone = isKnownTimeZone(timeZone) ? timeZone : defaultTimeZone;
+  return new Date(wallClock(instant.getTime(), zone)).toISOString().slice(0, 10);
 }
 
 const DAY = 86_400_000;

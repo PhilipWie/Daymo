@@ -3,7 +3,8 @@
 // same transaction and the same entry in the history.
 import { and, asc, desc, eq, gt, inArray, type SQL } from "drizzle-orm";
 
-import { addDays, dateIn, daysBetween, lastDate } from "../../lib/recurrence/dates";
+import { today } from "../../lib/due-date";
+import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
 import { nextDueDate } from "../../lib/recurrence/expand";
 import { defaultTimeZone } from "../../lib/time-zone";
 import { auditLog, tags, tasks, users } from "../db/schema";
@@ -37,9 +38,9 @@ const subtasksOf = (read: Reader, id: string, where: SQL) =>
 const withdrawn = (next: Task, previousId: string) =>
   next.trashedWith === previousId && next.parentId === null;
 
-async function today(read: Reader): Promise<string> {
+async function userZone(read: Reader): Promise<string> {
   const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
-  return dateIn(new Date(), user?.timeZone ?? defaultTimeZone);
+  return user?.timeZone ?? defaultTimeZone;
 }
 
 /**
@@ -55,7 +56,12 @@ export async function repeatTask(change: Change, task: Task): Promise<NextOccurr
 
   const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
   if (!rule || !start || !dueDate) return null;
-  const due = nextDueDate({ rule, start, dueDate, today: await today(change.read) });
+  const due = nextDueDate({
+    rule,
+    start,
+    dueDate,
+    today: today(new Date(), await userZone(change.read)),
+  });
   if (!due) return null;
 
   const values = {

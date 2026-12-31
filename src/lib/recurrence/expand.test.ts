@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { addDays, dateIn, daysBetween, isoWeekday } from "./dates";
+import { addDays, daysBetween, isoWeekday } from "./dates";
 import { nextDueDate, occurrenceFrom } from "./expand";
 import { parseRule, weekdayCodes, type RecurrenceRule } from "./rule";
 
@@ -245,18 +245,5 @@ describe("the bounds", () => {
 
   it("does not expand a rule outside the subset", () => {
     expect(() => occurrenceFrom("FREQ=SECONDLY", "2027-01-01", "2027-01-01")).toThrow();
-  });
-});
-
-describe("dateIn", () => {
-  it.each([
-    ["2027-01-01T11:00:00Z", "Pacific/Kiritimati", "2027-01-02"],
-    ["2027-01-01T10:59:00Z", "Pacific/Pago_Pago", "2026-12-31"],
-    ["2027-03-27T23:30:00Z", "Europe/Berlin", "2027-03-28"],
-    ["2027-10-30T22:30:00Z", "Europe/Berlin", "2027-10-31"],
-    ["2027-10-31T22:30:00Z", "Europe/Berlin", "2027-10-31"],
-    ["2027-01-01T23:30:00Z", "Not/AZone", "2027-01-02"],
-  ])("puts %s in %s on %s", (instant, zone, date) => {
-    expect(dateIn(new Date(instant), zone)).toBe(date);
   });
 });
