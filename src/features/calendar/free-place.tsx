@@ -10,7 +10,7 @@ import { Positioned } from "./positioned";
 /** How far the pointer may move for it to still be a click or a tap. */
 const SLOP = 5;
 
-const isFree = (target: EventTarget) =>
+export const isFree = (target: EventTarget) =>
   !(target instanceof Element && target.closest("a, button, li"));
 
 function scrolled(element: Element) {

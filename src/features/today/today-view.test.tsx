@@ -20,15 +20,21 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
+const { sendTask, sendEvent, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
   sendTask: vi.fn(),
+  sendEvent: vi.fn(),
   loadSnapshot: vi.fn(),
   loadCalendar: vi.fn(),
 }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/features/calendar/api", () => ({
   loadCalendar,
-  sendChange: vi.fn(),
+  sendChange: sendEvent,
+}));
+vi.mock("@/features/planning/api", () => ({
+  // Never answered.
+  sendBlock: vi.fn(() => new Promise(() => {})),
+  loadBlockTask: vi.fn(),
 }));
 vi.mock("@/features/focus/api", () => ({
   loadFocus: vi.fn(async () => ({ status: "offline" })),
@@ -139,6 +145,8 @@ beforeEach(() => {
   loadSnapshot.mockResolvedValue({ status: "offline" });
   sendTask.mockImplementation(() => new Promise((resolve) => unanswered.push(resolve)));
   loadCalendar.mockResolvedValue({ status: "offline" });
+  // Never answered: what is shown is what was typed.
+  sendEvent.mockImplementation(() => new Promise(() => {}));
 });
 afterEach(async () => {
   // Each answer lets the next request of the queue go.
@@ -169,7 +177,7 @@ async function show(tasks: Snapshot, entries: CalendarSnapshot) {
 
 const ribbon = () => screen.getByRole("list", { name: "Einträge des Tages" });
 const openList = () => screen.getByRole("list", { name: "Offene Aufgaben für heute" });
-const hours = () => document.querySelector("[data-ribbon] [aria-hidden]")!.children.length;
+const hours = () => document.querySelector("[data-ribbon] [data-hours]")!.children.length;
 
 describe("TodayView", () => {
   it("says the date, the open tasks and the next event", async () => {
@@ -427,5 +435,116 @@ describe("TodayView", () => {
     await wait(180_000);
     expect(router.refresh).toHaveBeenCalledTimes(4);
     hidden.mockRestore();
+  });
+});
+
+describe("new entries in the band", () => {
+  const scroller = () => document.querySelector<HTMLElement>("[data-ribbon]")!;
+  /** From 8 to 21 at 100 px an hour, scrolled 100 px to the right. */
+  function track() {
+    const element = scroller().firstElementChild as HTMLElement;
+    element.getBoundingClientRect = () => ({ left: -100, width: 1300 }) as DOMRect;
+    return element;
+  }
+  /** Where 10:45 is on it. */
+  const x = -100 + 2.75 * 100;
+  function pointer(target: Element, type: string, clientX = x, pointerType = "mouse") {
+    const init = { bubbles: true, clientX, button: 0 };
+    const event = new MouseEvent(type, init);
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    fireEvent(target, event);
+  }
+  function click(target: Element, from = x) {
+    pointer(target, "pointerdown", from);
+    pointer(target, "click");
+  }
+  const dialog = () => screen.getByRole("dialog");
+  const value = (name: string) =>
+    dialog().querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
+  const times = () => ["startDate", "startTime", "endTime"].map(value);
+  const save = async (title: string) => {
+    fireEvent.change(within(dialog()).getByLabelText("Titel"), { target: { value: title } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Speichern" }));
+    await act(async () => {});
+  };
+  const early = event("Early", "09:00", "10:00");
+
+  it("start at the half hour of a click on a free place, also between entries", async () => {
+    await show(snapshot([]), calendar([early]));
+
+    // The list of the entries lies over the track.
+    track();
+    click(ribbon());
+
+    expect(times()).toEqual([day, "10:30", "11:30"]);
+  });
+
+  it("appear in the band when saved as an event, with the focus on it", async () => {
+    sendEvent.mockImplementation(async ({ input }) => {
+      const item = { ...event(input.id, "10:30", "11:30"), title: input.title };
+      const outcome = { status: "ok", item, changed: true, changeId: "c", versions: [] };
+      return { outcome, snapshot: { ...calendar([item]), readAt: now + 1 } };
+    });
+    await show(snapshot([]), calendar());
+
+    click(track());
+    await save("Lunch");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const made = within(ribbon()).getByRole("button", { name: "Lunch 10:30 – 11:30" });
+    expect(document.activeElement).toBe(made);
+  });
+
+  it("appear in the band when saved as a task", async () => {
+    await show(snapshot([]), calendar());
+
+    click(track());
+    fireEvent.click(within(dialog()).getByRole("radio", { name: "Aufgabe" }));
+    await save("Report");
+
+    expect(
+      within(ribbon()).getByRole("button", { name: /Report 10:30 – 11:30/ }),
+    ).toBeTruthy();
+  });
+
+  it("are not made by a click on an entry, which opens instead", async () => {
+    await show(snapshot([]), calendar([early]));
+
+    track();
+    click(within(ribbon()).getByRole("button", { name: /Early/ }));
+
+    expect(within(dialog()).getByRole("heading").textContent).toBe("Termin bearbeiten");
+    expect(value("startTime")).toBe("09:00");
+  });
+
+  it("are not made by dragging or scrolling the band", async () => {
+    await show(snapshot([]), calendar());
+
+    click(track(), x + 20);
+    pointer(track(), "pointerdown");
+    scroller().scrollLeft += 40;
+    pointer(track(), "click");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("start at the next full hour with the button", async () => {
+    await show(snapshot([]), calendar());
+
+    fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
+
+    expect(times()).toEqual([day, "13:00", "14:00"]);
+  });
+
+  it("show the half hour under the mouse, but not over an entry or for a finger", async () => {
+    await show(snapshot([]), calendar([early]));
+    const hint = () => document.querySelector<HTMLElement>("[data-hint]");
+
+    pointer(track(), "pointermove");
+    expect(parseFloat(hint()!.style.left)).toBeCloseTo((2.5 / 13) * 100);
+    pointer(within(ribbon()).getByRole("button", { name: /Early/ }), "pointermove");
+    expect(hint()).toBeNull();
+    pointer(track(), "pointermove", x, "touch");
+    expect(hint()).toBeNull();
   });
 });

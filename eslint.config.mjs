@@ -157,7 +157,7 @@ const offered = {
  */
 const composed = {
   today: [
-    "calendar/(agenda|entry|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
+    "calendar/(agenda|entry|free-place|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
     "focus/(focus-panel|focus-provider|state|use-remaining)",
     "search/types",
     "tasks/(state|task-row|use-task-rows)",
