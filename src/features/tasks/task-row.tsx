@@ -8,7 +8,7 @@ import {
   Tag,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
@@ -32,6 +32,10 @@ type TaskRowProps = {
   onToggle: (task: TaskView) => void;
   onOpen: (task: TaskView) => void;
   announce: (text: string) => void;
+  /** Where the task is, for a list of tasks from many places. Without its handle then. */
+  context?: ReactNode;
+  /** Said below the task. */
+  note?: ReactNode;
 };
 
 export function TaskRow({
@@ -46,6 +50,8 @@ export function TaskRow({
   onToggle,
   onOpen,
   announce,
+  context,
+  note,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const locale = useLocale();
@@ -57,7 +63,7 @@ export function TaskRow({
     a.localeCompare(b, locale),
   );
   const progress = progressOf(task);
-  const hasDetails = task.priority !== "none" || date || names.length > 0;
+  const hasDetails = task.priority !== "none" || date || names.length > 0 || !!context;
 
   return (
     <li
@@ -86,7 +92,7 @@ export function TaskRow({
             }
           />
         ) : (
-          <span className="w-11 shrink-0" />
+          !context && <span className="w-11 shrink-0" />
         )}
         <CheckButton task={task} onToggle={onToggle} />
         <div className="min-w-0 flex-1">
@@ -104,6 +110,7 @@ export function TaskRow({
           </button>
           {hasDetails && (
             <p id={detailsId} className="flex flex-wrap gap-x-4 gap-y-1 px-2 pb-1 text-sm text-muted">
+              {context}
               {task.priority !== "none" && (
                 <span className="inline-flex items-center gap-1">
                   <Flag aria-hidden="true" className="size-4" />
@@ -156,6 +163,7 @@ export function TaskRow({
               })}
             </button>
           )}
+          {note}
         </div>
       </div>
       {expanded && (

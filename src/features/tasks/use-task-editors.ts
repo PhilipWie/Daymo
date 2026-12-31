@@ -17,7 +17,7 @@ import {
   toDraft,
   type Draft,
 } from "./draft";
-import { findTask, type Change } from "./state";
+import type { Change } from "./state";
 import { listKey, type TaskView } from "./types";
 
 export type Editor = {
@@ -316,8 +316,6 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
   return {
     editor,
-    /** The task of the editor as the lists have it now, for its subtasks. */
-    current: editor?.base ? findTask(core.state().lists, editor.base.id)?.task : undefined,
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openTask,
     openNew,

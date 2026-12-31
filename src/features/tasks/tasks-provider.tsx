@@ -33,6 +33,7 @@ import { useSubtaskAdds } from "./use-subtask-adds";
 import { useTaskEditors } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
+export type Watcher = (change: Change, outcome: Outcome) => void;
 
 type Tasks = {
   store: Store;
@@ -43,6 +44,11 @@ type Tasks = {
   /** Says which list is on screen, so that answers bring it. */
   show: (list: ListKey) => void;
   send: Core["send"];
+  /**
+   * Hears every answer to a change, also a late one, for a view that holds tasks
+   * of its own, such as the search. Returns how to stop.
+   */
+  watch: (listener: Watcher) => () => void;
   announce: (text: string) => void;
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
@@ -155,6 +161,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
+  const [watchers] = useState(() => new Set<Watcher>());
+  const [watch] = useState(() => (listener: Watcher) => {
+    watchers.add(listener);
+    return () => void watchers.delete(listener);
+  });
+  const publish = (change: Change, outcome: Outcome) => {
+    for (const listener of watchers) listener(change, outcome);
+  };
   // The unanswered requests, to end those of an item before its next one.
   const [requests] = useState(() => new Set<Sent>());
   const state = view(
@@ -274,6 +288,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       // Its lists are of the time after the change, whenever that was.
       if (snapshot) receive(snapshot);
       void reload();
+      publish(change, outcome);
       late?.(outcome);
     };
     void enqueue(attempt, { outcome: { status: "timeout" } }, arrivedLate).then(
@@ -284,6 +299,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           pending: data.pending.filter((other) => other.key !== key),
         }));
         succeeded(outcome);
+        // In the same step as above, so that no view shows the state in between.
+        publish(change, outcome);
         done(outcome);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
           void reload(lists);
@@ -433,6 +450,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     receive,
     show: onScreen.set,
     send,
+    watch,
     announce,
     toggle,
     openTask: (task) => {
@@ -472,7 +490,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       <TaskDialog
         // One dialog at a time.
         editor={onLogin || nameEditor ? undefined : editor}
-        task={tasks.current}
+        // Of this render, not of the last one: a list can arrive with the dialog.
+        task={editor?.base ? findTask(state.lists, editor.base.id)?.task : undefined}
         meta={state.meta}
         onClose={tasks.close}
         onChange={tasks.put}
