@@ -428,7 +428,7 @@
     "range": "Due between",
     "from": "From",
     "to": "To",
-    "reversedRange": "“To” is before “From” and is not used.",
+    "reversedRange": "\"To\" is before \"From\". The range is applied once it is valid.",
     "active": "Active filters",
     "chip": {
       "from": "Due from {date}",
@@ -437,7 +437,8 @@
       "tag": "Tag: {name}",
       "noPriority": "No priority",
       "remove": "Remove filter",
-      "status": "Status: {name}"
+      "status": "Status: {name}",
+      "ignored": "{name} (not applied)"
     },
     "reset": "Reset",
     "retry": "Try again",
@@ -470,6 +471,8 @@
     "inTrash": "In the trash.",
     "unsure": "Not known yet whether the change was saved.",
     "noLongerMatches": "No longer matches the search.",
-    "tooManyWords": "Only the first {count} words are used."
+    "tooManyWords": "Only the first {count} words are used.",
+    "dateNotUsed": "{field, select, from {\"From\" is not a complete date and is not applied.} to {\"To\" is not a complete date and is not applied.} other {\"From\" and \"To\" are not complete dates and are not applied.}}",
+    "rowNote": "{title}: {note}"
   }
 }

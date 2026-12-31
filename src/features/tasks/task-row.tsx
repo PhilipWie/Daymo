@@ -36,6 +36,8 @@ type TaskRowProps = {
   context?: ReactNode;
   /** Said below the task. */
   note?: ReactNode;
+  /** The ID of a text that describes the task, for its button. */
+  describedBy?: string;
 };
 
 export function TaskRow({
@@ -52,6 +54,7 @@ export function TaskRow({
   announce,
   context,
   note,
+  describedBy,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const locale = useLocale();
@@ -99,7 +102,9 @@ export function TaskRow({
           <button
             type="button"
             data-title
-            aria-describedby={hasDetails ? detailsId : undefined}
+            aria-describedby={
+              [describedBy, hasDetails && detailsId].filter(Boolean).join(" ") || undefined
+            }
             aria-disabled={task.pending || undefined}
             onClick={() => {
               if (!task.pending) onOpen(task);

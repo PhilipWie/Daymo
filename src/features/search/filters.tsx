@@ -4,7 +4,7 @@
 // there, the others open on demand, and every active one can be taken away.
 import { ChevronDown, ChevronUp, SlidersHorizontal, Square, SquareCheck, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Meta } from "@/features/tasks/types";
@@ -13,18 +13,20 @@ import {
   defaultOrder,
   dueFilters,
   inbox,
+  isReversed,
   searchSorts,
   searchStatuses,
   sortOrders,
   type TaskSearch,
 } from "@/lib/task-search";
+import { dueDateSchema } from "@/lib/task-input";
 import { taskPriorities } from "@/lib/task-values";
 
 type Props = {
   search: TaskSearch;
   meta: Meta;
   /** A choice of the user, which gets its own entry in the history. */
-  onStep: (values: Partial<TaskSearch>) => void;
+  onStep: (values: Partial<TaskSearch>, mode?: "push" | "replace") => void;
 };
 
 const fieldClass = "min-h-11 w-full rounded-md border border-control bg-background px-3";
@@ -98,18 +100,63 @@ function Checks(props: {
   );
 }
 
+/** After the last key of a date, before it counts. */
+const DATE_PAUSE = 800;
+
+/** Years before this are one that is still being typed, such as 0202. */
+const usable = (value: string) => value >= "1000" && dueDateSchema.safeParse(value).success;
+
 /**
- * A date of the range. It counts once it is complete: while the year is typed,
- * the field holds years such as 0002.
+ * A date of the range. The field shows what the user typed and is never written
+ * over while they are at it: it takes another value only if the search gets one
+ * from elsewhere. It counts after a pause, on Enter and on leaving the field.
  */
-function DateFilter(props: { label: string; value: string; onChange: (value: string) => void }) {
+function DateFilter(props: {
+  label: string;
+  value: string;
+  invalid: boolean;
+  describedBy?: string;
+  /** What was typed is no date that the search can use. */
+  onUnused: (unused: boolean) => void;
+  /** `mode` is `push` for the first change of a visit to the field. */
+  onChange: (value: string, mode: "push" | "replace") => void;
+}) {
   const id = useId();
   const [field, setField] = useState({ text: props.value, of: props.value });
   // Changed from outside, such as by going back.
   if (props.value !== field.of) setField({ text: props.value, of: props.value });
-  const commit = (value: string) => {
-    if (value !== props.value) props.onChange(value);
-  };
+  const input = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(null);
+  const changedHere = useRef(false);
+
+  function cancel() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }
+
+  function settle() {
+    cancel();
+    if (!input.current) return;
+    const { value, validity } = input.current;
+    const unchanged = value === props.value && !validity.badInput;
+    const next = unchanged || usable(value) ? value : "";
+    props.onUnused(!unchanged && (validity.badInput || (!!value && !next)));
+    if (next === props.value) return;
+    setField({ text: value, of: next });
+    props.onChange(next, changedHere.current ? "replace" : "push");
+    changedHere.current = true;
+  }
+
+  // The timer calls what `settle` is by then.
+  const latest = useRef(settle);
+  useEffect(() => {
+    latest.current = settle;
+  });
+  useEffect(() => cancel, []);
+  function later() {
+    cancel();
+    timer.current = setTimeout(() => latest.current(), DATE_PAUSE);
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -117,30 +164,60 @@ function DateFilter(props: { label: string; value: string; onChange: (value: str
         {props.label}
       </label>
       <input
+        ref={input}
         id={id}
         type="date"
         max="9999-12-31"
         value={field.text}
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.describedBy}
+        onFocus={() => {
+          changedHere.current = false;
+        }}
         onChange={(event) => {
-          const { value, validity } = event.target;
-          setField({ text: value, of: props.value });
-          if (value >= "1000" || (!value && !validity.badInput)) commit(value);
+          setField({ text: event.target.value, of: props.value });
+          later();
         }}
-        onBlur={(event) => {
-          if (!event.target.validity.badInput) commit(event.target.value);
+        // Part of a date gives no change event.
+        onKeyUp={(event) => {
+          if (!["Tab", "Shift", "Enter", "Escape"].includes(event.key)) later();
         }}
-        className={fieldClass}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          settle();
+        }}
+        onBlur={settle}
+        className={`${fieldClass} aria-invalid:border-danger`}
       />
     </div>
   );
 }
 
-export function SearchFilters({ search, meta, onStep }: Props) {
+export function SearchFilters({
+  search,
+  meta,
+  onStep,
+  revision,
+}: Props & {
+  /** Counts up when the date fields are to show the search again, whatever is typed. */
+  revision: number;
+}) {
   const t = useTranslations("Search");
   const tasks = useTranslations("Tasks");
   const locale = useLocale();
   const panel = useId();
-  const [open, setOpen] = useState(false);
+  const reversed = isReversed(search);
+  // Open from the start if the address has something to correct.
+  const [open, setOpen] = useState(reversed);
+  const [unused, setUnused] = useState({ revision, from: false, to: false });
+  if (unused.revision !== revision) setUnused({ revision, from: false, to: false });
+  const note = useId();
+  const problem = reversed
+    ? t("reversedRange")
+    : unused.from || unused.to
+      ? t("dateNotUsed", { field: unused.from && unused.to ? "both" : unused.from ? "from" : "to" })
+      : undefined;
 
   const projects = [
     [inbox, tasks("inbox")] as const,
@@ -199,7 +276,7 @@ export function SearchFilters({ search, meta, onStep }: Props) {
       <Button
         variant="secondary"
         aria-expanded={open}
-        aria-controls={open ? panel : undefined}
+        aria-controls={panel}
         onClick={() => setOpen(!open)}
         className="self-start"
       >
@@ -211,8 +288,14 @@ export function SearchFilters({ search, meta, onStep }: Props) {
           <ChevronDown aria-hidden="true" className="size-4" />
         )}
       </Button>
-      {open && (
-        <div id={panel} className="flex flex-col gap-4 rounded-md border border-border bg-surface p-3">
+      {/* Also when the panel is closed, so that it is never left unsaid. */}
+      {!open && problem && <p className="text-sm text-danger">{problem}</p>}
+      {/* Hidden, not removed: what was typed into a date stays. */}
+      <div
+        id={panel}
+        hidden={!open}
+        className="flex flex-col gap-4 rounded-md border border-border bg-surface p-3"
+      >
           <Checks
             legend={t("priorities")}
             options={priorities}
@@ -237,20 +320,28 @@ export function SearchFilters({ search, meta, onStep }: Props) {
           <fieldset>
             <legend className="font-medium">{t("range")}</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <DateFilter
-                label={t("from")}
-                value={search.dueFrom ?? ""}
-                onChange={(value) => onStep({ dueFrom: value || undefined })}
-              />
-              <DateFilter
-                label={t("to")}
-                value={search.dueTo ?? ""}
-                onChange={(value) => onStep({ dueTo: value || undefined })}
-              />
+              {(["from", "to"] as const).map((end) => {
+                const key = end === "from" ? "dueFrom" : "dueTo";
+                return (
+                  <DateFilter
+                    key={`${end} ${revision}`}
+                    label={t(end)}
+                    value={search[key] ?? ""}
+                    invalid={unused[end] || (reversed && end === "to")}
+                    describedBy={problem ? note : undefined}
+                    onUnused={(now) => setUnused((all) => ({ ...all, [end]: now }))}
+                    onChange={(value, mode) => onStep({ [key]: value || undefined }, mode)}
+                  />
+                );
+              })}
             </div>
+            {problem && (
+              <p id={note} className="mt-1 text-sm text-danger">
+                {problem}
+              </p>
+            )}
           </fieldset>
         </div>
-      )}
     </div>
   );
 }
@@ -269,6 +360,9 @@ export function FilterChips({
   const without = <T extends string>(values: T[], value: T) =>
     values.filter((other) => other !== value);
 
+  // A date of a reversed range is not applied.
+  const range = (text: string) => (isReversed(search) ? t("chip.ignored", { name: text }) : text);
+
   const chips: { key: string; text: ReactNode; values: Partial<TaskSearch> }[] = [
     ...(search.status === "open"
       ? []
@@ -280,7 +374,7 @@ export function FilterChips({
       ? [
           {
             key: "from",
-            text: t("chip.from", { date: day(search.dueFrom) }),
+            text: range(t("chip.from", { date: day(search.dueFrom) })),
             values: { dueFrom: undefined },
           },
         ]
@@ -289,7 +383,7 @@ export function FilterChips({
       ? [
           {
             key: "to",
-            text: t("chip.to", { date: day(search.dueTo) }),
+            text: range(t("chip.to", { date: day(search.dueTo) })),
             values: { dueTo: undefined },
           },
         ]

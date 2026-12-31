@@ -428,7 +428,7 @@
     "range": "Fällig im Zeitraum",
     "from": "Von",
     "to": "Bis",
-    "reversedRange": "„Bis“ liegt vor „Von“ und wird nicht verwendet.",
+    "reversedRange": "„Bis“ liegt vor „Von“. Der Zeitraum wird erst angewendet, wenn er gültig ist.",
     "active": "Aktive Filter",
     "chip": {
       "from": "Fällig ab {date}",
@@ -437,7 +437,8 @@
       "tag": "Tag: {name}",
       "noPriority": "Ohne Priorität",
       "remove": "Filter entfernen",
-      "status": "Status: {name}"
+      "status": "Status: {name}",
+      "ignored": "{name} (nicht angewendet)"
     },
     "reset": "Zurücksetzen",
     "retry": "Erneut versuchen",
@@ -470,6 +471,8 @@
     "inTrash": "Liegt im Papierkorb.",
     "unsure": "Ob die Änderung gespeichert ist, ist noch offen.",
     "noLongerMatches": "Passt nicht mehr zur Suche.",
-    "tooManyWords": "Nur die ersten {count} Wörter werden verwendet."
+    "tooManyWords": "Nur die ersten {count} Wörter werden verwendet.",
+    "dateNotUsed": "{field, select, from {„Von“ ist kein vollständiges Datum und wird nicht angewendet.} to {„Bis“ ist kein vollständiges Datum und wird nicht angewendet.} other {„Von“ und „Bis“ sind keine vollständigen Daten und werden nicht angewendet.}}",
+    "rowNote": "{title}: {note}"
   }
 }

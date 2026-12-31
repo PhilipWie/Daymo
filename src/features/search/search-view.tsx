@@ -25,6 +25,7 @@ import { isKnownTimeZone } from "@/lib/due-date";
 import { formatNumber } from "@/lib/format";
 import {
   emptySearch,
+  isReversed,
   parseSearchParams,
   searchLimits,
   toSearchParams,
@@ -57,6 +58,18 @@ function useAddress() {
   // Changed by us and now there, or by going back or a link.
   if (inUrl !== address.seen) setAddress({ query: inUrl, seen: inUrl });
 
+  // Going back shows at once too. `useSearchParams` alone can miss it: it does
+  // not change if it has not caught up with the entry that is left.
+  useEffect(() => {
+    const popped = () => {
+      if (window.location.pathname !== searchPath) return;
+      const now = toSearchParams(inAddress()).toString();
+      setAddress((address) => ({ ...address, query: now }));
+    };
+    window.addEventListener("popstate", popped);
+    return () => window.removeEventListener("popstate", popped);
+  }, []);
+
   function write(search: TaskSearch, mode: "push" | "replace") {
     // Not once the user has left, also while the next page is on its way.
     if (window.location.pathname !== searchPath) return;
@@ -68,7 +81,7 @@ function useAddress() {
     setAddress((now) => ({ ...now, query }));
   }
 
-  return { params, query: address.query, write };
+  return { query: address.query, write };
 }
 
 /** The text field. It shows what the user typed, never what was made of it. */
@@ -107,9 +120,13 @@ function useSearchField(current: string, write: ReturnType<typeof useAddress>["w
   }
 
   /** A choice of the user, with what is in the field. */
-  function step(values: Partial<TaskSearch>, known: (search: TaskSearch) => TaskSearch) {
+  function step(
+    values: Partial<TaskSearch>,
+    known: (search: TaskSearch) => TaskSearch,
+    mode: "push" | "replace" = "push",
+  ) {
     cancel();
-    put({ ...known(inAddress()), text: field.text, ...values }, "push", values.text);
+    put({ ...known(inAddress()), text: field.text, ...values }, mode, values.text);
   }
 
   const forget = useEffectEvent(cancel);
@@ -132,7 +149,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
   const tasksT = useTranslations("Tasks");
   const locale = useLocale();
   const state = useTaskState(snapshot);
-  const { params, query, write } = useAddress();
+  const { query, write } = useAddress();
   const asked = parseSearchParams(new URLSearchParams(query));
   const field = useSearchField(asked.text, write);
   const results = useResults(query);
@@ -149,11 +166,24 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
       tagIds: state.meta.tags.map((tag) => tag.id),
     });
   const search = known(asked);
-  const step = (values: Partial<TaskSearch>) => {
+  const step = (values: Partial<TaskSearch>, mode?: "push" | "replace") => {
     results.cancelOpen();
-    field.step(values, known);
+    field.step(values, known, mode);
   };
+  // Counts up when the date fields are to show the search again.
+  const [revision, setRevision] = useState(0);
+  const redraw = () => setRevision((number) => number + 1);
+  const popped = useEffectEvent(() => {
+    // Not when going back only closed a dialog.
+    if (toSearchParams(inAddress()).toString() !== query) redraw();
+  });
+  useEffect(() => {
+    const listener = () => popped();
+    window.addEventListener("popstate", listener);
+    return () => window.removeEventListener("popstate", listener);
+  }, []);
   const reset = () => {
+    redraw();
     step({ ...emptySearch, due: undefined, dueFrom: undefined, dueTo: undefined });
     input.current?.focus();
   };
@@ -170,11 +200,12 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
     dropped && (dropped.projects > 0 || dropped.tags > 0)
       ? t("dropped", { projects: dropped.projects, tags: dropped.tags })
       : "";
+  const unapplied = isReversed(search) ? t("reversedRange") : "";
 
   // Read out only once it has stood for a moment, so that typing is not
   // interrupted, and "searching" only for a search that takes that long.
   const spoken =
-    shown && stale ? t(failure ? "staleFailed" : "searching") : [count, left].join(" ").trim();
+    shown && stale ? t(failure ? "staleFailed" : "searching") : [count, left, unapplied].join(" ").trim();
   const [said, setSaid] = useState({ of: "", text: "" });
   const of = `${shown?.key ?? ""} ${stale}`;
   const { typing } = field;
@@ -183,6 +214,36 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
     const timer = setTimeout(() => setSaid({ of, text: spoken }), SPEAK_PAUSE);
     return () => clearTimeout(timer);
   }, [spoken, of, typing]);
+
+  // What happened to a row is said once, and a slow opening after a moment.
+  const notes = (shown?.rows ?? []).flatMap((row) => {
+    const note = noteOf(row);
+    return note ? [{ id: row.hit.id, title: row.hit.title, note }] : [];
+  });
+  const signature = notes.map(({ id, note }) => `${id}:${note}`).join();
+  const [rowSaid, setRowSaid] = useState({ signature: "", noted: [""], text: "" });
+  if (signature !== rowSaid.signature) {
+    const lines = notes
+      .filter(({ id, note }) => !rowSaid.noted.includes(`${id}:${note}`))
+      .map(({ title, note }) => t("rowNote", { title, note: t(note) }));
+    setRowSaid({
+      signature,
+      noted: signature.split(","),
+      text: lines.length ? lines.join(" ") : notes.length ? rowSaid.text : "",
+    });
+  }
+  const sayOpening = useEffectEvent((id: string) => {
+    const row = shown?.rows.find((other) => other.hit.id === id);
+    if (!row) return;
+    const text = t("rowNote", { title: row.hit.title, note: t("opening") });
+    setRowSaid((said) => ({ ...said, text }));
+  });
+  useEffect(() => {
+    const id = results.opening;
+    if (!id) return;
+    const timer = setTimeout(() => sayOpening(id), SPEAK_PAUSE);
+    return () => clearTimeout(timer);
+  }, [results.opening]);
 
   // The last page takes its button away, which may have had the focus.
   const added = useRef<number>(null);
@@ -213,7 +274,6 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
   }
 
   const tooManyWords = field.text.split(/\s+/).filter(Boolean).length > searchLimits.words;
-  const reversed = !!params.get("from") && !!params.get("to") && !asked.dueTo;
 
   return (
     <>
@@ -250,11 +310,18 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             </p>
           )}
         </div>
-        <SearchFilters search={search} meta={state.meta} onStep={step} />
-        <FilterChips search={search} meta={state.meta} onStep={step} onRemoved={chipRemoved} />
+        <SearchFilters search={search} meta={state.meta} onStep={step} revision={revision} />
+        <FilterChips
+          search={search}
+          meta={state.meta}
+          onStep={(values) => {
+            redraw();
+            step(values);
+          }}
+          onRemoved={chipRemoved}
+        />
       </form>
 
-      {reversed && <p className="mt-3 text-sm text-danger">{t("reversedRange")}</p>}
       {left && <p className="mt-3 rounded-md border border-control bg-surface p-3">{left}</p>}
       {!isKnownTimeZone(timeZone) && (
         <p className="mt-3">{tasksT("unknownZone", { zone: timeZone })}</p>
@@ -291,6 +358,9 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
       </div>
       <p role="status" className="sr-only">
         {said.of === of ? said.text : ""}
+      </p>
+      <p role="status" className="sr-only">
+        {rowSaid.text}
       </p>
 
       {!shown ? (
@@ -350,7 +420,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
               pending={results.loadingMore}
               onClick={() => {
                 added.current = shown.rows.length;
-                void results.loadMore();
+                results.loadMore();
               }}
               className="mt-4"
             >
@@ -361,6 +431,13 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
       )}
     </>
   );
+}
+
+/** What a row says about its task, as a message key. */
+function noteOf(row: Row): "inTrash" | "unsure" | "noLongerMatches" | undefined {
+  if (row.gone) return "inTrash";
+  if (row.unsure) return "unsure";
+  if (!row.matches) return "noLongerMatches";
 }
 
 type ResultRowProps = {
@@ -378,20 +455,14 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
   const tasksT = useTranslations("Tasks");
   const { toggle, announce, subtasks } = useTasks();
   const task = toView(row);
+  const noteId = useId();
   const project = state.meta.projects.find((other) => other.id === task.projectId);
   // What was typed for subtasks in the dialog, or could not be added.
   const add = subtasks.adds[task.id];
   const stored = add?.text || add?.failed.length ? findTask(state.lists, task.id)?.task : undefined;
 
-  const note = opening
-    ? t("opening")
-    : row.gone
-      ? t("inTrash")
-      : row.unsure
-        ? t("unsure")
-        : row.matches
-          ? undefined
-          : t("noLongerMatches");
+  const key = opening ? "opening" : noteOf(row);
+  const note = key && t(key);
 
   return (
     <TaskRow
@@ -405,6 +476,7 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       onToggle={toggle}
       onOpen={() => onOpen(task.id, task.title)}
       announce={announce}
+      describedBy={note ? noteId : undefined}
       context={
         <>
           <span className="inline-flex min-w-0 items-center gap-1">
@@ -423,7 +495,11 @@ function ResultRow({ row, state, now, timeZone, opening, onOpen }: ResultRowProp
       }
       note={
         <>
-          {note && <p className="px-2 pb-1 text-sm font-medium">{note}</p>}
+          {note && (
+            <p id={noteId} className="px-2 pb-1 text-sm font-medium">
+              {note}
+            </p>
+          )}
           {stored && <Subtasks task={stored} />}
         </>
       }
