@@ -13,7 +13,7 @@ flowchart LR
   serve --> app["app<br>Next.js"]
   app --> db[("db<br>PostgreSQL")]
   migrate["migrate<br>runs once per start"] --> db
-  backup["backup<br>(planned)"] -.-> db
+  backup["backup<br>runs daily"] --> db
 ```
 
 | Service | Task |
@@ -21,6 +21,7 @@ flowchart LR
 | `db` | Stores all data in a Docker volume. Has no published port. |
 | `migrate` | Updates the tables and creates the user on the first start, then exits. |
 | `app` | Serves the UI and contains all logic. Starts after `migrate` succeeded, and is published on `127.0.0.1` only. |
+| `backup` | Writes a checked dump of the database to a directory of the host every day, see [Backups](../README.md#backups). |
 
 ## Layers
 
@@ -89,4 +90,4 @@ Dragging in the calendar is a second way to the same changes as the forms, never
 - **Agents:** `/mcp` is on that list, as agents have no session. It accepts an API token only, and checks a sent `Origin` and the token before it reads anything. The token alone decides for which user and with which scope a request acts. Errors that a tool did not foresee reach the agent and the log without details.
 - **Secrets:** passwords are hashed with Argon2id, and session and API tokens are stored only as hashes.
 - **Browser:** all responses of the app carry security headers, including a strict content security policy. The few redirects that Next.js sends itself are the exception.
-- **Containers:** `app` and `migrate` run without root rights and with a read-only file system.
+- **Containers:** `app` and `migrate` run without root rights and with a read-only file system. `backup` has a read-only file system too, but runs as root with two capabilities only, to hand the files to the owner of their directory.

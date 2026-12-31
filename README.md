@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. There are no backups yet, so do not keep anything important in it.
+**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. The database is backed up daily, but restoring a backup is not documented yet, so do not keep anything important in it.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 
@@ -31,7 +31,7 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 
 ## Planned for version 1
 
-- Daily backups with a tested restore
+- A tested restore of the daily backups
 
 Daymo runs with Docker Compose and is meant to be reachable only inside a private Tailscale network.
 
@@ -47,6 +47,7 @@ To start it:
 cp .env.example .env
 # Set POSTGRES_PASSWORD in .env, for example to the output of `openssl rand -hex 32`,
 # and DAYMO_INITIAL_PASSWORD to the password for your login (12 to 128 characters).
+mkdir -m 700 backups
 docker compose up -d
 ```
 
@@ -64,7 +65,7 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
-Copy the database before an update, for example with `docker compose exec -T db pg_dump -U daymo -Fc daymo > daymo.dump`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the copy from before the update.
+Make a [backup](#backups) before an update, with `docker compose exec backup sh /scripts/backup.sh now`. If the running version has no `backup` service yet, use `docker compose exec -T db pg_dump -U daymo -Fc daymo > daymo.dump`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the backup from before the update.
 
 Once the new version works, this frees the disk space of the old one:
 
@@ -84,7 +85,21 @@ After 5 failed attempts within 15 minutes, further attempts are rejected until t
 
 Rejected logins, password changes and token creations (which ask for the password) show up in `docker compose logs app`, with the time and `invalid` or `limited`, and nothing about who tried. Blocked attempts and unusable input, such as a missing field, add at most one line each in 15 minutes. The app sends its own security headers, including a content security policy, so a proxy in front of it does not need to add any.
 
-The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
+The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it.
+
+### Backups
+
+The `backup` service writes a copy of the database to `./backups` when it starts, unless the last one is less than a day old, and then every day. `DAYMO_BACKUP_DIR` in `.env` names another directory. The files are called `daymo-YYYYMMDDTHHMMSSZ.dump`, with the time in UTC, and are removed after 14 days, or as many as `DAYMO_BACKUP_DAYS` says, but the newest three always stay. For a backup at once:
+
+```bash
+docker compose exec backup sh /scripts/backup.sh now
+```
+
+Only the owner of the directory can read the files. Create it yourself with `mkdir -m 700 backups` before the service first starts, also on an existing installation: if Docker creates it, it and the backups belong to root. Keep the files private, as they hold everything, including the hashes of your password and tokens. A copy on the same machine does not protect against losing it, so copy them to another one too. How to restore a backup follows with [#138](../../issues/138).
+
+`docker compose ps` shows the service as unhealthy when the last backup is older than 26 hours, and `docker compose logs backup` says why. Nothing else reports it.
+
+Before you go back to a version of Daymo without this service, remove its container with `docker compose rm --stop --force backup`. The backups stay.
 
 ### Trash
 
