@@ -11,6 +11,7 @@ import {
   type TokenCheck,
 } from "@/server/services/api-tokens";
 
+import { createLimiter, type Limited } from "./limit";
 import { logFailure } from "./results";
 import { createServer } from "./server";
 import type { Tool } from "./tool";
@@ -29,6 +30,17 @@ const authInfo = ({ userId, tokenId, scope }: Access): AuthInfo => ({
   extra: { userId },
 });
 
+const tooMany = (retryAfter: number) =>
+  json({ error: "too_many_requests" }, 429, { "Retry-After": String(retryAfter) });
+
+const unauthorized = () => json({ error: "unauthorized" }, 401, { "WWW-Authenticate": "Bearer" });
+
+function overLimit({ retryAfter, report }: Limited) {
+  // One line per user and window, without user, token or address.
+  if (report) console.warn(`${new Date().toISOString()} Rejected MCP request: limited`);
+  return tooMany(retryAfter);
+}
+
 /**
  * Several messages in one request. Only revision 2025-03-26 knows them, and
  * clients do not need them. One request is one message here, so that it has one
@@ -36,8 +48,11 @@ const authInfo = ({ userId, tokenId, scope }: Access): AuthInfo => ({
  */
 const isBatch = (body: string) => /^\s*\[/.test(body);
 
-/** The endpoint with these tools. Tests add their own. */
-export function createMcpEndpoint(tools: readonly Tool[] = allTools) {
+/** The endpoint with these tools and limits. Tests pass their own. */
+export function createMcpEndpoint(
+  tools: readonly Tool[] = allTools,
+  limiter = createLimiter(),
+) {
   const handler = createMcpHandler(
     ({ authInfo }) => {
       // Only `answer` calls the handler, always with what `authInfo` above made.
@@ -57,14 +72,11 @@ export function createMcpEndpoint(tools: readonly Tool[] = allTools) {
     }
     // Before anything of the body is read.
     const access = await authenticateToken(bearer(request));
-    if (access.status === "limited") {
-      return json({ error: "too_many_requests" }, 429, {
-        "Retry-After": String(TOKEN_WINDOW_MINUTES * 60),
-      });
-    }
-    if (access.status !== "ok") {
-      return json({ error: "unauthorized" }, 401, { "WWW-Authenticate": "Bearer" });
-    }
+    if (access.status === "limited") return tooMany(TOKEN_WINDOW_MINUTES * 60);
+    if (access.status !== "ok") return unauthorized();
+    // Every request of a valid token counts, also one that is refused below.
+    const counted = limiter.count(access.userId);
+    if (counted.status === "limited") return overLimit(counted);
     // The other methods belong to sessions.
     if (request.method !== "POST") {
       return json({ error: "method_not_allowed" }, 405, { Allow: "POST" });
@@ -77,18 +89,39 @@ export function createMcpEndpoint(tools: readonly Tool[] = allTools) {
       return json({ jsonrpc: "2.0", id: null, error }, 400);
     }
 
+    // Only now, so that a body that arrives slowly holds no place.
+    const place = await limiter.enter(access.userId, request.signal);
+    if (place.status === "limited") return overLimit(place);
+    // Nobody reads this answer.
+    if (place.status === "aborted") return new Response(null, { status: 499 });
+    try {
+      return await run(request, body, access.userId);
+    } finally {
+      place.release();
+    }
+  }
+
+  /** The call itself. Returns when its work is done and its answer is complete. */
+  async function run(request: Request, body: string, userId: string): Promise<Response> {
+    // The request may have waited, so the token is checked again, and the rights
+    // of this check count. It was counted above, so a refusal here is no further
+    // failed attempt.
+    const access = await authenticateToken(bearer(request), undefined, { countFailure: false });
+    if (access.status !== "ok" || access.userId !== userId) return unauthorized();
+    if (request.signal.aborted) return new Response(null, { status: 499 });
+
     // The SDK and the tools have no use for the credentials.
     const headers = new Headers(request.headers);
     for (const name of ["authorization", "cookie", "content-length"]) headers.delete(name);
-    const forwarded = new Request(request.url, {
-      method: "POST",
-      headers,
-      body,
-      signal: request.signal,
-    });
+    // Without the signal of the request: with it, the SDK would answer as soon as
+    // the client goes away, while a tool that has started still works.
+    const forwarded = new Request(request.url, { method: "POST", headers, body });
     const response = await handler.fetch(forwarded, { authInfo: authInfo(access) });
     if (response.status >= 500) logFailure("request");
-    const result = new Response(response.body, response);
+    // An answer may be a stream that ends only when the work is done. Read to its
+    // end here, it holds its place that long, also if nobody reads it.
+    const complete = response.body && (await response.arrayBuffer());
+    const result = new Response(complete, response);
     result.headers.set("Cache-Control", "no-store");
     return result;
   }

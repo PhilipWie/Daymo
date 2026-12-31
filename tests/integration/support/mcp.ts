@@ -11,7 +11,8 @@ import { Pool } from "pg";
 
 import { migrateDatabase } from "@/server/db/migrate";
 import * as schema from "@/server/db/schema";
-import { handleMcpRequest } from "@/server/mcp/endpoint";
+import { createMcpEndpoint } from "@/server/mcp/endpoint";
+import { createLimiter } from "@/server/mcp/limit";
 import type { Author } from "@/server/services/actor";
 import { createApiToken } from "@/server/services/api-tokens";
 import { login, type Session } from "@/server/services/auth";
@@ -45,6 +46,8 @@ export async function openMcp() {
   };
   const ui: Author = { actor: "ui", userId };
   const clients: Client[] = [];
+  // A test file makes more requests in a minute than one agent may.
+  const handle = createMcpEndpoint(undefined, createLimiter({ perWindow: Infinity }));
 
   /** Passes requests to the route handler, as Next.js does. */
   const server = createServer((incoming, outgoing) => {
@@ -77,7 +80,7 @@ export async function openMcp() {
     ui,
     url: new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`),
     /** How the local server handles a request. */
-    handle: handleMcpRequest,
+    handle,
     async createToken(scope: "read" | "read_write", name: string = scope) {
       const made = await createApiToken(session, { name, scope }, db);
       if (made.status !== "ok") throw new Error(made.status);

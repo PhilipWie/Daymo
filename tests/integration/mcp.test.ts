@@ -58,6 +58,7 @@ const testTools = [
 ];
 
 let mcp: Awaited<ReturnType<typeof openMcp>>;
+let usualHandle: typeof handleMcpRequest;
 let pool: Pool;
 let db: Database;
 let session: Session;
@@ -73,6 +74,7 @@ const connect = (token = readToken.token, version?: Version) => mcp.connect(toke
 beforeAll(async () => {
   mcp = await openMcp();
   ({ pool, db, session, ui, url } = mcp);
+  usualHandle = mcp.handle;
   app.database = db;
 });
 
@@ -85,7 +87,7 @@ beforeEach(async () => {
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args) => void logged.push(args));
   }
-  mcp.handle = handleMcpRequest;
+  mcp.handle = usualHandle;
   written = 0;
   await pool.query("truncate audit_log, task_tags, tags, tasks, projects, api_tokens cascade");
   readToken = await createToken("read");
