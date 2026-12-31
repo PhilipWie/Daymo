@@ -240,6 +240,15 @@ describe("the current password", () => {
 
     expect(await ask()).toEqual({ status: "full" });
     expect(await failureCount()).toBe(0);
+
+    // Each block after a right password is a new one for the log.
+    for (let block = 1; block <= 2; block++) {
+      for (let n = 0; n < MAX_FAILURES; n++) await ask({ currentPassword: wrongPassword });
+      expect((await ask()).status).toBe("limited");
+      expect(lines().filter((line) => line.endsWith("token creation: limited"))).toHaveLength(block);
+      await query("delete from login_failures");
+      expect(await ask()).toEqual({ status: "full" });
+    }
   });
 
   it("must still be the checked one when the token is written", async () => {

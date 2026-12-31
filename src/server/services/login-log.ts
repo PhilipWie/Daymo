@@ -28,8 +28,7 @@ export function logRejected(action: Action) {
     if (result.status === "ok" || result.status === "full") quietUntil.clear();
     else if (result.status === "invalid" || result.status === "wrongPassword") {
       write(action, "invalid");
-    }
-    else if (result.status === "limited") write(action, "limited", "blocked");
+    } else if (result.status === "limited") write(action, "limited", "blocked");
     return result;
   };
 }

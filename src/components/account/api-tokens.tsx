@@ -36,7 +36,7 @@ export type ApiTokenView = {
   revoked: string | null;
 };
 
-export function ApiTokens({ tokens }: { tokens: ApiTokenView[] }) {
+export function ApiTokens({ tokens, username }: { tokens: ApiTokenView[]; username: string }) {
   const t = useTranslations("ApiTokens");
   const [creating, setCreating] = useState(false);
   const [asked, setAsked] = useState<ApiTokenView>();
@@ -101,7 +101,11 @@ export function ApiTokens({ tokens }: { tokens: ApiTokenView[] }) {
       </p>
       {creating && (
         // Safari does not focus a clicked button, so the way back is named.
-        <NewToken onClose={() => setCreating(false)} returnFocus={() => [add.current]} />
+        <NewToken
+          username={username}
+          onClose={() => setCreating(false)}
+          returnFocus={() => [add.current]}
+        />
       )}
       {asked && (
         <Revoke
@@ -173,9 +177,11 @@ function useSending() {
  * gone once the dialog closes or the page is left.
  */
 function NewToken({
+  username,
   onClose,
   returnFocus,
 }: {
+  username: string;
   onClose: () => void;
   returnFocus: () => (Element | null)[];
 }) {
@@ -319,6 +325,8 @@ function NewToken({
             onChange={setScope}
             options={apiTokenScopes.map((value) => ({ value, label: t(value) }))}
           />
+          {/* Tells password managers that the name above is not the account. */}
+          <input type="text" autoComplete="username" value={username} readOnly className="hidden" />
           <TextField
             ref={passwordField}
             label={account("currentPassword")}
