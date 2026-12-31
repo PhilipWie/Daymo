@@ -161,14 +161,14 @@ describe("/api/history", () => {
     const [entry] = (await read()).entries;
     expect(entry.text).toBe("„A“ erledigt, mit einem weiteren Eintrag");
     expect(entry.items.map((item: { text: string }) => item.text)).toContain(
-      "Nächster Termin von „A“ angelegt",
+      "Nächste Wiederholung von „A“ angelegt",
     );
 
     await undo(completed.changeId);
     const [undone] = (await read()).entries;
     expect(undone.text).toContain("„A“ wieder geöffnet");
     expect(undone.items.map((item: { text: string }) => item.text)).toContain(
-      "Nächster Termin von „A“ zurückgenommen",
+      "Nächste Wiederholung von „A“ zurückgenommen",
     );
   });
 

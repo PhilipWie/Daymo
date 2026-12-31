@@ -54,6 +54,8 @@ export type HistoryItem = {
   occurrence: boolean;
   /** Its place in the order of its list changed. */
   reordered: boolean;
+  /** Of an event with times of day: its own zones, before and after. */
+  timeZones?: string[];
   fields: FieldChange[];
 };
 
@@ -332,6 +334,11 @@ export async function listHistory(
             occurrence: !!(row.after ?? row.before)?.previousId,
             reordered:
               !!row.before && !!row.after && !same(row.before.position, row.after.position),
+            ...(row.kind === "event" && {
+              timeZones: [row.before?.timezone, row.after?.timezone].filter(
+                (zone) => typeof zone === "string",
+              ),
+            }),
             fields: shownFields(row).map((field) => {
               const from = show(row.kind, field, row.before?.[field]);
               const to = show(row.kind, field, row.after?.[field]);

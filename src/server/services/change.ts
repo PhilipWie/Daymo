@@ -1,4 +1,5 @@
-// The only module that writes to projects, tasks, tags, task_tags and audit_log.
+// The only module that writes to projects, tasks, tags, task_tags, events and
+// audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";

@@ -81,7 +81,9 @@ describe("a task and a project with the same ID", () => {
   it.each(["task", "project"] as const)("deletes only the %s", async (kind) => {
     const id = unknownId;
     await task("Demo task", { id });
-    value(await projects.createProject("ui", { id, name: "Demo project" }, db()));
+    // No service gives an ID twice, so the database does.
+    const { id: other } = await project("Demo project");
+    await query(`update projects set id = '${id}' where id = '${other}'`);
     await trashTask(id);
     await trashProject(id);
     const { mark } = (await list()).entries.find((found) => found.kind === kind)!;

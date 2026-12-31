@@ -111,7 +111,9 @@ async function words(session: Session) {
     "color",
     "allDay",
     "startsAt",
+    "startsAtYours",
     "endsAt",
+    "endsAtYours",
     "startDate",
     "endDate",
     "timezone",
@@ -254,8 +256,14 @@ function fieldViews({ value, label, timeZone }: Words, item: HistoryItem): Field
     ({ field, before, after }) =>
       !(item.kind === "event" && whole && field === "timezone" && (after ?? before) === timeZone),
   );
+  // The times are those of the user, which an event of another zone has to say.
+  const elsewhere = item.timeZones?.some((zone) => zone !== timeZone);
+  const name = (field: string) =>
+    elsewhere && (field === "startsAt" || field === "endsAt")
+      ? label(`${field}Yours`)
+      : label(field);
   return inOrder(item.kind, fields).map(({ field, before, after }) => ({
-    label: label(field),
+    label: name(field),
     ...(item.action !== "create" && { before: value(field, before) }),
     ...(item.action !== "delete" && { after: value(field, after) }),
   }));
