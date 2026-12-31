@@ -5,10 +5,11 @@ import { createHash } from "node:crypto";
 type Trashed = { id: string; trashedWith: string | null };
 
 /**
- * The tasks that went into the trash with one of the items, directly or through
- * another such task. They are deleted with it.
+ * For asking several times about the same list: returns the tasks that went into
+ * the trash with one of the items, directly or through another such task. They
+ * are deleted with it.
  */
-export function takenAlong<T extends Trashed>(trashed: T[], rootIds: string[]): T[] {
+export function alongIndex<T extends Trashed>(trashed: T[]): (rootIds: string[]) => T[] {
   const byCause = new Map<string, T[]>();
   for (const task of trashed) {
     if (!task.trashedWith) continue;
@@ -16,6 +17,15 @@ export function takenAlong<T extends Trashed>(trashed: T[], rootIds: string[]): 
     if (group) group.push(task);
     else byCause.set(task.trashedWith, [task]);
   }
+  return (rootIds) => collect(byCause, rootIds);
+}
+
+/** The same for a single question. */
+export function takenAlong<T extends Trashed>(trashed: T[], rootIds: string[]): T[] {
+  return alongIndex(trashed)(rootIds);
+}
+
+function collect<T extends Trashed>(byCause: Map<string, T[]>, rootIds: string[]): T[] {
   const seen = new Set(rootIds);
   const found: T[] = [];
   const causes = [...rootIds];
