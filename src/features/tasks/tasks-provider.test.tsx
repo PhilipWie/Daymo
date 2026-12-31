@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { useEffect } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,9 @@ import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useChanges } from "@/components/changes/changes-provider";
 import de from "@/messages/de.json";
 
+import { loadSnapshot, sendChange } from "./api";
 import { TasksProvider, useTasks, useTaskState } from "./tasks-provider";
-import type { Snapshot } from "./types";
+import type { Snapshot, TaskView } from "./types";
 
 const page = vi.hoisted(() => ({ path: "/tasks" }));
 vi.mock("next/navigation", () => ({ usePathname: () => page.path }));
@@ -92,5 +93,82 @@ describe("TasksProvider", () => {
 
     expect(vi.mocked(sendUndo).mock.calls[0]![2]).toEqual({ lists: ["inbox"] });
     expect(inboxOpen).toBe(7);
+  });
+
+  const task: TaskView = {
+    id: "t1",
+    title: "Demo",
+    notes: "",
+    priority: "none",
+    status: "open",
+    dueDate: null,
+    dueTime: null,
+    recurrenceRule: null,
+    recurrenceStart: null,
+    projectId: null,
+    parentId: null,
+    tags: [],
+    subtasks: [],
+    position: 1,
+    createdAt: "2027-01-01T00:00:00Z",
+    version: 1,
+  };
+  const withTask: Snapshot = {
+    ...snapshot(3, 1),
+    lists: { inbox: { open: [task], completed: [], completedTotal: 0 } },
+  };
+
+  it("shows a completion at once, and takes it back visibly if it fails", async () => {
+    let fail = () => {};
+    vi.mocked(sendChange).mockReset().mockReturnValue(
+      new Promise((resolve) => {
+        fail = () => resolve({ outcome: { status: "offline" } });
+      }),
+    );
+    vi.mocked(loadSnapshot).mockResolvedValue(withTask);
+    let open: string[] = [];
+    function Inbox() {
+      const list = useTaskState(withTask, "inbox").lists.inbox;
+      useEffect(() => {
+        open = list?.open.map(({ title }) => title) ?? [];
+      });
+      return null;
+    }
+    render(tree(<Inbox />));
+
+    await act(async () => tasks.toggle(task));
+    expect(open).toEqual([]);
+
+    await act(async () => fail());
+    expect(open).toEqual(["Demo"]);
+    expect(screen.getByText(/„Demo“ wurde vielleicht nicht gespeichert/)).not.toBeNull();
+  });
+
+  it("does not overwrite a change from elsewhere without being asked to", async () => {
+    const current = { ...task, title: "Von dort", version: 2 };
+    vi.mocked(sendChange)
+      .mockReset()
+      .mockResolvedValue({ outcome: { status: "conflict", current } });
+    render(tree());
+    await act(async () => tasks.openTask(task));
+    fireEvent.change(screen.getByDisplayValue("Demo"), { target: { value: "Meine" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    });
+    const conflict = screen.getByRole("group", { name: "Diese Aufgabe wurde woanders geändert" });
+    expect(conflict.textContent).toContain("Von dort");
+    expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
+    expect(sendChange).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      fireEvent.click(within(conflict).getByRole("button", { name: "Meine trotzdem speichern" }));
+    });
+    expect(sendChange).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(sendChange).mock.calls[1]![0]).toMatchObject({
+      type: "update",
+      id: "t1",
+      input: { title: "Meine", expectedVersion: 2 },
+    });
   });
 });
