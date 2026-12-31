@@ -1,7 +1,6 @@
 // The only module that uses the recurrence library, so that it can be replaced.
 // Dates are plain dates: the library gets them as DATE values and calculates in
-// UTC, whatever the time zone of the server. It also turns local times into
-// instants.
+// UTC, whatever the time zone of the server.
 import { RRuleTemporal } from "rrule-temporal";
 
 import type { PlainDate } from "../format";
@@ -10,19 +9,6 @@ import { addDays } from "./dates";
 import { formatRule, parseRule } from "./rule";
 
 const compact = (date: PlainDate) => date.replaceAll("-", "");
-
-/**
- * The instant of a local time (`YYYY-MM-DDTHH:MM`) in a time zone. A time that a
- * clock change skips moves forward by the gap, and of one that exists twice it is
- * the first.
- */
-export function instantAt(local: string, timeZone: string): Date {
-  const start = `${local.replaceAll("-", "").replaceAll(":", "")}00`;
-  const expansion = new RRuleTemporal({
-    rruleString: `DTSTART;TZID=${timeZone}:${start}\nRRULE:FREQ=DAILY;COUNT=1`,
-  });
-  return new Date(expansion.options().dtstart!.epochMilliseconds);
-}
 
 /**
  * The first date of the rule on or after `from`, or null if there is none. The

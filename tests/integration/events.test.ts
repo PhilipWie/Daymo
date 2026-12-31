@@ -2,7 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { defaultTimeZone } from "@/lib/time-zone";
 import * as events from "@/server/services/events";
+import * as projects from "@/server/services/projects";
 import { loadItem } from "@/server/services/records";
+import * as tasks from "@/server/services/tasks";
+import * as trash from "@/server/services/trash";
 
 import { helpers } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
@@ -55,6 +58,25 @@ describe("events", () => {
     expect(await range("2026-06-01")).toHaveLength(1);
   });
 
+  it("refuses an ID that an item of another kind has, also in the trash", async () => {
+    const chore = await task();
+    const project = value(await projects.createProject("ui", { name: "Project" }, db()));
+    const taken = { status: "invalid", reason: "invalid_input", fields: ["id"] };
+    const event = await make(hours);
+
+    for (const id of [chore.id, project.id]) {
+      expect(await events.createEvent("ui", { id, title: "No", ...hours }, db())).toEqual(taken);
+    }
+    await done(projects.trashProject("ui", project.id, {}, db()));
+    for (const id of [project.id, event.id]) {
+      expect(await tasks.createTask("ui", { id, title: "No" }, db())).toEqual(taken);
+    }
+    const subtasks = [{ id: event.id, title: "No" }];
+    expect(await tasks.createTask("ui", { title: "No", subtasks }, db())).toEqual(taken);
+    expect(await projects.createProject("ui", { id: event.id, name: "No" }, db())).toEqual(taken);
+    expect(await query("select 1 from tasks where title = 'No'")).toEqual([]);
+  });
+
   it("moves a skipped time forward and takes the first of a doubled one", async () => {
     // The clock goes from 02:00 to 03:00, and in October from 03:00 back to 02:00.
     const spring = await make({ start: "2026-03-29T02:30", end: "2026-03-29T04:00" });
@@ -74,6 +96,26 @@ describe("events", () => {
     );
     expect(again.startsAt).toEqual(same.value.startsAt);
     expect(again.startsAt!.toISOString()).toBe("2026-10-25T01:30:00.000Z");
+  });
+
+  it("is as long as its local times say when a clock change turns them around", async () => {
+    const spring = await make({ start: "2026-03-29T02:30", end: "2026-03-29T03:00" });
+    expect(times(spring)).toEqual(["2026-03-29T01:30:00.000Z", "2026-03-29T02:00:00.000Z"]);
+
+    const autumn = await make({ start: "2026-10-25T02:30", end: "2026-10-25T04:00" });
+    await query(`update events set starts_at = '2026-10-25T01:30:00Z' where id = '${autumn.id}'`);
+    const shorter = value(await change(autumn.id, { end: "2026-10-25T02:45" }));
+    expect(times(shorter)).toEqual(["2026-10-25T01:30:00.000Z", "2026-10-25T01:45:00.000Z"]);
+    expect(await change(autumn.id, { end: "2026-10-25T02:15" })).toMatchObject({
+      reason: "end_before_start",
+    });
+  });
+
+  it("takes an earlier local end that is in the second pass of a doubled hour", async () => {
+    const event = await make({ start: "2026-10-25T02:45", end: "2026-10-25T04:00" });
+    await query("update events set ends_at = '2026-10-25T01:15:00Z'");
+    const kept = value(await change(event.id, { start: "2026-10-25T02:45", end: "2026-10-25T02:15" }));
+    expect(times(kept)).toEqual(["2026-10-25T00:45:00.000Z", "2026-10-25T01:15:00.000Z"]);
   });
 
   it("changes only what is given and refuses an end before the start", async () => {
@@ -136,8 +178,20 @@ describe("events", () => {
     expect(found[0]).toBe("over");
     expect(found.slice(1, 3).sort()).toEqual(["day", "moment"]);
     expect(found.slice(3)).toEqual(["noon"]);
-    // Two hours further east, the day starts and ends earlier.
+    // One hour further east, the day starts and ends earlier.
     expect(await range("2026-06-01", "2026-06-01", "Europe/Moscow")).toContain("ends at the start");
+  });
+
+  it("has days of 25 and of 23 hours where the clock changes", async () => {
+    const on = (title: string, date: string, start: string, end: string) =>
+      make({ title, start: `${date}T${start}`, end: `${date}T${end}` });
+    await on("late", "2026-10-25", "23:15", "23:45");
+    await on("next night", "2026-03-30", "00:30", "01:00");
+
+    expect(await range("2026-10-25")).toEqual(["late"]);
+    expect(await range("2026-10-26")).toEqual([]);
+    expect(await range("2026-03-29")).toEqual([]);
+    expect(await range("2026-03-30")).toEqual(["next night"]);
   });
 
   it("never overwrites a newer version", async () => {
@@ -151,6 +205,27 @@ describe("events", () => {
       expect(result.status).toBe(action === events.trashEvent ? "conflict" : "ok");
     }
     expect((await stored(event.id)).deletedAt).toBeNull();
+  });
+
+  it("refuses a stale restore, change of form and deletion for good", async () => {
+    const event = await make(hours);
+    await done(change(event.id, { title: "Other device" }));
+    const days = { startDate: "2026-06-02", endDate: "2026-06-02", expectedVersion: 1 };
+    expect(await change(event.id, days)).toMatchObject({ status: "conflict" });
+
+    await done(events.trashEvent("ui", event.id, {}, db()));
+    const old = { expectedVersion: 1 };
+    expect(await events.restoreEvent("ui", event.id, old, db())).toMatchObject({
+      status: "conflict",
+    });
+
+    const { mark } = value(await trash.listTrash("ui", {}, db())).entries[0]!;
+    await done(events.restoreEvent("ui", event.id, {}, db()));
+    await done(events.trashEvent("ui", event.id, {}, db()));
+    expect(await trash.deleteEventForGood("ui", event.id, { mark }, db())).toMatchObject({
+      status: "conflict",
+    });
+    expect((await stored(event.id)).deletedAt).not.toBeNull();
   });
 
   it("hides a trashed event until it is restored", async () => {

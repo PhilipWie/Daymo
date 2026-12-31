@@ -1,9 +1,9 @@
 // Events.
 import { and, asc, eq, gt, gte, lt, lte, or } from "drizzle-orm";
 
+import { instantOf } from "../../lib/due-date";
 import { createEventSchema, listEventsSchema, updateEventSchema } from "../../lib/event-input";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
-import { instantAt } from "../../lib/recurrence/expand";
 import { itemIdSchema, versionSchema } from "../../lib/task-input";
 import { localTimeAt } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
@@ -11,7 +11,7 @@ import { calendars, events } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { loadItem, notTrashed, type CalendarEvent, type Reader } from "./records";
+import { idOfAnotherKind, loadItem, notTrashed, type CalendarEvent, type Reader } from "./records";
 import {
   invalid,
   notFound,
@@ -73,11 +73,19 @@ async function timesOf(
   const at = (local: string | undefined, present: Date | null | undefined) => {
     if (local === undefined) return present!;
     if (present && localTimeAt(present, timezone) === local) return present;
-    return instantAt(local, timezone);
+    return instantOf(local.slice(0, 10), local.slice(11), timezone);
   };
   const startsAt = at(input.start, kept?.startsAt);
-  const endsAt = at(input.end, kept?.endsAt);
-  if (endsAt < startsAt) return { failure: invalid("end_before_start", { fields: ["end"] }) };
+  let endsAt = at(input.end, kept?.endsAt);
+  if (endsAt < startsAt) {
+    // A clock change can turn around two local times that are in order. The
+    // event is then as long as they say.
+    const local = (given: string | undefined, instant: Date) =>
+      Date.parse(`${given ?? localTimeAt(instant, timezone)}Z`);
+    const length = local(input.end, endsAt) - local(input.start, startsAt);
+    if (length < 0) return { failure: invalid("end_before_start", { fields: ["end"] }) };
+    endsAt = new Date(startsAt.getTime() + length);
+  }
   const none = { startDate: null, endDate: null };
   return { times: { allDay: false, startsAt, endsAt, timezone, ...none } };
 }
@@ -96,6 +104,9 @@ export async function createEvent(
     if (givenId) {
       const existing = await loadItem(change.read, "event", givenId);
       if (existing) return existing.deletedAt ? notFound : ok(existing);
+      if (await idOfAnotherKind(change.read, "event", [givenId])) {
+        return invalid("invalid_input", { fields: ["id"] });
+      }
     }
     const found = await timesOf(by, change.read, data, null);
     if (found.failure) return found.failure;
@@ -206,7 +217,7 @@ export async function listEvents(
 
   return withoutQueryDetails(async () => {
     const zone = data.timeZone ?? (await readTimeZone(by, db));
-    const startOf = (date: string) => instantAt(`${date}T00:00`, zone);
+    const startOf = (date: string) => instantOf(date, "00:00", zone);
     const first = startOf(from);
     // The schema keeps `to` far from the last date.
     const next = startOf(addDays(to, 1) ?? lastDate);

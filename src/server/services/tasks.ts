@@ -28,6 +28,7 @@ import {
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
+  idOfAnotherKind,
   isAnyOf,
   loadItem,
   loadItems,
@@ -137,6 +138,10 @@ export async function createTask(
     if (givenId) {
       const existing = await loadItem(change.read, "task", givenId);
       if (existing) return existing.deletedAt ? notFound : ok(existing);
+    }
+    const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
+    if (await idOfAnotherKind(change.read, "task", newIds)) {
+      return invalid("invalid_input", { fields: ["id"] });
     }
     let projectId = values.projectId ?? null;
     if (parentId) {

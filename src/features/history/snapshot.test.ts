@@ -72,7 +72,7 @@ describe("readHistorySnapshot", () => {
 describe("events in the history", () => {
   type Change = { field: string; before?: unknown; after?: unknown };
 
-  async function shown(action: string, fields: Change[]) {
+  async function shown(action: string, fields: Change[], timeZones?: string[]) {
     vi.mocked(listHistory).mockResolvedValue({
       status: "ok",
       value: {
@@ -82,7 +82,7 @@ describe("events in the history", () => {
             createdAt: new Date("2026-03-01T12:00:00Z"),
             actor: "ui",
             tokenName: null,
-            items: [{ kind: "event", id: "a", title: "A", action, fields }],
+            items: [{ kind: "event", id: "a", title: "A", action, fields, timeZones }],
             totalItems: 1,
             undo: { possible: true },
           },
@@ -115,6 +115,15 @@ describe("events in the history", () => {
       ["field.timezone", "Europe/Berlin", "value.none"],
       ["field.notes", "value.none", "Room 2"],
     ]);
+  });
+
+  it("says whose time it is if the event has another zone", async () => {
+    const change = { field: "startsAt", before: "2026-06-01T07:00:00.000Z", after: null };
+    const labels = async (zone: string) =>
+      (await shown("update", [change], [zone, zone])).map((field) => field.label);
+
+    expect(await labels("Europe/Berlin")).toEqual(["field.startsAt"]);
+    expect(await labels("Asia/Tokyo")).toEqual(["field.startsAtYours"]);
   });
 
   it("leaves out the own zone of a new or deleted event only", async () => {
