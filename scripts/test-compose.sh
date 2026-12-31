@@ -39,6 +39,7 @@ stale_node=24.23.0
 
 # Variables from the shell take precedence over an env file, so drop them.
 unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL DAYMO_USERNAME DAYMO_INITIAL_PASSWORD
+unset DAYMO_BACKUP_DIR DAYMO_BACKUP_DAYS
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 docker info >/dev/null 2>&1 || {
@@ -49,8 +50,10 @@ docker info >/dev/null 2>&1 || {
 project="daymo-test-$(openssl rand -hex 4)"
 label="daymo.test-run=$project"
 env_file=$(mktemp)
-# Holds the copies of the build context that the images are built from.
-work=$(mktemp -d)
+# Holds the copies of the build context that the images are built from, and the
+# backups. With a template, so that macOS follows TMPDIR too: Docker must be able
+# to mount the directory.
+work=$(mktemp -d "${TMPDIR:-/tmp}/daymo-test.XXXXXX")
 
 # compose_from <directory> <arguments...>: with the compose.yaml of that copy of the
 # build context, so that its `context: .` means the copy.
@@ -272,6 +275,24 @@ no_secrets_in_logs() {
   done
 }
 
+# The script of the `backup` service, the files that it keeps, and one of them as
+# the container sees it.
+backup() { compose exec -T backup sh /scripts/backup.sh "$@"; }
+backups() { ls -A "$work/backups"; }
+backup_stat() { compose exec -T backup stat -c "$1" "/backups/$2"; }
+partial_backups() { backups | grep -c partial || true; }
+backup_count() { backups | grep -c '^daymo-.*Z\.dump$' || true; }
+# Invented, and much older than any number of days that the test sets.
+old_backup=daymo-20200101T000000Z.dump
+left_over=.daymo-20200101T000000Z.partial.dump
+# Out of the way, and back.
+hide_backups() { mv "$work/backups"/daymo-*.dump "$work/aside/"; }
+restore_backups() {
+  rm -f "$work/backups"/daymo-*.dump
+  mv "$work/aside"/* "$work/backups/"
+}
+mkdir "$work/aside"
+
 # The situation on a server: the same references, old content. Before anything is
 # built or started.
 if "$stale"; then
@@ -286,7 +307,7 @@ fi
 # must be the first step: it then is on every image, and the Dockerfile of a
 # deployment needs no argument for it.
 mkdir "$work/context"
-tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude='.env*' . |
+tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude=./backups --exclude='.env*' . |
   tar -xf - -C "$work/context"
 # Any other stage must build on an earlier one, or it would not inherit the label.
 awk -v label="$label" '
@@ -312,8 +333,12 @@ esac
 
 # Characters that would break a database URL, and a development DATABASE_URL that
 # must not reach the containers.
+db_password="$(openssl rand -hex 24)@:/?#%&\$x"
+# Created here, so that it belongs to the user who runs the test.
+mkdir "$work/backups"
 {
-  printf "POSTGRES_PASSWORD='%s@:/?#%%&\$x'\n" "$(openssl rand -hex 24)"
+  printf "POSTGRES_PASSWORD='%s'\n" "$db_password"
+  printf "DAYMO_BACKUP_DIR='%s'\n" "$work/backups"
   printf 'DAYMO_PORT=%s\n' "$port"
   printf 'DATABASE_URL=postgres://leak:leak@leak.invalid:5432/leak\n'
 } >"$env_file"
@@ -342,6 +367,50 @@ for service in app migrate; do
   check "label of the $service image" "$project" \
     docker image inspect --format '{{index .Config.Labels "daymo.test-run"}}' "$project-$service"
 done
+
+step "A backup appears by itself and holds the user"
+wait_for "backup health" healthy inspect backup '{{.State.Health.Status}}'
+made=$(backups) || fail "could not list the backups"
+[[ $made =~ ^daymo-[0-9]{8}T[0-9]{6}Z\.dump$ ]] || fail "expected one backup, got: $made"
+check "mode of the backup" 600 backup_stat %a "$made"
+owner=$(compose exec -T backup stat -c %u:%g /backups)
+check "owner of the backup" "$owner" backup_stat %u:%g "$made"
+[ -O "$work/backups/$made" ] || fail "the backup does not belong to the user of the directory"
+rows=$(compose exec -T backup pg_restore --data-only --table=users --file=- "/backups/$made") ||
+  fail "the backup cannot be read"
+grep -q "$username" <<<"$rows" || fail "the backup does not hold the user"
+check "backup port bindings" "" bindings backup
+check "volumes of backup" "" inspect backup '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}'
+check "DAYMO variables in backup" DAYMO_BACKUP_DAYS=14 compose exec -T backup sh -c 'env | grep ^DAYMO_'
+
+step "Backups: health, a backup at once, and the removal of old ones"
+# It now sleeps for minutes, as there is a fresh backup, and stays out of the way.
+compose restart backup
+hide_backups
+if backup healthy 2>/dev/null; then fail "healthy without any backup"; fi
+echo invented >"$work/backups/$old_backup"
+if backup healthy 2>/dev/null; then fail "healthy with only an old backup"; fi
+echo invented >"$work/backups/daymo-29990101T000000Z.dump"
+if backup healthy 2>/dev/null; then fail "healthy because of a name in the future"; fi
+rm "$work/backups/daymo-29990101T000000Z.dump"
+for days in 0 -1 1.5; do
+  if output=$(compose exec -T -e DAYMO_BACKUP_DAYS="$days" backup sh /scripts/backup.sh now 2>&1); then
+    fail "$days days were accepted"
+  fi
+  [[ $output == *"DAYMO_BACKUP_DAYS must be"* ]] || fail "unclear message: $output"
+done
+check "backups after refused settings" "$old_backup" backups
+made=$(compose exec -T -e DAYMO_BACKUP_DAYS=99999 backup sh /scripts/backup.sh now 2>/dev/null) ||
+  fail "a backup at once failed"
+check "backups while old ones are kept" "$old_backup"$'\n'"$made" backups
+rm "$work/backups/$made"
+echo invented >"$work/backups/notes-20200101.dump"
+echo invented >"$work/backups/$left_over"
+made=$(backup now 2>/dev/null) || fail "a backup at once failed"
+check "backups after the removal of old ones" "$made"$'\n'"notes-20200101.dump" backups
+backup healthy || fail "not healthy with a fresh backup"
+rm "$work/backups/notes-20200101.dump"
+restore_backups
 
 step "Installing the app needs no login, and the image has the icons"
 served() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port$1"; }
@@ -508,6 +577,16 @@ fi
 step "Health reports a stopped database and recovers"
 compose stop db
 wait_for "health without database" '{"status":"error"} 503' health
+# A failed backup leaves nothing behind and removes nothing, not even the only
+# backup there is, however old.
+hide_backups
+echo invented >"$work/backups/$old_backup"
+echo invented >"$work/backups/$left_over"
+if output=$(backup now 2>&1); then fail "a backup without a database succeeded"; fi
+[[ $output == *"Backup failed: "* ]] || fail "unclear message: $output"
+[[ $output != *"$db_password"* ]] || fail "the message holds the database password"
+check "backups after a failure" "$old_backup" backups
+restore_backups
 compose start db
 wait_for "health after restart" '{"status":"ok"} 200' health
 
@@ -551,6 +630,34 @@ step "The app stops on SIGTERM"
 compose stop app
 # 143 is SIGTERM. A process that ignores it is killed and exits with 137.
 check "app exit code" 143 inspect app '{{.State.ExitCode}}'
+
+step "A backup is made when the last one is old, and stops on SIGTERM"
+hide_backups
+echo invented >"$work/backups/$old_backup"
+# The dump has to wait for this lock, so that it can be stopped in the middle.
+psql "begin; lock table users in access exclusive mode; select pg_sleep(60)" >/dev/null 2>&1 &
+locking=$!
+wait_for "the lock" 1 psql "select count(*) from pg_locks
+  where relation = 'users'::regclass and mode = 'AccessExclusiveLock' and granted"
+compose restart backup
+wait_for "a dump on its way" 1 partial_backups
+processes=$(compose exec -T backup ps -o args) || fail "could not list the processes"
+[[ $processes == *pg_dump* ]] || fail "pg_dump is not running"
+[[ $processes != *"$db_password"* ]] || {
+  dump_logs=false
+  fail "the list of processes holds the database password"
+}
+compose stop backup
+# 143 is SIGTERM. A process that ignores it is killed and exits with 137.
+check "backup exit code" 143 inspect backup '{{.State.ExitCode}}'
+check "backups after an interrupted dump" "$old_backup" backups
+psql "select pg_terminate_backend(pid) from pg_stat_activity
+  where query like '%pg_sleep%' and pid <> pg_backend_pid()" >/dev/null
+wait "$locking" || true
+compose start backup
+wait_for "a new backup" 1 backup_count
+no_secrets_in_logs "$db_password" "$password"
+restore_backups
 
 step "A failing migration keeps the app from starting"
 compose down
