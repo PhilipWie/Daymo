@@ -32,6 +32,7 @@ import type { HistorySnapshot } from "@/features/history/types";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
+import { useUnsaved } from "@/lib/changes/unsaved";
 import { useReload } from "@/lib/changes/use-reload";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
@@ -443,20 +444,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     receive(loaded);
   });
 
-  // Closing the tab would lose input and changes that are still on their way.
-  const unsaved =
+  // Leaving the page would lose input and changes that are still on their way.
+  useUnsaved(
     pending.length > 0 ||
-    tasks.unsaved ||
-    names.unsaved ||
-    subtasks.unsaved ||
-    quick.unsaved ||
-    history.unsaved;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+      tasks.unsaved ||
+      names.unsaved ||
+      subtasks.unsaved ||
+      quick.unsaved ||
+      history.unsaved,
+  );
 
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(

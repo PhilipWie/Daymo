@@ -30,6 +30,14 @@ describe("ReloadAfterLogout", () => {
     expect(document.body.hidden).toBe(true);
   });
 
+  it("still works without storage", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    expect(markLogout).not.toThrow();
+    vi.restoreAllMocks();
+  });
+
   it("leaves an ordinary restore and a first show alone", () => {
     render(<ReloadAfterLogout />);
     show(true);

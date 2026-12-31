@@ -128,6 +128,32 @@ describe("POST /logout", () => {
     expect(await sessions()).toBe(1);
   });
 
+  it("leads back into the app if the session cannot be ended", async () => {
+    app.token = await signIn();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await query(`create function refuse() returns trigger language plpgsql
+      as $$ begin raise exception 'refused-marker'; end $$`);
+    await query("create trigger refuse before delete on sessions execute function refuse()");
+
+    try {
+      const response = await post();
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/settings?logout=failed");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("clear-site-data")).toBeNull();
+      expect(app.set).not.toHaveBeenCalled();
+      expect(await findSession("ui", app.token, db)).not.toBeNull();
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        "Logout failed: Database query failed (P0001).",
+      );
+    } finally {
+      await query("drop trigger refuse on sessions");
+      await query("drop function refuse");
+      logged.mockRestore();
+    }
+  });
+
   it("has no handler for a plain visit", async () => {
     expect(Object.keys(await import("@/app/logout/route"))).toEqual(["POST"]);
   });
