@@ -437,7 +437,7 @@
       "dropped": "Der geänderte Tag oder die Wiederholung wurde nicht übernommen. Beim Zurückwechseln ist die Eingabe wieder da."
     },
     "ask": {
-      "deleteTitle": "Was möchtest du in den Papierkorb legen oder absagen?",
+      "deleteTitle": "Was möchtest du löschen?",
       "resetTitle": "Auf die Serie zurücksetzen?",
       "resetText": "Deine Eingaben in diesem Fenster gehen dabei verloren.",
       "datesTitle": "Geänderte Termine passen nicht mehr",

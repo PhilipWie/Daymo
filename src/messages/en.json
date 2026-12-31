@@ -437,7 +437,7 @@
       "dropped": "The changed day or repetition was not taken along. Switch back and it is there again."
     },
     "ask": {
-      "deleteTitle": "What do you want to remove or move to the trash?",
+      "deleteTitle": "What do you want to delete?",
       "resetTitle": "Reset to the series?",
       "resetText": "What you typed in this window is lost.",
       "datesTitle": "Changed events no longer fit",
