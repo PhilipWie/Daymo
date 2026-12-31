@@ -1,0 +1,49 @@
+// The requests of the browser to a route of this app, and what to do with their
+// answers. Nothing here throws.
+
+/** No usable answer. Except after `signed_out`, a change may have been made. */
+export type Failure = { status: "offline" | "timeout" | "server_error" | "signed_out" };
+
+/**
+ * A late answer is still wanted, so the queue stops waiting long before this ends
+ * the request. It only frees the connection.
+ */
+export const ABORT_AFTER = 120_000;
+
+/**
+ * A signal that ends after `timeout`, or with `cancel`. Built by hand, as
+ * `AbortSignal.timeout` and `any` are missing in older browsers.
+ */
+export function endingAfter(timeout: number, cancel?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const end = () => controller.abort();
+  setTimeout(end, timeout);
+  if (cancel?.aborted) end();
+  cancel?.addEventListener("abort", end);
+  return controller.signal;
+}
+
+export async function request<T>(url: string, init: RequestInit): Promise<T | Failure> {
+  // Nobody is signed in there, so nothing is sent.
+  if (globalThis.location?.pathname === "/login") return { status: "signed_out" };
+  try {
+    const response = await fetch(url, { ...init, redirect: "manual" });
+    if (response.status === 401) return { status: "signed_out" };
+    if (!response.ok) return { status: "server_error" };
+    return (await response.json()) as T;
+  } catch (error) {
+    // Reading the answer can fail too, for example as not JSON.
+    return { status: error instanceof SyntaxError ? "server_error" : "offline" };
+  }
+}
+
+/** The change may have been made, although there is no answer that says so. */
+export const isUnknown = ({ status }: { status: string }) =>
+  status === "offline" || status === "timeout" || status === "server_error";
+
+/**
+ * Of two states that the server sent, the one to keep. `readAt` is when the
+ * server read it, so a newer one replaces an older one.
+ */
+export const newer = <T extends { readAt: number }>(current: T | null, next: T | undefined) =>
+  next && (!current || next.readAt >= current.readAt) ? next : current;

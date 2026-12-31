@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import type { Locale } from "../../lib/locale";
+import { parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { users } from "../db/schema";
 
@@ -15,4 +16,29 @@ export function setUserLocale(
   return withoutQueryDetails(async () => {
     await db.update(users).set({ locale }).where(eq(users.id, session.userId));
   });
+}
+
+/** The time zone in which "today" and "overdue" are meant. */
+export function getUserTimeZone(session: Session, db: Database = getDb()): Promise<string> {
+  return withoutQueryDetails(async () => {
+    const [user] = await db
+      .select({ timeZone: users.timezone })
+      .from(users)
+      .where(eq(users.id, session.userId));
+    return user!.timeZone;
+  });
+}
+
+/** Returns false for a name that is not a known time zone. */
+export async function setUserTimeZone(
+  session: Session,
+  value: unknown,
+  db: Database = getDb(),
+): Promise<boolean> {
+  const timezone = parseTimeZone(value);
+  if (!timezone) return false;
+  await withoutQueryDetails(async () => {
+    await db.update(users).set({ timezone }).where(eq(users.id, session.userId));
+  });
+  return true;
 }

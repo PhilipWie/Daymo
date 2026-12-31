@@ -14,6 +14,9 @@ const apart = [
   "account.spec.ts",
   "language.spec.ts",
   "pwa.spec.ts",
+  "tasks.spec.ts",
+  "projects.spec.ts",
+  "trash.spec.ts",
 ];
 const loggedIn = { dependencies: ["login"], testIgnore: apart };
 
@@ -31,12 +34,21 @@ export default defineConfig({
     { name: "desktop", ...loggedIn, use: { ...devices["Desktop Chrome"], storageState } },
     { name: "phone", ...loggedIn, use: { ...devices["Pixel 7"], storageState } },
     { name: "logged-out", testMatch: "logged-out.spec.ts", use: { ...devices["Desktop Chrome"] } },
+    // These empty the task list and change the time zone and language, so each size
+    // runs alone when the pages above are done.
+    ...(["desktop", "phone"] as const).map((size) => ({
+      name: `tasks-${size}`,
+      testMatch: ["tasks.spec.ts", "projects.spec.ts", "trash.spec.ts"],
+      dependencies: size === "desktop" ? ["desktop", "phone", "logged-out"] : ["tasks-desktop"],
+      workers: 1,
+      use: { ...devices[size === "desktop" ? "Desktop Chrome" : "Pixel 7"], storageState },
+    })),
     // These change the user, end sessions and use up the login limit, so they run
     // alone, one after the other, when the others are done.
     {
       name: "account",
       testMatch: ["account.spec.ts", "language.spec.ts", "pwa.spec.ts"],
-      dependencies: ["desktop", "phone", "logged-out"],
+      dependencies: ["tasks-phone"],
       workers: 1,
       use: { ...devices["Desktop Chrome"] },
     },

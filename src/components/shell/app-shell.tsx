@@ -8,7 +8,7 @@ import { NavLink } from "./nav-link";
 
 const destinations = [
   { href: "/", key: "today", icon: Sun },
-  { href: "/tasks", key: "tasks", icon: ListTodo },
+  { href: "/tasks", key: "tasks", icon: ListTodo, also: ["/trash"] },
   { href: "/calendar", key: "calendar", icon: Calendar },
   { href: "/focus", key: "focus", icon: Timer },
   { href: "/settings", key: "settings", icon: Settings },
@@ -44,9 +44,9 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
         )}
         <nav aria-label={t("navigation")}>
           <ul className="flex md:flex-col md:gap-1">
-            {destinations.map(({ href, key, icon: Icon }) => (
+            {destinations.map(({ href, key, icon: Icon, ...rest }) => (
               <li key={href} className="flex-auto md:flex-none">
-                <NavLink href={href}>
+                <NavLink href={href} also={"also" in rest ? rest.also : undefined}>
                   <Icon aria-hidden="true" className="size-5 shrink-0" />
                   {t(key)}
                 </NavLink>
@@ -60,7 +60,8 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
         tabIndex={-1}
         className="min-w-0 flex-1 pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.5rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
       >
-        <div className="mx-auto max-w-2xl">{children}</div>
+        {/* A view with a column of its own marks itself with `data-wide`. */}
+        <div className="mx-auto max-w-2xl has-data-wide:max-w-4xl">{children}</div>
       </main>
     </div>
   );

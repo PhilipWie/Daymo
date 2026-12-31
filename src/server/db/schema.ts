@@ -240,8 +240,10 @@ export const taskTags = pgTable(
   ],
 );
 
-// One row for each changed item. Rows are never updated. Content of items is
-// only in `before` and `after`, so that permanent deletion can blank it.
+// One row for each changed item. Content of items is only in `before` and
+// `after`. Rows are never updated, with one exception: deleting an item for good
+// sets both to null in all its rows. A row without content is exactly one where
+// both are null, any other row has at least one of them.
 export const auditLog = pgTable(
   "audit_log",
   {
