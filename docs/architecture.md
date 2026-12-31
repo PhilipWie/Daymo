@@ -67,6 +67,8 @@ Focus timer, Today view and MCP follow in later milestones.
 
 Planning a task is a feature of its own, `src/features/planning`: the form of a time block and its changes on their way, for the task dialog, the task rows and the calendar. It is mounted around the tasks and the calendar and knows neither. They join it, as they join undoing: each says what its answer should bring, and takes its part. The calendar shows a block as a timed event of its own kind, so that it has one layout for both.
 
+Dragging in the calendar is a second way to the same changes as the forms, never the only one. `src/lib/pointer-drag.ts` follows the pointer for the order of the tasks and for the calendar: a mouse or pen drags from a few pixels on, a finger in the calendar after a long press, so that it can still scroll. `features/calendar/drag-math.ts` calculates where something lands, without the DOM. What is sent are local dates and times, as from the forms, and it goes through the queues of the forms. An occurrence of a series first asks for one or all; the form of the series opens first if the drag alone does not say what the series should become: on another day, where the rule may have to change, or from an occurrence with its own times. Safari on iOS only lets a touch gesture be kept from scrolling if a `touchmove` listener that is not passive was there before the touch began, so the calendar page has an empty one.
+
 ## Decisions that shape the code
 
 - **One place for writes:** only `services/change.ts` writes tasks, projects, tags, events, time blocks and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.

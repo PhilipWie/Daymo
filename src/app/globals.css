@@ -233,3 +233,19 @@
     }
   }
 }
+
+/* Dragging in the calendar. `data-lifted` is also the sign of a long press. */
+[data-lifted] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+  opacity: 0.6;
+}
+
+[data-drop-over] {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: -2px;
+}
+
+html[data-dragging-entry] * {
+  cursor: grabbing !important;
+}

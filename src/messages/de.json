@@ -383,7 +383,9 @@
       "signedOut": "Du bist abgemeldet. Der Zeitblock für „{title}“ wurde nicht gespeichert.",
       "gone": "Den Zeitblock für „{title}“ gibt es nicht mehr.",
       "rejected": "Der Zeitblock für „{title}“ wurde nicht angenommen.",
-      "changed": "Der Zeitblock für „{title}“ wurde an anderer Stelle geändert."
+      "changed": "Der Zeitblock für „{title}“ wurde an anderer Stelle geändert.",
+      "moved": "„{title}“ verschoben auf {when}",
+      "resized": "Dauer von „{title}“ geändert: {when}"
     },
     "error": {
       "day": "Bitte gib einen gültigen Tag an.",
@@ -401,7 +403,8 @@
       "showLess": "Weniger anzeigen",
       "rest": "{count, plural, one {Eine weitere Aufgabe wird} other {# weitere Aufgaben werden}} hier nicht aufgeführt.",
       "empty": "Alles eingeplant.",
-      "plan": "{title} einplanen"
+      "plan": "{title} einplanen",
+      "dragHint": "In den Kalender ziehen"
     }
   },
   "Calendar": {
@@ -478,7 +481,11 @@
       "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
       "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Der Termin wurde woanders geändert.",
       "cancelled": "„{title}“ an diesem Tag wurde entfernt.",
-      "reset": "„{title}“ folgt wieder der Serie."
+      "reset": "„{title}“ folgt wieder der Serie.",
+      "moved": "„{title}“ verschoben auf {when}",
+      "resized": "Dauer von „{title}“ geändert: {when}",
+      "seriesMoved": "Serie „{title}“ verschoben",
+      "seriesResized": "Dauer der Serie „{title}“ geändert"
     },
     "error": {
       "titleMissing": "Gib einen Titel ein.",
@@ -517,6 +524,10 @@
       "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
       "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
       "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie."
+    },
+    "drag": {
+      "title": "Wiederholten Termin ändern",
+      "text": "Neue Zeit für „{title}“: {when}"
     }
   },
   "Focus": {
