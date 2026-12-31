@@ -95,7 +95,8 @@ describe("a connection of the app", () => {
     expect(await rows()).toEqual({ tasks: 1, audit: 1 });
   });
 
-  it("survives that the database ends an idle transaction", async () => {
+  it("survives that the database ends an idle transaction, and logs only the code", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const run = db.transaction(async (tx) => {
       await tx.execute(sql`set local idle_in_transaction_session_timeout = 100`);
       await tx.execute(sql`insert into projects (name, color, position) values ('Lost', '#000000', 1)`);
@@ -107,5 +108,8 @@ describe("a connection of the app", () => {
     await expect(db.$client.query("select count(*)::int as n from projects")).resolves.toMatchObject(
       { rows: [{ n: 0 }] },
     );
+    expect(log.mock.calls).toContainEqual(["Database connection lost while in use (25P03)."]);
+    expect(String(log.mock.calls)).not.toContain("terminating");
+    log.mockRestore();
   });
 });
