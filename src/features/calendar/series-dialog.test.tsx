@@ -177,7 +177,7 @@ describe("the dialog of an occurrence", () => {
   it("deletes nothing on cancel", async () => {
     start();
     await press("In den Papierkorb");
-    const group = within(dialog()).getByRole("group", { name: /absagen/ });
+    const group = within(dialog()).getByRole("group", { name: "Was möchtest du löschen?" });
     await act(async () => void fireEvent.click(within(group).getByText("Abbrechen")));
     expect(sendChange).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Speichern" })).toBeDefined();
