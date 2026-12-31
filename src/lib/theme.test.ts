@@ -6,20 +6,44 @@ import { offlineColors } from "@/server/pwa/offline-page";
 
 import { projectColors } from "./project-colors";
 import {
+  colorSets,
   navColors,
+  parseColorCookie,
+  parseColorSet,
   parseTheme,
+  parseThemeCookie,
   themeColorEntries,
   themeColors,
-  parseThemeCookie,
+  type ColorSet,
 } from "./theme";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-const tokens = new Map(
-  [...css.matchAll(/--([\w-]+): light-dark\((#[\da-f]{6}), (#[\da-f]{6})\);/g)].map(
-    ([, name, light, dark]) => [name!, { light: light!, dark: dark! }],
-  ),
-);
+type Tokens = Map<string, { light: string; dark: string }>;
+
+const parse = (block: string): Tokens =>
+  new Map(
+    [...block.matchAll(/--([\w-]+): light-dark\((#[\da-f]{6}), (#[\da-f]{6})\);/g)].map(
+      ([, name, light, dark]) => [name!, { light: light!, dark: dark! }],
+    ),
+  );
+
+/** The blocks of `globals.css` that start with exactly this selector. */
+const blocks = (selector: string) =>
+  [...css.matchAll(/^([^\s@/}][^{}]*?) \{\n([^{}]*)\}/gm)]
+    .filter(([, found]) => found === selector)
+    .map(([, , body]) => body!)
+    .join("\n");
+
+/** What green sets and every other set overrides. */
+const hues = parse(blocks(':root,\n[data-color="green"]'));
+/** The tokens of the default, green. */
+const tokens: Tokens = new Map([...parse(blocks(":root")), ...hues]);
+
+const otherSets = colorSets.filter((color) => color !== "green");
+const overrides = (color: ColorSet) =>
+  color === "green" ? hues : parse(blocks(`[data-color="${color}"]`));
+const tokensOf = (color: ColorSet): Tokens => new Map([...tokens, ...overrides(color)]);
 
 /** Relative luminance as defined by WCAG 2.2. */
 function luminance(hex: string): number {
@@ -52,17 +76,36 @@ describe("theme", () => {
     expect(parseThemeCookie("")).toBe("system");
   });
 
-  it("gives the browser the background colour of the page", () => {
-    expect(tokens.get("background")).toEqual(themeColors);
+  it.each([
+    ["grey", "grey"],
+    ["green", "green"],
+    ["pink", "green"],
+    ["", "green"],
+    [undefined, "green"],
+  ])("parses %s as the colour set %s", (value, expected) => {
+    expect(parseColorSet(value)).toBe(expected);
   });
 
-  it("gives phones the colour of the page header", () => {
-    expect(tokens.get("nav")).toEqual(navColors);
-    expect(themeColorEntries("dark")).toEqual([
-      { media: "(max-width: 47.99rem)", color: navColors.dark },
-      { media: "all", color: themeColors.dark },
+  it("reads the colour set from the cookies", () => {
+    expect(parseColorCookie("daymo-theme=dark; daymo-color=blue")).toBe("blue");
+    expect(parseColorCookie("old-daymo-color=blue")).toBe("green");
+    expect(parseColorCookie("")).toBe("green");
+  });
+
+  it.each(colorSets)("gives the browser the background colour of the page in %s", (color) => {
+    expect(tokensOf(color).get("background")).toEqual(themeColors[color]);
+  });
+
+  it.each(colorSets)("gives phones the colour of the page header in %s", (color) => {
+    expect(tokensOf(color).get("nav")).toEqual(navColors[color]);
+    expect(themeColorEntries("dark", color)).toEqual([
+      { media: "(max-width: 47.99rem)", color: navColors[color].dark },
+      { media: "all", color: themeColors[color].dark },
     ]);
-    expect(themeColorEntries("system").map(({ media }) => media)).toEqual([
+  });
+
+  it("follows the theme of the system", () => {
+    expect(themeColorEntries("system", "green").map(({ media }) => media)).toEqual([
       "(max-width: 47.99rem) and (prefers-color-scheme: light)",
       "(max-width: 47.99rem) and (prefers-color-scheme: dark)",
       "(prefers-color-scheme: light)",
@@ -154,10 +197,39 @@ describe("contrast pairs", () => {
   });
 });
 
-describe.each(["light", "dark"] as const)("contrast in the %s theme", (theme) => {
-  it.each(pairs)("%s on %s reaches %s:1", (foreground, background, minimum) => {
-    const ratio = contrast(tokens.get(foreground)![theme], tokens.get(background)![theme]);
+describe("colour sets", () => {
+  const isGrey = (hex: string) => hex.slice(1, 3) === hex.slice(3, 5) && hex.slice(3, 5) === hex.slice(5);
 
-    expect(ratio).toBeGreaterThanOrEqual(minimum);
+  it("move every tinted colour with the set", () => {
+    // Danger and the colours of projects mean the same in every set.
+    const tinted = [...tokens]
+      .filter(([name]) => !/^(danger|project)-/.test(name))
+      .filter(([, { light, dark }]) => !isGrey(light) || !isGrey(dark))
+      .map(([name]) => name);
+
+    expect(tinted.filter((name) => !hues.has(name))).toEqual([]);
+  });
+
+  it.each(otherSets)("%s overrides what green sets, and keeps none of its hue", (color) => {
+    const set = overrides(color);
+
+    expect([...set.keys()]).toEqual([...hues.keys()]);
+    for (const [name, green] of hues) {
+      for (const theme of ["light", "dark"] as const) {
+        if (!isGrey(green[theme])) expect(set.get(name)![theme], name).not.toBe(green[theme]);
+      }
+    }
+  });
+});
+
+describe.each(colorSets)("contrast in the %s set", (color) => {
+  const set = tokensOf(color);
+
+  describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
+    it.each(pairs)("%s on %s reaches %s:1", (foreground, background, minimum) => {
+      const ratio = contrast(set.get(foreground)![theme], set.get(background)![theme]);
+
+      expect(ratio).toBeGreaterThanOrEqual(minimum);
+    });
   });
 });

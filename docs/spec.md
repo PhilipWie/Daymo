@@ -51,7 +51,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 - `M-PLAT-02` Data survives restarts, rebuilds and upgrades.
 - `M-PLAT-03` Daily database backup with configurable retention, plus a documented and tested restore.
 - `M-PLAT-04` Single-user login for the web UI.
-- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode.
+- `M-PLAT-05` Responsive UI for phone and desktop, installable as a PWA, with light and dark mode and a choice of the accent colour, both kept per device.
 - `M-PLAT-06` UI in German (default) and English. No hard-coded UI text.
 
 ### Should have
