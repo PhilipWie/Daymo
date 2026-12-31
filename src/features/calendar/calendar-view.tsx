@@ -13,12 +13,14 @@ import { viewDays, type CalendarAddress } from "./address";
 import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
 import { useCalendarContext } from "./calendar-provider";
+import { DropQuestionDialog } from "./drop-question";
 import { MonthView } from "./month-view";
 import { newEventAt, openingHour } from "./opening";
 import { TimeGrid } from "./time-grid";
 import { Unplanned } from "./unplanned";
 import type { CalendarSnapshot, EventView, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
+import { DragContext, useCalendarDrag } from "./use-drag";
 import { useFollowToday } from "./use-follow-today";
 import { useShortcuts } from "./use-shortcuts";
 import { useSteps } from "./use-steps";
@@ -50,6 +52,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const { events: editing } = useCalendarContext();
 
   const planning = usePlanning();
+  const { drag, question, closeQuestion } = useCalendarDrag(snapshot);
   const open = (event: EventView) => {
     const { block } = event;
     if (block) return planning.openBlock(block, timeZone, true);
@@ -103,6 +106,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const phoneHeight = "h-[calc(100dvh-23rem)] min-h-80 md:h-[calc(100dvh-15rem)]";
 
   return (
+    <DragContext value={drag}>
     <div data-wide>
       <CalendarHeader
         address={address}
@@ -151,6 +155,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
           {unplanned(view || !followsToday ? date : undefined)}
         </>
       )}
+      <DropQuestionDialog question={question} onClose={closeQuestion} />
     </div>
+    </DragContext>
   );
 }

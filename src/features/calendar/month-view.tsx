@@ -12,6 +12,7 @@ import type { AgendaItem } from "./agenda";
 import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { useFreePlace } from "./free-place";
+import { useDrag } from "./use-drag";
 
 /** A cell has room for this many lines. With more items, the last one counts the rest. */
 const LINES = 3;
@@ -28,6 +29,7 @@ type Props = {
 
 export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
   const free = useFreePlace();
+  const { preview } = useDrag();
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const long = (date: PlainDate) =>
@@ -58,9 +60,12 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
             }`;
             const shown = items.length > LINES ? items.slice(0, LINES - 1) : items;
             const more = items.length - shown.length;
+            const over = preview?.type === "days" && preview.days.includes(date);
             return (
               <section
                 key={date}
+                data-drop-day={date}
+                data-drop-over={over || undefined}
                 aria-labelledby={`month-${date}`}
                 // On a phone the number covers the cell, so only wide screens have free space.
                 {...free(() => onNew({ day: date }))}
@@ -92,6 +97,11 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
                     />
                   </Link>
                 </h2>
+                {over && preview.days[0] === date && (
+                  <p aria-hidden="true" data-preview className="truncate text-sm font-semibold max-md:sr-only">
+                    {preview.text}
+                  </p>
+                )}
                 {items.length > 0 && (
                   <ul aria-label={t("itemList")} className="flex flex-col gap-1 max-md:hidden">
                     {shown.map((item) => (
@@ -117,7 +127,7 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
           })}
         </div>
       </div>
-      <section aria-labelledby="chosen-day" className="md:hidden">
+      <section aria-labelledby="chosen-day" data-grab-day={chosen} className="md:hidden">
         <h2 id="chosen-day" className="mb-2 font-display text-xl font-semibold">
           {long(chosen)}
         </h2>

@@ -23,7 +23,7 @@ import { isUnknown } from "@/lib/request";
 import { loadBlockTask, sendBlock, type Answer, type Outcome } from "./api";
 import { BlockFormDialog } from "./block-form-dialog";
 import type { PlanAt } from "./draft";
-import type { BlockChange, BlockParts, PlanBlock, PlanTask } from "./types";
+import type { BlockChange, BlockInput, BlockParts, PlanBlock, PlanTask } from "./types";
 import { isUnsaved, useBlockEditor, type BlockEditor, type Command } from "./use-block-editor";
 
 export type PlanningParticipant = {
@@ -48,8 +48,25 @@ type Planning = {
   openBlock: (block: PlanBlock, timeZone: string, offersTask?: boolean) => void;
   /** Sends a change of a block in its turn, and shows it as pending. */
   send: (command: Command) => void;
+  /** Saves what was dragged, without a form. */
+  drop: (drop: Drop) => void;
   /** Returns how to leave. Use `usePlanningParticipant`. */
   join: (participant: PlanningParticipant) => () => void;
+};
+
+/** A block that was planned or changed by dragging. */
+export type Drop = {
+  /** None for a new block. */
+  block?: PlanBlock;
+  task: { id: string; title: string };
+  /** As the server will have them, to show them at once. */
+  startsAt: string;
+  endsAt: string;
+  input: BlockInput;
+  /** Says it after it was saved. */
+  text: string;
+  /** Called with every answer. */
+  after: () => void;
 };
 
 const nothing = () => {};
@@ -60,6 +77,7 @@ const Context = createContext<Planning>({
   planTask: nothing,
   openBlock: nothing,
   send: nothing,
+  drop: nothing,
   join: () => nothing,
 });
 
@@ -151,6 +169,43 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
 
   const explain = (outcome: { status: Outcome["status"] }, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
+
+  function drop({ block, task, startsAt, endsAt, input, text, after }: Drop) {
+    const id = block?.id ?? crypto.randomUUID();
+    const taskId = task.id;
+    const { title } = task;
+    const answered = (outcome: Outcome) => {
+      after();
+      if (outcome.status === "ok") {
+        if (outcome.changeId) return undoable(text, outcome.changeId, title);
+        return announce(text);
+      }
+      const reason = outcome.status === "invalid" ? outcome.reason : undefined;
+      const message =
+        reason === "task_not_found" || reason === "task_completed"
+          ? t(`error.${reason}`)
+          : explain(outcome, title);
+      report(message, stamp(), id);
+    };
+    quiet();
+    send({
+      change: { type: block ? "update" : "create", id, taskId, title, startsAt, endsAt },
+      taskId,
+      request: () =>
+        block
+          ? {
+              type: "update",
+              id,
+              input: { ...input, expectedVersion: latestVersion(id, block.version) },
+            }
+          : { type: "create", input: { ...input, id, taskId } },
+      done: answered,
+      late: (outcome) => {
+        if (outcome.status === "ok") answered(outcome);
+      },
+    });
+  }
+
   const editors = useBlockEditor({
     send,
     nextKey: stamp,
@@ -210,6 +265,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       editors.openBlock(block, timeZone, offersTask);
     },
     send,
+    drop,
     join,
   };
 

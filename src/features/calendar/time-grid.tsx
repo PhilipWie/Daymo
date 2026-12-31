@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useLayoutEffect, useRef, type FocusEvent } from "react";
+import { useLayoutEffect, useRef, type FocusEvent, type PointerEvent } from "react";
 
 import { softClasses } from "@/components/ui/color-dot";
 import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
@@ -21,6 +21,7 @@ import { capColumns, layoutDay, type Piece } from "./layout";
 import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
 import { eventKey, type EventView } from "./types";
+import { useDrag } from "./use-drag";
 
 /** More rows than these above the axis of a week are counted instead. */
 const MAX_ROWS = 3;
@@ -78,14 +79,32 @@ function PieceButton({
   const line = length <= 60;
   const { block } = event;
   const box = { top: start, height: length, left: column / columns, width: 1 / columns };
+  const { press } = useDrag();
+  const dragged = (type: "move" | "resize") =>
+    press && !event.pending
+      ? (pointer: PointerEvent<HTMLElement>) => press({ type, event }, pointer)
+      : undefined;
+  // The lower edge, only on the piece with the real end. The keyboard uses the form.
+  const handle = !piece.continuesAfter && !event.pending && (
+    <span
+      aria-hidden="true"
+      data-resize
+      onPointerDown={dragged("resize")}
+      onClick={() => onOpen(event)}
+      className="absolute inset-x-0 bottom-0 flex h-3 max-h-1/2 cursor-ns-resize touch-manipulation select-none items-end justify-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:h-6 pointer-coarse:opacity-70"
+    >
+      <span className="mb-0.5 h-1 w-6 rounded-full bg-current" />
+    </span>
+  );
 
   if (block) {
     const color = softClasses[colorName(block.projectColor ?? "")];
     const check = checkFor(single, columns);
     return (
-      <Positioned as="li" box={box} className="px-px md:py-px">
+      <Positioned as="li" box={box} className="group px-px md:py-px">
         <div
-          className={`flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
+          data-drag-box
+          className={`relative flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
         >
           {check && (
             <BlockCheck
@@ -99,10 +118,11 @@ function PieceButton({
             data-event={eventKey(event)}
             data-event-id={event.id}
             aria-disabled={event.pending || undefined}
+            onPointerDown={dragged("move")}
             onClick={() => {
               if (!event.pending) onOpen(event);
             }}
-            className={`flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
+            className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
           >
             <span
               className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
@@ -113,22 +133,25 @@ function PieceButton({
             </span>{" "}
             <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
           </button>
+          {handle}
         </div>
       </Positioned>
     );
   }
   return (
-    <Positioned as="li" box={box} className="px-px md:py-px">
+    <Positioned as="li" box={box} className="group px-px md:py-px">
       <button
         type="button"
         data-event={eventKey(event)}
         data-event-id={event.id}
         // Not until the server has it, as with tasks.
         aria-disabled={event.pending || undefined}
+        data-drag-box
+        onPointerDown={dragged("move")}
         onClick={() => {
           if (!event.pending) onOpen(event);
         }}
-        className={`aria-disabled:cursor-default aria-disabled:opacity-60 flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
+        className={`select-none [-webkit-touch-callout:none] aria-disabled:cursor-default aria-disabled:opacity-60 flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
       >
         <span className={`font-semibold ${line ? "w-full truncate" : "break-words"}`}>
           {event.occurrenceDate && (
@@ -141,6 +164,7 @@ function PieceButton({
         </span>{" "}
         <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
       </button>
+      {handle}
     </Positioned>
   );
 }
@@ -175,6 +199,7 @@ export function TimeGrid({
   className = "",
 }: Props) {
   const free = useFreePlace();
+  const { preview } = useDrag();
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const scroller = useRef<HTMLDivElement>(null);
@@ -299,6 +324,8 @@ export function TimeGrid({
             options: { weekday: "long", day: "numeric", month: "long" },
           });
           const heading = `day-${date}-${single ? "one" : "week"}`;
+          const over = preview?.type === "days" && preview.days.includes(date);
+          const part = preview?.type === "axis" && preview.parts.find((each) => each.day === date);
           return (
             <section
               key={date}
@@ -325,12 +352,19 @@ export function TimeGrid({
               </h2>
               <div
                 data-above
+                data-drop-day={date}
+                data-drop-over={over || undefined}
                 {...free(() => onNew({ day: date }))}
                 // They stick, so there is nothing to scroll to from above.
                 className={`sticky top-14 z-20 min-h-12 min-w-0 border-b border-border bg-surface px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${
                   single ? "max-h-40 overflow-y-auto" : ""
                 }`}
               >
+                {over && preview.days[0] === date && (
+                  <p aria-hidden="true" data-preview className="truncate text-sm font-semibold">
+                    {preview.text}
+                  </p>
+                )}
                 {shown.length + more > 0 && (
                   <ul
                     aria-label={t("allDayList")}
@@ -360,6 +394,7 @@ export function TimeGrid({
               <TimeAxis
                 className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""}`}
                 onPick={(minute) => onNew({ day: date, minute })}
+                day={date}
               >
                 {Array.from({ length: 24 }, (_, hour) => (
                   <div key={hour} aria-hidden="true" className="h-(--hour) border-t border-border" />
@@ -397,6 +432,16 @@ export function TimeGrid({
                       </Positioned>
                     ))}
                   </ul>
+                )}
+                {part && (
+                  <Positioned
+                    box={{ top: part.top, height: part.height }}
+                    aria-hidden="true"
+                    data-preview
+                    className="pointer-events-none inset-x-0 z-10 overflow-hidden rounded-item border-2 border-dashed border-accent-ink bg-surface/80 px-1 text-sm font-semibold"
+                  >
+                    {preview.text}
+                  </Positioned>
                 )}
                 {current && (
                   <Positioned

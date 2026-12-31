@@ -383,7 +383,9 @@
       "signedOut": "You are signed out. The time block for “{title}” was not saved.",
       "gone": "The time block for “{title}” does not exist any more.",
       "rejected": "The time block for “{title}” was not accepted.",
-      "changed": "The time block for “{title}” was changed elsewhere."
+      "changed": "The time block for “{title}” was changed elsewhere.",
+      "moved": "“{title}” moved to {when}",
+      "resized": "Length of “{title}” changed: {when}"
     },
     "error": {
       "day": "Please enter a valid day.",
@@ -401,7 +403,8 @@
       "showLess": "Show fewer",
       "rest": "{count, plural, one {One more task is} other {# more tasks are}} not listed here.",
       "empty": "Everything is planned.",
-      "plan": "Plan {title}"
+      "plan": "Plan {title}",
+      "dragHint": "Drag into the calendar"
     }
   },
   "Calendar": {
@@ -478,7 +481,9 @@
       "rejected": "The change to “{title}” was not saved: Daymo did not accept the input.",
       "changed": "The change to “{title}” was not saved: the event was changed elsewhere.",
       "cancelled": "“{title}” on this day was removed.",
-      "reset": "“{title}” follows the series again."
+      "reset": "“{title}” follows the series again.",
+      "moved": "“{title}” moved to {when}",
+      "resized": "Length of “{title}” changed: {when}"
     },
     "error": {
       "titleMissing": "Enter a title.",
@@ -517,6 +522,10 @@
       "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
       "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
       "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
+    },
+    "drag": {
+      "title": "Change a repeating event",
+      "text": "New time for “{title}”: {when}"
     }
   },
   "Focus": {

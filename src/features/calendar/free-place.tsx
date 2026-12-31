@@ -46,19 +46,30 @@ function halfHour({ clientY, currentTarget }: MouseEvent<HTMLElement>): number {
   return Math.min(Math.max(half, 0), 47) * 30;
 }
 
-type Props = { className: string; onPick: (minute: number) => void; children: ReactNode };
+type Props = {
+  className: string;
+  day: string;
+  onPick: (minute: number) => void;
+  children: ReactNode;
+};
 
 /** The time axis of one day, with a hint of the half hour under the mouse. */
-export function TimeAxis({ className, onPick, children }: Props) {
+export function TimeAxis({ className, day, onPick, children }: Props) {
   const free = useFreePlace();
   const [hint, setHint] = useState<number>();
   return (
     <div
       data-axis
+      data-day={day}
       className={className}
       {...free((event) => onPick(halfHour(event)))}
       onPointerMove={(event) =>
-        setHint(event.pointerType === "mouse" && isFree(event.target) ? halfHour(event) : undefined)
+        // Not while something is dragged over it.
+        setHint(
+          event.pointerType === "mouse" && !event.buttons && isFree(event.target)
+            ? halfHour(event)
+            : undefined,
+        )
       }
       onPointerLeave={() => setHint(undefined)}
     >

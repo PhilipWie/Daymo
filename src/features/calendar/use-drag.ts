@@ -1,0 +1,394 @@
+"use client";
+
+// Planning, moving and resizing by dragging. Where things land is calculated in
+// `drag-math.ts`, the pointer is followed by `@/lib/pointer-drag`, and saving
+// goes the same way as from the forms, which stay the way without dragging.
+import { useLocale, useTranslations } from "next-intl";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+
+import { usePlanning } from "@/features/planning/planning-provider";
+import { maxBlockMinutes, suggestedBlockMinutes } from "@/lib/block-length";
+import { eventTimeText } from "@/lib/event-time";
+import { formatTime, type PlainDate } from "@/lib/format";
+import type { Locale } from "@/lib/locale";
+import { edgeStep, prepareTouchDrag, startPointerDrag, type Point } from "@/lib/pointer-drag";
+import { addDays, daysBetween } from "@/lib/recurrence/dates";
+import { localTimeAt } from "@/lib/time-zone";
+
+import { useCalendarContext } from "./calendar-provider";
+import { draftOf, viewOf, type EventDraft } from "./draft";
+import {
+  axisMinute,
+  draftTimes,
+  instantAt,
+  movedStart,
+  plannedStart,
+  resized,
+  shiftDays,
+  shifted,
+  wallOf,
+  withLength,
+  type Times,
+} from "./drag-math";
+import { dayMinutes } from "./layout";
+import { eventDays } from "./rows";
+import { eventKey, type CalendarSnapshot, type EventView, type TimedEventView } from "./types";
+
+type Task = NonNullable<CalendarSnapshot["unplanned"]>["tasks"][number];
+
+export type DragSource =
+  /** A timed event or block on the time axis: all of it, or its lower edge. */
+  | { type: "move" | "resize"; event: TimedEventView }
+  /** By whole days: in the month and in the row above the axis. */
+  | { type: "days"; event: EventView }
+  | { type: "plan"; task: Task };
+
+export type DragPreview =
+  | { type: "axis"; text: string; parts: { day: PlainDate; top: number; height: number }[] }
+  | { type: "days"; text: string; days: PlainDate[] };
+
+type Drag = {
+  press?: (source: DragSource, event: PointerEvent<HTMLElement>) => void;
+  preview: DragPreview | null;
+};
+
+export const DragContext = createContext<Drag>({ preview: null });
+export const useDrag = () => useContext(DragContext);
+
+export type DropQuestion = { title: string; when: string; one: () => void; series: () => void };
+
+type Spot = { day: PlainDate; minute: number; days: PlainDate[] };
+
+/** Where the content of a scrolling grid is seen, without its sticky parts. */
+function visibleArea(grid: HTMLElement) {
+  const area = grid.getBoundingClientRect();
+  const corner = grid.querySelector<HTMLElement>("[data-corner]")?.offsetWidth ?? 0;
+  const covered = parseFloat(grid.style.getPropertyValue("--covered")) || 0;
+  return { left: area.left + corner, right: area.right, top: area.top + covered, bottom: area.bottom };
+}
+
+const inside = (box: { left: number; right: number; top: number; bottom: number }, { x, y }: Point) =>
+  x >= box.left && x < box.right && y >= box.top && y <= box.bottom;
+
+/** The day and minute under the pointer on a time axis. */
+function onAxis(point: Point): Spot | null {
+  for (const axis of document.querySelectorAll<HTMLElement>("[data-axis][data-day]")) {
+    const box = axis.getBoundingClientRect();
+    const grid = axis.closest<HTMLElement>("[data-scrolls]");
+    if (!grid || !inside(box, point) || !inside(visibleArea(grid), point)) continue;
+    const days = [...grid.querySelectorAll<HTMLElement>("[data-axis][data-day]")].map(
+      (each) => each.dataset.day!,
+    );
+    return { day: axis.dataset.day!, minute: axisMinute(point.y, box.top, box.height), days };
+  }
+  return null;
+}
+
+/** The day under the pointer in the month or the row above the axis. */
+function onDay(point: Point): PlainDate | null {
+  for (const cell of document.querySelectorAll<HTMLElement>("[data-drop-day]")) {
+    if (!inside(cell.getBoundingClientRect(), point)) continue;
+    const grid = cell.closest<HTMLElement>("[data-scrolls]");
+    if (grid && point.x < visibleArea(grid).left) continue;
+    return cell.dataset.dropDay!;
+  }
+  return null;
+}
+
+/**
+ * Scrolls the grid, and else the page, towards an edge that the pointer is near.
+ * Not at once for an edge that it started at, unless it moves towards it.
+ */
+function edgeScroller(upAndDown: boolean) {
+  /** The pointer was away from the edges, across or down. */
+  const free = { x: false, y: false };
+  return (point: Point, start: Point): boolean => {
+    const allowed = (axis: "x" | "y", step: number) => {
+      if (!step) {
+        free[axis] = true;
+        return 0;
+      }
+      return free[axis] || Math.sign(point[axis] - start[axis]) === Math.sign(step) ? step : 0;
+    };
+    for (const grid of document.querySelectorAll<HTMLElement>("[data-scrolls]")) {
+      if (!inside(grid.getBoundingClientRect(), point)) continue;
+      const area = visibleArea(grid);
+      const left = allowed("x", edgeStep(point.x, area.left, area.right));
+      const top = upAndDown ? allowed("y", edgeStep(point.y, area.top, area.bottom)) : 0;
+      const { scrollLeft, scrollTop } = grid;
+      if (left || top) grid.scrollBy?.(left, top);
+      if (grid.scrollLeft !== scrollLeft || grid.scrollTop !== scrollTop) return true;
+    }
+    const step = edgeStep(point.y, 0, window.innerHeight);
+    if (!step || Math.sign(point.y - start.y) !== Math.sign(step)) return false;
+    const before = window.scrollY;
+    window.scrollBy(0, step);
+    return window.scrollY !== before;
+  };
+}
+
+/** Focuses the first of these that takes it, if the focus was lost meanwhile. */
+function focusAgain(selector: string) {
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active.tagName !== "MAIN") return;
+    for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+      element.focus({ preventScroll: true });
+      if (document.activeElement === element) return;
+    }
+  });
+}
+
+/** What a release does, and how it looks before. */
+type Proposal = { preview: DragPreview; commit: (refocus: () => void) => void } | null;
+
+export function useCalendarDrag(snapshot: CalendarSnapshot) {
+  const t = useTranslations("Calendar");
+  const planned = useTranslations("Planning");
+  const locale = useLocale() as Locale;
+  const planning = usePlanning();
+  const { events: editing } = useCalendarContext();
+  const [preview, setPreview] = useState<DragPreview | null>(null);
+  const [question, setQuestion] = useState<DropQuestion | null>(null);
+  const running = useRef<(() => void) | null>(null);
+  const { timeZone } = snapshot;
+
+  useEffect(() => {
+    const remove = prepareTouchDrag();
+    return () => {
+      running.current?.();
+      remove();
+    };
+  }, []);
+
+  const settings = { locale, timeZone };
+  const range = ({ startsAt, endsAt }: Times) =>
+    `${formatTime(startsAt, settings)} – ${formatTime(endsAt, settings)}`;
+  const when = (event: EventView) =>
+    eventTimeText(
+      event.allDay
+        ? event
+        : { allDay: false, startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) },
+      settings,
+    );
+
+  /** Saves an event or block as it was dropped. `draft` has its new times. */
+  function dropped(
+    event: EventView,
+    draft: EventDraft,
+    type: "move" | "resize" | "days",
+    refocus: () => void,
+  ) {
+    const before = draftOf(event, timeZone);
+    // As the server will have it, to say and show it.
+    const next = viewOf(
+      draft.allDay
+        ? { startDate: draft.startDate, endDate: draft.endDate }
+        : {
+            start: `${draft.startDate}T${draft.startTime}`,
+            end: `${draft.endDate}T${draft.endTime}`,
+            timeZone: draft.timeZone,
+          },
+      event,
+      event.id,
+      timeZone,
+    );
+    const key = type === "resize" ? "resized" : "moved";
+    const { title, block } = event;
+    if (block && !next.allDay) {
+      const length = Date.parse(next.endsAt) - Date.parse(next.startsAt);
+      const start = localTimeAt(new Date(next.startsAt), timeZone);
+      return planning.drop({
+        block,
+        task: { id: block.taskId, title },
+        startsAt: next.startsAt,
+        endsAt: next.endsAt,
+        input: type === "resize" ? { minutes: Math.round(length / 60_000) } : { start, timeZone },
+        text: planned(`notice.${key}`, { title, when: when(next) }),
+        after: refocus,
+      });
+    }
+    const text = t(`notice.${key}`, { title, when: when(next) });
+    const date = event.occurrenceDate;
+    if (!date) return editing.move(event, draft, null, text, refocus);
+
+    const series = snapshot.series[event.id]!;
+    setQuestion({
+      title,
+      when: when(next),
+      one: () => {
+        editing.move(event, draft, date, text, refocus);
+        refocus();
+      },
+      series: () => {
+        const from = draftOf(series, timeZone);
+        const days = daysBetween(before.startDate, draft.startDate);
+        const startDate = addDays(from.startDate, days)!;
+        const span = daysBetween(draft.startDate, draft.endDate);
+        const { startTime, endTime } = draft;
+        const changed = { ...from, startDate, startTime, endTime, endDate: addDays(startDate, span)! };
+        // Another day can change what the rule means: the user checks it.
+        if (days !== 0) return editing.openChanged(series, changed, event);
+        editing.move(series, changed, null, text, refocus);
+        refocus();
+      },
+    });
+  }
+
+  function timed(source: { type: "move" | "resize"; event: TimedEventView }, grab: Spot, to: Spot): Proposal {
+    const { type, event } = source;
+    const first = to.days[0]!;
+    const wall = (spot: Spot) => daysBetween(first, spot.day) * dayMinutes + spot.minute;
+    const by = wall(to) - wall(grab);
+    const present = { startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) };
+    const draft = draftOf(event, timeZone);
+    const zone = event.block ? timeZone : draft.timeZone;
+    const edge = wallOf(type === "move" ? present.startsAt : present.endsAt, first, timeZone);
+    const next = type === "move" ? movedStart(edge, by, to.days.length) : shifted(edge, by);
+    let times: Times = present;
+    if (next !== edge && type === "move") {
+      const length = present.endsAt.getTime() - present.startsAt.getTime();
+      times = withLength(instantAt(next, first, timeZone), length, zone);
+    } else if (next !== edge) {
+      const max = event.block ? maxBlockMinutes : undefined;
+      times = resized(present, next, first, timeZone, zone, max);
+    }
+    return {
+      preview: axisPreview(times, to.days),
+      commit: (refocus) => {
+        if (times === present) return;
+        dropped(event, { ...draft, ...draftTimes(times, draft.timeZone) }, type, refocus);
+      },
+    };
+  }
+
+  function axisPreview(times: Times, days: PlainDate[]): DragPreview {
+    const start = wallOf(times.startsAt, days[0]!, timeZone);
+    const end = wallOf(times.endsAt, days[0]!, timeZone);
+    const parts = days.flatMap((day, index) => {
+      const top = Math.max(start - index * dayMinutes, 0);
+      const height = Math.min(end - index * dayMinutes, dayMinutes) - top;
+      return height > 0 ? { day, top, height } : [];
+    });
+    return { type: "axis", text: range(times), parts };
+  }
+
+  function plan(task: Task, to: Spot): Proposal {
+    const first = to.days[0]!;
+    const wall = daysBetween(first, to.day) * dayMinutes + to.minute;
+    const startsAt = instantAt(plannedStart(wall, to.days.length), first, timeZone);
+    const minutes = suggestedBlockMinutes(task.estimateMinutes);
+    const times = { startsAt, endsAt: new Date(startsAt.getTime() + minutes * 60_000) };
+    return {
+      preview: axisPreview(times, to.days),
+      commit: () => {
+        const { id, title } = task;
+        const focused = !!document.activeElement?.matches(`[data-unplanned="${id}"]`);
+        const after = () => {
+          if (focused) focusAgain("[data-unplanned-heading]");
+        };
+        planning.drop({
+          task: { id, title },
+          startsAt: times.startsAt.toISOString(),
+          endsAt: times.endsAt.toISOString(),
+          input: { start: localTimeAt(startsAt, timeZone), minutes, timeZone },
+          text: planned("notice.planned", { title }),
+          after,
+        });
+        after();
+      },
+    };
+  }
+
+  function byDays(event: EventView, grabbed: PlainDate, to: PlainDate): Proposal {
+    const days = daysBetween(grabbed, to);
+    const { first, last } = eventDays(event, timeZone);
+    const from = addDays(first, days)!;
+    const length = daysBetween(first, last);
+    const landing = Array.from({ length: length + 1 }, (_, index) => addDays(from, index)!);
+    const draft = draftOf(event, timeZone);
+    const next = shiftDays(draft, days);
+    return {
+      preview: {
+        type: "days",
+        days: landing,
+        text: eventTimeText(
+          { allDay: true, startDate: from, endDate: landing.at(-1)! },
+          settings,
+        ),
+      },
+      commit: (refocus) => {
+        if (days !== 0) dropped(event, next, "days", refocus);
+      },
+    };
+  }
+
+  function press(source: DragSource, event: PointerEvent<HTMLElement>) {
+    const element = event.currentTarget;
+    const series = "event" in source && source.event.occurrenceDate;
+    // Without its series, a change would hit all occurrences.
+    if (series && !snapshot.series[source.event.id]) return;
+    const box = element.closest<HTMLElement>("[data-drag-box]") ?? element;
+    const grabbedDay = element.closest<HTMLElement>("[data-drop-day], [data-grab-day]");
+    let grab: Spot | null = null;
+    let proposal: Proposal = null;
+    let focused = false;
+    const show = (next: Proposal) => {
+      proposal = next;
+      const preview = next?.preview ?? null;
+      setPreview((before) =>
+        JSON.stringify(before) === JSON.stringify(preview) ? before : preview,
+      );
+    };
+    const cancel = startPointerDrag(event, {
+      element,
+      longPress: true,
+      scroll: edgeScroller(source.type !== "days"),
+      onStart: (start) => {
+        focused = box.contains(document.activeElement);
+        box.setAttribute("data-lifted", "");
+        document.documentElement.setAttribute("data-dragging-entry", "");
+        if (source.type === "move" || source.type === "resize") grab = onAxis(start);
+      },
+      onMove: (point) => {
+        if (source.type === "days") {
+          const to = onDay(point);
+          const from = grabbedDay?.dataset.dropDay ?? grabbedDay?.dataset.grabDay;
+          return show(to && from ? byDays(source.event, from, to) : null);
+        }
+        const to = onAxis(point);
+        if (!to) return show(null);
+        if (source.type === "plan") return show(plan(source.task, to));
+        show(grab && timed(source, grab, to));
+      },
+      onEnd: (drop) => {
+        running.current = null;
+        box.removeAttribute("data-lifted");
+        document.documentElement.removeAttribute("data-dragging-entry");
+        setPreview(null);
+        if (!drop || !proposal) return;
+        const key = "event" in source ? eventKey(source.event) : "";
+        const refocus = () => {
+          if (focused && key) focusAgain(`[data-event="${key}"]`);
+        };
+        proposal.commit(refocus);
+        // At once, as it may stand in another day now.
+        refocus();
+      },
+    });
+    if (cancel) running.current = cancel;
+  }
+
+  return {
+    drag: { press, preview },
+    question,
+    closeQuestion: () => setQuestion(null),
+  };
+}

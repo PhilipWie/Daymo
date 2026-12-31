@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/ui/color-dot";
 
 import type { CalendarSnapshot } from "./types";
+import { useDrag } from "./use-drag";
 
 /** As many as are shown before the user asks for all. */
 const COLLAPSED = 8;
@@ -19,6 +20,7 @@ export function Unplanned({ tasks, total, onPlan }: Props) {
   const t = useTranslations("Planning");
   const id = useId();
   const [all, setAll] = useState(false);
+  const { press } = useDrag();
   const shown = all ? tasks : tasks.slice(0, COLLAPSED);
 
   return (
@@ -30,6 +32,7 @@ export function Unplanned({ tasks, total, onPlan }: Props) {
         </h2>
         {total > 0 && <span className="text-muted">{t("unplanned.total", { count: total })}</span>}
       </div>
+      {total > 0 && <p className="mb-2 text-sm text-muted">{t("unplanned.dragHint")}</p>}
       {total === 0 ? (
         <p className="text-muted">{t("unplanned.empty")}</p>
       ) : (
@@ -40,8 +43,9 @@ export function Unplanned({ tasks, total, onPlan }: Props) {
                 type="button"
                 data-unplanned={task.id}
                 aria-label={t("unplanned.plan", { title: task.title })}
+                onPointerDown={press && ((event) => press({ type: "plan", task }, event))}
                 onClick={() => onPlan(task)}
-                className="inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover"
+                className="select-none [-webkit-touch-callout:none] inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover"
               >
                 <ColorDot color={task.projectColor ?? ""} />
                 <span className="min-w-0 break-words">{task.title}</span>

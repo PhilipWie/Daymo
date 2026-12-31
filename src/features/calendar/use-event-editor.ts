@@ -161,7 +161,7 @@ export function useEventEditor(core: Core) {
     base: EventView | null,
     draft: EventDraft,
     userZone: string,
-    more?: Pick<EventEditor, "occurrence" | "series" | "scope">,
+    more?: Partial<Pick<EventEditor, "occurrence" | "series" | "scope" | "draft" | "dates">>,
   ) {
     const key = core.nextKey();
     const editor: EventEditor = {
@@ -445,27 +445,86 @@ export function useEventEditor(core: Core) {
     if (date) delete changes.recurrenceRule;
     // Nothing to send, for example because a lost attempt had saved all of it.
     if (Object.keys(changes).length === 0) return succeeded(editor, "save", null);
-    const input = { ...changes, ...(dropExceptions && { dropExceptions }) };
+    const { change, request } = updateOf(base, { ...changes, ...(dropExceptions && { dropExceptions }) }, date, userZone);
+    send(editor, "save", change, request);
+  }
+
+  /** The change of an event or a series, or of the occurrence on `date`. */
+  function updateOf(base: EventView, input: EventInput, date: PlainDate | null, userZone: string) {
     const expected = () => core.latestVersion(base.id, base.version);
     const shown = () => viewOf(input, base, base.id, userZone);
     if (date) {
       const change: Change = { type: "occurrence", event: shown() };
-      return send(editor, "save", change, () => ({
+      const request = (): EventRequest => ({
         type: "updateOccurrence",
         id: base.id,
         date,
         input: { ...input, expectedVersion: expected() },
-      }));
+      });
+      return { change, request };
     }
     // The browser does not calculate the occurrences of a series.
     const change: Change = base.recurrenceRule
       ? { type: "pending", id: base.id }
       : { type: "update", event: shown() };
-    send(editor, "save", change, () => ({
+    const request = (): EventRequest => ({
       type: "update",
       id: base.id,
       input: { ...input, expectedVersion: expected() },
-    }));
+    });
+    return { change, request };
+  }
+
+  /**
+   * Saves what was dragged, without a dialog: `draft` is that of `base` with its
+   * new times. Of an occurrence, `date` is its date in the series. `text` says it
+   * afterwards, and `after` is called with every answer.
+   */
+  function move(
+    base: EventView,
+    draft: EventDraft,
+    date: PlainDate | null,
+    text: string,
+    after: () => void,
+  ) {
+    const userZone = core.timeZone();
+    const input = changeInput(draftOf(base, userZone), draft);
+    if (date) delete input.recurrenceRule;
+    if (Object.keys(input).length === 0) return;
+    const { change, request } = updateOf(base, input, date, userZone);
+    const { title } = base;
+    const answered = (outcome: Outcome) => {
+      after();
+      if (outcome.status === "ok") {
+        if (outcome.changeId) return core.undoable(text, outcome.changeId, title);
+        return core.announce(text);
+      }
+      // Only the form can ask about changed dates that no longer fit.
+      if (outcome.status === "invalid" && outcome.reason === "exceptions_without_occurrence") {
+        return openChanged(base, draft, undefined, outcome.dates ?? []);
+      }
+      core.report(core.explain(outcome, title), base.id);
+    };
+    core.send({
+      change,
+      request,
+      done: answered,
+      late: (outcome) => {
+        if (outcome.status === "ok") answered(outcome);
+      },
+    });
+  }
+
+  /** The form of an event or series, with input that the user has yet to save. */
+  function openChanged(
+    base: EventView,
+    draft: EventDraft,
+    occurrence?: EventView,
+    dates?: PlainDate[],
+  ) {
+    const zone = core.timeZone();
+    const more = occurrence && { occurrence, series: base, scope: "series" as const };
+    open(base, draftOf(base, zone), zone, { ...more, draft, dates });
   }
 
   /** The event, or the whole series. */
@@ -531,6 +590,8 @@ export function useEventEditor(core: Core) {
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openNew,
     openEvent,
+    move,
+    openChanged,
     put,
     save,
     trash,

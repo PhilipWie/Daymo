@@ -4,6 +4,7 @@
 import { CalendarRange, ListTodo, Repeat } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { PointerEvent } from "react";
 
 import { softClasses } from "@/components/ui/color-dot";
 import { inboxPath, projectPath } from "@/features/tasks/paths";
@@ -11,6 +12,7 @@ import { colorName } from "@/lib/project-colors";
 
 import type { AgendaItem } from "./agenda";
 import { eventKey, type EventView } from "./types";
+import { useDrag } from "./use-drag";
 
 export type OpenEvent = (event: EventView) => void;
 
@@ -30,8 +32,14 @@ const variants = {
 export function Entry({ item, onOpen, variant, className = "" }: Props) {
   const t = useTranslations("Calendar");
   const planning = useTranslations("Planning");
+  const { press } = useDrag();
+  // By whole days. Due tasks stay where they are.
+  const onPointerDown =
+    press && item.kind !== "task" && !item.event.pending
+      ? (pointer: PointerEvent<HTMLElement>) => press({ type: "days", event: item.event }, pointer)
+      : undefined;
   const row = variant === "row";
-  const base = `flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 ${variants[variant]} ${className}`;
+  const base = `select-none [-webkit-touch-callout:none] flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 ${variants[variant]} ${className}`;
   const title = item.kind === "task" ? item.task.title : item.event.title;
   const text = (
     <span className="min-w-0 flex-1">
@@ -66,6 +74,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
         data-event={eventKey(item.event)}
         data-event-id={item.event.id}
         aria-disabled={item.event.pending || undefined}
+        onPointerDown={onPointerDown}
         onClick={() => {
           if (!item.event.pending) onOpen(item.event);
         }}
@@ -86,6 +95,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
       data-event-id={item.event.id}
       // Not until the server has it, as with tasks.
       aria-disabled={item.event.pending || undefined}
+      onPointerDown={onPointerDown}
       onClick={() => {
         if (!item.event.pending) onOpen(item.event);
       }}
