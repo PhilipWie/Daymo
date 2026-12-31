@@ -128,7 +128,11 @@ export function setStart(
   const next = { ...draft, ...start, movedFrom: undefined };
   const complete = (date: string, time: string) => isDay(date) && (draft.allDay || isTime(time));
   const from = complete(draft.startDate, draft.startTime)
-    ? { date: draft.startDate, time: draft.startTime }
+    ? {
+        date: draft.startDate,
+        // While all day, the time may be cleared. The one before still counts.
+        time: isTime(draft.startTime) ? draft.startTime : (draft.movedFrom?.time ?? ""),
+      }
     : draft.movedFrom;
   if (!from) return next;
   if (!complete(next.startDate, next.startTime)) return { ...next, movedFrom: from };
@@ -137,7 +141,7 @@ export function setStart(
     const endDate = addDays(draft.endDate, daysBetween(from.date, next.startDate));
     return endDate ? { ...next, endDate } : next;
   }
-  if (!isTime(draft.endTime)) return next;
+  if (!isTime(draft.endTime) || !isTime(from.time)) return next;
   const by = wall(next.startDate, next.startTime) - wall(from.date, from.time);
   const end = atWall(wall(draft.endDate, draft.endTime) + by);
   return { ...next, endDate: end.date, endTime: end.time };

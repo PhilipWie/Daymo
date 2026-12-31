@@ -407,11 +407,12 @@ describe("after a reload", () => {
 
 describe("an answer for a range that was left", () => {
   const old = snapshot([], now + 1);
+  const conflict = { status: "conflict" as const, current: { ...meeting, title: "Anders" } };
   it.each([
     { outcome: ok(meeting), snapshot: old },
-    { outcome: { status: "conflict" as const, current: { ...meeting, title: "Anders" } }, snapshot: old },
+    { outcome: conflict, snapshot: old },
     { outcome: { status: "not_found" as const }, snapshot: old },
-    { outcome: { status: "conflict" as const, current: { ...meeting, title: "Anders" } } },
+    { outcome: conflict },
   ])("reloads the range on screen after $outcome.status", async (reply) => {
     const answer = heldServer();
     const tree = (from: string, to: string, date: string) => (
