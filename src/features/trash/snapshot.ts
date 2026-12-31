@@ -16,7 +16,7 @@ export async function readTrashSnapshot(session: Session, pages: number): Promis
   const readAt = Date.now();
   const result = await listTrash("ui", { limit: pages * pageSize });
   if (result.status !== "ok") throw new Error(`The trash could not be listed: ${result.status}`);
-  const { entries, hasMore, total, mark } = result.value;
+  const { entries, hasMore, total, mark, all } = result.value;
   return {
     readAt,
     pages,
@@ -28,5 +28,6 @@ export async function readTrashSnapshot(session: Session, pages: number): Promis
     hasMore: hasMore && pages < maxPages,
     total,
     mark,
+    all,
   };
 }
