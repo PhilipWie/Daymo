@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { ReloadAfterLogout } from "@/components/account/reload-after-logout";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PwaSetup } from "@/components/pwa-setup";
+import { CalendarProvider } from "@/features/calendar/calendar-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { TrashProvider } from "@/features/trash/trash-provider";
 import { appName } from "@/lib/app";
@@ -54,7 +55,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {/* Also around the login, so that input survives an ended session. */}
           <ChangesProvider>
             <TasksProvider>
-              <TrashProvider>{children}</TrashProvider>
+              <CalendarProvider>
+                <TrashProvider>{children}</TrashProvider>
+              </CalendarProvider>
             </TasksProvider>
           </ChangesProvider>
           <PwaSetup />

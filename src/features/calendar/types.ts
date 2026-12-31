@@ -1,6 +1,8 @@
 // The calendar as the browser gets it. Points in time are ISO 8601 strings.
 import type { PlainDate } from "@/lib/format";
+import type { ChangedVersion } from "@/server/services/history";
 import type { CalendarEvent } from "@/server/services/records";
+import type { InvalidReason } from "@/server/services/results";
 import type { DueTask } from "@/server/services/tasks";
 
 export type CalendarView = "day" | "week" | "month";
@@ -63,3 +65,30 @@ export function toEventView(event: CalendarEvent): EventView {
         endDate: null,
       };
 }
+
+/** What a create or an update says, as the service takes it. */
+export type EventInput = {
+  title?: string;
+  notes?: string;
+  start?: string;
+  end?: string;
+  timeZone?: string;
+  startDate?: PlainDate;
+  endDate?: PlainDate;
+};
+
+export type EventResult =
+  | {
+      status: "ok";
+      item: EventView;
+      /** False if the server had it so already. */
+      changed: boolean;
+      changeId: string | null;
+      versions: ChangedVersion[];
+    }
+  | { status: "conflict"; current: EventView }
+  | { status: "invalid"; reason: InvalidReason; fields: string[] }
+  | { status: "not_found" };
+
+/** With the range that was on screen, if it could be read. */
+export type EventReply = { result: EventResult; snapshot?: CalendarSnapshot };

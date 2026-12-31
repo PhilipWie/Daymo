@@ -2,10 +2,10 @@
 import { and, asc, eq, gt, gte, lt, lte, or } from "drizzle-orm";
 
 import { instantOf } from "../../lib/due-date";
+import { timedInstants } from "../../lib/event-time";
 import { createEventSchema, listEventsSchema, updateEventSchema } from "../../lib/event-input";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { itemIdSchema, versionSchema } from "../../lib/task-input";
-import { localTimeAt } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { calendars, events } from "../db/schema";
 
@@ -68,26 +68,11 @@ async function timesOf(
   }
 
   const timezone = input.timeZone ?? kept?.timezone ?? (await readTimeZone(by, read));
-  // The local time that the event has already keeps its instant: it may be the
-  // second of an hour that exists twice.
-  const at = (local: string | undefined, present: Date | null | undefined) => {
-    if (local === undefined) return present!;
-    if (present && localTimeAt(present, timezone) === local) return present;
-    return instantOf(local.slice(0, 10), local.slice(11), timezone);
-  };
-  const startsAt = at(input.start, kept?.startsAt);
-  let endsAt = at(input.end, kept?.endsAt);
-  if (endsAt < startsAt) {
-    // A clock change can turn around two local times that are in order. The
-    // event is then as long as they say.
-    const local = (given: string | undefined, instant: Date) =>
-      Date.parse(`${given ?? localTimeAt(instant, timezone)}Z`);
-    const length = local(input.end, endsAt) - local(input.start, startsAt);
-    if (length < 0) return { failure: invalid("end_before_start", { fields: ["end"] }) };
-    endsAt = new Date(startsAt.getTime() + length);
-  }
+  const present = kept && { startsAt: kept.startsAt!, endsAt: kept.endsAt! };
+  const instants = timedInstants(input, present, timezone);
+  if (!instants) return { failure: invalid("end_before_start", { fields: ["end"] }) };
   const none = { startDate: null, endDate: null };
-  return { times: { allDay: false, startsAt, endsAt, timezone, ...none } };
+  return { times: { allDay: false, ...instants, timezone, ...none } };
 }
 
 export async function createEvent(

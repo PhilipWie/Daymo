@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithMessages } from "@/test/render";
 
 import { loadCalendar } from "./api";
+import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { allDay, dueTask, timed } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
@@ -24,6 +25,7 @@ vi.mock("@/features/tasks/tasks-provider", () => ({
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
   useHoldErrors: () => {},
+  useChanges: () => ({ stamp: () => 1 }),
 }));
 
 // Thursday, 31 December 2026, 14:00 in Berlin.
@@ -50,7 +52,9 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
 
 const show = (view: View | null, data = snapshot(), date = "2026-12-31") =>
   renderWithMessages(
-    <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />,
+    <CalendarProvider>
+      <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
+    </CalendarProvider>,
   );
 
 const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");

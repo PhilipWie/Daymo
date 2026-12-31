@@ -377,7 +377,26 @@
     "dayEmpty": "An diesem Tag steht nichts an.",
     "zone": "Zeitzone des Termins: {zone}",
     "notes": "Notizen",
-    "loading": "Kalender wird geladen"
+    "loading": "Kalender wird geladen",
+    "notice": {
+      "created": "„{title}“ wurde angelegt.",
+      "saved": "„{title}“ wurde gespeichert.",
+      "trashed": "„{title}“ liegt jetzt im Papierkorb.",
+      "offline": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo ist nicht erreichbar. Prüfe deine Verbindung.",
+      "timeout": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig geantwortet.",
+      "serverError": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: In Daymo ist ein Fehler aufgetreten.",
+      "signedOut": "Die Änderung an „{title}“ wurde nicht gespeichert: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
+      "gone": "„{title}“ gibt es nicht mehr. Der Termin wurde woanders in den Papierkorb gelegt.",
+      "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
+      "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Der Termin wurde woanders geändert."
+    },
+    "error": {
+      "titleMissing": "Gib einen Titel ein.",
+      "endBeforeStart": "Das Ende liegt vor dem Beginn.",
+      "invalidDate": "Gib ein gültiges Datum ein.",
+      "invalidTime": "Gib eine gültige Uhrzeit ein.",
+      "rejected": "Diese Eingabe wurde abgelehnt."
+    }
   },
   "Focus": {
     "title": "Fokus",
