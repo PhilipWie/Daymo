@@ -278,6 +278,10 @@ export function SearchFilters({
       </Button>
       {/* Also when the panel is closed, so that it is never left unsaid. */}
       {!open && problem && <p className="text-sm text-danger-ink">{problem}</p>}
+      {/* A reversed range is already said with the number of matches. */}
+      <p role="status" className="sr-only">
+        {!reversed && problem}
+      </p>
       {/* Hidden, not removed: what was typed into a date stays. */}
       <div
         id={panel}

@@ -195,6 +195,16 @@ describe("TodayView", () => {
     expect(screen.getByText("Noch 2 Aufgaben und ein Termin um 19:00.")).toBeTruthy();
   });
 
+  it("says the project of a block, which its color shows", async () => {
+    const inProject = { ...block, projectName: "Haushalt", projectColor: "#64748b" };
+    await show(
+      snapshot([task("Planned task", { dueDate: null })]),
+      calendar([], [inProject]),
+    );
+
+    expect(within(ribbon()).getByRole("button").textContent).toMatch(/15:00, Haushalt$/);
+  });
+
   it("lists the entries of the ribbon by time, with full names", async () => {
     await show(
       snapshot([task("Planned task", { dueDate: null })]),

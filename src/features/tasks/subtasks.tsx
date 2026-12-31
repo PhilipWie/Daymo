@@ -177,7 +177,7 @@ export function Subtasks({
         </div>
       )}
       {add?.tooLong && (
-        <p id={`${id}-error`} className="text-sm text-danger-ink">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger-ink">
           {t("error.subtaskTooLong", { max: maxLength.title })}
         </p>
       )}

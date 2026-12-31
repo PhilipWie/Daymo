@@ -213,6 +213,7 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen, onNew }: P
                         {block?.completed && <span className="sr-only">, {planning("done")}</span>}
                       </span>{" "}
                       <span className="w-full truncate">{times.get(eventKey(event))}</span>
+                      {block?.projectName && <span className="sr-only">, {block.projectName}</span>}
                     </button>
                   </Positioned>
                 );

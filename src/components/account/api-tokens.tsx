@@ -229,7 +229,8 @@ function NewToken({
     if (locked.current) return;
     setFailure(undefined);
     const input = newApiTokenSchema.safeParse({ name, scope });
-    setNameWrong(!input.success);
+    // At once, so that the field has its error when it gets the focus.
+    flushSync(() => setNameWrong(!input.success));
     setPasswordError(({ count }) => ({ count, text: "" }));
     if (!password) rejectPassword(t("passwordMissing"));
     if (!input.success) return nameField.current?.focus();
@@ -336,6 +337,7 @@ function NewToken({
             value={password}
             maxLength={currentPasswordMaxLength}
             error={passwordError.text || undefined}
+            announced
             onChange={(event) => setPassword(event.target.value)}
           />
           {failure && <FailureMessage failure={failure} />}

@@ -103,6 +103,20 @@ describe("access for agents", () => {
     expect(screen.getByText(/nur dieses eine Mal/)).not.toBeNull();
   });
 
+  it("has the error at the name when the field gets the focus", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
+    await press("Neuer Zugang");
+    enter();
+    const name = screen.getByRole("textbox", { name: "Name" });
+    act(() => name.blur());
+    let invalid: string | null = null;
+    name.addEventListener("focus", () => (invalid = name.getAttribute("aria-invalid")));
+
+    await press("Anlegen");
+
+    expect(invalid).toBe("true");
+  });
+
   it("sends the chosen scope, and asks for a name", async () => {
     renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await press("Neuer Zugang");
