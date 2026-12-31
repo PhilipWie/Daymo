@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { cardClass } from "@/components/ui/card";
 import { inkClasses } from "@/components/ui/color-dot";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadingState } from "@/components/ui/loading-state";
 import { useCalendarContext } from "@/features/calendar/calendar-provider";
 import type { CalendarSnapshot, EventView } from "@/features/calendar/types";
 import { useCalendar } from "@/features/calendar/use-calendar";
@@ -50,16 +51,18 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const now = useNow(serverNow);
   const state = useTaskState(tasks, todayList);
   const calendar = useCalendar(rendered, todayIn(now, rendered.timeZone));
-  const { events } = calendar;
-  // The browser may not know the zone that the server does.
-  const timeZone = knownZone(calendar.timeZone);
+  const { events, timeZone } = calendar;
   const day = todayIn(now, timeZone);
+  // If the browser does not know the zone that the server does, their days can
+  // differ for hours, and asking again would not help.
+  const sameZone = knownZone(rendered.timeZone) === rendered.timeZone;
+  const behind = sameZone && rendered.from !== day;
 
   // The calendar reads again by itself. The tasks do on arriving, when the page
   // comes to the front, and on a new day.
   const { reload, openNew, postpone } = useTasks();
   const again = useEffectEvent(() => void reload());
-  useFollowToday(true, rendered.from, day, () => void reload());
+  useFollowToday(sameZone, rendered.from, day, () => void reload());
   useEffect(() => again(), [day]);
   useEffect(() => {
     const woken = () => {
@@ -176,7 +179,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         day={day}
         timeZone={timeZone}
         now={now}
-        loading={rendered.from !== day}
+        loading={behind}
         onOpen={open}
       />
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
@@ -189,7 +192,9 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
           >
             {t("toDo")}
           </h2>
-          {rows.open.length === 0 && rows.done.length === 0 ? (
+          {rows.open.length === 0 && rows.done.length === 0 && behind ? (
+            <LoadingState />
+          ) : rows.open.length === 0 && rows.done.length === 0 ? (
             <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
           ) : (
             <div className={cardClass}>

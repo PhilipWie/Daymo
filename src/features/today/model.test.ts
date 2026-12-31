@@ -104,6 +104,15 @@ describe("a task with a block of today that has ended", () => {
     expect(ids(rows([task("a", { dueDate: "2027-05-04" })], coming).open)).toEqual(["a"]);
   });
 
+  it("counts only the blocks of the day", () => {
+    const other = (date: string) =>
+      ({ ...block("a", "10:00", "11:00"), startsAt: at("10:00", date), endsAt: at("11:00", date) });
+    expect(ids(rows([task("a")], [other("2027-05-02")]).open)).toEqual([]);
+    expect(ids(rows([task("a")], [other("2027-05-04")]).open)).toEqual([]);
+    const night = { ...block("a", "10:00", "11:00"), startsAt: at("23:00", "2027-05-02") };
+    expect(rows([task("a")], [night]).open[0]!.blocks).toHaveLength(1);
+  });
+
   it("is judged for a subtask by itself", () => {
     const child = task("a", { parentId: "parent", dueDate: "2027-05-04" });
     expect(rows([task("parent", { subtasks: [child] })], ended).open).toEqual([]);

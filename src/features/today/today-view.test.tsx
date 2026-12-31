@@ -383,6 +383,20 @@ describe("TodayView", () => {
     expect(screen.getByText(/Mars\/Olympus/)).toBeTruthy();
   });
 
+  it("does not wait for a day of a zone that the browser does not know", async () => {
+    vi.useFakeTimers({
+      now,
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    // The server is still on the day before there.
+    const other = { ...calendar(), from: "2027-05-02", to: "2027-05-02", timeZone: "Mars/Olympus" };
+    await show(snapshot([]), other);
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(screen.getByText("Heute keine Termine und keine eingeplante Zeit.")).toBeTruthy();
+  });
+
   it("asks again after midnight while the server is still on the old day", async () => {
     vi.useFakeTimers({
       now: Date.parse(at("23:59")),
@@ -398,6 +412,7 @@ describe("TodayView", () => {
     expect(screen.queryByText("Heute keine Termine und keine eingeplante Zeit.")).toBeNull();
     expect(screen.getAllByText(/Wird geladen|Lädt/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Yesterday" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Für heute steht nichts an" })).toBeNull();
 
     const loads = loadSnapshot.mock.calls.length;
     await wait(5_000);

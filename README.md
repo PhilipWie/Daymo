@@ -64,6 +64,8 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
+Copy the database before an update, for example with `docker compose exec -T db pg_dump -U daymo -Fc daymo > daymo.dump`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the copy from before the update.
+
 Once the new version works, this frees the disk space of the old one:
 
 ```bash

@@ -51,12 +51,17 @@ function place({ task, blocks }: TodayRow, { now, timeZone }: Settings): [number
 
 export function todayRows(
   list: Pick<TaskLists, "open" | "completed">,
-  blocks: BlockView[],
+  given: BlockView[],
   settings: Settings,
 ): { open: TodayRow[]; done: TodayRow[] } {
   const { now, timeZone } = settings;
   const day = today(now, timeZone);
   const tomorrow = instantOf(addDays(day, 1)!, "00:00", timeZone).getTime();
+  const first = instantOf(day, "00:00", timeZone).getTime();
+  // Not those of yesterday, just after midnight, or one on its way to another day.
+  const blocks = given.filter(
+    (block) => startOf(block) < tomorrow && Date.parse(block.endsAt) > first,
+  );
   const open: TodayRow[] = [];
   const done: TodayRow[] = [];
   // As `listToday` has it. `task` is as listed, so `planned` can be of another day.
