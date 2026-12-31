@@ -243,6 +243,24 @@ describe("planning from the calendar", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("closes with the X at once, without saving, and Escape still asks", async () => {
+    showCalendar();
+    await click(unplannedButton());
+    type("Dauer in Minuten", "20");
+    fireEvent.keyDown(dialog(), { key: "Escape" });
+    await answered();
+    expect(button("Weiter bearbeiten")).toBeTruthy();
+    const back = vi.spyOn(window.history, "back");
+    await click(button("Schließen"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The entry in the history goes with the dialog.
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+    expect(sendBlock).not.toHaveBeenCalled();
+    await click(unplannedButton());
+    expect(value("Dauer in Minuten")).toBe("45");
+  });
+
   it("keeps the input after a lost answer, and finds the block that was saved", async () => {
     vi.mocked(sendBlock).mockResolvedValueOnce({ outcome: { status: "offline" } });
     showCalendar();

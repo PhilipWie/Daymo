@@ -73,6 +73,7 @@ export function BlockFormDialog({ editors, hidden, opening, onOpenTask }: Props)
       key={editor?.key}
       open={!!editor}
       onClose={editors.close}
+      onDismiss={editor && (() => editors.remove(editor))}
       title={t(editor?.base ? "formEdit" : "formNew")}
       returnFocus={returnFocus}
     >

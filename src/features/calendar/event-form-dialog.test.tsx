@@ -234,6 +234,46 @@ describe("the dialog of an event", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("closes with the X at once, without saving, and Escape still asks", async () => {
+    start(demo);
+    type("Titel", "Meins");
+    // A half filled field has no value.
+    type("Ende, Uhrzeit", "");
+    fireEvent.keyDown(dialog(), { key: "Escape" });
+    expect(screen.getByText("Deine Eingaben verwerfen?")).not.toBeNull();
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).not.toHaveBeenCalled();
+    // Nothing is left that a reload would lose.
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    act(() => calendar.events.openEvent(demo));
+    expect([field("Titel").value, field("Ende, Uhrzeit").value]).toEqual(["Demo", "11:00"]);
+  });
+
+  it("closes with the X over a conflict", async () => {
+    answer({ status: "conflict", current: { ...demo, title: "Fremd", version: 2 } });
+    start(demo);
+    type("Titel", "Meins");
+    await press("Speichern");
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes with the X while it saves, and still reports the failure", async () => {
+    const finish = hold();
+    start(demo);
+    type("Titel", "Meins");
+    await press("Speichern");
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await finish({ status: "server_error" });
+    expect(within(dialog()).getByRole("alert").textContent).toContain("„Demo“");
+    expect(field("Titel").value).toBe("Meins");
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("keeps the input over an ended session, and hides it at the login", async () => {
     answer({ status: "signed_out" });
     const rendered = start(demo);

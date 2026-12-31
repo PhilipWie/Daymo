@@ -160,4 +160,24 @@ describe("Dialog", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
   });
+
+  it("closes by its button with `onDismiss`, while Escape stays on `onClose`", () => {
+    const onClose = vi.fn();
+    const onDismiss = vi.fn();
+    renderWithMessages(
+      <Dialog open title={heading} onClose={onClose} onDismiss={onDismiss}>
+        <p>{body}</p>
+      </Dialog>,
+    );
+    const button = screen.getByRole("button", { name: "Schließen" });
+    // The focus stays where it was, so that nothing moves before the click.
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
 });

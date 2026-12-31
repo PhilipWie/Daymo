@@ -11,6 +11,8 @@ type DialogProps = {
   open: boolean;
   /** Called when the dialog wants to close, also on Escape. Set `open` to false then. */
   onClose: () => void;
+  /** Called by the close button instead of `onClose`, to close without a question. */
+  onDismiss?: () => void;
   title: ReactNode;
   children: ReactNode;
   /** What gets the focus on opening. Without it, the close button does. */
@@ -42,6 +44,7 @@ function restoreFocus(places: (Element | null)[]) {
 export function Dialog({
   open,
   onClose,
+  onDismiss,
   title,
   children,
   initialFocus,
@@ -110,7 +113,14 @@ export function Dialog({
         <h2 id={titleId} className="min-w-0 font-display text-xl font-semibold break-words">
           {title}
         </h2>
-        <Button variant="icon" aria-label={t("close")} onClick={onClose}>
+        <Button
+          variant="icon"
+          aria-label={t("close")}
+          // A field that loses the focus may change the form, which moves the button
+          // away before the click.
+          onMouseDown={onDismiss && ((event) => event.preventDefault())}
+          onClick={onDismiss ?? onClose}
+        >
           <X aria-hidden="true" className="size-5" />
         </Button>
       </div>

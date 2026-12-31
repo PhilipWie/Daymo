@@ -187,6 +187,18 @@ describe("the dialog of an occurrence", () => {
     expect(screen.getByRole("button", { name: "Speichern" })).toBeDefined();
   });
 
+  it("closes with the X while it asks which to delete", async () => {
+    start();
+    type("Titel", "Neu");
+    await press("In den Papierkorb");
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).not.toHaveBeenCalled();
+    act(() => calendar.events.openEvent(event, series));
+    expect(field("Titel").value).toBe("Kurs");
+    expect(within(dialog()).queryByRole("group", { name: "Was möchtest du löschen?" })).toBeNull();
+  });
+
   it("names the changed dates that no longer fit, and removes them if asked", async () => {
     const dates = [1, 2, 3, 4, 5, 6, 7].map((day) => `2027-01-0${day}`);
     answer({ status: "invalid", reason: "exceptions_without_occurrence", fields: [], dates });

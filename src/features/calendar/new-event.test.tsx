@@ -327,7 +327,6 @@ describe.each(scenarios)("a second change of $name", (scenario) => {
     await answer({ outcome: { status: "server_error" } });
     // The input comes back. Without it, the event is as it was.
     await press("Schließen");
-    await press("Verwerfen");
     expect(anyEntry(title).getAttribute("aria-disabled")).toBeNull();
     activate(anyEntry(title));
     change(scenario.end);
