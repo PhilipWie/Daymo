@@ -33,11 +33,24 @@ async function readTrashed(read: Reader): Promise<TrashedItem[]> {
       title: events.title,
       version: events.version,
       deletedAt: events.deletedAt,
+      allDay: events.allDay,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      startDate: events.startDate,
+      endDate: events.endDate,
     })
     .from(events)
     .where(isNotNull(events.deletedAt));
   // Nothing takes an event along.
-  return rows.map((row) => ({ ...row, trashedWith: null, previousId: null }));
+  return rows.map(({ allDay, startsAt, endsAt, startDate, endDate, ...row }) => ({
+    ...row,
+    trashedWith: null,
+    previousId: null,
+    // The database makes sure that the fields of the form are filled.
+    when: allDay
+      ? { allDay, startDate: startDate!, endDate: endDate! }
+      : { allDay, startsAt: startsAt!, endsAt: endsAt! },
+  }));
 }
 
 export const eventKind = {

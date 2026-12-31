@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { listHistory } from "@/server/services/history";
 
-import { readHistorySnapshot } from "./snapshot";
+import { readHistorySnapshot, undoView } from "./snapshot";
 import { maxPages } from "./types";
 
 vi.mock("next-intl/server", () => ({
@@ -66,5 +66,94 @@ describe("readHistorySnapshot", () => {
   it("is complete at the end of the history", async () => {
     page(null);
     expect(await readHistorySnapshot(session, 1)).toMatchObject({ hasMore: false, cutOff: false });
+  });
+});
+
+describe("events in the history", () => {
+  type Change = { field: string; before?: unknown; after?: unknown };
+
+  async function shown(action: string, fields: Change[]) {
+    vi.mocked(listHistory).mockResolvedValue({
+      status: "ok",
+      value: {
+        entries: [
+          {
+            changeId: "c",
+            createdAt: new Date("2026-03-01T12:00:00Z"),
+            actor: "ui",
+            tokenName: null,
+            items: [{ kind: "event", id: "a", title: "A", action, fields }],
+            totalItems: 1,
+            undo: { possible: true },
+          },
+        ] as never,
+        nextBefore: null,
+      },
+    });
+    const { entries } = await readHistorySnapshot(session, 1);
+    return entries[0]!.items[0]!.fields;
+  }
+
+  it("says times in the zone of the user and dates as they are, in order", async () => {
+    const fields = await shown("update", [
+      { field: "notes", before: "", after: "Room 2" },
+      { field: "timezone", before: "Europe/Berlin", after: null },
+      // The clocks go forward between these two.
+      { field: "endsAt", before: "2026-03-29T01:30:00.000Z", after: null },
+      { field: "startsAt", before: "2026-03-29T00:30:00.000Z", after: null },
+      { field: "endDate", before: null, after: "2026-03-30" },
+      { field: "startDate", before: null, after: "2026-03-29" },
+      { field: "allDay", before: false, after: true },
+    ]);
+
+    expect(fields.map(({ label, before, after }) => [label, before, after])).toEqual([
+      ["field.allDay", "value.no", "value.yes"],
+      ["field.startDate", "value.none", "29.03.2026"],
+      ["field.startsAt", "29.03.2026, 01:30", "value.none"],
+      ["field.endDate", "value.none", "30.03.2026"],
+      ["field.endsAt", "29.03.2026, 03:30", "value.none"],
+      ["field.timezone", "Europe/Berlin", "value.none"],
+      ["field.notes", "value.none", "Room 2"],
+    ]);
+  });
+
+  it("leaves out the own zone of a new or deleted event only", async () => {
+    const labels = async (action: string, change: Change) =>
+      (await shown(action, [change])).map((field) => field.label);
+    const zone = (name: string) => ({ field: "timezone", after: name });
+
+    expect(await labels("create", zone("Europe/Berlin"))).toEqual([]);
+    expect(await labels("delete", { field: "timezone", before: "Europe/Berlin" })).toEqual([]);
+    expect(await labels("create", zone("Asia/Tokyo"))).toEqual(["field.timezone"]);
+    expect(await labels("update", zone("Europe/Berlin"))).toEqual(["field.timezone"]);
+  });
+
+  it("says the lines of a conflict in the same words", async () => {
+    const view = await undoView(session, {
+      status: "conflict",
+      total: 1,
+      conflicts: [
+        {
+          kind: "event",
+          id: "a",
+          title: "A",
+          fields: [
+            { field: "allDay", written: false, current: true },
+            { field: "startsAt", written: "2026-03-12T08:00:00.000Z", current: null },
+          ],
+        },
+      ],
+    });
+
+    expect(view).toMatchObject({
+      items: [
+        {
+          fields: [
+            { label: "field.allDay", written: "value.no", current: "value.yes" },
+            { label: "field.startsAt", written: "12.03.2026, 09:00", current: "value.none" },
+          ],
+        },
+      ],
+    });
   });
 });

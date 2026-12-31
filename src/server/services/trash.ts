@@ -1,5 +1,6 @@
 // The trash: what the user put into it, and deleting it for good. Restoring is
 // done by `restoreTask`, `restoreProject` and `restoreEvent`.
+import type { EventWhen } from "../../lib/event-time";
 import { deleteForGoodSchema, itemIdSchema, listTrashSchema } from "../../lib/task-input";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
@@ -45,6 +46,8 @@ export type TrashEntry = {
   projectColor: string | null;
   parentId: string | null;
   parentTitle: string | null;
+  /** When an event is. Null for others. */
+  when: EventWhen | null;
 };
 
 /** An entry as far as telling whether what it covers has changed. */
@@ -187,6 +190,7 @@ export async function listTrash(
             projectColor: item.color ?? inProject?.color ?? null,
             parentId: item.parentId ?? null,
             parentTitle: parentTitle.get(item.parentId ?? "") ?? null,
+            when: item.when ?? null,
           };
         });
         return ok({

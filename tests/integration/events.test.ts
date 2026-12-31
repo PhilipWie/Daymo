@@ -177,6 +177,12 @@ describe("events", () => {
     expect(list.total).toEqual({ projects: 0, tasks: 1, events: 2 });
     const entry = list.entries.find((found) => found.id === event.id)!;
     expect(entry).toMatchObject({ kind: "event", tasks: 0, projectId: null, projectColor: null });
+    expect(entry.when).toEqual({
+      allDay: false,
+      startsAt: new Date("2026-06-01T07:00:00Z"),
+      endsAt: new Date("2026-06-01T08:00:00Z"),
+    });
+    expect(list.entries.find((found) => found.id === chore.id)?.when ?? null).toBeNull();
 
     const forbidden = { status: "forbidden" };
     expect(await deleteEventForGood("mcp", event.id, { mark: entry.mark }, db())).toEqual(

@@ -71,7 +71,14 @@ async function words(session: Session) {
         return t(raw === "completed" ? "value.completed" : "value.open");
       case "dueDate":
       case "recurrenceStart":
+      case "startDate":
+      case "endDate":
         return formatPlainDate(String(raw), { locale });
+      case "startsAt":
+      case "endsAt":
+        return time(new Date(String(raw)));
+      case "allDay":
+        return t(raw ? "value.yes" : "value.no");
       case "dueTime":
         return formatPlainTime(String(raw), { locale });
       case "recurrenceRule": {
@@ -102,6 +109,12 @@ async function words(session: Session) {
     "recurrenceRule",
     "recurrenceStart",
     "color",
+    "allDay",
+    "startsAt",
+    "endsAt",
+    "startDate",
+    "endDate",
+    "timezone",
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
 
@@ -138,8 +151,8 @@ async function words(session: Session) {
     }
   }
 
-  function conflict({ id, title, fields: changed }: ItemConflict): ConflictView {
-    const lines = changed.flatMap(({ field, written, current }) => {
+  function conflict({ kind, id, title, fields: changed }: ItemConflict): ConflictView {
+    const lines = inOrder(kind, changed).flatMap(({ field, written, current }) => {
       const line = conflictLine(field, written, current);
       // "In the trash" on both sides explains nothing, as of a task that was
       // trashed a second time.
@@ -156,6 +169,26 @@ async function words(session: Session) {
   }
 
   return { t, locale, timeZone, time, day, actor, value, label, conflict };
+}
+
+// The order in which the fields of an event make sense.
+const eventOrder = [
+  "title",
+  "allDay",
+  "startDate",
+  "startsAt",
+  "endDate",
+  "endsAt",
+  "timezone",
+  "notes",
+];
+
+/** The fields of an item as they are listed. Those of other kinds stay as they come. */
+function inOrder<T extends { field: string }>(kind: AuditedEntity, fields: T[]): T[] {
+  if (kind !== "event") return fields;
+  // What is not named here, such as the trash, comes last.
+  const rank = ({ field }: T) => (eventOrder.indexOf(field) + 1 || eventOrder.length + 1);
+  return [...fields].sort((a, b) => rank(a) - rank(b));
 }
 
 type Words = Awaited<ReturnType<typeof words>>;
@@ -214,8 +247,14 @@ function mainItem({ items, origin }: HistoryEntry): HistoryItem {
   return actedOn(items);
 }
 
-function fieldViews({ value, label }: Words, item: HistoryItem): FieldView[] {
-  return item.fields.map(({ field, before, after }) => ({
+function fieldViews({ value, label, timeZone }: Words, item: HistoryItem): FieldView[] {
+  // The own zone goes without saying, where there is nothing to compare it with.
+  const whole = item.action === "create" || item.action === "delete";
+  const fields = item.fields.filter(
+    ({ field, before, after }) =>
+      !(item.kind === "event" && whole && field === "timezone" && (after ?? before) === timeZone),
+  );
+  return inOrder(item.kind, fields).map(({ field, before, after }) => ({
     label: label(field),
     ...(item.action !== "create" && { before: value(field, before) }),
     ...(item.action !== "delete" && { after: value(field, after) }),
