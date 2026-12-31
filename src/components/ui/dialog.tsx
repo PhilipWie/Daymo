@@ -35,7 +35,7 @@ const variants = {
 };
 
 /** To the first place that takes the focus, or to the content if none does. */
-function restoreFocus(places: (Element | null)[]) {
+export function restoreFocus(places: (Element | null)[]) {
   for (const place of places) {
     if (!(place instanceof HTMLElement) || place === document.body) continue;
     place.focus();

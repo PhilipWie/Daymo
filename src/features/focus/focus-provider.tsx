@@ -63,7 +63,13 @@ export type StartChoice = {
   onTaskGone?: () => void;
 };
 
-type Held = { snapshot: FocusSnapshot; offset: number; measured: boolean };
+type Held = {
+  snapshot: FocusSnapshot;
+  offset: number;
+  measured: boolean;
+  /** A change went through, but the server has not said yet what follows from it. */
+  stale?: boolean;
+};
 type Pending = { seq: number; action: FocusAction; at: number };
 type SessionChange = Exclude<FocusAction, { type: "lengths" | "remove" }>;
 /** What became of an action, and the session as the server answered it. */
@@ -103,7 +109,12 @@ export function useFocus(given?: FocusSnapshot) {
   const snapshot =
     base && pending.reduce((shown, { action, at }) => applyAction(shown, action, at), base);
   const { start, act, declined, decline } = focus;
-  return { snapshot, offset: held?.offset, start, act, declined, decline };
+  // The optimistic state keeps the suggestion and the rounds from before the end
+  // of a session: until the server has answered, what comes next is not known.
+  const ending =
+    !!held?.stale ||
+    pending.some(({ action }) => action.type === "finish" || action.type === "cancel");
+  return { snapshot, offset: held?.offset, ending, start, act, declined, decline };
 }
 
 /** Puts the time in front of the title, and keeps it there when the title changes. */
@@ -358,7 +369,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (result.status === "ok") {
         update((held) => {
           const next = applyAction(held!.snapshot, action, at);
-          return { ...held!, snapshot: result.item ? withSession(next, result.item) : next };
+          const snapshot = result.item ? withSession(next, result.item) : next;
+          return { ...held!, snapshot, stale: true };
         });
       }
       void reload();

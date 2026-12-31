@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import type { FocusReply, ListedSessionView } from "@/lib/focus";
 import de from "@/messages/de.json";
 
@@ -693,6 +694,315 @@ describe("the focus of the keyboard", () => {
     await jump(26 * MINUTE);
     expect(button(t.start)).not.toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("the full screen", () => {
+  let element: Element | null;
+  const root = document.documentElement;
+  const request = vi.fn<() => Promise<void>>();
+  const exit = vi.fn(async () => {
+    element = null;
+  });
+  const enter = async () => {
+    element = root;
+  };
+
+  /** The browser has a full screen, which answers as `answer` does. */
+  function supported(answer: () => Promise<void> = enter) {
+    request.mockImplementation(answer);
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    Object.defineProperty(root, "requestFullscreen", { configurable: true, value: request });
+  }
+
+  beforeEach(() => {
+    element = null;
+    request.mockReset();
+    exit.mockClear();
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => element,
+    });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exit });
+  });
+  afterEach(() => {
+    for (const name of ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"]) {
+      Reflect.deleteProperty(document, name);
+    }
+    Reflect.deleteProperty(root, "requestFullscreen");
+    window.history.replaceState(null, "");
+  });
+
+  async function running() {
+    session = made();
+    day = [session];
+    return open();
+  }
+  const openFull = () => click(t.fullScreen.open);
+  const view = () => screen.queryByRole("dialog", { name: new RegExp(t.heading.focus) });
+  const inView = (name: string) => within(view()!).getByRole("button", { name });
+  const press = async (name: string) => {
+    fireEvent.click(inView(name));
+    await wait(200);
+  };
+  const escape = async () => {
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await wait(200);
+  };
+  const left = async () => {
+    expect(view()).toBeNull();
+    expect(sent).toEqual([]);
+    expect(session?.status).toBe("running");
+    expect(document.activeElement).toBe(button(t.fullScreen.open));
+  };
+
+  it("opens without the full screen of the browser, and leaves with the button", async () => {
+    await running();
+    await openFull();
+    expect(document.activeElement).toBe(inView(t.pause));
+    expect(within(view()!).getByRole("timer").textContent).toMatch(/^2[45]:/);
+
+    await press(t.fullScreen.leave);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("enters the full screen of the browser and ends it on leaving with Escape", async () => {
+    supported();
+    await running();
+    await openFull();
+    expect(request).toHaveBeenCalledOnce();
+    expect(view()).not.toBeNull();
+
+    await escape();
+    await left();
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("fills the window without an error when the browser refuses", async () => {
+    supported(() => Promise.reject(new TypeError("refused")));
+    await running();
+    await openFull();
+    expect(view()).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await press(t.fullScreen.leave);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("does not wait long for the browser, and is shown again when it answers late", async () => {
+    let answer = () => {};
+    supported(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            element = root;
+            resolve();
+          };
+        }),
+    );
+    const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    await running();
+    fireEvent.click(button(t.fullScreen.open));
+    await wait(100);
+    expect(shown).not.toHaveBeenCalled();
+    await wait(500);
+    expect(shown).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer());
+    expect(shown).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(inView(t.pause));
+    shown.mockRestore();
+  });
+
+  it("leaves a full screen of the browser that it did not enter", async () => {
+    supported();
+    element = root;
+    await running();
+    await openFull();
+    await press(t.fullScreen.leave);
+    expect(request).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("closes when the browser leaves its full screen by itself", async () => {
+    supported();
+    await running();
+    await openFull();
+    element = null;
+    fireEvent(document, new Event("fullscreenchange"));
+    await wait(200);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("closes on the back gesture", async () => {
+    await running();
+    await openFull();
+    await act(async () => {
+      window.history.replaceState(null, "");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    await wait(200);
+    await left();
+  });
+
+  it("ends the full screen of the browser when the page is left", async () => {
+    supported();
+    await running();
+    await openFull();
+    cleanup();
+    await wait();
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("sends the same requests as the page", async () => {
+    await running();
+    await openFull();
+    await press(t.pause);
+    expect(view()!.textContent).toContain(t.paused);
+    await press(t.resume);
+    await press(t.finish);
+    expect(sent).toMatchObject([
+      { type: "pause", id: "one", input: { expectedVersion: 1 } },
+      { type: "resume", id: "one", input: { expectedVersion: 2 } },
+      { type: "finish", id: "one", input: { expectedVersion: 3 } },
+    ]);
+  });
+
+  it("closes the question of cancel first, and closes after cancelling", async () => {
+    await running();
+    await openFull();
+    await press(t.cancel);
+    expect(document.activeElement).toBe(button(t.cancelKeep));
+    await escape();
+    expect(screen.queryByText(t.cancelTitle)).toBeNull();
+    expect(view()).not.toBeNull();
+
+    await press(t.cancel);
+    await click(t.cancelConfirm);
+    expect(sent).toMatchObject([{ type: "cancel", id: "one" }]);
+    expect(view()).toBeNull();
+    expect(document.activeElement).toBe(button(t.start));
+  });
+
+  it("stays when the time is up and offers the next session", async () => {
+    await running();
+    await openFull();
+    await wait(1_600_000);
+    const over = screen.getByRole("dialog", { name: t.fullScreen.over });
+    // The message that the time is up offers it too.
+    const next = over.querySelector<HTMLElement>("[data-primary]")!;
+    expect(next.textContent).toBe(t.timeUp.start.short_break);
+    expect(document.activeElement).toBe(next);
+
+    fireEvent.click(next);
+    await wait(200);
+    expect(sent).toMatchObject([{ type: "start", input: { kind: "short_break" } }]);
+    expect(screen.getByRole("dialog", { name: new RegExp(t.heading.short_break) })).toBeTruthy();
+  });
+
+  describe("after finishing, while the answer is slow", () => {
+    let release = () => {};
+    const slow = () => {
+      next = (body) => new Promise((resolve) => (release = () => resolve(serve(body!))));
+    };
+    const primary = () => screen.getByRole("dialog").querySelector<HTMLElement>("[data-primary]")!;
+
+    it.each(["focus", "short_break"] as const)("holds it back after a %s", async (kind) => {
+      // The state before still suggests what the finished session was.
+      session = made({ kind });
+      day = [session];
+      if (kind === "short_break") day = [made({ id: "zero", status: "completed" }), session];
+      await open();
+      await openFull();
+      slow();
+      // Its name is that of the kind, so not `inView`.
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.finish }));
+      await wait(200);
+      const held = primary();
+      expect(held.getAttribute("aria-disabled")).toBe("true");
+      expect(held.textContent).toContain(t.fullScreen.next);
+      expect(document.activeElement).toBe(held);
+      fireEvent.click(held);
+      await wait(1000);
+      expect(sent).toHaveLength(1);
+
+      // As the server says it.
+      next = undefined;
+      release();
+      await wait(1000);
+      expect(primary()).toBe(held);
+      expect(held.getAttribute("aria-disabled")).toBeNull();
+      // The stub of the server suggests a break once anything is completed.
+      expect(held.textContent).toBe(t.timeUp.start.short_break);
+    });
+
+    it("does not start the next session by a double press on finish", async () => {
+      await running();
+      await openFull();
+      await act(async () => {
+        fireEvent.click(inView(t.finish));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.activeElement).toBe(primary());
+      expect(primary().getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(primary());
+      await wait(100);
+      expect(sent).toHaveLength(1);
+
+      await wait(DOUBLE_CLICK);
+      fireEvent.click(primary());
+      await wait(200);
+      expect(sent).toMatchObject([{ type: "finish" }, { type: "start" }]);
+    });
+
+    it("brings the session back when finishing fails", async () => {
+      await running();
+      await openFull();
+      offline = true;
+      await press(t.finish);
+      expect(inView(t.pause)).toBeTruthy();
+    });
+  });
+
+  it("opens a paused session and resumes it there", async () => {
+    session = made({ status: "paused", pausedAt: iso(serverNow()) });
+    day = [session];
+    await open();
+    await openFull();
+    expect(view()!.textContent).toContain(t.paused);
+    expect(document.activeElement).toBe(inView(t.resume));
+    await press(t.resume);
+    expect(sent).toMatchObject([{ type: "resume", id: "one" }]);
+    expect(inView(t.pause)).toBeTruthy();
+  });
+
+  it("says the round in words", async () => {
+    await running();
+    await openFull();
+    expect(view()!.textContent).toContain("Erste von vier Runden");
+  });
+
+  it("stays when the browser leaves its full screen with the question open", async () => {
+    supported();
+    await running();
+    await openFull();
+    await press(t.cancel);
+    element = null;
+    fireEvent(document, new Event("fullscreenchange"));
+    await wait(200);
+    expect(view()).not.toBeNull();
+    expect(screen.getByText(t.cancelTitle)).toBeTruthy();
+  });
+
+  it("shows an error of an action inside", async () => {
+    await running();
+    await openFull();
+    offline = true;
+    await press(t.pause);
+    expect(within(view()!).getByText(t.notice.noAnswer, { selector: "p:not([role])" })).toBeTruthy();
   });
 });
 
