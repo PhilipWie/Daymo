@@ -214,7 +214,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
       {undo.state === "changed" && !attempt && (
         <p className="text-sm text-muted">{t("changedSince")}</p>
       )}
-      {attempt?.state === "failed" && (
+      {!isDone && attempt?.state === "failed" && (
         <p role="alert" className="mt-1 font-medium">
           {attempt.text}{" "}
           {attempt.signedOut && (
@@ -224,7 +224,9 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
           )}
         </p>
       )}
-      {attempt?.state === "conflict" && <Conflict {...attempt} onDismiss={onDismiss} />}
+      {!isDone && attempt?.state === "conflict" && (
+        <Conflict {...attempt} onDismiss={onDismiss} />
+      )}
       {offered && (
         <Button
           data-undo
