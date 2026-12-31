@@ -60,6 +60,14 @@ export function asOf<T extends FocusClock & { version: number }>(session: T, now
 }
 
 /**
+ * Sessions that ended from here on count for the rounds: those since `midnight`.
+ * In the first hour of a day also those of the last hour, or the break after a
+ * session just before midnight would be forgotten.
+ */
+export const roundsFrom = (midnight: Date, now: Date) =>
+  new Date(Math.min(midnight.getTime(), now.getTime() - 3_600_000));
+
+/**
  * The completed focus sessions since the last completed long break, and what
  * comes next. `day` holds the sessions that ended on one day, by end.
  */

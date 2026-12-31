@@ -10,6 +10,7 @@ import {
   activeStatuses,
   asOf,
   isActive,
+  roundsFrom,
   roundsOf,
   type FocusKind,
   type FocusLengths,
@@ -343,15 +344,12 @@ function startedOn(date: string, timeZone: string) {
   return and(gte(focusSessions.startedAt, from), lt(focusSessions.startedAt, to));
 }
 
-/** Those that ended on this day in the zone, as they are at `now`. */
-function endedOn(date: string, timeZone: string, now: Date) {
-  const [from, to] = dayBounds(date, timeZone).map(
-    (instant) => sql`${instant.toISOString()}::timestamptz`,
-  );
+/** Those that ended since `from`, as they are at `now`. */
+function endedSince(from: Date, now: Date) {
   // A due one that is not written yet ends at its planned end.
   const end = sql`coalesce(${focusSessions.endedAt},
     case when ${isDue(sql`${now.toISOString()}::timestamptz`)} then ${plannedEndSql} end)`;
-  return sql`${end} >= ${from} and ${end} < ${to}`;
+  return sql`${end} >= ${from.toISOString()}::timestamptz`;
 }
 
 async function serverTime(read: Pick<Database, "execute">) {
@@ -371,8 +369,9 @@ export async function getFocus(by: Author, db: Database = getDb()): Promise<Read
         const zone = await zoneOf(by, tx);
         const open = await listed(tx, active);
         const now = await serverTime(tx);
+        const [midnight] = dayBounds(today(now, zone), zone);
         // For the rounds, a session over midnight belongs to the day it ended on.
-        const ended = (await listed(tx, endedOn(today(now, zone), zone, now)))
+        const ended = (await listed(tx, endedSince(roundsFrom(midnight, now), now)))
           .map(toListed(now))
           .sort((a, b) => a.endedAt!.getTime() - b.endedAt!.getTime());
         const session = open.map(toListed(now)).find((found) => isActive(found.status));

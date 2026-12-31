@@ -5,6 +5,7 @@ import {
   elapsedSeconds,
   plannedEnd,
   remainingSeconds,
+  roundsFrom,
   roundsOf,
   type FocusClock,
   type FocusKind,
@@ -91,5 +92,16 @@ describe("roundsOf", () => {
     [[focus, done("focus", "running")], 1, "short_break"],
   ])("counts %j", (day, rounds, suggested) => {
     expect(roundsOf(day)).toEqual({ rounds, suggested });
+  });
+});
+
+describe("roundsFrom", () => {
+  it.each([
+    ["at noon, the day", "12:00", "2027-07-01T00:00:00.000Z"],
+    ["a minute after midnight, the last hour", "00:01", "2027-06-30T23:01:00.000Z"],
+    ["an hour after midnight, the day", "01:00", "2027-07-01T00:00:00.000Z"],
+  ])("counts %s", (_name, time, from) => {
+    const midnight = new Date("2027-07-01T00:00:00Z");
+    expect(roundsFrom(midnight, new Date(`2027-07-01T${time}:00Z`)).toISOString()).toBe(from);
   });
 });

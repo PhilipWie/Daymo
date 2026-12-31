@@ -300,11 +300,11 @@ describe("when the time is up", () => {
 
   it("completes it if the time runs out while a write waits for its turn", async () => {
     const { value: one } = await start();
-    // It ends in 300 ms.
-    await pass(one.id, 1499.7);
+    // It ends in 1.5 s, so that a slow machine still begins to wait before.
+    await pass(one.id, 1498.5);
     const end = (await get(one.id)).startedAt.getTime() + 1_500_000;
     const holder = await database.pool.connect();
-    let pausing: ReturnType<typeof act>;
+    let pausing: ReturnType<typeof act> | undefined;
     try {
       await holder.query("begin");
       await holder.query("select pg_advisory_xact_lock(3270003)");
@@ -327,6 +327,8 @@ describe("when the time is up", () => {
     } finally {
       await holder.query("rollback");
       holder.release();
+      // Not into the next test, also if this one failed.
+      await pausing;
     }
     expect(await pausing).toMatchObject({ reason: "session_over" });
     const stored = await get(one.id);
@@ -544,14 +546,21 @@ describe("a task that goes", () => {
     await done(act("pauseFocus", session.id));
   });
 
-  it("does not push the deleted task out of the history, however many", async () => {
-    const one = await task();
-    await database.pool.query(
+  it.each([
+    [
+      "sessions",
       `insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
        select $1, 'focus', 'completed', 60, '2027-01-01T10:00Z', '2027-01-01T10:01Z'
        from generate_series(1, 51)`,
-      [one.id],
-    );
+    ],
+    [
+      "time blocks",
+      `insert into time_blocks (task_id, starts_at, ends_at)
+       select $1, '2027-01-01T10:00Z', '2027-01-01T10:30Z' from generate_series(1, 51)`,
+    ],
+  ])("does not push the deleted task out of the history behind its %s", async (_name, insert) => {
+    const one = await task();
+    await database.pool.query(insert, [one.id]);
     value(await tasks.trashTask("ui", one.id, {}, db()));
     const { changeId } = await emptyTrash();
     const found = await entry(changeId);
