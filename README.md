@@ -39,7 +39,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
+This builds the images, which downloads packages and two fonts, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
 To update, get the new code and then run these three commands:
 

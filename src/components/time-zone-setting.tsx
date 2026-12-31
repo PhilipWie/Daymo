@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useActionState, useId, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
+import { settingClass } from "@/components/ui/card";
 import { useAnnouncement } from "@/components/ui/use-announcement";
 import { parseTimeZone } from "@/lib/time-zone";
 
@@ -54,11 +55,16 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
 
   return (
     <div>
-      <form action={submit}>
-        <label htmlFor={id} className="mb-2 block font-semibold">
-          {t("label")}
-        </label>
-        <div className="flex flex-wrap gap-2">
+      <form action={submit} className={settingClass}>
+        <div className="min-w-0 flex-[1_1_10rem]">
+          <label htmlFor={id} className="font-medium">
+            {t("label")}
+          </label>
+          <p id={`${id}-hint`} className="text-sm text-muted">
+            {t("hint")}
+          </p>
+        </div>
+        <div className="flex max-w-full min-w-0 flex-wrap gap-2">
           <select
             id={id}
             // Anew after saving, because React resets the form to its first values.
@@ -66,7 +72,7 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
             name="timeZone"
             defaultValue={current}
             aria-describedby={`${id}-hint`}
-            className="min-h-11 max-w-full min-w-0 flex-1 rounded-md border border-control bg-background px-3"
+            className="min-h-11 max-w-full min-w-0 flex-1 rounded-control border border-input bg-surface px-3"
           >
             {groups.map(({ region, zones: inRegion }) => (
               <optgroup key={region ?? "other"} label={t(`region.${region ?? "Other"}`)}>
@@ -83,16 +89,13 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
           </Button>
         </div>
         {state.saved === false && !pending && (
-          <p role="alert" className="mt-2 text-danger">
+          <p role="alert" className="basis-full text-danger-ink">
             {t("rejected")}
           </p>
         )}
-        <p id={`${id}-hint`} className="mt-2 text-sm text-muted">
-          {t("hint")}
-        </p>
       </form>
       {suggestion && suggestion !== current && (
-        <form action={submit} className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <form action={submit} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 pb-2.5">
           <input type="hidden" name="timeZone" value={suggestion} />
           <p className="text-sm">{t("suggestion", { zone: readable(suggestion) })}</p>
           <Button type="submit" variant="quiet" className="px-2!" aria-disabled={pending}>

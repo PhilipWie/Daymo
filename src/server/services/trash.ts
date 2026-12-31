@@ -42,6 +42,8 @@ export type TrashEntry = {
   /** Where it belonged. Always null for a project. */
   projectId: string | null;
   projectName: string | null;
+  /** Of that project, or of the project that the entry is. Null in the Inbox. */
+  projectColor: string | null;
   parentId: string | null;
   parentTitle: string | null;
 };
@@ -72,6 +74,7 @@ async function readTrash(read: Reader) {
     .select({
       id: projects.id,
       title: projects.name,
+      color: projects.color,
       version: projects.version,
       deletedAt: projects.deletedAt,
     })
@@ -151,12 +154,12 @@ export async function listTrash(
           : [];
         const homes = projectIds.length
           ? await tx
-              .select({ id: projects.id, name: projects.name })
+              .select({ id: projects.id, name: projects.name, color: projects.color })
               .from(projects)
               .where(isAnyOf(projects.id, projectIds))
           : [];
         const parentTitle = new Map(parents.map((row) => [row.id, row.title]));
-        const projectName = new Map(homes.map((row) => [row.id, row.name]));
+        const home = new Map(homes.map((row) => [row.id, row]));
 
         const takenWith = alongIndex(trash.tasks);
         const covered = roots.map(({ kind, item }): TrashRoot => {
@@ -182,7 +185,10 @@ export async function listTrash(
             version: item.version,
             withdrawn: !!task && isWithdrawn(task),
             projectId: task?.projectId ?? null,
-            projectName: projectName.get(task?.projectId ?? "") ?? null,
+            projectName: home.get(task?.projectId ?? "")?.name ?? null,
+            projectColor: task
+              ? (home.get(task.projectId ?? "")?.color ?? null)
+              : (item as Contents["projects"][number]).color,
             parentId: task?.parentId ?? null,
             parentTitle: parentTitle.get(task?.parentId ?? "") ?? null,
           };

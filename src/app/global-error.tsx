@@ -11,6 +11,7 @@ import { defaultTimeZone } from "@/lib/time-zone";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
 
+import { fontClassName } from "./fonts";
 import "./globals.css";
 
 const messages = { de, en } satisfies Record<Locale, typeof de>;
@@ -25,7 +26,7 @@ export default function GlobalError({ retry }: { retry: () => void }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => defaultTheme);
 
   return (
-    <html lang={locale} data-theme={theme}>
+    <html lang={locale} data-theme={theme} className={fontClassName}>
       <body>
         <title>{messages[locale].Error.title}</title>
         <NextIntlClientProvider

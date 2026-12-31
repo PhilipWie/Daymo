@@ -60,7 +60,7 @@ describe("/api/history", () => {
   };
   const post = async (body: unknown, from = origin) => {
     const { POST } = await import("@/app/api/history/route");
-    const headers = { Origin: from, Host: "daymo.test" };
+    const headers = { Origin: from, Host: "daymo.test", "Content-Type": "application/json" };
     return POST(
       new Request(`${origin}/api/history`, { method: "POST", headers, body: JSON.stringify(body) }),
     );
@@ -84,8 +84,11 @@ describe("/api/history", () => {
       text: "„A“ geändert",
       title: "A",
       createdAt: expect.any(String),
+      day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      dayLabel: expect.any(String),
       timeLabel: expect.any(String),
       actor: "Du",
+      actorKind: "ui",
       items: [
         {
           id: one.id,

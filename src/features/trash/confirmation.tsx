@@ -97,7 +97,7 @@ export function Confirmation(props: ConfirmationProps) {
         <div className="flex flex-col gap-3">
           {/* At the top, so that it cannot appear under a pointer that is about to delete. */}
           {showsChange && shownChange && (
-            <div className="flex flex-col items-start gap-2 rounded-md border border-danger p-3">
+            <div className="flex flex-col items-start gap-2 rounded-control border border-danger-ink p-3">
               <div role="alert" className="flex flex-col gap-1 break-words">
                 <p className="font-semibold">
                   {entry
@@ -122,8 +122,8 @@ export function Confirmation(props: ConfirmationProps) {
           <p className="font-semibold">{t("confirm.final")}</p>
           {question.entry && <p className="text-sm text-muted">{t("confirm.rest")}</p>}
           {question.failure && !question.pending && (
-            <p role="alert" className="flex gap-2 rounded-md border border-danger bg-surface p-3">
-              <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+            <p role="alert" className="flex gap-2 rounded-control border border-danger-ink bg-surface p-3">
+              <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
               <span className="min-w-0 break-words">
                 {question.failure}
                 {question.signedOut && (
@@ -140,7 +140,7 @@ export function Confirmation(props: ConfirmationProps) {
             </p>
           )}
           {blocked && !question.pending && (
-            <p id={reason} role="alert" className="rounded-md border border-control p-3">
+            <p id={reason} role="alert" className="rounded-control border border-input p-3">
               {t("confirm.waiting")}
             </p>
           )}

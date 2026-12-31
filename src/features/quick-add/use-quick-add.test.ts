@@ -57,6 +57,6 @@ describe("quick add", () => {
     await run(submit);
     await run(() => quick().discard());
     await run(() => quiet[2]!.saved());
-    expect(core.inform).toHaveBeenCalledWith("created", expect.objectContaining({ href: "/tasks" }));
+    expect(core.inform).toHaveBeenCalledWith("created", expect.objectContaining({ href: "/tasks/inbox" }));
   });
 });

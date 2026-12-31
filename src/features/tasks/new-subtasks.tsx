@@ -71,7 +71,7 @@ export function NewSubtasks({ draft, error, readOnly, onChange }: NewSubtasksPro
             event.preventDefault();
             add();
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-control bg-background px-3 aria-invalid:border-danger"
+          className="min-h-11 min-w-0 flex-1 rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink"
         />
         <Button
           variant="secondary"
@@ -86,7 +86,7 @@ export function NewSubtasks({ draft, error, readOnly, onChange }: NewSubtasksPro
         </Button>
       </div>
       {error && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger-ink">
           {error}
         </p>
       )}

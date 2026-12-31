@@ -2,9 +2,9 @@
 
 // Everything about tasks that must survive navigation inside the app: changes
 // on their way, what the server last sent, the dialogs with their input, and
-// messages. It sits in the root layout: an ended session or a logout leads to
-// the login without loading a new document, and after signing in it is all still
-// there. The login shows none of it.
+// messages. It sits in the root layout: an ended session leads to the login
+// without loading a new document, and after signing in it is all still there. The
+// login shows none of it. A logout loads a new document, which starts empty.
 //
 // The views show the server's lists with the pending changes applied on top. No
 // transition holds them, so that navigation never waits for a request.
@@ -23,16 +23,16 @@ import {
   type ReactNode,
 } from "react";
 
+import { LiveRegion } from "@/components/ui/live-region";
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
-import { useAnnouncement } from "@/components/ui/use-announcement";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
-import { useQuickAdd } from "@/features/quick-add/use-quick-add";
+import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { useUndo, type Attempt } from "@/features/history/use-undo";
 import type { HistorySnapshot } from "@/features/history/types";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
-import { useReload } from "@/lib/changes/use-reload";
+import { useUnsaved } from "@/lib/changes/unsaved";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
@@ -49,8 +49,9 @@ import {
   type Store,
 } from "./state";
 import { TaskDialog } from "./task-dialog";
-import { inbox, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
+import { all, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
 import { useNameEditor } from "./use-name-editor";
+import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
 import { useTaskEditors } from "./use-task-editors";
 
@@ -83,6 +84,8 @@ type Tasks = {
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
   /** `projectId` is the project that is open, if one is. */
   openQuickAdd: (projectId: string | null) => void;
+  /** Quick add at the top of the tasks page. */
+  inlineQuickAdd: ReturnType<typeof useQuickAdds>["inline"];
   /** Moves a task or subtask behind `after`, or to the first place with `null`. */
   reorder: (task: TaskView, after: string | null) => void;
   /** Moves a task to the trash, without the dialog. */
@@ -213,7 +216,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     problemCount.current = problems.length;
   }, [problems]);
   const [said, setSaid] = useState({ id: 0, text: "" });
-  const announcement = useAnnouncement(said.text, said.id);
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
@@ -251,28 +253,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return next === data.store ? data : { ...data, store: next };
     });
   });
-  // Not state: only requests read it.
-  const [onScreen] = useState(() => {
-    let list: ListKey = inbox;
-    return { get: () => list, set: (next: ListKey) => void (list = next) };
-  });
-  // Lists of changes with an unknown outcome.
-  const [unsure] = useState(() => new Set<ListKey>());
-  // After a change with an unknown outcome.
-  const load = useReload(async () => {
-    const lists = [...new Set([onScreen.get(), ...unsure])].slice(0, 4);
-    const loaded = await loadSnapshot(lists, SEND_TIMEOUT);
-    if ("status" in loaded) return loaded.status === "signed_out";
-    for (const list of lists) unsure.delete(list);
-    receive(loaded);
-    return true;
-  });
-  const listsFor = (affected: ListKey[] = []) =>
-    [...new Set([onScreen.get(), ...affected])].slice(0, 4);
-  function reload(affected: ListKey[] = []) {
-    for (const list of affected) unsure.add(list);
-    return load();
-  }
+  const { show, listsFor, reload } = useShownLists(() => !!latest.current.lists[all], receive);
 
   const announce = (text: string) => setSaid({ id: nextKey(), text });
   function report(text: string, about = nextKey(), item?: string, signedOut = false) {
@@ -437,26 +418,28 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => watch((change, outcome) => follow(change, outcome)), [watch]);
   const names = useNameEditor(core);
-  const quick = useQuickAdd(core, async () => {
-    const loaded = await loadSnapshot([], SEND_TIMEOUT);
-    if ("status" in loaded) return loaded;
-    receive(loaded);
-  });
+  const quickAdds = useQuickAdds(
+    core,
+    async () => {
+      const loaded = await loadSnapshot([], SEND_TIMEOUT);
+      if ("status" in loaded) return loaded;
+      receive(loaded);
+    },
+    // Not before the server has sent them: the time zone decides what "today" is.
+    store.meta ? state.meta : undefined,
+    tasks,
+  );
+  const quick = quickAdds.dialog;
 
-  // Closing the tab would lose input and changes that are still on their way.
-  const unsaved =
+  // Leaving the page would lose input and changes that are still on their way.
+  useUnsaved(
     pending.length > 0 ||
-    tasks.unsaved ||
-    names.unsaved ||
-    subtasks.unsaved ||
-    quick.unsaved ||
-    history.unsaved;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+      tasks.unsaved ||
+      names.unsaved ||
+      subtasks.unsaved ||
+      quickAdds.unsaved ||
+      history.unsaved,
+  );
 
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(
@@ -628,7 +611,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     store,
     pending,
     receive,
-    show: onScreen.set,
+    show,
     send,
     watch,
     watchUndo,
@@ -646,6 +629,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       quiet();
       quick.open(projectId);
     },
+    inlineQuickAdd: quickAdds.inline,
     reorder,
     trash,
     subtasks,
@@ -696,26 +680,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onSaveAsNew={names.saveAsNew}
       />
       <QuickAddDialog
+        {...quickAdds.dialogActions}
         quickAdd={isFront(quickAdd?.rank) ? quickAdd : undefined}
-        // Not before the server has sent them: the time zone decides what "today" is.
-        meta={store.meta ? state.meta : undefined}
-        failures={tasks.failures}
-        onClose={quick.close}
-        onDiscard={quick.discard}
-        onKeep={quick.keep}
-        onType={quick.type}
-        onRemove={quick.remove}
-        onSubmit={(draft) => quick.submit(draft, tasks.create)}
-        onDetails={(draft) => {
-          quick.discard();
-          tasks.openNew(draft.projectId || null, draft);
-        }}
-        onRetry={quick.refresh}
-        onShowFailure={tasks.showFailed}
       />
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
+      <LiveRegion text={said.text} id={said.id} />
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
         duration={errors ? undefined : info?.action ? UNDO_DURATION : undefined}

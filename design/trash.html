@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daymo – Papierkorb</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="8" fill="#BFE6CF"></rect><path d="M7 18a7 7 0 0 1 14 0" fill="#113528"></path><path d="M6 21.5h16" stroke="#113528" stroke-width="2" stroke-linecap="round"></path></svg><span>Daymo</span></div>
+  <nav class="nav-group" aria-label="Hauptnavigation">
+    <a class="nav-item" href="today.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"></path></svg><span class="nav-item__label">Heute</span></a>
+    <a class="nav-item" href="tasks.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M5 19.5h1"></path></svg><span class="nav-item__label">Aufgaben</span><span>8</span></a>
+    <a class="nav-item" href="calendar.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M8.5 3v4M15.5 3v4"></path></svg><span class="nav-item__label">Kalender</span></a>
+    <a class="nav-item" href="focus.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7"></circle><path d="M12 13.5 15 10.5M10 3h4"></path></svg><span class="nav-item__label">Fokus</span></a>
+  </nav>
+  <div class="nav-group">
+    <h2 class="nav-title">Projekte</h2>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--grey"></span><span class="nav-item__label">Eingang</span><span class="nav-count">0</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--green"></span><span class="nav-item__label">Daymo</span><span class="nav-count">3</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--orange"></span><span class="nav-item__label">Zuhause</span><span class="nav-count">4</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--blue"></span><span class="nav-item__label">Privat</span><span class="nav-count">1</span></a>
+  </div>
+  <div class="nav-group">
+    <h2 class="nav-title">Tags</h2>
+    <div class="nav-tags"><a class="nav-tag" href="tasks.html">#server</a><a class="nav-tag" href="tasks.html">#finanzen</a><a class="nav-tag" href="tasks.html">#anrufe</a></div>
+  </div>
+  <div class="nav-group nav-group--end">
+    <a class="nav-item nav-item--active" href="trash.html" aria-current="page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"></path></svg><span class="nav-item__label">Papierkorb</span></a>
+    <a class="nav-item" href="history.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v4h4M4.6 9A8 8 0 1 1 4 13M12 8.5V13l3 1.8"></path></svg><span class="nav-item__label">Verlauf</span></a>
+    <a class="nav-item" href="settings.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2"></circle><circle cx="9" cy="16" r="2"></circle></svg><span class="nav-item__label">Einstellungen</span></a>
+  </div>
+</aside>
+<main class="main">
+<header class="page-head"><div><h1 class="page-title">Papierkorb</h1><p class="page-sub">Hier kannst du Gelöschtes zurückholen.</p></div></header>
+<div class="card">
+<div data-item="t0" class="row row--plain"><span class="dot fill--blue"></span><div class="row__body"><span class="row__title">Alte Notizen sortieren</span><span class="row__meta"><span class="proj proj--blue">Privat</span><span>Heute von Hermes gelöscht</span></span></div><button class="btn btn--soft" type="button" aria-label="Alte Notizen sortieren: Wiederherstellen" data-dismiss="t0">Wiederherstellen</button></div>
+<div data-item="t1" class="row row--plain"><span class="dot fill--green"></span><div class="row__body"><span class="row__title">Testtermin</span><span class="row__meta"><span class="proj proj--green">Daymo</span><span>Gestern von dir gelöscht</span></span></div><button class="btn btn--soft" type="button" aria-label="Testtermin: Wiederherstellen" data-dismiss="t1">Wiederherstellen</button></div>
+<div data-item="t2" class="row row--plain"><span class="dot fill--orange"></span><div class="row__body"><span class="row__title">Lampe reparieren</span><span class="row__meta"><span class="proj proj--orange">Zuhause</span><span>Am 28. Dezember von dir gelöscht</span></span></div><button class="btn btn--soft" type="button" aria-label="Lampe reparieren: Wiederherstellen" data-dismiss="t2">Wiederherstellen</button></div>
+</div>
+</main>
+</div>
+<script src="demo.js"></script>
+</body>
+</html>

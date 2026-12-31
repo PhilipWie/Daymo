@@ -9,6 +9,9 @@ import AppErrorPage from "./(app)/error";
 import ErrorPage from "./error";
 import GlobalError from "./global-error";
 
+// `next/font` only exists in a build of Next.js.
+vi.mock("./fonts", () => ({ fontClassName: "" }));
+
 function clickRetry() {
   fireEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }));
 }

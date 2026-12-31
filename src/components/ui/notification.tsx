@@ -122,10 +122,10 @@ export function Notification({
               setFocused(false);
             }
           }}
-          className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border bg-surface py-1 pr-1 pl-4 ${tone === "error" ? "border-danger" : "border-control"}`}
+          className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-card border bg-surface py-1 pr-1 pl-4 shadow-raised ${tone === "error" ? "border-danger-ink" : "border-border"}`}
         >
           {tone === "error" && (
-            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger-ink" />
           )}
           <div className="min-w-0 flex-1 py-2 break-words">
             <p className="whitespace-pre-line">{message.text}</p>
@@ -154,14 +154,13 @@ export function Notification({
               ))}
           </div>
           <Button
-            variant="quiet"
+            variant="icon"
             aria-label={t("dismiss")}
             onClick={() => {
               // Give the focus back, so that it does not end up at the top of the page.
               if (focused) previousFocus.current?.focus();
               onDismiss();
             }}
-            className="px-0!"
           >
             <X aria-hidden="true" className="size-5" />
           </Button>

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daymo – Kalender</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="8" fill="#BFE6CF"></rect><path d="M7 18a7 7 0 0 1 14 0" fill="#113528"></path><path d="M6 21.5h16" stroke="#113528" stroke-width="2" stroke-linecap="round"></path></svg><span>Daymo</span></div>
+  <nav class="nav-group" aria-label="Hauptnavigation">
+    <a class="nav-item" href="today.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"></path></svg><span class="nav-item__label">Heute</span></a>
+    <a class="nav-item" href="tasks.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M5 19.5h1"></path></svg><span class="nav-item__label">Aufgaben</span><span>8</span></a>
+    <a class="nav-item nav-item--active" href="calendar.html" aria-current="page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M8.5 3v4M15.5 3v4"></path></svg><span class="nav-item__label">Kalender</span></a>
+    <a class="nav-item" href="focus.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7"></circle><path d="M12 13.5 15 10.5M10 3h4"></path></svg><span class="nav-item__label">Fokus</span></a>
+  </nav>
+  <div class="nav-group">
+    <h2 class="nav-title">Projekte</h2>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--grey"></span><span class="nav-item__label">Eingang</span><span class="nav-count">0</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--green"></span><span class="nav-item__label">Daymo</span><span class="nav-count">3</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--orange"></span><span class="nav-item__label">Zuhause</span><span class="nav-count">4</span></a>
+    <a class="nav-item" href="tasks.html"><span class="dot dot--blue"></span><span class="nav-item__label">Privat</span><span class="nav-count">1</span></a>
+  </div>
+  <div class="nav-group">
+    <h2 class="nav-title">Tags</h2>
+    <div class="nav-tags"><a class="nav-tag" href="tasks.html">#server</a><a class="nav-tag" href="tasks.html">#finanzen</a><a class="nav-tag" href="tasks.html">#anrufe</a></div>
+  </div>
+  <div class="nav-group nav-group--end">
+    <a class="nav-item" href="trash.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"></path></svg><span class="nav-item__label">Papierkorb</span></a>
+    <a class="nav-item" href="history.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v4h4M4.6 9A8 8 0 1 1 4 13M12 8.5V13l3 1.8"></path></svg><span class="nav-item__label">Verlauf</span></a>
+    <a class="nav-item" href="settings.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"></path><circle cx="15" cy="8" r="2"></circle><circle cx="9" cy="16" r="2"></circle></svg><span class="nav-item__label">Einstellungen</span></a>
+  </div>
+</aside>
+<main class="main">
+<div data-view="week" class="view">
+<header class="page-head">
+  <h1 class="page-title">28. Dez. bis 3. Jan.</h1>
+  <div class="segmented">
+    <button class="btn btn--icon" type="button" aria-label="Vorige Woche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"></path></svg></button>
+    <button class="btn" type="button">Heute</button>
+    <button class="btn btn--icon" type="button" aria-label="Nächste Woche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"></path></svg></button>
+  </div>
+  <div class="segmented" role="group" aria-label="Ansicht"><button class="segment" type="button" aria-pressed="false" data-set-view="day">Tag</button><button class="segment segment--active" type="button" aria-pressed="true" data-set-view="week">Woche</button><button class="segment" type="button" aria-pressed="false" data-set-view="month">Monat</button></div>
+  <button class="btn btn--primary" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Neuer Termin</span></button>
+</header>
+<div class="cal"><div class="cal__inner">
+<div class="cal__days"><span></span><div class="cal__dayhead"><span>Mo</span><span class="cal__date">28</span></div><div class="cal__dayhead"><span>Di</span><span class="cal__date">29</span></div><div class="cal__dayhead"><span>Mi</span><span class="cal__date">30</span></div><div class="cal__dayhead"><span>Do</span><span class="cal__date cal__date--today">31</span></div><div class="cal__dayhead"><span>Fr</span><span class="cal__date">1</span></div><div class="cal__dayhead"><span>Sa</span><span class="cal__date">2</span></div><div class="cal__dayhead"><span>So</span><span class="cal__date">3</span></div></div>
+<div class="cal__days"><span></span><div class="cal__allday"></div><div class="cal__allday"></div><div class="cal__allday"></div><div class="cal__allday"><div class="allday">Silvester</div></div><div class="cal__allday"><div class="allday">Neujahr</div></div><div class="cal__allday"></div><div class="cal__allday"></div></div>
+<div class="cal__body" style="height: calc(13 * var(--hour) + 8px); margin-top: 8px">
+<div class="cal__hour" style="top: calc(0 * var(--hour))"><span class="cal__hour-label">8:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(1 * var(--hour))"><span class="cal__hour-label">9:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(2 * var(--hour))"><span class="cal__hour-label">10:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(3 * var(--hour))"><span class="cal__hour-label">11:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(4 * var(--hour))"><span class="cal__hour-label">12:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(5 * var(--hour))"><span class="cal__hour-label">13:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(6 * var(--hour))"><span class="cal__hour-label">14:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(7 * var(--hour))"><span class="cal__hour-label">15:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(8 * var(--hour))"><span class="cal__hour-label">16:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(9 * var(--hour))"><span class="cal__hour-label">17:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(10 * var(--hour))"><span class="cal__hour-label">18:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(11 * var(--hour))"><span class="cal__hour-label">19:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(12 * var(--hour))"><span class="cal__hour-label">20:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(13 * var(--hour))"><span class="cal__hour-label">21:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__days" style="position: absolute; inset: 0"><span></span>
+<div class="cal__col">
+<button class="event event--green" type="button" style="top: calc(1 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="Server-Angebote vergleichen, Montag, 9:00 bis 10:30"><span class="event__title">Server-Angebote vergleichen</span><span>9:00 bis 10:30</span></button>
+<button class="event event--orange" type="button" style="top: calc(6 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Paket abholen, Montag, 14:00 bis 15:00"><span class="event__title event__title--line">Paket abholen</span><span>14:00 bis 15:00</span></button>
+</div>
+<div class="cal__col">
+<button class="event event--blue" type="button" style="top: calc(2 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Zahnreinigung, Dienstag, 10:00 bis 11:00"><span class="event__title event__title--line">Zahnreinigung</span><span>10:00 bis 11:00</span></button>
+<button class="event event--green" type="button" style="top: calc(7 * var(--hour) + 1px); height: calc(2 * var(--hour) - 3px)" aria-label="Login-Seite prüfen, Dienstag, 15:00 bis 17:00"><span class="event__title">Login-Seite prüfen</span><span>15:00 bis 17:00</span></button>
+</div>
+<div class="cal__col">
+<button class="event event--green" type="button" style="top: calc(1 * var(--hour) + 1px); height: calc(2 * var(--hour) - 3px)" aria-label="Kalender testen, Mittwoch, 9:00 bis 11:00"><span class="event__title">Kalender testen</span><span>9:00 bis 11:00</span></button>
+<button class="event event--blue" type="button" style="top: calc(10 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="Schwimmen, Mittwoch, 18:00 bis 19:30"><span class="event__title">Schwimmen</span><span>18:00 bis 19:30</span></button>
+</div>
+<div class="cal__col">
+<button class="event event--short event--blue" type="button" style="top: calc(1.5 * var(--hour) + 1px); height: calc(0.5 * var(--hour) - 3px)" aria-label="Lena zurückrufen, Donnerstag, 9:30 bis 10:00"><span class="event__title event__title--line">Lena zurückrufen</span></button>
+<button class="event event--blue" type="button" style="top: calc(3 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Videocall mit Jonas, Donnerstag, 11:00 bis 12:00"><span class="event__title event__title--line">Videocall mit Jonas</span><span>11:00 bis 12:00</span></button>
+<button class="event event--green" type="button" style="top: calc(5 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="VPS einrichten, Donnerstag, 13:00 bis 14:30"><span class="event__title">VPS einrichten</span><span>13:00 bis 14:30</span></button>
+<button class="event event--orange" type="button" style="top: calc(7 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Für Silvester einkaufen, Donnerstag, 15:00 bis 16:00"><span class="event__title event__title--line">Für Silvester einkaufen</span><span>15:00 bis 16:00</span></button>
+<button class="event event--short event--green" type="button" style="top: calc(8 * var(--hour) + 1px); height: calc(0.75 * var(--hour) - 3px)" aria-label="Backup zurückspielen, Donnerstag, 16:00 bis 16:45"><span class="event__title event__title--line">Backup zurückspielen</span></button>
+<button class="event event--blue" type="button" style="top: calc(11 * var(--hour) + 1px); height: calc(2 * var(--hour) - 3px)" aria-label="Silvesteressen, Donnerstag, 19:00 bis 21:00"><span class="event__title">Silvesteressen</span><span>19:00 bis 21:00</span></button>
+<div class="now-line" style="top: calc(6.08 * var(--hour))"><span class="now-line__dot"></span></div>
+</div>
+<div class="cal__col">
+<button class="event event--blue" type="button" style="top: calc(4 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="Spaziergang, Freitag, 12:00 bis 13:30"><span class="event__title">Spaziergang</span><span>12:00 bis 13:30</span></button>
+</div>
+<div class="cal__col">
+<button class="event event--orange" type="button" style="top: calc(2 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="Wohnung aufräumen, Samstag, 10:00 bis 11:30"><span class="event__title">Wohnung aufräumen</span><span>10:00 bis 11:30</span></button>
+</div>
+<div class="cal__col">
+<button class="event event--blue" type="button" style="top: calc(9 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Woche planen, Sonntag, 17:00 bis 18:00"><span class="event__title event__title--line">Woche planen</span><span>17:00 bis 18:00</span></button>
+</div>
+</div>
+</div>
+</div></div>
+<section class="section"><div class="section-head"><h2 class="section-title">Noch nicht eingeplant</h2><span class="muted">In den Kalender ziehen</span></div><div class="unplanned">
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--orange"></span><span>Stromzähler ablesen</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--orange"></span><span>Steuerunterlagen sortieren</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--green"></span><span>Hermes mit Daymo verbinden</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--blue"></span><span>Fahrrad zur Inspektion bringen</span></button>
+</div></section>
+</div>
+<div data-view="day" hidden class="view">
+<header class="page-head">
+  <h1 class="page-title">Do, 31. Dezember</h1>
+  <div class="segmented">
+    <button class="btn btn--icon" type="button" aria-label="Voriger Tag"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"></path></svg></button>
+    <button class="btn" type="button">Heute</button>
+    <button class="btn btn--icon" type="button" aria-label="Nächster Tag"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"></path></svg></button>
+  </div>
+  <div class="segmented" role="group" aria-label="Ansicht"><button class="segment segment--active" type="button" aria-pressed="true" data-set-view="day">Tag</button><button class="segment" type="button" aria-pressed="false" data-set-view="week">Woche</button><button class="segment" type="button" aria-pressed="false" data-set-view="month">Monat</button></div>
+  <button class="btn btn--primary" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Neuer Termin</span></button>
+</header>
+<div class="cal"><div class="cal__inner cal__inner--day">
+<div class="cal__days cal__days--one"><span></span><div class="cal__allday"><div class="allday">Silvester</div></div></div>
+<div class="cal__body" style="height: calc(13 * var(--hour) + 8px); margin-top: 8px">
+<div class="cal__hour" style="top: calc(0 * var(--hour))"><span class="cal__hour-label">8:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(1 * var(--hour))"><span class="cal__hour-label">9:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(2 * var(--hour))"><span class="cal__hour-label">10:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(3 * var(--hour))"><span class="cal__hour-label">11:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(4 * var(--hour))"><span class="cal__hour-label">12:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(5 * var(--hour))"><span class="cal__hour-label">13:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(6 * var(--hour))"><span class="cal__hour-label">14:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(7 * var(--hour))"><span class="cal__hour-label">15:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(8 * var(--hour))"><span class="cal__hour-label">16:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(9 * var(--hour))"><span class="cal__hour-label">17:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(10 * var(--hour))"><span class="cal__hour-label">18:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(11 * var(--hour))"><span class="cal__hour-label">19:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(12 * var(--hour))"><span class="cal__hour-label">20:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__hour" style="top: calc(13 * var(--hour))"><span class="cal__hour-label">21:00</span><span class="cal__hour-line"></span></div>
+<div class="cal__days cal__days--one" style="position: absolute; inset: 0"><span></span>
+<div class="cal__col">
+<button class="event event--short event--blue" type="button" style="top: calc(1.5 * var(--hour) + 1px); height: calc(0.5 * var(--hour) - 3px)" aria-label="Lena zurückrufen, Donnerstag, 9:30 bis 10:00"><span class="event__title event__title--line">Lena zurückrufen</span></button>
+<button class="event event--blue" type="button" style="top: calc(3 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Videocall mit Jonas, Donnerstag, 11:00 bis 12:00"><span class="event__title event__title--line">Videocall mit Jonas</span><span>11:00 bis 12:00</span></button>
+<button class="event event--green" type="button" style="top: calc(5 * var(--hour) + 1px); height: calc(1.5 * var(--hour) - 3px)" aria-label="VPS einrichten, Donnerstag, 13:00 bis 14:30"><span class="event__title">VPS einrichten</span><span>13:00 bis 14:30</span></button>
+<button class="event event--orange" type="button" style="top: calc(7 * var(--hour) + 1px); height: calc(1 * var(--hour) - 3px)" aria-label="Für Silvester einkaufen, Donnerstag, 15:00 bis 16:00"><span class="event__title event__title--line">Für Silvester einkaufen</span><span>15:00 bis 16:00</span></button>
+<button class="event event--short event--green" type="button" style="top: calc(8 * var(--hour) + 1px); height: calc(0.75 * var(--hour) - 3px)" aria-label="Backup zurückspielen, Donnerstag, 16:00 bis 16:45"><span class="event__title event__title--line">Backup zurückspielen</span></button>
+<button class="event event--blue" type="button" style="top: calc(11 * var(--hour) + 1px); height: calc(2 * var(--hour) - 3px)" aria-label="Silvesteressen, Donnerstag, 19:00 bis 21:00"><span class="event__title">Silvesteressen</span><span>19:00 bis 21:00</span></button>
+<div class="now-line" style="top: calc(6.08 * var(--hour))"><span class="now-line__dot"></span></div>
+</div>
+</div>
+</div>
+</div></div>
+<section class="section"><div class="section-head"><h2 class="section-title">Noch nicht eingeplant</h2><span class="muted">In den Kalender ziehen</span></div><div class="unplanned">
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--orange"></span><span>Stromzähler ablesen</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--orange"></span><span>Steuerunterlagen sortieren</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--green"></span><span>Hermes mit Daymo verbinden</span></button>
+<button class="unplanned__item" type="button"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01"></path></svg></span><span class="dot dot--blue"></span><span>Fahrrad zur Inspektion bringen</span></button>
+</div></section>
+</div>
+<div data-view="month" hidden class="view">
+<header class="page-head">
+  <h1 class="page-title">Dezember 2026</h1>
+  <div class="segmented">
+    <button class="btn btn--icon" type="button" aria-label="Voriger Monat"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"></path></svg></button>
+    <button class="btn" type="button">Heute</button>
+    <button class="btn btn--icon" type="button" aria-label="Nächster Monat"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"></path></svg></button>
+  </div>
+  <div class="segmented" role="group" aria-label="Ansicht"><button class="segment" type="button" aria-pressed="false" data-set-view="day">Tag</button><button class="segment" type="button" aria-pressed="false" data-set-view="week">Woche</button><button class="segment segment--active" type="button" aria-pressed="true" data-set-view="month">Monat</button></div>
+  <button class="btn btn--primary" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Neuer Termin</span></button>
+</header>
+<div class="cal" style="padding: 12px 16px 16px"><div class="month">
+<div class="month__weekday">Mo</div><div class="month__weekday">Di</div><div class="month__weekday">Mi</div><div class="month__weekday">Do</div><div class="month__weekday">Fr</div><div class="month__weekday">Sa</div><div class="month__weekday">So</div>
+<div class="month__cell month__cell--outside"><span class="month__day month__day--outside">30</span></div>
+<div class="month__cell"><span class="month__day">1</span></div>
+<div class="month__cell"><span class="month__day">2</span><div class="month__event event--green">Backup einrichten</div></div>
+<div class="month__cell"><span class="month__day">3</span></div>
+<div class="month__cell"><span class="month__day">4</span></div>
+<div class="month__cell"><span class="month__day">5</span><div class="month__event event--blue">Geburtstag Mia</div></div>
+<div class="month__cell"><span class="month__day">6</span></div>
+<div class="month__cell"><span class="month__day">7</span></div>
+<div class="month__cell"><span class="month__day">8</span><div class="month__event event--blue">Zahnarzt</div></div>
+<div class="month__cell"><span class="month__day">9</span></div>
+<div class="month__cell"><span class="month__day">10</span><div class="month__event event--orange">Auto in die Werkstatt</div></div>
+<div class="month__cell"><span class="month__day">11</span></div>
+<div class="month__cell"><span class="month__day">12</span></div>
+<div class="month__cell"><span class="month__day">13</span></div>
+<div class="month__cell"><span class="month__day">14</span><div class="month__event event--green">Domain verlängern</div></div>
+<div class="month__cell"><span class="month__day">15</span></div>
+<div class="month__cell"><span class="month__day">16</span><div class="month__event event--blue">Schwimmen</div></div>
+<div class="month__cell"><span class="month__day">17</span></div>
+<div class="month__cell"><span class="month__day">18</span><div class="month__event event--orange">Geschenke kaufen</div><div class="month__event event--blue">Teamessen</div></div>
+<div class="month__cell"><span class="month__day">19</span></div>
+<div class="month__cell"><span class="month__day">20</span></div>
+<div class="month__cell"><span class="month__day">21</span></div>
+<div class="month__cell"><span class="month__day">22</span><div class="month__event event--blue">Zugfahrt</div></div>
+<div class="month__cell"><span class="month__day">23</span></div>
+<div class="month__cell"><span class="month__day">24</span><div class="month__event event--grey">Heiligabend</div></div>
+<div class="month__cell"><span class="month__day">25</span></div>
+<div class="month__cell"><span class="month__day">26</span></div>
+<div class="month__cell"><span class="month__day">27</span></div>
+<div class="month__cell"><span class="month__day">28</span><div class="month__event event--green">Server-Angebote vergleichen</div><div class="month__event event--orange">Paket abholen</div></div>
+<div class="month__cell"><span class="month__day">29</span><div class="month__event event--blue">Zahnreinigung</div><div class="month__event event--green">Login-Seite prüfen</div></div>
+<div class="month__cell"><span class="month__day">30</span><div class="month__event event--green">Kalender testen</div><div class="month__event event--blue">Schwimmen</div></div>
+<div class="month__cell month__cell--today"><span class="month__day month__day--today">31</span><div class="month__event event--blue">Lena zurückrufen</div><div class="month__event event--blue">Videocall mit Jonas</div><span class="muted" style="font-size: 13px; padding: 0 8px">4 weitere</span></div>
+<div class="month__cell month__cell--outside"><span class="month__day month__day--outside">1</span><div class="month__event event--grey">Neujahr</div><div class="month__event event--blue">Spaziergang</div></div>
+<div class="month__cell month__cell--outside"><span class="month__day month__day--outside">2</span><div class="month__event event--orange">Wohnung aufräumen</div></div>
+<div class="month__cell month__cell--outside"><span class="month__day month__day--outside">3</span><div class="month__event event--blue">Woche planen</div></div>
+</div></div>
+</div>
+</main>
+</div>
+<script src="demo.js"></script>
+</body>
+</html>

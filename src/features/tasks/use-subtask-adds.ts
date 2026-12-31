@@ -93,6 +93,7 @@ export function useSubtaskAdds(core: Core) {
           parentId: parent.id,
           status: "open",
           position: Number.MAX_SAFE_INTEGER,
+          createdAt: new Date().toISOString(),
           version: 1,
           pending: true,
         },
