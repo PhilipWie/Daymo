@@ -825,3 +825,151 @@ test("an error about an entry goes away when a later change of it succeeds", asy
   await expect(notice(page, "„Nochmal“")).toHaveCount(0);
   await expect(notice(page, "„Kaputt“")).toBeVisible();
 });
+
+const waiting = (page: Page) =>
+  dialog(page).getByRole("alert").filter({ hasText: "noch nicht bestätigt" });
+
+for (const failure of ["an error", "no answer", "an abort"] as const) {
+  test(`emptying cannot take an entry whose restore ends in ${failure}`, async ({ page }) => {
+    await page.clock.install();
+    await seed({ title: "Zurückgeholt", trashed: 2 }, { title: "Rest", trashed: 1 });
+    await open(page);
+    const held: Route[] = [];
+    await page.route(changes, async (route) => {
+      if (!isChange(route)) return route.fallback();
+      held.push(route);
+    });
+    // The list cannot be read again either, until the test lets it.
+    await stopLoading(page);
+
+    await restore(page, "Zurückgeholt").click();
+    await expect.poll(() => held.length).toBe(1);
+    await emptyButton(page).click();
+    await expect(waiting(page)).toBeVisible();
+    await expect(confirm(page)).toHaveAttribute("aria-disabled", "true");
+    await confirm(page).click({ force: true });
+
+    if (failure === "an error") await held[0]!.fulfill({ status: 500 });
+    if (failure === "an abort") await held[0]!.abort("connectionreset");
+    if (failure === "no answer") await page.clock.fastForward(11_000);
+    // Unknown, so still blocked.
+    await expect(notice(page, "vielleicht nicht wiederhergestellt")).toBeVisible();
+    await expect(waiting(page)).toBeVisible();
+    await confirm(page).click({ force: true });
+    expect(held).toHaveLength(1);
+
+    // Once the list is read, the question is about what it shows.
+    await page.unroute("**/api/trash?*");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(dialog(page)).toContainText("2 Aufgaben");
+    await expect(entry(page, "Zurückgeholt")).toBeAttached();
+    expect(await count("tasks")).toBe(2);
+  });
+}
+
+test("after a successful restore, emptying deletes the rest", async ({ page }) => {
+  await seed({ title: "Behalten", trashed: 2 }, { title: "Weg", trashed: 1 });
+  await open(page);
+  const held = await holdChanges(page);
+
+  await restore(page, "Behalten").click();
+  await held.arrived();
+  await emptyButton(page).click();
+  await expect(waiting(page)).toBeVisible();
+  await held.release();
+
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(dialog(page)).toContainText("1 Aufgabe");
+  await confirm(page).click();
+  await expect(notice(page, "Der Papierkorb wurde geleert.")).toBeVisible();
+  await expect.poll(() => query("select title from tasks")).toEqual([{ title: "Behalten" }]);
+});
+
+for (const which of ["its entry", "the whole trash"] as const) {
+  test(`a waiting deletion of ${which} is not sent after a restore`, async ({ page }) => {
+    await seed(
+      { title: "Offen" },
+      { title: "Doch nicht", trashed: 2 },
+      { title: "Rest", trashed: 1 },
+    );
+    await open(page, "/tasks");
+    const tasks: Route[] = [];
+    await page.route("**/api/tasks", async (route) => {
+      if (!isChange(route)) return route.fallback();
+      tasks.push(route);
+    });
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/trash") && request.method() === "POST") {
+        sent.push((request.postDataJSON() as { type: string }).type);
+      }
+    });
+
+    // A change of the task list that the deletion has to wait for.
+    await page.getByRole("checkbox", { name: "Erledigt: Offen" }).click();
+    await expect.poll(() => tasks.length).toBe(1);
+    await trashLink(page).click();
+    await (which === "its entry" ? remove(page, "Doch nicht") : emptyButton(page)).click();
+    await confirm(page).click();
+    await cancel(page).click();
+    await restore(page, "Doch nicht").click();
+    await tasks[0]!.continue();
+
+    await expect(notice(page, "Nichts wurde gelöscht: Du hast inzwischen")).toBeVisible();
+    await expect.poll(() => count("tasks where deleted_at is not null")).toBe(1);
+    expect(await count("tasks")).toBe(3);
+    expect(sent).toEqual(["restore"]);
+  });
+}
+
+test("a lost answer is settled in a list that is loaded in part", async ({ page }) => {
+  await query(
+    `insert into tasks (title, position, deleted_at)
+     select 'Alt ' || n, n, timestamptz '2030-03-01 00:00Z' + n * interval '1 minute'
+     from generate_series(1, 60) n`,
+  );
+  await open(page);
+  await loseAnswer(page);
+
+  await remove(page, "Alt 60").click();
+  await confirm(page).click();
+
+  await expect(notice(page, "„Alt 60“ ist nicht mehr im Papierkorb.")).toBeVisible();
+  await expect(dialog(page)).toBeHidden();
+});
+
+test("back closes only the dialog on top", async ({ page }) => {
+  await seed({ title: "Gefragt", trashed: 1 });
+  await open(page, "/tasks");
+  const tasks: Route[] = [];
+  await page.route("**/api/tasks", async (route) => {
+    if (!isChange(route)) return route.fallback();
+    tasks.push(route);
+  });
+  await button(page, "Neue Aufgabe").click();
+  await dialog(page).getByLabel("Titel", { exact: true }).fill("Schwebt");
+  await button(dialog(page), "Speichern").click();
+  await button(dialog(page), "Schließen").click();
+  await trashLink(page).click();
+  await remove(page, "Gefragt").click();
+
+  // The save fails, and its dialog comes back on top of the question.
+  await expect.poll(() => tasks.length).toBe(1);
+  await tasks[0]!.abort("internetdisconnected");
+  await expect(page.locator("dialog[open]")).toHaveCount(2);
+
+  // It asks about the input first, and stays.
+  await page.goBack();
+  await expect(button(page, "Verwerfen")).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(2);
+  await button(page, "Verwerfen").click();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  await expect(dialog(page)).toContainText("„Gefragt“");
+
+  await page.goBack();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page).toHaveURL("/trash");
+  await page.goBack();
+  await expect(page).toHaveURL("/tasks");
+});

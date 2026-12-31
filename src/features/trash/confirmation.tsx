@@ -2,7 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -11,9 +11,9 @@ import type { TrashEntryView, TrashSnapshot } from "./types";
 
 /** What the user is asked to confirm, as it was when they asked for it. */
 export type Asked =
-  | { entry: TrashEntryView; total?: never; mark?: never; ids?: never }
-  /** `ids` are the listed entries. */
-  | { entry?: never; total: TrashSnapshot["total"]; mark: string; ids: string[] };
+  | { entry: TrashEntryView }
+  /** Emptying the trash, as the list shows it at the time of the confirmation. */
+  | { entry?: never };
 
 export type Question = Asked & {
   key: number;
@@ -27,14 +27,20 @@ export type Question = Asked & {
 
 type ConfirmationProps = {
   question: Question | undefined;
+  /** What emptying would delete now. */
+  total: TrashSnapshot["total"];
+  /** A restore is not settled, so it is unclear what would be deleted. */
+  blocked: boolean;
   onClose: () => void;
   onConfirm: (question: Question) => void;
 };
 
-export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps) {
+export function Confirmation(props: ConfirmationProps) {
+  const { question, total, blocked, onClose, onConfirm } = props;
   const t = useTranslations("Trash");
   const tasks = useTranslations("Tasks");
   const cancel = useRef<HTMLButtonElement>(null);
+  const reason = useId();
   const entry = question?.entry;
 
   return (
@@ -53,7 +59,7 @@ export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps
                   title: question.entry.title,
                   count: question.entry.tasks + question.entry.alsoDeleted,
                 })
-              : t("confirm.empty", question.total)}
+              : t("confirm.empty", total)}
           </p>
           <p className="font-semibold">{t("confirm.final")}</p>
           {question.entry && <p className="text-sm text-muted">{t("confirm.rest")}</p>}
@@ -75,11 +81,22 @@ export function Confirmation({ question, onClose, onConfirm }: ConfirmationProps
               </span>
             </p>
           )}
+          {blocked && !question.pending && (
+            <p id={reason} role="alert" className="rounded-md border border-control p-3">
+              {t("confirm.waiting")}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button ref={cancel} variant="secondary" onClick={onClose}>
               {t("confirm.cancel")}
             </Button>
-            <Button variant="danger" pending={question.pending} onClick={() => onConfirm(question)}>
+            <Button
+              variant="danger"
+              pending={question.pending}
+              aria-disabled={blocked}
+              aria-describedby={blocked ? reason : undefined}
+              onClick={() => onConfirm(question)}
+            >
               {t("delete")}
             </Button>
           </div>
