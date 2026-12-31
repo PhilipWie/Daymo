@@ -72,7 +72,9 @@
       "notes": "Notizen",
       "priority": "Priorität",
       "dueDate": "Fällig am",
-      "dueTime": "Uhrzeit"
+      "dueTime": "Uhrzeit",
+      "project": "Projekt",
+      "tags": "Tags"
     },
     "removeDate": "Datum entfernen",
     "save": "Speichern",
@@ -84,7 +86,11 @@
       "invalidText": "Der Text enthält ein ungültiges Zeichen.",
       "invalidDate": "Gib ein vollständiges, gültiges Datum ein.",
       "invalidTime": "Gib eine vollständige Uhrzeit ein.",
-      "timeWithoutDate": "Für eine Uhrzeit braucht es ein Datum."
+      "timeWithoutDate": "Für eine Uhrzeit braucht es ein Datum.",
+      "tagTooLong": "Ein Tag ist zu lang (höchstens {max} Zeichen).",
+      "tooManyTags": "Höchstens {max} Tags.",
+      "subtaskTooLong": "Eine Unteraufgabe ist zu lang (höchstens {max} Zeichen).",
+      "tooManySubtasks": "Zu viele Unteraufgaben."
     },
     "discardQuestion": "Deine Eingaben verwerfen?",
     "keepEditing": "Weiter bearbeiten",
@@ -98,13 +104,18 @@
       "noDue": "Kein Datum",
       "takeOver": "Neue Version übernehmen",
       "overwrite": "Meine trotzdem speichern",
-      "trashAnyway": "Trotzdem in den Papierkorb"
+      "trashAnyway": "Trotzdem in den Papierkorb",
+      "noTags": "Keine Tags"
     },
     "announce": {
       "added": "Aufgabe „{title}“ angelegt",
       "saved": "Aufgabe „{title}“ gespeichert",
       "completed": "Aufgabe „{title}“ erledigt",
-      "reopened": "Aufgabe „{title}“ wieder geöffnet"
+      "reopened": "Aufgabe „{title}“ wieder geöffnet",
+      "subtaskAdded": "Unteraufgabe „{title}“ hinzugefügt",
+      "trashed": "Unteraufgabe „{title}“ in den Papierkorb gelegt",
+      "archived": "Projekt „{title}“ archiviert",
+      "unarchived": "Projekt „{title}“ zurückgeholt"
     },
     "notice": {
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",
@@ -115,16 +126,41 @@
       "timeout": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig geantwortet.",
       "serverError": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: In Daymo ist ein Fehler aufgetreten.",
       "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Die Aufgabe wurde woanders geändert. Versuch es noch einmal.",
-      "more": "und {count} weitere"
+      "more": "und {count} weitere",
+      "projectGone": "„{title}“ wurde nicht gespeichert: Das Projekt liegt im Papierkorb. Wähle ein anderes oder speichere in den Eingang.",
+      "tagGone": "„{title}“ wurde nicht gespeichert: Ein Tag wurde woanders gelöscht. Prüfe die Tags und speichere noch einmal.",
+      "parentGone": "„{title}“ wurde nicht gespeichert: Die übergeordnete Aufgabe gibt es nicht mehr."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
     "saveAsNew": "Als neue Aufgabe speichern",
-    "loginAgain": "In neuem Tab anmelden"
+    "loginAgain": "In neuem Tab anmelden",
+    "inbox": "Eingang",
+    "emptyProject": "Lege die erste Aufgabe dieses Projekts mit „Neue Aufgabe“ an.",
+    "editSubtask": "Unteraufgabe bearbeiten",
+    "subtaskOf": "Unteraufgabe",
+    "unknownProject": "Unbekanntes Projekt",
+    "tagPrefix": "Tag: ",
+    "chosenTags": "Gewählte Tags",
+    "removeTag": "Tag „{name}“ entfernen",
+    "createTag": "„{name}“ neu anlegen",
+    "tagHint": "Tippen und mit Enter hinzufügen.",
+    "subtasks": "Unteraufgaben",
+    "subtaskList": "Unteraufgaben von „{title}“",
+    "newSubtask": "Neue Unteraufgabe",
+    "newSubtaskOf": "Neue Unteraufgabe von „{title}“",
+    "addSubtaskTo": "Unteraufgabe zu „{title}“ hinzufügen",
+    "addSubtask": "Unteraufgabe hinzufügen",
+    "addShort": "Hinzufügen",
+    "removeSubtask": "„{title}“ entfernen",
+    "subtasksAtOnce": "Änderungen an Unteraufgaben gelten sofort.",
+    "progress": "{done} von {total} erledigt",
+    "failedSubtasks": "Nicht gespeicherte Unteraufgaben",
+    "retry": "Erneut versuchen",
+    "orphan": "„{parent}“ ist nicht mehr in dieser Liste. Das ist noch nicht gespeichert:"
   },
   "Trash": {
     "title": "Papierkorb",
-    "back": "Zu den Aufgaben",
     "intro": "Nichts wird automatisch gelöscht.",
     "list": "Einträge im Papierkorb",
     "emptyTitle": "Der Papierkorb ist leer",
@@ -202,7 +238,8 @@
       "notInTrash": "„{title}“ ist nicht mehr im Papierkorb.",
       "isEmpty": "Der Papierkorb ist jetzt leer.",
       "deleteDropped": "Nichts wurde gelöscht: Du hast inzwischen etwas wiederhergestellt."
-    }
+    },
+    "show": "Anzeigen"
   },
   "Calendar": {
     "title": "Kalender",
@@ -275,5 +312,71 @@
     "title": "Keine Verbindung",
     "description": "Daymo ist gerade nicht erreichbar. Prüf, ob dein Gerät online und mit deinem Tailscale-Netz verbunden ist.",
     "retry": "Erneut versuchen"
+  },
+  "Order": {
+    "handle": "„{title}“ verschieben",
+    "up": "Nach oben",
+    "down": "Nach unten",
+    "moved": "„{title}“ ist jetzt an Position {position} von {total}."
+  },
+  "Projects": {
+    "lists": "Listen",
+    "listsButton": "Listen: {name}",
+    "inbox": "Eingang",
+    "projects": "Projekte",
+    "tags": "Tags",
+    "archived": "Archiviert ({count})",
+    "archivedList": "Archivierte Projekte",
+    "newProject": "Neues Projekt",
+    "editProject": "Projekt bearbeiten",
+    "newTag": "Neues Tag",
+    "editTag": "Tag bearbeiten",
+    "editTagNamed": "Tag „{name}“ bearbeiten",
+    "order": "Reihenfolge ändern",
+    "doneOrdering": "Reihenfolge fertig",
+    "openTasks": ", {count, plural, one {# offene Aufgabe} other {# offene Aufgaben}}",
+    "tasks": "{count, plural, =0 {Keine Aufgaben} one {# Aufgabe} other {# Aufgaben}}",
+    "name": "Name",
+    "colorLabel": "Farbe",
+    "color": {
+      "slate": "Grau",
+      "red": "Rot",
+      "orange": "Orange",
+      "yellow": "Gelb",
+      "green": "Grün",
+      "teal": "Türkis",
+      "blue": "Blau",
+      "purple": "Violett"
+    },
+    "edit": "Bearbeiten",
+    "archive": "Archivieren",
+    "unarchive": "Aus dem Archiv holen",
+    "isArchived": "Dieses Projekt ist archiviert.",
+    "trash": "In den Papierkorb",
+    "delete": "Tag löschen",
+    "cancel": "Abbrechen",
+    "saveAsNew": "Neu anlegen",
+    "trashQuestion": "„{name}“ in den Papierkorb legen? {count, plural, =0 {Es hat keine Aufgaben.} one {# Aufgabe geht mit.} other {# Aufgaben gehen mit.}} Nichts wird endgültig gelöscht, alles lässt sich wiederherstellen.",
+    "deleteQuestion": "Tag „{name}“ löschen? {count, plural, =0 {Keine Aufgabe verwendet es.} one {# Aufgabe verliert nur dieses Tag und bleibt erhalten.} other {# Aufgaben verlieren nur dieses Tag und bleiben erhalten.}}",
+    "trashed": "„{name}“ liegt jetzt im Papierkorb.",
+    "tagDeleted": "Tag „{name}“ gelöscht.",
+    "saved": "„{name}“ gespeichert",
+    "gone": "Dieses Projekt gibt es nicht mehr. Deine Eingaben sind noch nicht gespeichert.",
+    "tagGone": "Dieses Tag gibt es nicht mehr. Deine Eingaben sind noch nicht gespeichert.",
+    "conflict": "Das wurde woanders geändert und heißt jetzt „{name}“. Deine Änderung ist noch nicht gespeichert.",
+    "conflictColor": "Farbe dort: {color}.",
+    "tagExists": "Ein Tag mit dem Namen „{name}“ gibt es schon.",
+    "error": {
+      "nameRequired": "Gib einen Namen ein.",
+      "nameTooLong": "Der Name ist zu lang (höchstens {max} Zeichen).",
+      "invalidText": "Der Text enthält ein ungültiges Zeichen."
+    },
+    "notFoundTitle": "Projekt nicht gefunden",
+    "notFoundDescription": "Dieses Projekt gibt es nicht, oder es liegt im Papierkorb.",
+    "backToInbox": "Zum Eingang",
+    "noTags": "Noch keine Tags",
+    "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an.",
+    "trashList": "Papierkorb",
+    "toTrash": "Zum Papierkorb"
   }
 }

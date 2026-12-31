@@ -2,7 +2,8 @@
 // adapter, the services validate the input.
 import { z } from "zod";
 
-import { readSnapshot } from "@/features/tasks/snapshot";
+import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
+import { inbox } from "@/features/tasks/types";
 import { readTrashSnapshot } from "@/features/trash/snapshot";
 import {
   parsePages,
@@ -22,11 +23,13 @@ const kind = z.enum(["task", "project"]);
 const id = z.string().max(100);
 const mark = z.string().max(100);
 const pages = z.int().min(1);
+/** The task lists to send back with the answer. */
+const lists = listsSchema.default([]);
 
 const bodySchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("restore"), kind, id, version: z.int(), pages }),
-  z.strictObject({ type: z.literal("delete"), kind, id, mark, pages }),
-  z.strictObject({ type: z.literal("empty"), mark, pages }),
+  z.strictObject({ type: z.literal("restore"), kind, id, version: z.int(), pages, lists }),
+  z.strictObject({ type: z.literal("delete"), kind, id, mark, pages, lists }),
+  z.strictObject({ type: z.literal("empty"), mark, pages, lists }),
 ]);
 
 function restored(result: WriteResult<Task | Project>): RestoreResult {
@@ -77,6 +80,14 @@ async function write(body: z.output<typeof bodySchema>) {
   return restored(await restore("ui", body.id, { expectedVersion: body.version }));
 }
 
+/** The list that the change put something into. Deleting moves what stays to the Inbox. */
+function destination(body: z.output<typeof bodySchema>, result: RestoreResult | DeleteResult) {
+  if (body.type === "restore" && result.status === "restored") {
+    return body.kind === "project" ? body.id : (result.projectId ?? inbox);
+  }
+  return inbox;
+}
+
 export const GET = protectedRoute(async (session, request: Request) => {
   const wanted = parsePages(new URL(request.url).searchParams.get("pages"));
   return json(await readTrashSnapshot(session, wanted));
@@ -90,7 +101,7 @@ export const POST = protectedRoute(async (session, request: Request) => {
   const reply: TrashReply = {
     result,
     snapshot: await readTrashSnapshot(session, parsePages(body.pages)).catch(() => undefined),
-    tasks: await readSnapshot().catch(() => undefined),
+    tasks: await readSnapshot([...body.lists, destination(body, result)]).catch(() => undefined),
   };
   return json(reply);
 });

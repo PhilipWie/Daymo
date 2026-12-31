@@ -7,6 +7,7 @@ import { taskPriorities } from "./task-values";
 export const maxLength = { title: 500, notes: 20_000, projectName: 100, tagName: 50 };
 export const maxEstimateMinutes = 10_000;
 export const maxTagsPerTask = 50;
+export const maxSubtasksPerCreate = 100;
 export const defaultProjectColor = "#64748b";
 
 // PostgreSQL cannot store the null character.
@@ -33,6 +34,8 @@ const color = z
 const tagName = text()
   .transform((value) => value.normalize("NFC").trim().replace(/\s+/g, " "))
   .pipe(z.string().min(1).max(maxLength.tagName));
+/** Tags by name: an existing one, whatever its case, or else a new one. */
+const tagNames = z.array(tagName).max(maxTagsPerTask);
 
 /** The version that the caller last saw. A newer one is a conflict. */
 const expectedVersion = z.int().min(1).optional();
@@ -60,9 +63,19 @@ export const createTaskSchema = z.strictObject({
   projectId: id.nullable().optional(),
   parentId: id.nullable().default(null),
   tagIds: tagIds.default([]),
+  tagNames: tagNames.default([]),
+  /** Created with the task, in this order. Only for a task without a parent. */
+  subtasks: z
+    .array(z.strictObject({ id: id.optional(), title }))
+    .max(maxSubtasksPerCreate)
+    .default([]),
 });
 
-/** Only the given fields change. Removing the date also removes the time. */
+/**
+ * Only the given fields change. Removing the date also removes the time.
+ * `projectId` moves the task with its subtasks, but a subtask cannot change its
+ * project. `tagIds` and `tagNames` together replace the tags.
+ */
 export const updateTaskSchema = z.strictObject({
   title: title.optional(),
   notes: notes.optional(),
@@ -70,6 +83,9 @@ export const updateTaskSchema = z.strictObject({
   dueDate: dueDate.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
   estimateMinutes: estimateMinutes.nullable().optional(),
+  projectId: id.nullable().optional(),
+  tagIds: tagIds.optional(),
+  tagNames: tagNames.optional(),
   expectedVersion,
 });
 
@@ -101,6 +117,8 @@ export const listTasksSchema = z.union([
 ]);
 
 export const createProjectSchema = z.strictObject({
+  /** Chosen by the caller, so that sending it again creates no second project. */
+  id: id.optional(),
   name: name(maxLength.projectName),
   color: color.default(defaultProjectColor),
 });

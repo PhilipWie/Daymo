@@ -17,7 +17,7 @@ import { openServiceDatabase, value } from "./support/services";
 // The modules whose functions write through `change.ts` or only read.
 const modules = { projects, tags, tasks, trash: trashService };
 // Reads the audited tables. Its functions get read access only.
-const readers = ["records"];
+const readers = ["history", "records"];
 // The other services. They must not import an audited table: a write of theirs
 // would not be seen here.
 const others = [
@@ -195,6 +195,7 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => tasks.getTask("ui", one.id, db())];
     },
   ],
+  "tasks.countInbox": [async () => [[], () => tasks.countInbox("ui", db())]],
   "tasks.listTasksByStatus": [
     async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
   ],
@@ -247,6 +248,9 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "projects.listProjects": [async () => [[], () => projects.listProjects("ui", {}, db())]],
+  "projects.listProjectsWithCounts": [
+    async () => [[], () => projects.listProjectsWithCounts("ui", db())],
+  ],
   "tags.createTag": [async () => [[the("new", "tag", "create")], () => tags.createTag("ui", { name: "new" }, db())]],
   "tags.renameTag": [
     async () => {
@@ -272,6 +276,7 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
+  "tags.listTagsWithCounts": [async () => [[], () => tags.listTagsWithCounts("ui", db())]],
   "trash.listTrash": [
     async () => {
       const { parent } = await family();

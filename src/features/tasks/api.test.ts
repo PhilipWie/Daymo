@@ -20,11 +20,11 @@ describe("in a browser without AbortSignal.any and timeout", () => {
         }),
     );
     const cancel = new AbortController();
-    const sent = sendChange({ type: "complete", id: "a", input: {} }, cancel.signal);
+    const sent = sendChange({ type: "complete", id: "a", input: {} }, [], cancel.signal);
 
     cancel.abort();
 
     expect(await sent).toEqual({ outcome: { status: "offline" } });
-    expect(await loadSnapshot(1)).toEqual({ status: "offline" });
+    expect(await loadSnapshot([], 1)).toEqual({ status: "offline" });
   });
 });

@@ -21,7 +21,9 @@ import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
+import { projectPath } from "@/features/tasks/lists-nav";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { inbox, listKey, type ListKey } from "@/features/tasks/types";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, newer } from "@/lib/request";
@@ -181,6 +183,8 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   function send(
     pending: Pending,
     change: TrashRequest,
+    /** The task lists that the change touches. */
+    affected: ListKey[],
     done: (outcome: Outcome) => void,
     late: (outcome: Outcome) => void,
   ) {
@@ -199,13 +203,18 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       }
       const controller = new AbortController();
       requests.set(entry, controller);
-      const answer = await sendTrashChange(change, pages.current, controller.signal);
+      const answer = await sendTrashChange(
+        change,
+        pages.current,
+        tasks.lists(affected),
+        controller.signal,
+      );
       if (requests.get(entry) === controller) requests.delete(entry);
       return answer;
     };
     const loadAgain = () => {
       void reload();
-      void tasks.reload();
+      void tasks.reload(affected);
     };
     const arrivedLate = ({ outcome, snapshot, tasks: lists }: Answer) => {
       // Their state is of the time after the change, whenever that was.
@@ -265,6 +274,8 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   function restore(entry: TrashEntryView) {
     const { id, kind, title, version } = entry;
     const key = tasks.stamp();
+    // Where it was. The server adds where it is now, if that is elsewhere.
+    const home = kind === "project" ? id : listKey(entry.projectId);
     restores.current.last.set(id, ++restores.current.count);
     // A question about deleting this entry is settled by its restore.
     function closeQuestion() {
@@ -278,7 +289,16 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         case "restored":
           closeQuestion();
           tasks.settle(id, key);
-          return tasks.inform(where(entry, outcome));
+          return tasks.inform(where(entry, outcome), {
+            href:
+              entry.kind === "project"
+                ? projectPath(id)
+                : outcome.projectId
+                  ? projectPath(outcome.projectId)
+                  : "/tasks",
+            text: t("show"),
+            here: true,
+          });
         case "already":
           closeQuestion();
           tasks.settle(id, key);
@@ -301,7 +321,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       setDoubtful((all) => all.filter((doubt) => doubt.id !== id));
       explain(outcome);
     }
-    send({ key, id, title }, { type: "restore", kind, id, version }, explain, late);
+    send({ key, id, title }, { type: "restore", kind, id, version }, [home], explain, late);
   }
 
   function ask(asked: Asked) {
@@ -417,6 +437,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       entry
         ? { type: "delete", kind: entry.kind, id: entry.id, mark: asked.covers[0]!.mark }
         : { type: "empty", mark: list.mark },
+      [inbox],
       answered,
       late,
     );
