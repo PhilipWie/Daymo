@@ -14,7 +14,11 @@ import { occurrence, timed } from "./test-events";
 import { eventKey, type CalendarSnapshot } from "./types";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar" }));
-vi.mock("./api", () => ({ sendChange: vi.fn(), loadCalendar: vi.fn() }));
+// A reload may still be open when the mocks are reset, which brings back these.
+vi.mock("./api", () => ({
+  sendChange: vi.fn(),
+  loadCalendar: vi.fn(async () => ({ status: "offline" })),
+}));
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {

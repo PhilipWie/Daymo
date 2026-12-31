@@ -154,7 +154,7 @@
       "seriesEnded": "“{title}” was the last one: the series has ended.",
       "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
       "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
-      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed.",
+      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed or planned.",
       "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
       "completed": "“{title}” is completed.",
       "saved": "“{title}” was saved."
@@ -509,7 +509,7 @@
     "due": "Due",
     "stepping": "Loading …",
     "repeats": "Repeats",
-    "tooMany": "There are too many events in these days to show. Choose a shorter view, or end series that you no longer need.",
+    "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
     "scope": {
       "legend": "What do you want to change?",
       "one": "Only this event",

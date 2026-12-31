@@ -154,7 +154,7 @@
       "seriesEnded": "„{title}“ war die letzte Wiederholung: Die Serie ist beendet.",
       "noNext": "Keine neue Wiederholung für „{title}“: Du hast die nächste früher gelöscht.",
       "nextTaken": "Die nächste Wiederholung von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert wurde.",
+      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert oder eingeplant wurde.",
       "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
       "saved": "„{title}“ wurde gespeichert."
@@ -509,7 +509,7 @@
     "due": "Fällig",
     "stepping": "Wird geladen …",
     "repeats": "Wiederholt sich",
-    "tooMany": "In diesem Zeitraum liegen zu viele Termine, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
+    "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
     "scope": {
       "legend": "Was möchtest du ändern?",
       "one": "Nur dieser Termin",

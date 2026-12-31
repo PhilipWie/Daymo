@@ -109,6 +109,94 @@ describe("a zone that this server does not know", () => {
   });
 });
 
+describe("replacing a zone that this server does not know", () => {
+  const unknown = "Mars/Olympus_Mons";
+  const forget = (id: string) =>
+    query(`update events set timezone = '${unknown}' where id = '${id}'`);
+  const exceptionRows = (id: string) =>
+    query(`select occurrence_date::text, title, notes, all_day, starts_at, ends_at, timezone
+      from event_exceptions where event_id = '${id}'`);
+
+  // Tuesday there, Monday in Berlin.
+  async function tuesdayInAuckland() {
+    const series = await weekly({
+      start: "2026-03-03T09:00",
+      end: "2026-03-03T10:00",
+      timeZone: "Pacific/Auckland",
+    });
+    await done(events.cancelOccurrence("ui", series.id, "2026-03-10", {}, db()));
+    await forget(series.id);
+    return series;
+  }
+
+  it("asks about the dates that the zone of the user does not have", async () => {
+    const series = await tuesdayInAuckland();
+    const times = {
+      start: "2026-03-02T22:00",
+      end: "2026-03-02T23:00",
+      timeZone: "Europe/Berlin",
+    };
+    expect(await events.updateEvent("ui", series.id, times, db())).toMatchObject({
+      status: "invalid",
+      reason: "exceptions_without_occurrence",
+      dates: ["2026-03-10"],
+    });
+    await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+  });
+
+  it("lets a rename and a move to the trash be undone", async () => {
+    const series = await tuesdayInAuckland();
+    const renamed = await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    expect(await undo(renamed.changeId)).toMatchObject({ status: "ok" });
+    const trashed = await done(events.trashEvent("ui", series.id, {}, db()));
+    expect(await undo(trashed.changeId)).toMatchObject({ status: "ok" });
+  });
+
+  it.each([
+    // The series is unknown, and the date has its own zone.
+    ["America/New_York", "Europe/Berlin", false],
+    // Both are unknown.
+    ["Europe/Berlin", "America/New_York", true],
+  ])("keeps the times of a moved date on a new title (%s, %s)", async (zone, own, both) => {
+    const series = await weekly({
+      start: "2026-03-02T03:00",
+      end: "2026-03-02T04:00",
+      timeZone: zone,
+    });
+    await done(
+      change(series.id, "2026-03-09", {
+        start: "2026-03-09T09:00",
+        end: "2026-03-09T10:00",
+        timeZone: own,
+      }),
+    );
+    await forget(series.id);
+    if (both) {
+      await query(`update event_exceptions set timezone = '${unknown}'
+        where event_id = '${series.id}'`);
+    }
+    const before = await exceptionRows(series.id);
+    await done(change(series.id, "2026-03-09", { title: "Other" }));
+    expect(await exceptionRows(series.id)).toEqual([{ ...before[0], title: "Other" }]);
+  });
+
+  it("does not end a counted series by another zone than the one that reads it", async () => {
+    await query("update users set timezone = 'America/Los_Angeles'");
+    // 31 March in Los Angeles, 1 April in Berlin.
+    const series = await make({
+      start: "2026-04-01T01:00",
+      end: "2026-04-01T02:00",
+      timeZone: "Europe/Berlin",
+      recurrenceRule: "FREQ=MONTHLY;COUNT=3",
+    });
+    await forget(series.id);
+    await done(events.updateEvent("ui", series.id, { title: "New" }, db()));
+    const july = { from: "2026-07-20", to: "2026-07-31" };
+    const listed = value(await events.listEvents("ui", july, db()));
+    expect(listed.map((event) => event.occurrenceDate)).toEqual(["2026-07-31"]);
+  });
+});
+
 describe("limits in combination", () => {
   const notes = "n".repeat(20_000);
   const day = (index: number) => `2026-03-${String(2 + index).padStart(2, "0")}`;
@@ -132,7 +220,12 @@ describe("limits in combination", () => {
     expect(await change(series.id, day(0), { notes })).toMatchObject({
       status: "invalid",
     });
-    // Undoing would put the long text back.
+    // Undoing puts back no more than there was.
+    const back = await done(undo(less.changeId));
+    await done(undo(back.changeId));
+    // With what another date got since, it would be more.
+    await query(`update event_exceptions set notes = notes || 'x'
+      where event_id = '${series.id}' and occurrence_date = '${day(1)}'`);
     expect(await undo(less.changeId)).toMatchObject({
       status: "refused",
       reason: "event_too_much_text",
@@ -140,6 +233,20 @@ describe("limits in combination", () => {
     await done(events.resetOccurrence("ui", series.id, day(10), {}, db()));
     expect(await undo(shorter.changeId)).toMatchObject({ status: "ok" });
   });
+
+  it.each(["FREQ=MONTHLY", null])(
+    "give back long text from before the limit after the rule became %s",
+    async (recurrenceRule) => {
+      const series = await weekly({ recurrenceRule: "FREQ=DAILY" });
+      await query(`insert into event_exceptions (event_id, occurrence_date, notes)
+        select '${series.id}', date '2026-03-02' + n, repeat('n', 20000)
+        from generate_series(0, 14) n`);
+      const changed = await done(
+        events.updateEvent("ui", series.id, { recurrenceRule, dropExceptions: true }, db()),
+      );
+      expect(await undo(changed.changeId)).toMatchObject({ status: "ok" });
+    },
+  );
 
   it("refuse a range with too many single events or due tasks", async () => {
     await query(`insert into events (calendar_id, title, all_day, start_date, end_date)

@@ -23,11 +23,13 @@ import type { Snapshot } from "../snapshot";
 
 import {
   after,
+  changes,
   columnValues,
   refuse,
   type KindDescription,
   type KindPlan,
   type Plan,
+  type Planned,
   type TrashedItem,
 } from "./kind";
 
@@ -42,22 +44,42 @@ function fits(event: Snapshot): boolean {
     : Date.parse(event.endsAt as string) >= Date.parse(event.startsAt as string);
 }
 
+/** What says on which dates a series has occurrences, and in which zone. */
+const shape = [
+  "recurrenceRule",
+  "allDay",
+  "startsAt",
+  "endsAt",
+  "timezone",
+  "startDate",
+  "endDate",
+];
+
+/** The changed dates that the undo may leave without an occurrence. */
+function datesToCheck(item: Planned): EventExceptions {
+  const next = (after(item).exceptions ?? {}) as EventExceptions;
+  if (shape.some((name) => changes(item, name))) return next;
+  // Else only those that come back: what is there already stays as it is.
+  const present = (item.current.exceptions ?? {}) as EventExceptions;
+  return Object.fromEntries(Object.entries(next).filter(([date]) => !(date in present)));
+}
+
 /** The same rules for a series as when it is saved. */
-function checkSeries(event: Snapshot) {
+function checkSeries(event: Snapshot, toCheck: EventExceptions) {
   const series = event as Parameters<typeof seriesStart>[0];
   const exceptions = (event.exceptions ?? {}) as EventExceptions;
   const dates = Object.keys(exceptions);
   const rule = event.recurrenceRule as string | null;
   if (dates.length > maxExceptions) refuse("event_too_many_exceptions");
   if (!rule) {
-    if (dates.length > 0) refuse("event_exception_without_occurrence");
+    if (Object.keys(toCheck).length > 0) refuse("event_exception_without_occurrence");
     return;
   }
   const changed = Object.values(exceptions).flatMap((each) => overriddenTimes(each) ?? []);
   if ([series, ...changed].some((times) => spanDays(times) > maxSeriesSpanDays)) {
     refuse("event_series_too_long");
   }
-  if (datesWithoutOccurrence(rule, seriesStart(series), exceptions).length > 0) {
+  if (datesWithoutOccurrence(rule, seriesStart(series), toCheck).length > 0) {
     refuse("event_exception_without_occurrence");
   }
 }
@@ -66,15 +88,17 @@ function checkSeries(event: Snapshot) {
 async function check(read: Reader, plan: Plan) {
   if (plan.event.updates.size === 0) return;
   const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
-  const textOf = (item: Snapshot) => exceptionText((item.exceptions ?? {}) as EventExceptions);
+  const textOf = (item?: Snapshot) =>
+    exceptionText((item?.exceptions ?? {}) as EventExceptions);
   for (const event of plan.event.updates.values()) {
     const next = after(event);
     if (!fits(next)) refuse("event_end_before_start");
-    // Text from before the limit stays, and may get shorter.
+    // Text from before the limit stays, may get shorter and may come back.
     const text = textOf(next);
-    if (text > maxExceptionText && text > textOf(event.current)) refuse("event_too_much_text");
+    const had = Math.max(textOf(event.current), textOf(event.before));
+    if (text > maxExceptionText && text > had) refuse("event_too_much_text");
     const readable = next as Snapshot & { timezone: string | null };
-    checkSeries(inKnownZones(readable, user?.timeZone ?? defaultTimeZone));
+    checkSeries(inKnownZones(readable, user?.timeZone ?? defaultTimeZone), datesToCheck(event));
   }
 }
 

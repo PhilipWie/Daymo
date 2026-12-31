@@ -217,7 +217,10 @@ export async function updateEvent(
     let times = found.times;
     const next = times ?? timesOfEvent(event);
     const rule = data.recurrenceRule === undefined ? event.recurrenceRule : data.recurrenceRule;
+    // New times replace a zone that is unknown here, which may move the dates.
+    const replaced = !!times && stored.timezone !== event.timezone;
     const reshaped =
+      replaced ||
       rule !== event.recurrenceRule ||
       seriesStart(next) !== seriesStart(event) ||
       spanDays(next) !== spanDays(event);
@@ -277,6 +280,8 @@ async function occurrenceAction(
     event: CalendarEvent,
     date: PlainDate,
     exception: EventException | undefined,
+    /** The exception as stored, with zones that may be unknown here. */
+    own: EventException | undefined,
   ) => Promise<{ exception?: EventException; failure?: never } | { failure: Invalid | NotFound }>,
 ): Promise<WriteResult<CalendarEvent>> {
   const item = parse(itemIdSchema, id);
@@ -293,7 +298,8 @@ async function occurrenceAction(
       return invalid("not_an_occurrence", { fields: ["date"] });
     }
     const present = event.exceptions[day.data];
-    const result = await run(change, event, day.data, present);
+    const own = stored.exceptions[day.data];
+    const result = await run(change, event, day.data, present, own);
     if (result.failure) return result.failure;
     const exceptions: EventExceptions = { ...stored.exceptions };
     if (result.exception) exceptions[day.data] = result.exception;
@@ -331,7 +337,7 @@ export async function updateOccurrence(
     date,
     data.expectedVersion,
     db,
-    async (change, event, day, present) => {
+    async (change, event, day, present, own) => {
       if (present?.cancelled) return { failure: notFound };
       const series = occurrenceTimes(event)(day);
       const shown = overriddenTimes(present) ?? series;
@@ -345,10 +351,13 @@ export async function updateOccurrence(
         const fields = [times.allDay ? "endDate" : "end"];
         return { failure: invalid("series_too_long", { fields }) };
       }
+      // Without new times, its own stay as stored, also with a zone that is unknown here.
+      const kept = overriddenTimes(own);
+      const differs = !same(exceptionTimes(times), exceptionTimes(series));
       const exception = {
         ...(title !== event.title && { title }),
         ...(notes !== event.notes && { notes }),
-        ...(!same(exceptionTimes(times), exceptionTimes(series)) && exceptionTimes(times)),
+        ...(found.times ? differs && exceptionTimes(times) : kept && exceptionTimes(kept)),
       };
       return { exception: Object.keys(exception).length > 0 ? exception : undefined };
     },

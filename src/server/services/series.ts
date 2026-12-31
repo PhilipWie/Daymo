@@ -195,6 +195,8 @@ export function seriesLastDay(event: AnyTimes & { recurrenceRule?: string | null
   if (!("rule" in parsed)) return null;
   const { until, count } = parsed.rule;
   if (!until && !count) return null;
+  // The zone that will read it is not known here, so the series gets an open end.
+  if (!event.allDay && knownZone(event.timezone!) !== event.timezone) return null;
   const start = seriesStart(event);
   let last = until;
   if (!last) last = occurrencesBetween(event.recurrenceRule, start, start, horizon).at(-1) ?? start;

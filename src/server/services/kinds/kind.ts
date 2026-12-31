@@ -74,6 +74,8 @@ export type Planned = {
   action: AuditAction;
   current: Snapshot;
   values: Snapshot;
+  /** The item before the change that is undone. */
+  before?: Snapshot;
   /** The undo takes the whole item away, see `isWholeItem`. */
   whole?: boolean;
   /** A new place in the order: a former one, or null for the end. */
