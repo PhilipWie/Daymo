@@ -43,6 +43,8 @@ const undos = async () =>
   (await query("select count(*)::int as n from audit_log where undo_of is not null"))[0].n;
 
 const list = (page: Page) => page.getByRole("list", { name: "Änderungen" });
+/** The entries of all days. */
+const entries = (page: Page) => list(page).locator("li[id^=change-]");
 const entry = (page: Page, text: string) =>
   list(page).getByRole("listitem", { name: text, exact: true });
 const undoButton = (page: Page, text: string) => button(page, `Rückgängig: ${text}`);
@@ -66,13 +68,13 @@ test("an edit shows its old and new values and can be undone and redone", { tag:
 
   await undoButton(page, "„Blumen gießen“ geändert").press("Enter");
   await expect(notice(page, "Rückgängig gemacht: „Blumen gießen“.")).toBeVisible();
-  const original = list(page).locator("> li").nth(1);
+  const original = entries(page).nth(1);
   await expect(original.getByRole("link", { name: "Rückgängig gemacht" })).toBeVisible();
   await expect(original).toBeFocused();
   await expect(original.getByRole("button", { name: /^(Rückgängig|Wiederholen):/ })).toHaveCount(0);
   expect((await stored("Blumen gießen")).priority).toBe("none");
 
-  const undo = list(page).locator("> li").first();
+  const undo = entries(page).first();
   await expect(undo.getByRole("link", { name: /Macht die Änderung vom .* \(Du\)/ })).toBeVisible();
   await undo.getByRole("button", { name: /^Wiederholen:/ }).click();
   await expect.poll(async () => (await stored("Blumen gießen")).priority).toBe("high");

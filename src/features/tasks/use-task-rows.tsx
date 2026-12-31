@@ -135,9 +135,6 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
   };
 }
 
-/** The card around the rows of a list. */
-export const cardClass = "rounded-card bg-surface p-1.5 shadow-card";
-
 /** The newest completed tasks, collapsed. */
 export function CompletedSection({
   total,

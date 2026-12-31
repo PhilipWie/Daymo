@@ -346,10 +346,13 @@
     "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
   },
   "Settings": {
-    "title": "Einstellungen"
+    "title": "Einstellungen",
+    "appearance": "Darstellung",
+    "about": "Über {name}",
+    "license": "Freie Software unter der MIT-Lizenz."
   },
   "ThemeSwitch": {
-    "label": "Darstellung",
+    "label": "Design",
     "hint": "„System“ folgt den Einstellungen deines Geräts.",
     "light": "Hell",
     "dark": "Dunkel",
@@ -400,6 +403,11 @@
     "logoutOthers": "Andere Geräte abmelden",
     "logout": "Abmelden",
     "logoutOthersHint": "Bei „Andere Geräte abmelden“ bleibst du hier angemeldet.",
+    "unsavedTitle": "Noch nicht alles gespeichert",
+    "unsaved": "Änderungen werden noch gespeichert, oder es gibt ungespeicherte Eingaben. Wenn du dich jetzt abmeldest, können sie verloren gehen.",
+    "stay": "Bleiben",
+    "logoutAnyway": "Trotzdem abmelden",
+    "logoutFailed": "Das Abmelden hat nicht funktioniert: In Daymo ist etwas schiefgegangen. Du bist noch angemeldet.",
     "loggedOutOthers": "Alle anderen Geräte wurden abgemeldet."
   },
   "Offline": {
@@ -710,7 +718,9 @@
       "serverError": "Ob „{title}“ wiederholt wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten. Prüfe den Verlauf.",
       "signedOut": "„{title}“ wurde nicht wiederholt: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
     },
-    "detailsLabel": "Details: {text}"
+    "detailsLabel": "Details: {text}",
+    "today": "Heute",
+    "yesterday": "Gestern"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",

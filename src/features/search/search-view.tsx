@@ -10,6 +10,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -18,7 +19,6 @@ import { ColorDot } from "@/features/tasks/color-dot";
 import { findTask } from "@/features/tasks/state";
 import { Subtasks } from "@/features/tasks/subtasks";
 import { TaskRow } from "@/features/tasks/task-row";
-import { cardClass } from "@/features/tasks/use-task-rows";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
 import type { Snapshot, State } from "@/features/tasks/types";
 import { useNow } from "@/features/tasks/use-now";

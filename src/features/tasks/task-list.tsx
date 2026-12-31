@@ -4,6 +4,7 @@ import { ListTodo, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { isKnownTimeZone } from "@/lib/due-date";
 
@@ -13,7 +14,7 @@ import { TaskRow } from "./task-row";
 import { useTasks } from "./tasks-provider";
 import { inbox, type ListKey, type State } from "./types";
 import { useNow } from "./use-now";
-import { cardClass, CompletedSection, useTaskRows } from "./use-task-rows";
+import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type TaskListProps = {
   list: ListKey;

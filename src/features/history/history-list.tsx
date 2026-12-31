@@ -1,16 +1,20 @@
 "use client";
 
-import { ChevronDown, ChevronUp, History, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronUp, History } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Pill } from "@/components/ui/pill";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { useNow } from "@/features/tasks/use-now";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useReload } from "@/lib/changes/use-reload";
+import { today } from "@/lib/due-date";
 
 import { loadHistory } from "./api";
 import { historyPath } from "./paths";
@@ -48,6 +52,12 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
     snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
   const { entries, hasMore } = newest;
   const listed = new Set(entries.map((entry) => entry.changeId));
+  // Chosen here, so that a tab that stays open over midnight is right.
+  const current = today(useNow(rendered.readAt), newest.timeZone);
+  // Of the calendar date, so that a day of 23 or 25 hours makes no difference.
+  const previous = new Date(Date.parse(current) - 86_400_000).toISOString().slice(0, 10);
+  const dayName = ({ day, dayLabel }: EntryView) =>
+    day === current ? t("today") : day === previous ? t("yesterday") : dayLabel;
 
   const container = useRef<HTMLDivElement>(null);
   // The entry whose button was used, until its answer is there.
@@ -76,29 +86,36 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
 
   if (entries.length === 0) {
     return (
-      <EmptyState icon={History} title={t("emptyTitle")} description={t("emptyDescription")} />
+      <div className={cardClass}>
+        <EmptyState icon={History} title={t("emptyTitle")} description={t("emptyDescription")} />
+      </div>
     );
   }
 
   return (
-    <div ref={container} className="mt-2">
-      <p className="text-muted">{t("intro")}</p>
-      <ol aria-label={t("list")} className="mt-4">
-        {entries.map((entry) => (
-          <Entry
-            key={entry.changeId}
-            entry={entry}
-            listed={listed}
-            attempt={attempts[entry.changeId]}
-            onUndo={() => {
-              acted.current = entry.changeId;
-              undo(entry.changeId, entry.title, !!entry.undoOf);
-            }}
-            onDismiss={() => {
-              dismiss(entry.changeId);
-              container.current?.querySelector<HTMLElement>(`#${anchor(entry.changeId)}`)?.focus();
-            }}
-          />
+    <div ref={container}>
+      <ol aria-label={t("list")} className="flex flex-col gap-6">
+        {byDay(entries).map(({ key, group }) => (
+          <Day key={key} label={dayName(group[0]!)}>
+            {group.map((entry) => (
+              <Entry
+                key={entry.changeId}
+                entry={entry}
+                listed={listed}
+                attempt={attempts[entry.changeId]}
+                onUndo={() => {
+                  acted.current = entry.changeId;
+                  undo(entry.changeId, entry.title, !!entry.undoOf);
+                }}
+                onDismiss={() => {
+                  dismiss(entry.changeId);
+                  container.current
+                    ?.querySelector<HTMLElement>(`#${anchor(entry.changeId)}`)
+                    ?.focus();
+                }}
+              />
+            ))}
+          </Day>
         ))}
       </ol>
       {hasMore && (
@@ -116,6 +133,41 @@ export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot 
       )}
       {newest.cutOff && <p className="mt-4 text-muted">{t("cutOff")}</p>}
     </div>
+  );
+}
+
+/**
+ * The entries, which are the newest first, in runs of the same day. The key stays
+ * when entries join a run, so that open details and the focus stay too.
+ */
+function byDay(entries: EntryView[]): { key: string; group: EntryView[] }[] {
+  const runs: { key: string; group: EntryView[] }[] = [];
+  // A day can come twice, after a change of the time zone or clock.
+  const seen = new Map<string, number>();
+  for (const entry of entries) {
+    const last = runs.at(-1);
+    if (last?.group[0]!.day === entry.day) {
+      last.group.push(entry);
+      continue;
+    }
+    const before = seen.get(entry.day) ?? 0;
+    seen.set(entry.day, before + 1);
+    runs.push({ key: `${entry.day} ${before}`, group: [entry] });
+  }
+  return runs;
+}
+
+function Day({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <li>
+      <h2 id={id} className="mb-2.5 px-1 font-display text-xl font-semibold">
+        {label}
+      </h2>
+      <ol aria-labelledby={id} className={cardClass}>
+        {children}
+      </ol>
+    </li>
   );
 }
 
@@ -147,74 +199,75 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
       id={anchor(entry.changeId)}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className="scroll-mt-4 border-b border-border py-3 target:bg-accent-soft"
+      className="scroll-mt-4 rounded-control py-2 pr-2 pl-3.5 target:bg-accent-soft"
     >
-      <h2 id={titleId} className="font-medium break-words">
-        {entry.text}
-      </h2>
-      <p className="text-sm text-muted">
-        <time dateTime={entry.createdAt}>{entry.timeLabel}</time> · {entry.actor}
-      </p>
-      {undoOf && (
-        <p className="text-sm text-muted">
-          {listed.has(undoOf.changeId) ? (
-            <a href={`#${anchor(undoOf.changeId)}`} className={linkClass}>
-              {undoOf.label}
-            </a>
-          ) : (
-            undoOf.label
+      <div className="flex min-h-12 flex-wrap items-center gap-x-3.5 gap-y-1">
+        <div className="min-w-0 flex-[1_1_12rem]">
+          <h3 id={titleId} className="font-medium break-words">
+            {entry.text}
+          </h3>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+            <Pill tone={entry.actorKind === "mcp" ? "accent" : "neutral"}>{entry.actor}</Pill>
+            <time dateTime={entry.createdAt}>{entry.timeLabel}</time>
+          </p>
+          {undoOf && (
+            <p className="text-sm text-muted">
+              {listed.has(undoOf.changeId) ? (
+                <a href={`#${anchor(undoOf.changeId)}`} className={linkClass}>
+                  {undoOf.label}
+                </a>
+              ) : (
+                undoOf.label
+              )}
+            </p>
           )}
-        </p>
-      )}
-      {isDone && (
-        <p className="text-sm font-medium">
-          {undoneBy && listed.has(undoneBy) ? (
-            <a href={`#${anchor(undoneBy)}`} className={linkClass}>
-              {t("undone")}
-            </a>
-          ) : (
-            t("undone")
+          {isDone && (
+            <p className="text-sm font-medium">
+              {undoneBy && listed.has(undoneBy) ? (
+                <a href={`#${anchor(undoneBy)}`} className={linkClass}>
+                  {t("undone")}
+                </a>
+              ) : (
+                t("undone")
+              )}
+            </p>
           )}
-        </p>
-      )}
-      {!isDone && undo.state === "never" && <p className="text-sm text-muted">{undo.reason}</p>}
-      {undo.state === "changed" && !attempt && (
-        <p className="text-sm text-muted">{t("changedSince")}</p>
-      )}
-      {(hasDetails || offered) && (
-        // One row, so that an entry stays low. It wraps if there is no room.
-        <div className="-mx-3 flex flex-wrap items-center gap-x-2">
-          {hasDetails && (
-            <Button
-              variant="quiet"
-              className="px-3! text-sm"
-              aria-expanded={open}
-              aria-controls={panel}
-              aria-label={t("detailsLabel", { text: entry.text })}
-              onClick={() => setOpen(!open)}
-            >
-              {t("details")}
-              <Chevron aria-hidden="true" className="size-4 shrink-0" />
-            </Button>
+          {!isDone && undo.state === "never" && (
+            <p className="text-sm text-muted">{undo.reason}</p>
           )}
-          {offered && (
-            <Button
-              data-undo
-              variant="quiet"
-              className="ml-auto px-3! text-sm"
-              aria-label={t(`${action}Label`, { text: entry.text })}
-              pending={attempt?.state === "pending"}
-              onClick={onUndo}
-            >
-              <Undo2
-                aria-hidden="true"
-                className={`size-4 shrink-0 ${undoOf ? "-scale-x-100" : ""}`}
-              />
-              {t(action)}
-            </Button>
+          {undo.state === "changed" && !attempt && (
+            <p className="text-sm text-muted">{t("changedSince")}</p>
           )}
         </div>
-      )}
+        {(hasDetails || offered) && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {hasDetails && (
+              <Button
+                variant="quiet"
+                className="px-3! text-sm"
+                aria-expanded={open}
+                aria-controls={panel}
+                aria-label={t("detailsLabel", { text: entry.text })}
+                onClick={() => setOpen(!open)}
+              >
+                {t("details")}
+                <Chevron aria-hidden="true" className="size-4 shrink-0" />
+              </Button>
+            )}
+            {offered && (
+              <Button
+                data-undo
+                variant="soft"
+                aria-label={t(`${action}Label`, { text: entry.text })}
+                pending={attempt?.state === "pending"}
+                onClick={onUndo}
+              >
+                {t(action)}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       {hasDetails && (
         <div id={panel} hidden={!open}>
           <ul className="border-l-2 border-border pl-3">

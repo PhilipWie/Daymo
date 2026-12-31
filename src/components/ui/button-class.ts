@@ -2,6 +2,8 @@
 const variants = {
   primary: "bg-accent px-5 font-semibold text-on-accent hover:brightness-95",
   secondary: "bg-control px-4 font-medium text-text-strong hover:brightness-95",
+  /** For the action of a row, which is less than the main one of a page. */
+  soft: "bg-control-soft px-4 font-medium text-text-strong hover:brightness-95",
   quiet: "px-4 font-medium text-accent-ink hover:bg-surface-hover",
   danger: "bg-danger-soft px-4 font-semibold text-danger-ink hover:brightness-95",
   /** Only an icon, which needs an accessible name. */

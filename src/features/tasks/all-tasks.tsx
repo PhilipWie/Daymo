@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/page-header";
+import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
 import { searchPath } from "@/features/search/types";
@@ -24,7 +25,7 @@ import { TaskRow } from "./task-row";
 import { useTaskState } from "./tasks-provider";
 import { all, type Snapshot, type TaskView } from "./types";
 import { useNow } from "./use-now";
-import { cardClass, CompletedSection, useTaskRows } from "./use-task-rows";
+import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type AllTasksProps = {
   /** As the server rendered the page. */

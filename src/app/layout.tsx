@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { ReloadAfterLogout } from "@/components/account/reload-after-logout";
 import { PwaSetup } from "@/components/pwa-setup";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { TrashProvider } from "@/features/trash/trash-provider";
@@ -54,6 +55,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <TrashProvider>{children}</TrashProvider>
           </TasksProvider>
           <PwaSetup />
+          <ReloadAfterLogout />
         </NextIntlClientProvider>
       </body>
     </html>

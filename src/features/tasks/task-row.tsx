@@ -11,6 +11,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 
+import { Pill } from "@/components/ui/pill";
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
@@ -131,9 +132,7 @@ export function TaskRow({
             <p id={detailsId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1">
               {context}
               {task.priority === "high" ? (
-                <span className="rounded-chip bg-danger-soft px-2.5 py-0.5 font-semibold text-danger-ink">
-                  {t("important")}
-                </span>
+                <Pill tone="danger">{t("important")}</Pill>
               ) : (
                 task.priority !== "none" && (
                   <span className="inline-flex items-center gap-1">

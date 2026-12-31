@@ -19,7 +19,7 @@ export default async function HistoryPage({ searchParams }: PageProps<"/history"
 
   return (
     <>
-      <PageHeader>{t("title")}</PageHeader>
+      <PageHeader subtitle={t("intro")}>{t("title")}</PageHeader>
       <HistoryList snapshot={snapshot} />
     </>
   );
