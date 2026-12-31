@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SearchSort, SortOrder } from "@/lib/task-search";
 import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
-import { searchTasks, type TaskSearchPage } from "@/server/services/task-search";
+import { recheckTasks, searchTasks, type TaskSearchPage } from "@/server/services/task-search";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
@@ -356,6 +356,34 @@ describe("pages", () => {
       total: 0,
       nextOffset: null,
       timeZone: "Europe/Berlin",
+    });
+  });
+});
+
+describe("recheck", () => {
+  it("says which of the tasks on screen still match, and what is gone", async () => {
+    const parent = await task("parent");
+    const child = await task("child", { parentId: parent.id });
+    const gone = await task("gone");
+    const stays = await task("stays");
+    await done(parent.id);
+    value(await tasks.trashTask("ui", gone.id, {}, db()));
+
+    const ids = [parent.id, child.id, gone.id, stays.id];
+    const result = value(await recheckTasks("ui", {}, ids, db(), now));
+    expect(result.matching).toEqual([stays.id]);
+    expect(result.total).toBe(1);
+    expect(result.items.map((item) => [item.title, item.status]).sort()).toEqual([
+      ["child", "completed"],
+      ["parent", "completed"],
+      ["stays", "open"],
+    ]);
+  });
+
+  it("names the field of input that it cannot use", async () => {
+    expect(await recheckTasks("ui", {}, ["nope"], db())).toMatchObject({ fields: ["0"] });
+    expect(await recheckTasks("ui", { status: "x" }, [], db())).toMatchObject({
+      fields: ["status"],
     });
   });
 });

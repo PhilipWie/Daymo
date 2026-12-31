@@ -1,10 +1,15 @@
 // Search, filters and sorting of tasks. It only reads. The UI and the MCP tool
 // `search_tasks` use it.
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { overdueRange, type OverdueRange } from "../../lib/overdue-range";
-import { inbox, searchTasksSchema, type TaskSearch } from "../../lib/task-search";
+import {
+  inbox,
+  recheckIdsSchema,
+  searchTasksSchema,
+  type TaskSearch,
+} from "../../lib/task-search";
 import type { TaskPriority, TaskStatus } from "../../lib/task-values";
 import { defaultTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
@@ -154,6 +159,40 @@ async function unknownIds(read: Reader, search: TaskSearch) {
   }
 }
 
+/** The hits with these IDs, in the order of the search. */
+function selectHits(read: Reader, range: OverdueRange | null, search: TaskSearch, ids: string[]) {
+  return read
+    .select({
+      id: tasks.id,
+      title: tasks.title,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      dueTime: tasks.dueTime,
+      projectId: tasks.projectId,
+      parent: { id: parents.id, title: parents.title },
+      tagIds,
+      overdue: isOverdue(range).mapWith(Boolean),
+      version: tasks.version,
+    })
+    .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(parents, eq(parents.id, tasks.parentId))
+    .where(and(isAnyOf(tasks.id, ids), notTrashed(tasks), notTrashed(projects)))
+    .orderBy(...ordering(search));
+}
+
+/** The user's time zone, and what is overdue in it. */
+async function clock(read: Reader, now: Date) {
+  // Daymo has one user.
+  const [user] = await read.select({ timeZone: users.timezone }).from(users);
+  const timeZone = user?.timeZone ?? defaultTimeZone;
+  return { timeZone, range: overdueRange(now, timeZone) };
+}
+
+/** One snapshot, so that the answers of the queries fit each other. */
+const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
 /**
  * One page of the tasks that match, with their number. See `searchTasksSchema`
  * for the input. Tasks in the trash and of trashed projects never match, those
@@ -174,16 +213,12 @@ export async function searchTasks(
   const { limit, offset, ...search } = data;
 
   return withoutQueryDetails(() =>
-    // One snapshot, so that the number fits the page.
     db.transaction(
       async (read) => {
         const unknown = await unknownIds(read, search);
         if (unknown) return unknown;
 
-        // Daymo has one user.
-        const [user] = await read.select({ timeZone: users.timezone }).from(users);
-        const timeZone = user?.timeZone ?? defaultTimeZone;
-        const range = overdueRange(now, timeZone);
+        const { timeZone, range } = await clock(read, now);
         const where = conditions(search, range);
 
         // The text search reads the notes of every task, so it runs once: the
@@ -202,34 +237,69 @@ export async function searchTasks(
         const [first] = page.length || !offset ? page : await matching().limit(1);
         const total = first?.total ?? 0;
 
-        const items = await read
-          .select({
-            id: tasks.id,
-            title: tasks.title,
-            status: tasks.status,
-            priority: tasks.priority,
-            dueDate: tasks.dueDate,
-            dueTime: tasks.dueTime,
-            projectId: tasks.projectId,
-            parent: { id: parents.id, title: parents.title },
-            tagIds,
-            overdue: isOverdue(range).mapWith(Boolean),
-            version: tasks.version,
-          })
-          .from(tasks)
-          .leftJoin(parents, eq(parents.id, tasks.parentId))
-          .where(
-            isAnyOf(
-              tasks.id,
-              page.map((row) => row.id),
-            ),
-          )
-          .orderBy(...ordering(search));
+        const items = await selectHits(
+          read,
+          range,
+          search,
+          page.map((row) => row.id),
+        );
 
         const end = offset + items.length;
         return ok({ items, total, nextOffset: end < total ? end : null, timeZone });
       },
-      { isolationLevel: "repeatable read", accessMode: "read only" },
+      snapshot,
     ),
+  );
+}
+
+/** How tasks that are on screen stand now. */
+export type TaskRecheck = {
+  /** Those that are not in the trash. */
+  items: TaskHit[];
+  /** The IDs of those that the search finds. */
+  matching: string[];
+  /** All matching tasks. */
+  total: number;
+};
+
+/**
+ * Looks at single tasks again after a change, without running the search anew,
+ * so that a list on screen can keep its rows and say which no longer match.
+ */
+export async function recheckTasks(
+  _by: Author,
+  input: unknown,
+  ids: unknown,
+  db: Database = getDb(),
+  now: Date = new Date(),
+): Promise<ReadResult<TaskRecheck>> {
+  const { data, failure } = parse(searchTasksSchema, input);
+  if (failure) return failure;
+  const asked = parse(recheckIdsSchema, ids);
+  if (asked.failure) return asked.failure;
+
+  return withoutQueryDetails(() =>
+    db.transaction(async (read) => {
+      const unknown = await unknownIds(read, data);
+      if (unknown) return unknown;
+
+      const { range } = await clock(read, now);
+      const where = conditions(data, range);
+      const matching = await read
+        .select({ id: tasks.id })
+        .from(tasks)
+        .leftJoin(projects, eq(projects.id, tasks.projectId))
+        .where(and(where, isAnyOf(tasks.id, asked.data)));
+      const [counted] = await read
+        .select({ total: count() })
+        .from(tasks)
+        .leftJoin(projects, eq(projects.id, tasks.projectId))
+        .where(where);
+      return ok({
+        items: await selectHits(read, range, data, asked.data),
+        matching: matching.map((row) => row.id),
+        total: counted!.total,
+      });
+    }, snapshot),
   );
 }

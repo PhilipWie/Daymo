@@ -11,6 +11,8 @@ export const searchLimits = {
   /** Projects or tags in one search. */
   ids: 50,
   pageSize: 100,
+  /** Tasks in one recheck. */
+  recheck: 200,
   defaultPageSize: 50,
   offset: 1_000_000,
 };
@@ -85,6 +87,8 @@ export const searchTasksSchema = z
     message: "Before dueFrom",
   })
   .transform((search) => ({ ...search, order: search.order ?? defaultOrder[search.sort] }));
+
+export const recheckIdsSchema = z.array(itemIdSchema).max(searchLimits.recheck);
 
 /** A search without the page. This is what the address holds. */
 export type TaskSearch = Omit<z.output<typeof searchTasksSchema>, "limit" | "offset">;
