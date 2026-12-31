@@ -58,6 +58,7 @@ describe("migrations", () => {
     const result = await state(database.url);
     const tables = new Set(result.columns.map((column) => column.table_name));
     expect([...tables]).toEqual([
+      "api_tokens",
       "audit_log",
       "calendars",
       "event_exceptions",

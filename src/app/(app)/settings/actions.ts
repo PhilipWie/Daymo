@@ -7,6 +7,7 @@ import { z } from "zod";
 import { newPasswordSchema } from "@/lib/credentials";
 import { protectedAction } from "@/server/auth/protected";
 import { deleteSessionCookie, setSessionCookie } from "@/server/auth/session";
+import { createApiToken, revokeApiToken, type CreateApiTokenResult } from "@/server/services/api-tokens";
 import * as auth from "@/server/services/auth";
 import { logUnusableInput } from "@/server/services/login-log";
 import { setUserTimeZone } from "@/server/services/user-settings";
@@ -75,3 +76,19 @@ export const setTimeZone = protectedAction(
     return { attempt: (Number(previous?.attempt) || 0) + 1, saved };
   },
 );
+
+/** The answer holds the new token. It is not kept anywhere else. */
+export const createToken = protectedAction(
+  async (session, input: unknown): Promise<CreateApiTokenResult> => {
+    const result = await createApiToken(session, input);
+    if (result.status === "ok") refresh();
+    return result;
+  },
+);
+
+export const revokeToken = protectedAction(async (session, id: unknown): Promise<boolean> => {
+  const revoked = await revokeApiToken(session, id);
+  // Also for an unknown one: the list on screen is out of date then.
+  refresh();
+  return revoked;
+});

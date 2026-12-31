@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+// The tokens for agents in the settings.
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createToken, revokeToken } from "@/app/(app)/settings/actions";
+import { renderWithMessages } from "@/test/render";
+import { chooseOption } from "@/test/select";
+
+import { ApiTokens, type ApiTokenView } from "./api-tokens";
+
+vi.mock("@/app/(app)/settings/actions", () => ({ createToken: vi.fn(), revokeToken: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+// Invented, and only of the shape of a token.
+const token = `daymo_${"x".repeat(43)}`;
+const active: ApiTokenView = {
+  id: "active",
+  name: "Demo agent",
+  scope: "read",
+  created: "1. Jan.",
+  lastUsed: null,
+  revoked: null,
+};
+const revoked: ApiTokenView = { ...active, id: "revoked", name: "Old agent", revoked: "2. Jan." };
+
+beforeEach(() => {
+  vi.mocked(createToken).mockReset().mockResolvedValue({ status: "ok", token });
+  vi.mocked(revokeToken).mockReset().mockResolvedValue(true);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+const press = (name: string) => act(async () => void fireEvent.click(button(name)));
+const type = (name: string) =>
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: name } });
+const tokenField = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Token" });
+
+async function create() {
+  await press("Neuer Zugang");
+  type("Demo");
+  await press("Anlegen");
+}
+
+describe("access for agents", () => {
+  it("says that there is none, and offers only revoking active ones", () => {
+    const { unmount } = renderWithMessages(<ApiTokens tokens={[]} />);
+    expect(screen.getByText("Noch kein Zugang angelegt.")).not.toBeNull();
+    unmount();
+
+    renderWithMessages(<ApiTokens tokens={[active, revoked]} />);
+    expect(button("Demo agent: Widerrufen")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Old agent: Widerrufen" })).toBeNull();
+    expect(screen.getByText("Widerrufen: 2. Jan.")).not.toBeNull();
+  });
+
+  it("creates with read access first, and sends once", async () => {
+    let answer!: () => void;
+    vi.mocked(createToken).mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve({ status: "ok", token }))),
+    );
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    await press("Anlegen");
+    // Closing now would lose the token.
+    await press("Schließen");
+
+    expect(createToken).toHaveBeenCalledTimes(1);
+    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read" });
+    await act(async () => answer());
+
+    expect(tokenField()!.value).toBe(token);
+    expect(tokenField()!.readOnly).toBe(true);
+    expect(document.activeElement).toBe(tokenField());
+    expect(screen.getByText(/nur dieses eine Mal/)).not.toBeNull();
+  });
+
+  it("sends the chosen scope, and asks for a name", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await press("Neuer Zugang");
+    await press("Anlegen");
+    expect(createToken).not.toHaveBeenCalled();
+    expect(screen.getByText(/Gib einen Namen/)).not.toBeNull();
+
+    type("Demo");
+    chooseOption(screen.getByRole("combobox", { name: "Rechte" }), "Lesen und schreiben");
+    await press("Anlegen");
+    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read_write" });
+  });
+
+  it("forgets the token when it is closed or the page is left", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    await press("Fertig");
+    expect(tokenField()).toBeNull();
+    expect(document.activeElement).toBe(button("Neuer Zugang"));
+    await press("Neuer Zugang");
+    expect(tokenField()).toBeNull();
+
+    type("Demo");
+    await press("Anlegen");
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(tokenField()).toBeNull();
+    expect(document.body.innerHTML).not.toContain(token);
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+  });
+
+  it("copies, and says so if that does not work", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+    // No clipboard, as without HTTPS.
+    await press("Token kopieren");
+    expect(screen.getByRole("alert").textContent).toContain("Kopieren ging nicht");
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await press("Token kopieren");
+    expect(writeText).toHaveBeenCalledWith(token);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that creating failed", async () => {
+    vi.mocked(createToken).mockRejectedValue(new Error("offline"));
+    renderWithMessages(<ApiTokens tokens={[]} />);
+    await create();
+
+    expect(screen.getByRole("alert").textContent).toContain("Das hat nicht geklappt");
+    expect(tokenField()).toBeNull();
+  });
+
+  it("asks before revoking", async () => {
+    renderWithMessages(<ApiTokens tokens={[active]} />);
+    await press("Demo agent: Widerrufen");
+    expect(screen.getByRole("dialog").textContent).toContain("Demo agent");
+    await press("Abbrechen");
+    expect(revokeToken).not.toHaveBeenCalled();
+
+    await press("Demo agent: Widerrufen");
+    await press("Widerrufen");
+    expect(revokeToken).toHaveBeenCalledWith("active");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button("Neuer Zugang"));
+    await vi.waitFor(() =>
+      expect(screen.getByText("Zugang „Demo agent“ widerrufen.")).not.toBeNull(),
+    );
+  });
+
+  it("keeps the question open if revoking fails", async () => {
+    vi.mocked(revokeToken).mockResolvedValue(false);
+    renderWithMessages(<ApiTokens tokens={[active]} />);
+    await press("Demo agent: Widerrufen");
+    await press("Widerrufen");
+
+    expect(screen.getByRole("alert").textContent).toContain("nicht geklappt");
+    expect(screen.getByRole("dialog")).not.toBeNull();
+  });
+});

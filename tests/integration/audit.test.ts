@@ -57,6 +57,7 @@ const parts = [
 // would not be seen here. Nor the kinds, which hand out their tables.
 const others = [
   "actor",
+  "api-tokens",
   "auth",
   "health",
   "initial-user",
@@ -97,7 +98,7 @@ const auditedTables = [
   "time_blocks",
   "focus_sessions",
 ];
-const unauditedTables = ["users", "sessions", "login_failures", "calendars"];
+const unauditedTables = ["users", "sessions", "login_failures", "api_tokens", "calendars"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;

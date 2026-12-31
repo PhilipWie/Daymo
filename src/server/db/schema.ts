@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 // Relative, because drizzle-kit does not resolve path aliases.
+import { apiTokenNameMaxLength, apiTokenScopes } from "../../lib/api-token.ts";
 import { focusKinds, focusStatuses } from "../../lib/focus.ts";
 import { defaultLocale, locales } from "../../lib/locale.ts";
 import {
@@ -106,6 +107,32 @@ export const loginFailures = pgTable(
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [index("login_failures_created_at_index").on(table.createdAt)],
+);
+
+// The access of agents. A revoked token stays, so that the history can name it.
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: id(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    // Only ever a hash of the token. Never store the token itself.
+    tokenHash: text().notNull().unique("api_tokens_token_hash_unique"),
+    scope: text({ enum: apiTokenScopes }).notNull(),
+    lastUsedAt: timestamptz(),
+    revokedAt: timestamptz(),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "api_tokens_name_check",
+      sql`length(btrim(${table.name})) > 0 and length(${table.name}) <= ${sql.raw(String(apiTokenNameMaxLength))}`,
+    ),
+    check("api_tokens_scope_check", sql`${table.scope} in (${literals(apiTokenScopes)})`),
+    index("api_tokens_user_id_index").on(table.userId),
+  ],
 );
 
 // Projects, tasks, tags and their history. Only `services/change.ts` writes to
@@ -486,7 +513,7 @@ export const auditLog = pgTable(
     // Shared by all rows of one action of a user, so they can be undone together.
     changeId: uuid().notNull(),
     actor: text({ enum: actors }).notNull(),
-    // The API token of an MCP change. Its table follows with milestone 5.
+    // The API token of an MCP change. No foreign key to `api_tokens`.
     tokenId: uuid(),
     action: text({ enum: auditActions }).notNull(),
     entityType: text({ enum: auditedEntities }).notNull(),
