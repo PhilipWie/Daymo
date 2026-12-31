@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { publicPaths } from "./public-paths";
 
@@ -240,6 +240,22 @@ describe("protection of pages, layouts, metadata, route handlers and actions", (
     expect(files.flatMap((file) => problems(file, readFileSync(join(source, file), "utf8")))).toEqual(
       [],
     );
+  });
+
+  // Public for the proxy, as agents have no session. It checks a token instead.
+  it("refuses every request to /mcp without a token", async () => {
+    // Never connected to: nothing is looked up without a token.
+    vi.stubEnv("DATABASE_URL", "postgres://unused@127.0.0.1:1/unused");
+    const route: Record<string, unknown> = await import("@/app/mcp/route");
+    const methods = Object.keys(route).filter((name) => httpMethods.test(name));
+
+    expect(methods).toContain("POST");
+    for (const method of methods) {
+      const handler = route[method] as (request: Request) => Promise<Response>;
+      const response = await handler(new Request("http://daymo.test/mcp", { method }));
+      expect([method, response.status]).toEqual([method, 401]);
+    }
+    vi.unstubAllEnvs();
   });
 
   it("has a public entry for every file in public/, and no other icon paths", () => {

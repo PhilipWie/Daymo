@@ -6,4 +6,9 @@ export const userId = "0198a000-0000-7000-8000-0000000000aa";
 
 export const ui: Author = { actor: "ui", userId };
 export const system: Author = { actor: "system", userId };
-export const mcp = (tokenId?: string): Author => ({ actor: "mcp", userId, tokenId });
+/** The audit log has no foreign key to the tokens, so any ID will do. */
+export const mcp = (tokenId = "0198a000-0000-7000-8000-0000000000bb"): Author => ({
+  actor: "mcp",
+  userId,
+  tokenId,
+});
