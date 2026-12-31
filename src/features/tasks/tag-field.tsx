@@ -70,6 +70,9 @@ export function TagField({ tags, text, known, error, readOnly, onChange }: TagFi
                 variant="quiet"
                 aria-label={t("removeTag", { name: tag.name })}
                 aria-disabled={readOnly}
+                // Leaving the field would close the list below it, and with that
+                // move this button away from under the finger.
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   onChange(
                     tags.filter((key) => key !== tag.key),

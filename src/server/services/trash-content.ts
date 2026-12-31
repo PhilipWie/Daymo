@@ -3,6 +3,22 @@
 import { createHash } from "node:crypto";
 
 type Trashed = { id: string; trashedWith: string | null };
+type Occurrence = Trashed & { previousId: string | null };
+
+/**
+ * Whether reopening the previous occurrence took this one back. It is marked
+ * with that task, but restoring that task does not bring it along.
+ */
+export const isWithdrawn = (task: Occurrence) =>
+  !!task.trashedWith && task.trashedWith === task.previousId;
+
+/**
+ * Whether the task in the trash is an entry of its own: the user put it there,
+ * or it was taken back and the previous occurrence is not in the trash. Without
+ * an entry nobody could delete it. `trashed` are the IDs of the trashed tasks.
+ */
+export const isEntry = (task: Occurrence, trashed: ReadonlySet<string>) =>
+  !task.trashedWith || (isWithdrawn(task) && !trashed.has(task.trashedWith));
 
 /**
  * For asking several times about the same list: returns the tasks that went into

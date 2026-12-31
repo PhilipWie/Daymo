@@ -52,6 +52,46 @@ describe("upgrading an existing installation", () => {
   });
 });
 
+describe("upgrading with existing tasks", () => {
+  it("adds recurrence and leaves the tasks as they are", async () => {
+    const old = await createTestDatabase();
+    const earlier = await mkdtemp(join(tmpdir(), "daymo-migrations-"));
+    try {
+      await cp("drizzle", earlier, { recursive: true });
+      const journalPath = join(earlier, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8"));
+      journal.entries = journal.entries.slice(0, 5);
+      await writeFile(journalPath, JSON.stringify(journal));
+      const rows = (text: string) =>
+        withClient(old.url, async (client) => (await client.query(text)).rows);
+      await withClient(old.url, (client) =>
+        migrate(drizzle(client), { migrationsFolder: earlier }),
+      );
+      await rows(`
+        with parent as (
+          insert into tasks (title, position, due_date, due_time)
+          values ('Water the plants', 1, '2027-03-01', '08:00') returning id
+        )
+        insert into tasks (title, position, parent_id) select 'Fill the can', 1, id from parent`);
+      const before = await rows("select * from tasks order by id");
+
+      await migrateDatabase(old.url);
+
+      expect(await rows("select * from tasks order by id")).toEqual(
+        before.map((task) => ({
+          ...task,
+          recurrence_rule: null,
+          recurrence_start: null,
+          previous_id: null,
+        })),
+      );
+    } finally {
+      await old.drop();
+      await rm(earlier, { recursive: true });
+    }
+  });
+});
+
 describe("constraints", () => {
   const task = (columns: string, values: string) =>
     query(`insert into tasks (title, position, ${columns}) values ('t', 1, ${values})`);
@@ -65,6 +105,35 @@ describe("constraints", () => {
     ["trashed_with", "uuidv7()", "tasks_trashed_with_check"],
   ])("reject %s = %s", async (column, value, constraint) => {
     await expect(task(column, value)).rejects.toMatchObject({ constraint });
+  });
+
+  it.each([
+    ["recurrence_rule, due_date", "'FREQ=DAILY', '2027-01-01'", "tasks_recurrence_start_check"],
+    ["recurrence_start", "'2027-01-01'", "tasks_recurrence_start_check"],
+    [
+      "recurrence_rule, recurrence_start",
+      "'FREQ=DAILY', '2027-01-01'",
+      "tasks_recurrence_due_date_check",
+    ],
+  ])("reject %s = %s", async (columns, values, constraint) => {
+    await expect(task(columns, values)).rejects.toMatchObject({ constraint });
+  });
+
+  it("allow a rule only for a top-level task and one next occurrence", async () => {
+    const [parent] = await query("insert into tasks (title, position) values ('t', 1) returning id");
+    const repeating = "recurrence_rule, recurrence_start, due_date";
+    const rule = "'FREQ=DAILY', '2027-01-01', '2027-01-01'";
+
+    await expect(
+      task(`parent_id, ${repeating}`, `'${parent.id}', ${rule}`),
+    ).rejects.toMatchObject({ constraint: "tasks_recurrence_top_level_check" });
+    await task("previous_id", `'${parent.id}'`);
+    await expect(task("previous_id", `'${parent.id}'`)).rejects.toMatchObject({
+      constraint: "tasks_previous_id_unique",
+    });
+    await expect(query("update tasks set previous_id = id")).rejects.toMatchObject({
+      code: expect.stringMatching(/^23/),
+    });
   });
 
   it("reject unknown priorities, blank names and odd colours", async () => {

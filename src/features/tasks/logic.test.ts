@@ -26,6 +26,8 @@ const task = (id: string, more: Partial<TaskView> = {}): TaskView => ({
   status: "open",
   dueDate: null,
   dueTime: null,
+  recurrenceRule: null,
+  recurrenceStart: null,
   projectId: null,
   parentId: null,
   tags: [],
@@ -54,6 +56,7 @@ const meta: Meta = {
   projects: [project("p", { openCount: 1, taskCount: 1 }), project("q")],
   tags: [{ id: "t1", name: "Home", version: 1, taskCount: 0 }],
   inboxOpen: 3,
+  timeZone: "Europe/Berlin",
 };
 
 const state: State = {

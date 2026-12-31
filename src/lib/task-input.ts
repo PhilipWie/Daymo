@@ -2,6 +2,7 @@
 // schemas, so that both accept exactly the same values.
 import { z } from "zod";
 
+import { recurrenceRuleSchema } from "./recurrence/rule";
 import { taskPriorities } from "./task-values";
 
 export const maxLength = { title: 500, notes: 20_000, projectName: 100, tagName: 50 };
@@ -59,6 +60,7 @@ export const createTaskSchema = z.strictObject({
   priority: priority.default("none"),
   dueDate: dueDate.nullable().default(null),
   dueTime: dueTime.nullable().default(null),
+  recurrenceRule: recurrenceRuleSchema.nullable().default(null),
   estimateMinutes: estimateMinutes.nullable().default(null),
   projectId: id.nullable().optional(),
   parentId: id.nullable().default(null),
@@ -72,7 +74,7 @@ export const createTaskSchema = z.strictObject({
 });
 
 /**
- * Only the given fields change. Removing the date also removes the time.
+ * Only the given fields change. Removing the date also removes time and rule.
  * `projectId` moves the task with its subtasks, but a subtask cannot change its
  * project. `tagIds` and `tagNames` together replace the tags.
  */
@@ -82,6 +84,9 @@ export const updateTaskSchema = z.strictObject({
   priority: priority.optional(),
   dueDate: dueDate.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
+  recurrenceRule: recurrenceRuleSchema.nullable().optional(),
+  /** The series counts from the due date again, also with the same rule. */
+  restartSeries: z.boolean().optional(),
   estimateMinutes: estimateMinutes.nullable().optional(),
   projectId: id.nullable().optional(),
   tagIds: tagIds.optional(),

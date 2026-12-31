@@ -36,6 +36,13 @@
       "when": 1798663008126,
       "tag": "0004_task_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798665409821,
+      "tag": "0005_task_recurrence",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,20 @@ describe("today", () => {
   });
 });
 
+describe("today in other zones", () => {
+  it.each([
+    ["2027-01-01T11:00:00Z", "Pacific/Kiritimati", "2027-01-02"],
+    ["2027-01-01T10:59:00Z", "Pacific/Pago_Pago", "2026-12-31"],
+    ["2027-03-27T23:30:00Z", "Europe/Berlin", "2027-03-28"],
+    ["2027-10-30T22:30:00Z", "Europe/Berlin", "2027-10-31"],
+    ["2027-10-31T22:30:00Z", "Europe/Berlin", "2027-10-31"],
+    // Unknown: the default zone.
+    ["2027-01-01T23:30:00Z", "Mars/Olympus", "2027-01-02"],
+  ])("puts %s in %s on %s", (instant, zone, date) => {
+    expect(today(at(instant), zone)).toBe(date);
+  });
+});
+
 describe("instantOf", () => {
   it.each([
     ["winter", "2030-01-15", "09:00", "2030-01-15T08:00:00.000Z"],

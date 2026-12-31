@@ -5,6 +5,7 @@ import {
   CircleAlert,
   Flag,
   ListPlus,
+  Repeat,
   Tag,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -12,6 +13,7 @@ import { useId } from "react";
 
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
+import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 
 import { CheckButton } from "./check-button";
 import { tagLabel } from "./draft";
@@ -50,6 +52,7 @@ export function TaskRow({
   announce,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
+  const words = useTranslations("Recurrence");
   const locale = useLocale();
   const detailsId = useId();
   const done = task.status === "completed";
@@ -59,7 +62,9 @@ export function TaskRow({
     a.localeCompare(b, locale),
   );
   const progress = progressOf(task);
-  const hasDetails = task.priority !== "none" || date || names.length > 0;
+  const rule = task.recurrenceRule;
+  const parts = rule ? describeRule(rule, task.recurrenceStart) : null;
+  const hasDetails = task.priority !== "none" || date || rule || names.length > 0;
 
   return (
     <li
@@ -129,6 +134,15 @@ export function TaskRow({
                         })
                       : t(overdue ? "overdueOn" : "dueOn", { date })}
                   </time>
+                </span>
+              )}
+              {rule && (
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <Repeat aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="sr-only">{t("repeatPrefix")}</span>
+                  <span className="min-w-0 break-words">
+                    {parts ? recurrenceText(parts, words, locale) : t("repeat.other")}
+                  </span>
                 </span>
               )}
               {names.map((name) => (

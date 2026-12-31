@@ -1,5 +1,7 @@
 // The lists as the browser holds them: the newest of the server, and how a
 // change looks before the server has answered. Pure functions.
+import { defaultTimeZone } from "@/lib/time-zone";
+
 import {
   inbox,
   listKey,
@@ -256,7 +258,7 @@ export function applyChange(state: State, change: Change): State {
 export function view(store: Store, rendered: Snapshot | null, pending: Change[]): State {
   const merged = rendered ? merge(store, rendered) : store;
   const state: State = {
-    meta: merged.meta ?? { projects: [], tags: [], inboxOpen: 0 },
+    meta: merged.meta ?? { projects: [], tags: [], inboxOpen: 0, timeZone: defaultTimeZone },
     lists: merged.lists,
   };
   return pending.reduce(applyChange, state);

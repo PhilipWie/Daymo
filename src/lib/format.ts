@@ -63,3 +63,11 @@ export function formatNumber(
 ): string {
   return new Intl.NumberFormat(formatLocales[locale], options).format(value);
 }
+
+/** The names of ISO weekdays (1 is Monday) as a list, such as "Monday and Friday". */
+export function formatWeekdays(weekdays: number[], { locale }: { locale: Locale }): string {
+  const name = new Intl.DateTimeFormat(formatLocales[locale], { weekday: "long", timeZone: "UTC" });
+  // 1 January 2024 was a Monday.
+  const names = weekdays.map((day) => name.format(Date.UTC(2024, 0, day)));
+  return new Intl.ListFormat(formatLocales[locale], { type: "conjunction" }).format(names);
+}
