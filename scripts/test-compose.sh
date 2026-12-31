@@ -2,6 +2,8 @@
 # Builds and starts the Compose stack as its own throwaway project and checks it.
 # It never reads `.env` and never touches the project `daymo`.
 # Needs Docker Engine 28 or later with Compose, curl and openssl. Set DAYMO_TEST_PORT to choose the port.
+# Every image and build stage gets a label with the project name. At the end, also
+# after a failure or an interruption, exactly these are removed.
 # DAYMO_TEST_STALE_IMAGES=1 also tests the update from older base images. It moves
 # the shared tags of those images, so it works only with CI=true.
 set -euo pipefail
@@ -45,14 +47,53 @@ docker info >/dev/null 2>&1 || {
 }
 
 project="daymo-test-$(openssl rand -hex 4)"
+label="daymo.test-run=$project"
 env_file=$(mktemp)
-# A copy of the build context, for a change that must not touch the working tree.
-update=$(mktemp -d)
-# Images of this run. A rebuild leaves the replaced ones without a tag.
-images=""
+# Holds the copies of the build context that the images are built from.
+work=$(mktemp -d)
 
-compose() {
-  "${compose_command[@]}" --project-name "$project" --file compose.yaml --env-file "$env_file" "$@"
+# compose_from <directory> <arguments...>: with the compose.yaml of that copy of the
+# build context, so that its `context: .` means the copy.
+compose_from() {
+  local directory=$1
+  shift
+  "${compose_command[@]}" --project-name "$project" --file "$directory/compose.yaml" --env-file "$env_file" "$@"
+}
+compose() { compose_from "$work/context" "$@"; }
+# With the images built from the context of the new version.
+compose_new() { compose_from "$work/new" "$@"; }
+
+# With the classic builder, every step of a build leaves an image, and a failed or
+# interrupted step also a container. Both inherit the label.
+labelled_images() { docker images --all --quiet --no-trunc --filter "label=$label" | sort -u; }
+labelled_containers() { docker ps --all --quiet --filter "label=$label"; }
+remove_built() {
+  local containers images id removed idle=0 empty=0
+  while [ "$idle" -lt 10 ]; do
+    containers=$(labelled_containers) && images=$(labelled_images) || return 1
+    if [ -z "$containers$images" ]; then
+      # Twice in a row: an interrupted build can still be finishing a step.
+      empty=$((empty + 1))
+      [ "$empty" -lt 2 ] || return 0
+      sleep 5
+      continue
+    fi
+    empty=0
+    removed=false
+    for id in $containers; do
+      if docker rm --force --volumes "$id" >/dev/null 2>&1; then removed=true; fi
+    done
+    # Never the parents along with an image: they can be shared. An image that
+    # still has a child is refused and goes in a later pass.
+    for id in $images; do
+      if docker rmi --no-prune "$id" >/dev/null 2>&1; then removed=true; fi
+    done
+    if ! "$removed"; then
+      idle=$((idle + 1))
+      sleep 1
+    fi
+  done
+  return 1
 }
 
 port_in_use() {
@@ -75,23 +116,29 @@ dump_logs=true
 
 cleanup() {
   status=$?
-  trap - EXIT INT TERM
+  # A second interruption must not stop the cleanup.
+  trap '' INT TERM
+  trap - EXIT
   if "$started"; then
     if [ "$status" -ne 0 ]; then
       echo "--- logs ---" >&2
       if "$dump_logs"; then compose logs --no-color --tail 50 >&2 || true; fi
     fi
-    # Only this project: its containers, networks, volumes and the images it built.
-    compose down --volumes --remove-orphans --rmi local >/dev/null 2>&1 ||
-      echo "Cleanup failed. Remove the Compose project $project by hand." >&2
-    for image in $images; do
-      # Never one that has a tag: an identical image can belong to another project.
-      if [ "$(docker image inspect --format '{{len .RepoTags}}' "$image" 2>/dev/null)" = 0 ]; then
-        docker rmi "$image" >/dev/null 2>&1 || true
-      fi
-    done
+    # Only this project: its containers, networks and volumes.
+    # Tried twice: a second Ctrl+C can stop the first one.
+    if ! compose down --volumes --remove-orphans >/dev/null 2>&1 &&
+      ! compose down --volumes --remove-orphans >/dev/null 2>&1; then
+      echo "FAILED: cleanup. Remove the Compose project $project by hand." >&2
+      if [ "$status" -eq 0 ]; then status=1; fi
+    fi
+    if remove_built && left=$(labelled_images) && [ -z "$left" ]; then
+      echo "No image with the label $label is left."
+    else
+      echo "FAILED: images with the label $label are left." >&2
+      if [ "$status" -eq 0 ]; then status=1; fi
+    fi
   fi
-  rm -rf "$env_file" "$update"
+  rm -rf "$env_file" "$work"
   exit "$status"
 }
 trap cleanup EXIT
@@ -127,23 +174,6 @@ bindings() {
 health() { curl --silent --max-time 10 --write-out ' %{http_code}' "http://127.0.0.1:$port/api/health" || true; }
 psql() { compose exec -T db psql --username=daymo --dbname=daymo --set=ON_ERROR_STOP=1 --tuples-only --no-align --command="$1"; }
 
-remember_images() {
-  local service id
-  for service in app migrate; do
-    id=$(docker image inspect --format '{{.Id}}' "$project-$service") || return 1
-    images="$images $id"
-  done
-}
-
-# Builds as a separate step, like the README: after `up --build`, Compose 2.37.1 to
-# 2.38.2 keep the old containers. Takes extra options for Compose.
-rebuild() {
-  remember_images
-  compose "$@" build
-  remember_images
-}
-# Compose with the images built from the copy of the context.
-new_version=(--file "$update/override.yaml")
 # Which version the running app is. Asked inside the container: without a login,
 # the app serves no file.
 marker() { compose exec -T app sh -c 'if [ -e public/update-marker.txt ]; then echo new; else echo old; fi'; }
@@ -252,6 +282,26 @@ if "$stale"; then
   docker tag "node:$stale_node-alpine" node:24-alpine
 fi
 
+# The images are built from a copy, whose Dockerfile labels every stage. The label
+# must be the first step: it then is on every image, and the Dockerfile of a
+# deployment needs no argument for it.
+mkdir "$work/context"
+tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude='.env*' . |
+  tar -xf - -C "$work/context"
+# Any other stage must build on an earlier one, or it would not inherit the label.
+awk -v label="$label" '
+  { print }
+  toupper($1) == "FROM" {
+    if ($0 == "FROM node:24-alpine AS base") { print "LABEL " label; labelled = 1 }
+    else if (!($2 in stages)) wrong = 1
+    if (toupper($3) == "AS") stages[$4] = 1
+  }
+  END { exit !labelled || wrong }
+' docker/Dockerfile >"$work/context/docker/Dockerfile" || {
+  echo "docker/Dockerfile: every FROM but 'FROM node:24-alpine AS base' must name an earlier stage." >&2
+  exit 1
+}
+
 step "Compose refuses to start without POSTGRES_PASSWORD"
 printf 'POSTGRES_PASSWORD=\n' >"$env_file"
 if output=$(compose config --quiet 2>&1); then fail "an empty password was accepted"; fi
@@ -287,6 +337,11 @@ step "Start from nothing ($project, port $port)"
 compose up --detach
 app_is_healthy
 check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
+# Without the label, the cleanup would find nothing and report success.
+for service in app migrate; do
+  check "label of the $service image" "$project" \
+    docker image inspect --format '{{index .Config.Labels "daymo.test-run"}}' "$project-$service"
+done
 
 step "Installing the app needs no login, and the image has the icons"
 served() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port$1"; }
@@ -410,7 +465,6 @@ if "$stale"; then
   expect "PostgreSQL before the update" "$db_before" "$stale_postgres"
   expect "Node.js before the update" "$node_before" "$stale_node"
 fi
-remember_images
 if "$stale"; then
   compose pull db
   compose build --pull
@@ -418,7 +472,6 @@ else
   echo "Fetching newer base images is only tested in CI (DAYMO_TEST_STALE_IMAGES=1)."
   compose build
 fi
-remember_images
 compose up --detach
 app_is_healthy
 if "$stale"; then
@@ -460,22 +513,20 @@ wait_for "health after restart" '{"status":"ok"} 200' health
 
 step "An update with a broken migration does not start the new version"
 # The new version: one more migration, and a file that only its app serves.
-mkdir "$update/context"
-tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude='.env*' . |
-  tar -xf - -C "$update/context"
-mkdir -p "$update/context/public"
-echo new >"$update/context/public/update-marker.txt"
+cp -R "$work/context" "$work/new"
+mkdir -p "$work/new/public"
+echo new >"$work/new/public/update-marker.txt"
 awk '/^  \]$/ { print "  ,{\"idx\":9999,\"version\":\"7\",\"when\":9999999999999,\"tag\":\"9999_smoke\",\"breakpoints\":true}" } { print }' \
-  drizzle/meta/_journal.json >"$update/context/drizzle/meta/_journal.json"
-grep -q 9999_smoke "$update/context/drizzle/meta/_journal.json" || fail "the journal was not extended"
+  drizzle/meta/_journal.json >"$work/new/drizzle/meta/_journal.json"
+grep -q 9999_smoke "$work/new/drizzle/meta/_journal.json" || fail "the journal was not extended"
 printf 'create table smoke_update (id integer);\n--> statement-breakpoint\nselect daymo_no_such_function();\n' \
-  >"$update/context/drizzle/9999_smoke.sql"
-printf "services:\n  migrate:\n    build:\n      context: '%s'\n  app:\n    build:\n      context: '%s'\n" \
-  "$update/context" "$update/context" >"$update/override.yaml"
+  >"$work/new/drizzle/9999_smoke.sql"
 
 check "version before the update" old marker
-rebuild "${new_version[@]}"
-if compose "${new_version[@]}" up --detach; then fail "up succeeded although the migration cannot"; fi
+# Build as a separate step, like the README: after `up --build`, Compose 2.37.1 to
+# 2.38.2 keep the old containers.
+compose_new build
+if compose_new up --detach; then fail "up succeeded although the migration cannot"; fi
 check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
 # Compose has already removed the old app container at this point.
 check "app state" created inspect app '{{.State.Status}}'
@@ -484,13 +535,13 @@ check "stored user" "$username" psql 'select username from users'
 check "table of the failed migration" "" psql "select to_regclass('public.smoke_update')"
 
 step "The previous version and then a repaired update start again"
-rebuild
+compose build
 compose up --detach
 app_is_healthy
 check "previous version" old marker
-echo 'create table smoke_update (id integer);' >"$update/context/drizzle/9999_smoke.sql"
-rebuild "${new_version[@]}"
-compose "${new_version[@]}" up --detach
+echo 'create table smoke_update (id integer);' >"$work/new/drizzle/9999_smoke.sql"
+compose_new build
+compose_new up --detach
 app_is_healthy
 check "version after the update" new marker
 check "stored user" "$username" psql 'select username from users'
@@ -515,9 +566,7 @@ step "A fresh start with the current images"
 compose down --volumes
 # The last images hold the smoke migration. With BuildKit, `--pull` leaves the
 # local Node.js tag alone, so a plain build would use the older one again.
-remember_images
 if "$stale"; then compose build --pull; else compose build; fi
-remember_images
 # The new database needs a first user again.
 printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$password" >>"$env_file"
 compose up --detach
