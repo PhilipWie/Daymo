@@ -36,10 +36,13 @@ export function setShortcut(on: boolean) {
 
 export const useShortcut = () => useSyncExternalStore(subscribe, read, () => true);
 
-/** Whether this key press asks for quick add and nothing else. */
-export function isShortcut(event: KeyboardEvent): boolean {
-  const { key, ctrlKey, metaKey, altKey, shiftKey, repeat, isComposing, defaultPrevented } = event;
-  if (key !== shortcutKey || ctrlKey || metaKey || altKey || shiftKey) return false;
+/**
+ * Whether this key press can be a shortcut: without modifiers, not while typing
+ * or choosing something, and not with a dialog open.
+ */
+export function isPlainKeyPress(event: KeyboardEvent): boolean {
+  const { ctrlKey, metaKey, altKey, shiftKey, repeat, isComposing, defaultPrevented } = event;
+  if (ctrlKey || metaKey || altKey || shiftKey) return false;
   if (repeat || isComposing || defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : null;
   // Where the key types or chooses something.
@@ -48,3 +51,7 @@ export function isShortcut(event: KeyboardEvent): boolean {
   }
   return !document.querySelector("dialog[open]");
 }
+
+/** Whether this key press asks for quick add and nothing else. */
+export const isShortcut = (event: KeyboardEvent) =>
+  event.key === shortcutKey && isPlainKeyPress(event);

@@ -17,12 +17,12 @@ test(title, { tag: "@phone" }, async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("Heute · Daymo");
 
-  for (const { path, name } of [...destinations].reverse()) {
+  for (const { path, name, heading = name } of [...destinations].reverse()) {
     await (await navWith(page, name)).getByRole("link", { name }).click();
 
     await expect(page).toHaveURL(path);
     await expect(page).toHaveTitle(`${name} · Daymo`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
     // The count of open tasks may follow the name.
     const current = (await navWith(page, name)).locator('[aria-current="page"]');
     await expect(current).toHaveText(new RegExp(`^${name}`));

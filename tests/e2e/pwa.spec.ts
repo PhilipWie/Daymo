@@ -57,10 +57,10 @@ test("the caches hold the offline page and nothing about the user", async ({ pag
   }
   // Navigation inside the app and a server action.
   await page.goto(`${server.url}/`);
-  for (const { name } of destinations) {
+  for (const { name, heading: title = name } of destinations) {
     // A link with a count has it in its name.
     await page.getByRole("link", { name: new RegExp(`^${name}($| |,)`) }).click();
-    await expect(heading(page)).toHaveText(name);
+    await expect(heading(page)).toHaveText(title);
   }
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");

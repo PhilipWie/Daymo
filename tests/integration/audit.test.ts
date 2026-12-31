@@ -340,6 +340,9 @@ const scenarios: Record<string, Scenario[]> = {
     async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
   ],
   "tasks.listAllTasks": [async () => [[], () => tasks.listAllTasks("ui", {}, db())]],
+  "tasks.listDueTasks": [
+    async () => [[], () => tasks.listDueTasks("ui", { from: "2027-03-01", to: "2027-03-02" }, db())],
+  ],
   "tasks.listTasks": [
     async () => {
       await task();

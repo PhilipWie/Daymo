@@ -1,0 +1,330 @@
+"use client";
+
+// The days of a week, or one day, over a time axis of 24 hours. Each day is a
+// section with its heading and its lists, so that the page reads in order.
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { useLayoutEffect, useRef, type FocusEvent } from "react";
+
+import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
+
+import { calendarAddress } from "./address";
+import type { AgendaItem } from "./agenda";
+import { Entry, itemKey, type OpenEvent } from "./entry";
+import { capColumns, layoutDay, type Piece } from "./layout";
+import { Positioned } from "./positioned";
+import { layoutBars, type Bar } from "./rows";
+import type { EventView } from "./types";
+
+/** More rows than these above the axis of a week are counted instead. */
+const MAX_ROWS = 3;
+// Written out, so that Tailwind finds the classes.
+const rowClasses = ["row-start-1", "row-start-2", "row-start-3"];
+
+/**
+ * The row of each item above the axis: a bar keeps its row on all its days, and
+ * the tasks take the free ones.
+ */
+export function aboveRows(items: AgendaItem[], bars: Bar[]) {
+  const rowOf = new Map(bars.map((bar) => [bar.event.id, bar.row]));
+  const taken = new Set(items.flatMap((item) => (item.kind === "bar" ? rowOf.get(item.event.id)! : [])));
+  let free = 0;
+  const placed = items.map((item) => {
+    if (item.kind === "bar") return { item, row: rowOf.get(item.event.id)! };
+    while (taken.has(free)) free += 1;
+    return { item, row: free++ };
+  });
+  const full = placed.some(({ row }) => row >= MAX_ROWS);
+  const shown = full ? placed.filter(({ row }) => row < MAX_ROWS - 1) : placed;
+  return { shown, more: placed.length - shown.length };
+}
+
+function PieceButton({
+  piece,
+  item,
+  onOpen,
+}: {
+  piece: Piece;
+  item: AgendaItem;
+  onOpen: OpenEvent;
+}) {
+  const { event, start, end, column, columns } = piece;
+  const length = end - start;
+  const line = length <= 60;
+  return (
+    <Positioned
+      as="li"
+      box={{ top: start, height: length, left: column / columns, width: 1 / columns }}
+      className="px-px md:py-px"
+    >
+      <button
+        type="button"
+        onClick={() => onOpen(event)}
+        className={`flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
+      >
+        <span className={`font-semibold ${line ? "w-full truncate" : "break-words"}`}>
+          {event.title}
+        </span>{" "}
+        <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+      </button>
+    </Positioned>
+  );
+}
+
+type Props = {
+  days: { date: PlainDate; items: AgendaItem[] }[];
+  events: EventView[];
+  timeZone: string;
+  today: PlainDate;
+  /** The day of the address. */
+  chosen: PlainDate;
+  /** The minute of the day that it is now, in the zone of the user. */
+  nowMinute: number;
+  /** The hour that is at the top when the grid appears. */
+  openAt: number;
+  onOpen: OpenEvent;
+  className?: string;
+};
+
+export function TimeGrid({
+  days,
+  events,
+  timeZone,
+  today,
+  chosen,
+  nowMinute,
+  openAt,
+  onOpen,
+  className = "",
+}: Props) {
+  const t = useTranslations("Calendar");
+  const locale = useLocale();
+  const scroller = useRef<HTMLDivElement>(null);
+  const single = days.length === 1;
+  const dates = days.map(({ date }) => date);
+  const bars = layoutBars(events, dates, timeZone);
+  // Sideways, a week that does not fit starts at this day.
+  const startDay = dates.includes(today) ? today : chosen;
+  // A day shows all columns, and scrolls sideways if they would get too narrow.
+  const dayColumns = single
+    ? Math.max(1, ...layoutDay(events, dates[0]!, timeZone).map(({ columns }) => columns))
+    : 1;
+  // Only when it appears: later the user scrolls.
+  const opening = useRef(openAt);
+
+  useLayoutEffect(() => {
+    const element = scroller.current!;
+    const scroll = () => {
+      // Hidden at this width, so it cannot scroll yet.
+      if (!element.clientHeight) return false;
+      const hour = element.querySelector<HTMLElement>("[data-hour]")!.offsetHeight;
+      element.scrollTop = opening.current * hour;
+      const start = element.querySelector<HTMLElement>("[data-start]");
+      const corner = element.querySelector<HTMLElement>("[data-corner]")!;
+      if (start) element.scrollLeft = start.offsetLeft - corner.offsetWidth;
+      return true;
+    };
+    if (scroll() || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (scroll()) observer.disconnect();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const grid = scroller.current!.firstElementChild as HTMLElement;
+    // The hour column, and 26 px for each, of which 24 are the target.
+    if (single) grid.style.setProperty("min-width", `calc(3.25rem + ${dayColumns * 1.625}rem)`);
+  }, [single, dayColumns]);
+
+  // How much the headings and the row below them cover, for scrolling to what
+  // gets the focus. The row is as high as its items.
+  useLayoutEffect(() => {
+    const element = scroller.current!;
+    const heading = element.querySelector("h2")!;
+    const above = element.querySelector<HTMLElement>("[data-above]")!;
+    const measure = () =>
+      element.style.setProperty("--covered", `${heading.offsetHeight + above.offsetHeight}px`);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(above);
+    return () => observer.disconnect();
+  }, []);
+
+  /** A browser does not scroll to what is inside the area but covered. */
+  function reveal({ target, currentTarget }: FocusEvent<HTMLElement>) {
+    // Not for a click, whose target would move away under the pointer.
+    if (target === currentTarget || !target.matches(":focus-visible")) return;
+    const box = target.getBoundingClientRect();
+    // The row above the axis of a day scrolls by itself. The browser does not do
+    // it, because of the margin that keeps the axis where it is.
+    const above = target.closest("[data-above]");
+    if (above) {
+      const row = above.getBoundingClientRect();
+      if (box.top < row.top) above.scrollTop -= row.top - box.top;
+      else if (box.bottom > row.bottom) above.scrollTop += box.bottom - row.bottom;
+    }
+    const area = currentTarget.getBoundingClientRect();
+    const corner = currentTarget.querySelector<HTMLElement>("[data-corner]")!;
+    const covered = parseFloat(currentTarget.style.getPropertyValue("--covered")) || 0;
+    const below = target.closest("[data-axis]") && box.top < area.top + covered;
+    if (below || box.left < area.left + corner.offsetWidth) {
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  return (
+    <div
+      ref={scroller}
+      onFocus={reveal}
+      role="group"
+      aria-label={t("gridLabel")}
+      // It scrolls, so it has to be reachable with the keyboard.
+      tabIndex={0}
+      data-scrolls
+      className={`relative scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-surface pr-2 pb-4 shadow-card ${className}`}
+    >
+      <div
+        className={`grid grid-rows-[auto_auto_auto] ${
+          single
+            ? "grid-cols-[3.25rem_minmax(0,1fr)]"
+            : "min-w-[50rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]"
+        }`}
+      >
+        <div aria-hidden="true" className="col-start-1 row-span-3 row-start-1 grid grid-rows-subgrid">
+          <div data-corner className="sticky top-0 left-0 z-30 h-14 bg-surface" />
+          <div className="sticky top-14 left-0 z-30 border-b border-border bg-surface" />
+          <div className="sticky left-0 z-10 mt-2 bg-surface">
+            {Array.from({ length: 24 }, (_, hour) => (
+              <div key={hour} data-hour className="relative h-(--hour)">
+                <time className="absolute -top-2 right-2 text-[0.8125rem] leading-4 text-muted">
+                  {formatPlainTime(`${String(hour).padStart(2, "0")}:00`, { locale })}
+                </time>
+              </div>
+            ))}
+          </div>
+        </div>
+        {days.map(({ date, items }) => {
+          const current = date === today;
+          const timed = items.filter((item) => item.kind === "timed");
+          const above = items.filter((item) => item.kind !== "timed");
+          const { shown, more } = single
+            ? { shown: above.map((item) => ({ item, row: -1 })), more: 0 }
+            : aboveRows(above, bars);
+          const all = layoutDay(events, date, timeZone);
+          const { shown: fitting, rest } = single ? { shown: all, rest: [] } : capColumns(all);
+          const pieces = new Map(fitting.map((piece) => [piece.event.id, piece]));
+          const long = formatPlainDate(date, {
+            locale,
+            options: { weekday: "long", day: "numeric", month: "long" },
+          });
+          const heading = `day-${date}-${single ? "one" : "week"}`;
+          return (
+            <section
+              key={date}
+              aria-labelledby={heading}
+              data-start={(!single && date === startDay) || undefined}
+              className="row-span-3 row-start-1 grid min-w-0 grid-rows-subgrid"
+            >
+              <h2
+                id={heading}
+                className="sticky top-0 z-20 flex h-14 items-center gap-2 bg-surface px-2 text-[0.9375rem] text-muted"
+              >
+                <span className="sr-only">{current ? `${long}, ${t("today")}` : long}</span>
+                <span aria-hidden="true">
+                  {formatPlainDate(date, { locale, options: { weekday: "short" } })}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold ${
+                    current ? "bg-accent text-on-accent" : "text-text"
+                  }`}
+                >
+                  {Number(date.slice(8))}
+                </span>
+              </h2>
+              <div
+                data-above
+                // They stick, so there is nothing to scroll to from above.
+                className={`sticky top-14 z-20 min-w-0 border-b border-border bg-surface px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${
+                  single ? "max-h-40 overflow-y-auto" : ""
+                }`}
+              >
+                {shown.length + more > 0 && (
+                  <ul
+                    aria-label={t("allDayList")}
+                    className={
+                      single ? "flex flex-col gap-0.5" : "grid auto-rows-[2.75rem] gap-0.5 md:auto-rows-[1.75rem]"
+                    }
+                  >
+                    {shown.map(({ item, row }) => (
+                      <li key={itemKey(item)} className={`min-w-0 ${rowClasses[row] ?? ""}`}>
+                        <Entry item={item} onOpen={onOpen} variant="chip" />
+                      </li>
+                    ))}
+                    {more > 0 && (
+                      <li className={rowClasses[MAX_ROWS - 1]}>
+                        <Link
+                          href={calendarAddress({ view: "day", date })}
+                          className="flex min-h-11 items-center rounded-chip px-2 text-sm font-semibold underline md:min-h-7"
+                        >
+                          <span aria-hidden="true">{t("more", { count: more })}</span>
+                          <span className="sr-only">{t("moreLabel", { count: more, day: long })}</span>
+                        </Link>
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+              <div data-axis className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""}`}>
+                {Array.from({ length: 24 }, (_, hour) => (
+                  <div key={hour} aria-hidden="true" className="h-(--hour) border-t border-border" />
+                ))}
+                {timed.length > 0 && (
+                  <ul aria-label={t("timedList")} className="absolute inset-0">
+                    {timed.map((item) => {
+                      const piece = item.kind === "timed" ? pieces.get(item.event.id) : undefined;
+                      return (
+                        piece && (
+                          <PieceButton key={piece.event.id} piece={piece} item={item} onOpen={onOpen} />
+                        )
+                      );
+                    })}
+                    {rest.map(({ start, end, column, columns, count }) => (
+                      <Positioned
+                        as="li"
+                        key={`more-${start}`}
+                        box={{ top: start, height: end - start, left: column / columns, width: 1 / columns }}
+                        className="px-px md:py-px"
+                      >
+                        <Link
+                          href={calendarAddress({ view: "day", date })}
+                          className="flex size-full justify-center rounded-item bg-control py-0.5 text-sm font-semibold text-text-strong underline hover:brightness-95"
+                        >
+                          <span aria-hidden="true">{t("more", { count })}</span>
+                          <span className="sr-only">{t("moreLabel", { count, day: long })}</span>
+                        </Link>
+                      </Positioned>
+                    ))}
+                  </ul>
+                )}
+                {current && (
+                  <Positioned
+                    box={{ top: nowMinute }}
+                    aria-hidden="true"
+                    data-now
+                    className="pointer-events-none inset-x-0 z-10 h-0.5 bg-text"
+                  >
+                    <span className="absolute -top-[5px] -left-px size-3 rounded-full bg-text" />
+                  </Positioned>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -342,8 +342,43 @@
   },
   "Calendar": {
     "title": "Calendar",
-    "emptyTitle": "The calendar is on the way",
-    "emptyDescription": "Your events and planned time blocks will show up here. This is not built yet."
+    "today": "Today",
+    "previous": {
+      "day": "Previous day",
+      "week": "Previous week",
+      "month": "Previous month"
+    },
+    "next": {
+      "day": "Next day",
+      "week": "Next week",
+      "month": "Next month"
+    },
+    "viewLabel": "View",
+    "view": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month"
+    },
+    "allDayList": "All day and due",
+    "timedList": "Events",
+    "itemList": "Entries",
+    "task": "Task",
+    "allDay": "All day",
+    "more": "+{count}",
+    "moreLabel": "{count, plural, one {# more entry} other {# more entries}} on {day}",
+    "dayCount": "{day}, {count, plural, =0 {no entries} one {# entry} other {# entries}}",
+    "gridLabel": "Schedule",
+    "weekStrip": "Days of the week",
+    "empty": {
+      "day": "Nothing on this day.",
+      "week": "Nothing this week.",
+      "month": "Nothing this month."
+    },
+    "dayEmpty": "Nothing on this day.",
+    "zone": "Time zone of the event: {zone}",
+    "notes": "Notes",
+    "due": "Due",
+    "stepping": "Loading …"
   },
   "Focus": {
     "title": "Focus",
@@ -753,7 +788,7 @@
     "archivedProject": "The project “{name}” is archived. The text stays in the title.",
     "add": "Add",
     "details": "More details",
-    "shortcut": "Open with the key {key}",
+    "shortcut": "Open with the key {key} (also applies to the keys in the calendar)",
     "sending": "Saving “{title}” …",
     "created": "“{title}” added.",
     "showList": "Show list",

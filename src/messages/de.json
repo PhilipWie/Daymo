@@ -342,8 +342,43 @@
   },
   "Calendar": {
     "title": "Kalender",
-    "emptyTitle": "Der Kalender kommt noch",
-    "emptyDescription": "Hier siehst du bald deine Termine und geplanten Zeitblöcke. Noch ist das nicht gebaut."
+    "today": "Heute",
+    "previous": {
+      "day": "Voriger Tag",
+      "week": "Vorige Woche",
+      "month": "Voriger Monat"
+    },
+    "next": {
+      "day": "Nächster Tag",
+      "week": "Nächste Woche",
+      "month": "Nächster Monat"
+    },
+    "viewLabel": "Ansicht",
+    "view": {
+      "day": "Tag",
+      "week": "Woche",
+      "month": "Monat"
+    },
+    "allDayList": "Ganztägig und fällig",
+    "timedList": "Termine",
+    "itemList": "Einträge",
+    "task": "Aufgabe",
+    "allDay": "Ganztägig",
+    "more": "+{count}",
+    "moreLabel": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}} am {day}",
+    "dayCount": "{day}, {count, plural, =0 {keine Einträge} one {# Eintrag} other {# Einträge}}",
+    "gridLabel": "Zeitplan",
+    "weekStrip": "Tage der Woche",
+    "empty": {
+      "day": "An diesem Tag steht nichts an.",
+      "week": "In dieser Woche steht nichts an.",
+      "month": "In diesem Monat steht nichts an."
+    },
+    "dayEmpty": "An diesem Tag steht nichts an.",
+    "zone": "Zeitzone des Termins: {zone}",
+    "notes": "Notizen",
+    "due": "Fällig",
+    "stepping": "Wird geladen …"
   },
   "Focus": {
     "title": "Fokus",
@@ -753,7 +788,7 @@
     "archivedProject": "Das Projekt „{name}“ ist archiviert. Der Text bleibt im Titel.",
     "add": "Anlegen",
     "details": "Mehr Angaben",
-    "shortcut": "Mit der Taste {key} öffnen",
+    "shortcut": "Mit der Taste {key} öffnen (gilt auch für die Tasten im Kalender)",
     "sending": "„{title}“ wird gespeichert …",
     "created": "„{title}“ angelegt.",
     "showList": "Liste ansehen",

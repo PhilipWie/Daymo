@@ -189,7 +189,8 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
           tabIndex={-1}
           className="pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.25rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
         >
-          <div className="mx-auto md:max-w-3xl">{children}</div>
+          {/* Wider for a page that says so, such as the calendar. */}
+          <div className="mx-auto md:max-w-3xl md:has-[[data-wide]]:max-w-6xl">{children}</div>
         </main>
       </div>
     </div>
