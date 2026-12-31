@@ -347,7 +347,7 @@ bash scripts/test-compose.sh   # check the deployment stack as a throwaway proje
 - Run integration tests against a real PostgreSQL instance, not a mock.
 - Always cover: recurrence, daylight saving changes, timer pause and resume, token scopes, audit and undo, trash and restore, German and English quick add.
 - Test MCP tools through a real MCP client, including missing, revoked and read-only tokens.
-- Playwright covers only the main flow of each area, plus login, security headers, accessibility and narrow screens. A new area gets one or two browser tests. Special cases are tested without a browser. The owner tests by hand in the browser before accepting a milestone. The goal is this main flow: quick add, plan as a time block, run a focus session, complete, check Today.
+- Playwright covers only the main flow of each area, plus login, security headers, the offline page, accessibility and narrow screens. A new area gets one or two browser tests. Special cases are tested without a browser where possible. The owner tests by hand in the browser before accepting a milestone. The goal is this main flow: quick add, plan as a time block, run a focus session, complete, check Today.
 - GitHub Actions runs lint, type checks, tests and the Docker build on every pull request.
 
 ## Milestones
