@@ -2,7 +2,6 @@
 
 // The calendar page: the header, and the day, week or month.
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
 
 import { today as todayIn } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
@@ -12,9 +11,9 @@ import { useNow } from "@/lib/use-now";
 import { viewDays, type CalendarAddress } from "./address";
 import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
-import { EventDialog } from "./event-dialog";
+import { useCalendarContext } from "./calendar-provider";
 import { MonthView } from "./month-view";
-import { openingHour } from "./opening";
+import { newEventAt, openingHour } from "./opening";
 import { TimeGrid } from "./time-grid";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
@@ -46,10 +45,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   useFollowToday(followsToday, date, current);
   const steps = useSteps(address);
   useShortcuts(steps, current);
-  const [openId, setOpenId] = useState<string>();
-  const open = events.find((event) => event.id === openId);
-  // Gone, so that it does not open again by itself if it comes back.
-  if (openId !== undefined && !open) setOpenId(undefined);
+  const { events: editing } = useCalendarContext();
 
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
@@ -78,7 +74,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         chosen={date}
         nowMinute={nowMinute}
         openAt={openingHour(events, days, timeZone, now)}
-        onOpen={(event) => setOpenId(event.id)}
+        onOpen={editing.openEvent}
+        onNew={editing.openNew}
         className={className}
       />
     );
@@ -89,7 +86,12 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
 
   return (
     <div data-wide>
-      <CalendarHeader address={address} steps={steps} today={current} />
+      <CalendarHeader
+        address={address}
+        steps={steps}
+        today={current}
+        onNew={() => editing.openNew(newEventAt(view, date, current, followsToday))}
+      />
       {view === "month" ? (
         <>
           {hint("month")}
@@ -97,7 +99,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
             days={agenda(viewDays("month", date))}
             date={date}
             today={current}
-            onOpen={(event) => setOpenId(event.id)}
+            onOpen={editing.openEvent}
+            onNew={editing.openNew}
           />
         </>
       ) : view === "week" ? (
@@ -123,11 +126,6 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
           )}
         </>
       )}
-      <EventDialog
-        event={open}
-        timeZone={timeZone}
-        onClose={() => setOpenId(undefined)}
-      />
     </div>
   );
 }

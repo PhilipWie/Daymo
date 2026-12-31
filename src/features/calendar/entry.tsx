@@ -59,7 +59,16 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
   }
   const colors = item.kind === "bar" ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
   return (
-    <button type="button" onClick={() => onOpen(item.event)} className={`${base} ${colors}`}>
+    <button
+      type="button"
+      data-event={item.event.id}
+      // Not until the server has it, as with tasks.
+      aria-disabled={item.event.pending || undefined}
+      onClick={() => {
+        if (!item.event.pending) onOpen(item.event);
+      }}
+      className={`${base} ${colors} aria-disabled:cursor-default aria-disabled:opacity-60`}
+    >
       {text}
     </button>
   );

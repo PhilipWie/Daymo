@@ -9,7 +9,9 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
+import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
+import { useFreePlace } from "./free-place";
 
 /** A cell has room for this many lines. With more items, the last one counts the rest. */
 const LINES = 3;
@@ -20,9 +22,12 @@ type Props = {
   date: PlainDate;
   today: PlainDate;
   onOpen: OpenEvent;
+  /** For a click on the free space of a cell. */
+  onNew: (at: NewAt) => void;
 };
 
-export function MonthView({ days, date: chosen, today, onOpen }: Props) {
+export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
+  const free = useFreePlace();
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const long = (date: PlainDate) =>
@@ -57,6 +62,8 @@ export function MonthView({ days, date: chosen, today, onOpen }: Props) {
               <section
                 key={date}
                 aria-labelledby={`month-${date}`}
+                // On a phone the number covers the cell, so only wide screens have free space.
+                {...free(() => onNew({ day: date }))}
                 className={`flex min-w-0 flex-col gap-1 rounded-control md:min-h-32 md:p-2 ${
                   current ? "bg-surface-active" : outside ? "" : "md:bg-background"
                 }`}

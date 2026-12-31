@@ -10,7 +10,9 @@ import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
+import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
+import { TimeAxis, useFreePlace } from "./free-place";
 import { capColumns, layoutDay, type Piece } from "./layout";
 import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
@@ -59,8 +61,13 @@ function PieceButton({
     >
       <button
         type="button"
-        onClick={() => onOpen(event)}
-        className={`flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
+        data-event={event.id}
+        // Not until the server has it, as with tasks.
+        aria-disabled={event.pending || undefined}
+        onClick={() => {
+          if (!event.pending) onOpen(event);
+        }}
+        className={`aria-disabled:cursor-default aria-disabled:opacity-60 flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
       >
         <span className={`font-semibold ${line ? "w-full truncate" : "break-words"}`}>
           {event.title}
@@ -83,6 +90,8 @@ type Props = {
   /** The hour that is at the top when the grid appears. */
   openAt: number;
   onOpen: OpenEvent;
+  /** For a click on a free place. */
+  onNew: (at: NewAt) => void;
   className?: string;
 };
 
@@ -95,8 +104,10 @@ export function TimeGrid({
   nowMinute,
   openAt,
   onOpen,
+  onNew,
   className = "",
 }: Props) {
+  const free = useFreePlace();
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const scroller = useRef<HTMLDivElement>(null);
@@ -247,8 +258,9 @@ export function TimeGrid({
               </h2>
               <div
                 data-above
+                {...free(() => onNew({ day: date }))}
                 // They stick, so there is nothing to scroll to from above.
-                className={`sticky top-14 z-20 min-w-0 border-b border-border bg-surface px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${
+                className={`sticky top-14 z-20 min-h-12 min-w-0 border-b border-border bg-surface px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${
                   single ? "max-h-40 overflow-y-auto" : ""
                 }`}
               >
@@ -278,7 +290,10 @@ export function TimeGrid({
                   </ul>
                 )}
               </div>
-              <div data-axis className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""}`}>
+              <TimeAxis
+                className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""}`}
+                onPick={(minute) => onNew({ day: date, minute })}
+              >
                 {Array.from({ length: 24 }, (_, hour) => (
                   <div key={hour} aria-hidden="true" className="h-(--hour) border-t border-border" />
                 ))}
@@ -320,7 +335,7 @@ export function TimeGrid({
                     <span className="absolute -top-[5px] -left-px size-3 rounded-full bg-text" />
                   </Positioned>
                 )}
-              </div>
+              </TimeAxis>
             </section>
           );
         })}

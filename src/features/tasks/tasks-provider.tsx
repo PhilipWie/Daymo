@@ -26,6 +26,7 @@ import {
 
 import {
   useChanges,
+  useDialogTurn,
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
@@ -471,9 +472,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     .filter((dialog) => dialog.rank !== undefined)
     .sort((a, b) => a.rank! - b.rank!)[0];
   const open = !!front;
-  useBackCloses(open && !onLogin, () => front?.close());
+  // The calendar has dialogs too.
+  const turn = useDialogTurn("tasks", front?.rank);
+  useBackCloses(turn && !onLogin, () => front?.close());
   useHoldErrors(open);
-  const isFront = (rank: number | undefined) => !onLogin && rank === front?.rank;
+  const isFront = (rank: number | undefined) => turn && !onLogin && rank === front?.rank;
 
   const value: Tasks = {
     store,

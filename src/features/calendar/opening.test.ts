@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { openingHour } from "./opening";
+import { newEventAt, openingHour } from "./opening";
 import { timed } from "./test-events";
 
 const zone = "Europe/Berlin";
@@ -24,5 +24,11 @@ describe("openingHour", () => {
 
   it("is else 7", () => {
     expect(openingHour([], days, zone, elsewhere)).toBe(7);
+  });
+});
+
+describe("newEventAt", () => {
+  it("is now for an address without a date, also right after midnight", () => {
+    expect(newEventAt("day", "2027-03-01", "2027-03-02", true)).toBe("now");
   });
 });

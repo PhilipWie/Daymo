@@ -85,6 +85,9 @@ type Changes = {
   join: (participant: Participant) => () => void;
   /** Returns how to let go. Use `useHoldErrors`. */
   hold: () => () => void;
+  /** Use `useDialogTurn`. */
+  ranks: Record<string, number>;
+  claim: (part: string, rank: number) => () => void;
 };
 
 const Context = createContext<Changes | null>(null);
@@ -122,6 +125,22 @@ export function useHoldErrors(open: boolean) {
   const { hold } = useChanges();
   // Before the paint, so that no older error shows on top of the dialog.
   useLayoutEffect(() => (open ? hold() : undefined), [open, hold]);
+}
+
+/**
+ * Whether the dialog of this part may show: the one with the lowest rank does,
+ * so that the dialogs of two parts never lie on top of each other.
+ */
+export function useDialogTurn(part: string, rank: number | undefined): boolean {
+  const { ranks, claim } = useChanges();
+  useLayoutEffect(
+    () => (rank === undefined ? undefined : claim(part, rank)),
+    [claim, part, rank],
+  );
+  return (
+    rank !== undefined &&
+    Object.entries(ranks).every(([other, theirs]) => other === part || theirs > rank)
+  );
 }
 
 /** A failed change without a dialog. `about` is the change, `order` when it failed. */
@@ -197,6 +216,13 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     setHolders((count) => count + 1);
     return () => setHolders((count) => count - 1);
   });
+  // The rank of the dialog that each part of the app wants to show.
+  const [ranks, setRanks] = useState<Record<string, number>>({});
+  const [claim] = useState(() => (part: string, rank: number) => {
+    setRanks((all) => ({ ...all, [part]: rank }));
+    return () =>
+      setRanks((all) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== part)));
+  });
   function cover(open: boolean) {
     setCovered(open);
     if (open) quiet();
@@ -270,6 +296,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     watchUndo,
     join,
     hold,
+    ranks,
+    claim,
   };
 
   return (

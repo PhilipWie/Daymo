@@ -2,11 +2,12 @@
 
 // The title with the days shown, the steps to before and after, and the switch
 // between the views. All of them are links, so that back works.
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
@@ -18,9 +19,9 @@ const views = ["day", "week", "month"] as const;
 const linkClass =
   "flex min-h-11 min-w-11 items-center justify-center rounded-control bg-control px-4 font-semibold text-text-strong hover:brightness-95 aria-[current]:bg-selected aria-[current]:text-on-selected";
 
-type Props = { address: CalendarAddress; steps: Steps; today: PlainDate };
+type Props = { address: CalendarAddress; steps: Steps; today: PlainDate; onNew: () => void };
 
-export function CalendarHeader({ address, steps, today }: Props) {
+export function CalendarHeader({ address, steps, today, onNew }: Props) {
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const { view, date } = address;
@@ -86,7 +87,15 @@ export function CalendarHeader({ address, steps, today }: Props) {
 
   return (
     <>
-      <PageHeader>
+      <PageHeader
+        actions={
+          // Only the plus on phones, where the title needs the room.
+          <Button data-new-event onClick={onNew} className="shrink-0 max-md:w-11 max-md:px-0!">
+            <Plus aria-hidden="true" className="size-5" />
+            <span className="max-md:sr-only">{t("form.new")}</span>
+          </Button>
+        }
+      >
         {view ? (
           title(view)
         ) : (

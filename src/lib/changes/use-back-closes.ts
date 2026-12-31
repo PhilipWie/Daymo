@@ -5,6 +5,35 @@ const marker = "daymoDialog";
 /** The marker of the entry that was added last. */
 const top = "daymoDialogTop";
 
+// The history is one for all dialogs, and going back takes effect later. While an
+// entry is being removed, no other one may be added: it would be taken for it.
+type Listener = (state: Record<string, unknown> | null | undefined) => void;
+const listeners = new Set<Listener>();
+let removing: ReturnType<typeof setTimeout> | undefined;
+let listening = false;
+/** A navigation can swallow a step back, which then never arrives. */
+const GIVE_UP_AFTER = 2_000;
+
+/** One after the other in one go, so that no dialog adds an entry in between. */
+function settle(state: Parameters<Listener>[0]) {
+  clearTimeout(removing);
+  removing = undefined;
+  for (const listener of [...listeners]) listener(state);
+}
+
+function removeEntry() {
+  removing = setTimeout(() => settle(undefined), GIVE_UP_AFTER);
+  window.history.back();
+}
+
+/** Stays for good, also while there is no dialog: a step back may be on its way. */
+function listen(listener: Listener) {
+  if (!listening) window.addEventListener("popstate", (event) => settle(event.state));
+  listening = true;
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 /**
  * While `open`, the back button and the back gesture call `back` instead of
  * leaving the page. For that, an entry is added to the history, which Next.js
@@ -18,6 +47,8 @@ const top = "daymoDialogTop";
  * Each dialog has its own entry, so that one press of back closes only the one on
  * top. An entry carries the markers of those below it. Every entry gets a new
  * random marker: the history keeps the old ones, also across a reload.
+ *
+ * A dialog that opens while another one removes its entry gets its own after that.
  */
 export function useBackCloses(open: boolean, back: () => void) {
   // The marker of the entry that was added last by this dialog.
@@ -53,6 +84,8 @@ export function useBackCloses(open: boolean, back: () => void) {
     if (target.current) return;
     // A navigation has left the entry behind.
     if (entry.current === "added" && !window.history.state?.[own.current]) entry.current = "none";
+    // Checked again once the other entry is gone.
+    if (removing !== undefined) return;
     if (open && entry.current === "none") {
       entry.current = "added";
       const id = `${marker}:${crypto.randomUUID()}`;
@@ -61,22 +94,29 @@ export function useBackCloses(open: boolean, back: () => void) {
     } else if (!open && entry.current === "added" && window.history.state?.[top] === own.current) {
       // Below another one, it waits until that is gone.
       entry.current = "removing";
-      window.history.back();
+      removeEntry();
     }
   }, [open, check, pathname]);
 
-  useEffect(() => {
-    function popped(event: PopStateEvent) {
-      target.current = null;
-      if (entry.current === "none") return;
-      // Only an entry above this one is gone.
-      if (event.state?.[own.current]) return setCheck((value) => value + 1);
-      const removed = entry.current === "removing";
-      entry.current = "none";
-      if (!removed) goBack();
-      setCheck((value) => value + 1);
-    }
-    window.addEventListener("popstate", popped);
-    return () => window.removeEventListener("popstate", popped);
-  }, []);
+  useEffect(
+    () =>
+      // `undefined` if the step back did not arrive.
+      listen((state) => {
+        const again = () => setCheck((value) => value + 1);
+        if (state === undefined) {
+          if (entry.current === "removing") entry.current = "none";
+          return again();
+        }
+        target.current = null;
+        // It may have waited for this.
+        if (entry.current === "none") return again();
+        // Only an entry above this one is gone.
+        if (state?.[own.current]) return again();
+        const removed = entry.current === "removing";
+        entry.current = "none";
+        if (!removed) goBack();
+        again();
+      }),
+    [],
+  );
 }

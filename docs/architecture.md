@@ -55,7 +55,7 @@ A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src
 | Repeating tasks | `src/features/tasks` | `occurrences.ts`, rules in `src/lib/recurrence` |
 | Quick add | `src/features/quick-add` | none of its own, parser in `src/lib/quick-add` |
 | Search | `src/features/search` | `task-search.ts` |
-| Calendar | `src/features/calendar`, events are read only so far | `events.ts`, due tasks in `tasks.ts` |
+| Calendar | `src/features/calendar` | `events.ts`, due tasks in `tasks.ts` |
 | Trash | `src/features/trash` | `trash.ts` |
 | History and undo | `src/features/history` | `history.ts`, `undo.ts` |
 | Messages, undo and sending changes | `src/components/changes`, shared by the features | none of its own |

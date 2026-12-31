@@ -375,8 +375,45 @@
       "month": "Nothing this month."
     },
     "dayEmpty": "Nothing on this day.",
-    "zone": "Time zone of the event: {zone}",
     "notes": "Notes",
+    "field": {
+      "start": "Start",
+      "startTime": "Start time",
+      "end": "End",
+      "endTime": "End time",
+      "lastDay": "Last day"
+    },
+    "form": {
+      "new": "New event",
+      "edit": "Edit event",
+      "timesIn": "Times in {zone}",
+      "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
+      "saveAsNew": "Save as a new event"
+    },
+    "conflict": {
+      "title": "This event was changed elsewhere",
+      "save": "Your change is not saved yet. This is the event now:",
+      "trash": "The event is not in the trash yet. This is the event now:"
+    },
+    "notice": {
+      "created": "“{title}” was created.",
+      "saved": "“{title}” was saved.",
+      "trashed": "“{title}” is now in the trash.",
+      "offline": "The change to “{title}” may not have been saved: Daymo cannot be reached. Check your connection.",
+      "timeout": "The change to “{title}” may not have been saved: Daymo did not answer in time.",
+      "serverError": "The change to “{title}” may not have been saved: something went wrong in Daymo.",
+      "signedOut": "The change to “{title}” was not saved: your session has ended. Sign in in a new tab and try again here.",
+      "gone": "“{title}” no longer exists. The event was moved to the trash elsewhere.",
+      "rejected": "The change to “{title}” was not saved: Daymo did not accept the input.",
+      "changed": "The change to “{title}” was not saved: the event was changed elsewhere."
+    },
+    "error": {
+      "titleMissing": "Enter a title.",
+      "endBeforeStart": "The end is before the start.",
+      "invalidDate": "Enter a valid date.",
+      "invalidTime": "Enter a valid time.",
+      "rejected": "This input was not accepted."
+    },
     "due": "Due",
     "stepping": "Loading …"
   },

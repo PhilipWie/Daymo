@@ -15,6 +15,8 @@ type DialogProps = {
   children: ReactNode;
   /** What gets the focus on opening. Without it, the close button does. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Places to try on closing, before the one that it was opened from. */
+  returnFocus?: (opener: Element | null) => (Element | null)[];
   /** "sheet" rises from the bottom, in the colours of the navigation. */
   variant?: keyof typeof variants;
 };
@@ -26,11 +28,12 @@ const variants = {
     "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-nav px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-nav-text [--focus-ring:var(--accent-ring)]",
 };
 
-/** Back to where the dialog was opened from, or to the content if that is gone. */
-function restoreFocus(opener: Element | null) {
-  if (opener instanceof HTMLElement && opener !== document.body) {
-    opener.focus();
-    if (document.activeElement === opener) return;
+/** To the first place that takes the focus, or to the content if none does. */
+function restoreFocus(places: (Element | null)[]) {
+  for (const place of places) {
+    if (!(place instanceof HTMLElement) || place === document.body) continue;
+    place.focus();
+    if (document.activeElement === place) return;
   }
   document.querySelector("main")?.focus({ preventScroll: true });
 }
@@ -42,6 +45,7 @@ export function Dialog({
   title,
   children,
   initialFocus,
+  returnFocus,
   variant = "dialog",
 }: DialogProps) {
   const t = useTranslations("Common");
@@ -49,6 +53,7 @@ export function Dialog({
   const titleId = useId();
   const wanted = useRef(false);
   const focusInitial = useEffectEvent(() => initialFocus?.current?.focus());
+  const placesFor = useEffectEvent((opener: Element | null) => returnFocus?.(opener) ?? []);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -64,7 +69,7 @@ export function Dialog({
       wanted.current = false;
       remove();
       dialog.close();
-      restoreFocus(opener);
+      restoreFocus([...placesFor(opener), opener]);
     };
   }, [open]);
 
