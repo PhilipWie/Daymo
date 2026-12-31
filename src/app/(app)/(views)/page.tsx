@@ -23,8 +23,8 @@ export default async function TodayPage() {
 
   return (
     <TodayView
-      tasks={await readSnapshot([todayList])}
-      calendar={await readCalendarSnapshot({ from: day, to: day })}
+      tasks={await readSnapshot(session, [todayList])}
+      calendar={await readCalendarSnapshot(session, { from: day, to: day })}
       focus={await readFocusSnapshot(session, { withDay: true })}
       now={now.getTime()}
     />

@@ -21,7 +21,7 @@ it("asks for each task once, and for only so many at a time", async () => {
     ),
   }));
   const tasks = ["a", "b", "a", "c"].map(task);
-  await addPlanned(tasks);
+  await addPlanned({ userId: "user" } as never, tasks);
 
   expect(maxPlannedTasks).toBe(2);
   expect(vi.mocked(plannedTimes).mock.calls.map(([, input]) => input)).toEqual([

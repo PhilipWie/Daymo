@@ -9,8 +9,7 @@ import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
 import { auditLog } from "../db/schema";
 
-import type { Actor } from "./actor";
-import type { Author } from "./change";
+import type { Actor, Author } from "./actor";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf } from "./kinds";

@@ -10,6 +10,7 @@ import type { CompletionResult } from "@/server/services/tasks";
 import * as trashService from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -33,18 +34,18 @@ afterEach(() => {
 });
 
 const task = async (input: object = {}) =>
-  value(await tasks.createTask("ui", { title: "Water the plants", ...input }, db()));
+  value(await tasks.createTask(ui, { title: "Water the plants", ...input }, db()));
 /** A task that is due today and repeats every week: 1 March 2027 is a Monday. */
 const weekly = (input: object = {}) =>
   task({ dueDate: "2027-03-01", recurrenceRule: "FREQ=WEEKLY", ...input });
-const get = async (id: string) => value(await tasks.getTask("ui", id, db()));
-const update = async (id: string, input: object) => tasks.updateTask("ui", id, input, db());
-const complete = async (id: string) => tasks.completeTask("ui", id, {}, db());
-const reopen = async (id: string) => tasks.reopenTask("ui", id, {}, db());
-const trash = async (id: string) => value(await tasks.trashTask("ui", id, {}, db()));
-const restore = async (id: string) => value(await tasks.restoreTask("ui", id, {}, db()));
+const get = async (id: string) => value(await tasks.getTask(ui, id, db()));
+const update = async (id: string, input: object) => tasks.updateTask(ui, id, input, db());
+const complete = async (id: string) => tasks.completeTask(ui, id, {}, db());
+const reopen = async (id: string) => tasks.reopenTask(ui, id, {}, db());
+const trash = async (id: string) => value(await tasks.trashTask(ui, id, {}, db()));
+const restore = async (id: string) => value(await tasks.restoreTask(ui, id, {}, db()));
 const open = async () =>
-  value(await tasks.listTasks("ui", { projectId: null }, db())).filter(
+  value(await tasks.listTasks(ui, { projectId: null }, db())).filter(
     (item) => item.status === "open",
   );
 const count = async () => Number((await query("select count(*) from tasks"))[0].count);
@@ -67,7 +68,7 @@ const row = async (id: string) =>
 
 const setTimeZone = (zone: string) =>
   query(
-    `insert into users (username, password_hash, timezone) values ('demo', 'placeholder', '${zone}')`,
+    `insert into users (id, username, password_hash, timezone) values ('${userId}', 'demo', 'placeholder', '${zone}')`,
   );
 
 describe("the rule of a task", () => {
@@ -113,7 +114,7 @@ describe("the rule of a task", () => {
     const invalid = (reason: string) => ({ status: "invalid", reason });
     const rule = { recurrenceRule: "FREQ=DAILY" };
     const due = { ...rule, dueDate: "2027-03-01" };
-    const create = (input: object) => tasks.createTask("ui", { title: "New", ...input }, db());
+    const create = (input: object) => tasks.createTask(ui, { title: "New", ...input }, db());
 
     expect(await create(rule)).toEqual(invalid("recurrence_without_date"));
     expect(await create({ ...due, parentId: parent.id })).toEqual(invalid("recurrence_on_subtask"));
@@ -139,7 +140,7 @@ describe("the rule of a task", () => {
   it("keeps a repeating task from becoming a subtask", async () => {
     const parent = await task();
     const repeating = await weekly();
-    const move = () => tasks.moveTask("ui", repeating.id, { parentId: parent.id }, db());
+    const move = () => tasks.moveTask(ui, repeating.id, { parentId: parent.id }, db());
 
     expect(await move()).toEqual({ status: "invalid", reason: "recurring_task_to_subtask" });
     // Also a completed one, which keeps its rule.
@@ -150,8 +151,8 @@ describe("the rule of a task", () => {
 
 describe("completing a repeating task", () => {
   it("creates the next occurrence in the same action", async () => {
-    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
-    const label = value(await tags.createTag("ui", { name: "plants" }, db()));
+    const home = value(await projects.createProject(ui, { name: "Home" }, db()));
+    const label = value(await tags.createTag(ui, { name: "plants" }, db()));
     const first = await weekly({
       notes: "Balcony too",
       priority: "high",
@@ -192,7 +193,7 @@ describe("completing a repeating task", () => {
   });
 
   it("copies the subtasks as open ones and moves their dates", async () => {
-    const label = value(await tags.createTag("ui", { name: "plants" }, db()));
+    const label = value(await tags.createTag(ui, { name: "plants" }, db()));
     const first = await weekly();
     await task({ title: "a", parentId: first.id, dueDate: "2027-02-27", tagIds: [label.id] });
     const second = await task({ title: "b", parentId: first.id, dueTime: null });
@@ -201,7 +202,7 @@ describe("completing a repeating task", () => {
     await complete(second.id);
 
     const next = await repeat(first.id);
-    const copies = value(await tasks.listTasks("ui", { parentId: next.id }, db()));
+    const copies = value(await tasks.listTasks(ui, { parentId: next.id }, db()));
 
     expect(copies).toMatchObject([
       { title: "a", status: "open", dueDate: "2027-03-06", tagIds: [label.id] },
@@ -225,9 +226,9 @@ describe("completing a repeating task", () => {
     await task({ title: "later" });
     const moved = await task({ title: "moved" });
 
-    value(await tasks.moveTask("ui", moved.id, { after: first.id }, db()));
+    value(await tasks.moveTask(ui, moved.id, { after: first.id }, db()));
 
-    const all = value(await tasks.listTasks("ui", { projectId: null }, db()));
+    const all = value(await tasks.listTasks(ui, { projectId: null }, db()));
     expect(all.map((item) => item.title)).toEqual(["first", "moved", next.title, "later"]);
     expect(new Set(all.map((item) => item.position)).size).toBe(4);
   });
@@ -332,11 +333,11 @@ describe("completing a repeating task", () => {
 describe("reopening a completed occurrence", () => {
   /** A completed occurrence with a subtask and its next one. */
   async function completed() {
-    const label = value(await tags.createTag("ui", { name: "plants" }, db()));
+    const label = value(await tags.createTag(ui, { name: "plants" }, db()));
     const first = await weekly({ tagIds: [label.id] });
     const child = await task({ title: "Fill the can", parentId: first.id });
     const next = await repeat(first.id);
-    const [copy] = value(await tasks.listTasks("ui", { parentId: next.id }, db()));
+    const [copy] = value(await tasks.listTasks(ui, { parentId: next.id }, db()));
     return { label, first, child, next, copy: copy! };
   }
   const trashed = (nextOccurrence: string) => ({
@@ -376,12 +377,12 @@ describe("reopening a completed occurrence", () => {
     ["a new title", ({ next }) => update(next.id, { title: "Other" })],
     ["a new due date", ({ next }) => update(next.id, { dueDate: "2027-03-09" })],
     ["another rule", ({ next }) => update(next.id, { recurrenceRule: "FREQ=DAILY" })],
-    ["no tags", ({ next }) => tags.assignTags("ui", next.id, { tagIds: [] }, db())],
+    ["no tags", ({ next }) => tags.assignTags(ui, next.id, { tagIds: [] }, db())],
     [
       "another project",
       async ({ next }) => {
-        const home = value(await projects.createProject("ui", { name: "Home" }, db()));
-        return tasks.moveTask("ui", next.id, { projectId: home.id }, db());
+        const home = value(await projects.createProject(ui, { name: "Home" }, db()));
+        return tasks.moveTask(ui, next.id, { projectId: home.id }, db());
       },
     ],
     ["a completion", ({ next }) => complete(next.id)],
@@ -408,7 +409,7 @@ describe("reopening a completed occurrence", () => {
       "sorting",
       async ({ next }) => {
         await task();
-        return tasks.moveTask("ui", next.id, { after: null }, db());
+        return tasks.moveTask(ui, next.id, { after: null }, db());
       },
     ],
     [
@@ -418,8 +419,8 @@ describe("reopening a completed occurrence", () => {
         return update(next.id, { title: next.title });
       },
     ],
-    ["a tag that was deleted everywhere", ({ label }) => tags.deleteTag("ui", label.id, {}, db())],
-    ["a new tag name", ({ label }) => tags.renameTag("ui", label.id, { name: "new" }, db())],
+    ["a tag that was deleted everywhere", ({ label }) => tags.deleteTag(ui, label.id, {}, db())],
+    ["a new tag name", ({ label }) => tags.renameTag(ui, label.id, { name: "new" }, db())],
     [
       "a subtask that was added and deleted",
       async ({ next }) => {
@@ -451,7 +452,7 @@ describe("reopening a completed occurrence", () => {
       dueDate: "2027-03-02",
       recurrenceRule: "FREQ=DAILY",
     });
-    const copies = value(await tasks.listTasks("ui", { parentId: next.id }, db()));
+    const copies = value(await tasks.listTasks(ui, { parentId: next.id }, db()));
     expect(copies.map((item) => [item.title, item.status])).toEqual([
       ["Fill the can", "open"],
       ["Cut them", "open"],
@@ -539,25 +540,25 @@ describe("the trash", () => {
   });
 
   it("takes repeating tasks along with their project and brings them back", async () => {
-    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+    const home = value(await projects.createProject(ui, { name: "Home" }, db()));
     const first = await weekly({ projectId: home.id });
     const next = await repeat(first.id);
-    value(await projects.trashProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
 
     expect(await row(next.id)).toMatchObject({ trashed: true, trashed_with: home.id });
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
 
     expect(await get(next.id)).toMatchObject({ recurrenceRule: "FREQ=WEEKLY" });
     expect(await reopen(first.id)).toMatchObject({ nextOccurrence: { outcome: "trashed" } });
   });
 
   it("does not restore a withdrawn occurrence with its project", async () => {
-    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+    const home = value(await projects.createProject(ui, { name: "Home" }, db()));
     const first = await weekly({ projectId: home.id });
     const next = await repeat(first.id);
     await reopen(first.id);
-    value(await projects.trashProject("ui", home.id, {}, db()));
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
 
     expect(await row(next.id)).toMatchObject({ trashed: true, trashed_with: first.id });
     expect(await complete(first.id)).toMatchObject({ nextOccurrence: { outcome: "restored" } });
@@ -578,7 +579,7 @@ describe("a repeated request", () => {
 
     // Also with the version from before the first request.
     expect(
-      await tasks.completeTask("ui", first.id, { expectedVersion: first.version }, db()),
+      await tasks.completeTask(ui, first.id, { expectedVersion: first.version }, db()),
     ).toMatchObject(known("kept"));
     value(await reopen(first.id));
     expect(await reopen(first.id)).toMatchObject(known("trashed"));
@@ -602,7 +603,7 @@ describe("a repeated request", () => {
     const input = { id, dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
     await task(input);
 
-    expect(await tasks.createTask("ui", { title: "x", ...input }, db())).toMatchObject({
+    expect(await tasks.createTask(ui, { title: "x", ...input }, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
@@ -616,9 +617,9 @@ describe("after a completion was undone", () => {
     const first = await weekly();
     await task({ title: "part", parentId: first.id });
     const next = await repeat(first.id);
-    const [copy] = value(await tasks.listTasks("ui", { parentId: next.id }, db()));
+    const [copy] = value(await tasks.listTasks(ui, { parentId: next.id }, db()));
     value(
-      await runChange("ui", db(), async (change) => {
+      await runChange(ui, db(), async (change) => {
         await change.update("reopen", "task", [first.id], { status: "open", completedAt: null });
         await change.update("trash", "task", [next.id], { deletedAt: change.now });
         await change.update("trash", "task", [copy!.id], {
@@ -642,8 +643,8 @@ describe("after a completion was undone", () => {
 
   it("creates a new one if the trash was emptied", async () => {
     const { first, next } = await undone();
-    const { mark } = value(await trashService.listTrash("ui", {}, db()));
-    value(await trashService.emptyTrash("ui", { mark }, db()));
+    const { mark } = value(await trashService.listTrash(ui, {}, db()));
+    value(await trashService.emptyTrash(ui, { mark }, db()));
 
     const result = await complete(first.id);
 
@@ -703,14 +704,14 @@ describe("what the views need to know", () => {
   ])("previews the dates of %s", async (rule, dates) => {
     const series = { rule, start: "2027-03-01", dueDate: "2027-03-01" };
 
-    expect(await previewDates("ui", series, db())).toEqual({ dates });
+    expect(await previewDates(ui, series, db())).toEqual({ dates });
   });
 
   it("previews no date before today in the time zone of the user", async () => {
     await setTimeZone("Pacific/Kiritimati");
     const series = { rule: "FREQ=DAILY", start: "2027-02-01", dueDate: "2027-02-01" };
 
-    expect(await previewDates("ui", series, db())).toMatchObject({
+    expect(await previewDates(ui, series, db())).toMatchObject({
       dates: ["2027-03-02", "2027-03-03", "2027-03-04"],
     });
   });
@@ -768,7 +769,7 @@ describe("a next occurrence that the user deleted", () => {
     return { first, next };
   }
   const preview = (id: string, rule: string, start = "2027-03-01") =>
-    previewDates("ui", { rule, start, dueDate: "2027-03-01", taskId: id }, db());
+    previewDates(ui, { rule, start, dueDate: "2027-03-01", taskId: id }, db());
 
   it("counts while the rule stays, and the preview says so", async () => {
     const { first } = await deleted();
@@ -800,8 +801,8 @@ describe("a next occurrence that the user deleted", () => {
 
   it("does not count if it was also deleted for good", async () => {
     const { first } = await deleted();
-    const { mark } = value(await trashService.listTrash("ui", {}, db()));
-    value(await trashService.emptyTrash("ui", { mark }, db()));
+    const { mark } = value(await trashService.listTrash(ui, {}, db()));
+    value(await trashService.emptyTrash(ui, { mark }, db()));
     value(await update(first.id, { recurrenceRule: "FREQ=DAILY" }));
 
     expect(await complete(first.id)).toMatchObject({ nextOccurrence: { outcome: "created" } });
@@ -837,7 +838,7 @@ describe("reopening through a subtask", () => {
     const input = { id: crypto.randomUUID(), title: "part", parentId: first.id };
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(await tasks.createTask("ui", input, db())).toMatchObject({ nextOccurrence: taken });
+      expect(await tasks.createTask(ui, input, db())).toMatchObject({ nextOccurrence: taken });
     }
   });
 
@@ -845,7 +846,7 @@ describe("reopening through a subtask", () => {
     const { first, taken } = await completed();
     const other = await task({ title: "part" });
 
-    expect(await tasks.moveTask("ui", other.id, { parentId: first.id }, db())).toMatchObject({
+    expect(await tasks.moveTask(ui, other.id, { parentId: first.id }, db())).toMatchObject({
       nextOccurrence: taken,
     });
   });
@@ -856,7 +857,7 @@ describe("reopening through a subtask", () => {
     await trash(part.id);
     const next = await repeat(first.id);
 
-    expect(await tasks.restoreTask("ui", part.id, {}, db())).toMatchObject({
+    expect(await tasks.restoreTask(ui, part.id, {}, db())).toMatchObject({
       nextOccurrence: { id: next.id, outcome: "trashed" },
     });
   });

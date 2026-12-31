@@ -29,7 +29,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   return (
     <ZoomProvider initial={zoom}>
       <CalendarView
-        snapshot={await readCalendarSnapshot(loadRange(address))}
+        snapshot={await readCalendarSnapshot(session, loadRange(address))}
         address={address}
         followsToday={params.date === undefined}
         now={now.getTime()}

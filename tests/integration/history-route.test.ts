@@ -9,13 +9,14 @@ import * as tasks from "@/server/services/tasks";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase } from "./support/services";
+import { mcp, ui, userId } from "./support/authors";
 
 // The route takes the database and the session of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown, loggedIn: true }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 vi.mock("@/server/auth/session", () => ({
-  getSession: async () => (app.loggedIn ? {} : null),
-  requireSession: async () => ({}),
+  getSession: async () => (app.loggedIn ? { userId } : null),
+  requireSession: async () => ({ userId }),
 }));
 
 // The words, as the app would take them from the request. A missing one throws.
@@ -74,7 +75,7 @@ describe("/api/history", () => {
     const project = await h.project({ name: "Haus" });
     const one = await task({ title: "A", dueDate: "2027-03-01", tagNames: ["t"] });
     const moved = await done(
-      tasks.updateTask("ui", one.id, { projectId: project.id, priority: "high" }, db()),
+      tasks.updateTask(ui, one.id, { projectId: project.id, priority: "high" }, db()),
     );
 
     const page = await read();
@@ -131,8 +132,8 @@ describe("/api/history", () => {
 
   it("words a conflict and a refusal", async () => {
     const one = await task({ title: "A" });
-    const renamed = await done(tasks.updateTask("ui", one.id, { title: "B" }, db()));
-    await done(tasks.updateTask("ui", one.id, { title: "C" }, db()));
+    const renamed = await done(tasks.updateTask(ui, one.id, { title: "B" }, db()));
+    await done(tasks.updateTask(ui, one.id, { title: "C" }, db()));
 
     expect((await read()).entries[1].undo).toEqual({ state: "changed" });
     expect((await undo(renamed.changeId)).result).toEqual({
@@ -144,9 +145,9 @@ describe("/api/history", () => {
     });
 
     const project = await h.project({ name: "Haus" });
-    const moved = await done(tasks.updateTask("ui", one.id, { projectId: project.id }, db()));
-    const back = await done(tasks.updateTask("ui", one.id, { projectId: null }, db()));
-    await done(projects.trashProject("ui", project.id, {}, db()));
+    const moved = await done(tasks.updateTask(ui, one.id, { projectId: project.id }, db()));
+    const back = await done(tasks.updateTask(ui, one.id, { projectId: null }, db()));
+    await done(projects.trashProject(ui, project.id, {}, db()));
     expect((await undo(back.changeId)).result).toEqual({
       status: "refused",
       reason: expect.stringContaining("Das Projekt liegt im Papierkorb."),
@@ -156,7 +157,7 @@ describe("/api/history", () => {
 
   it("names the next occurrence of a repeating task", async () => {
     const one = await task({ title: "A", dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" });
-    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
+    const completed = await done(tasks.completeTask(ui, one.id, {}, db()));
 
     const [entry] = (await read()).entries;
     expect(entry.text).toBe("„A“ erledigt, mit einem weiteren Eintrag");
@@ -190,8 +191,8 @@ describe("/api/history", () => {
 
   it("words a conflict about the trash, also of a subtask", async () => {
     const one = await task({ title: "A", subtasks: [{ title: "B" }] });
-    const trashed = await done(tasks.trashTask("ui", one.id, {}, db()));
-    await done(tasks.restoreTask("ui", one.id, {}, db()));
+    const trashed = await done(tasks.trashTask(ui, one.id, {}, db()));
+    await done(tasks.restoreTask(ui, one.id, {}, db()));
 
     const items = await conflictOf(trashed.changeId);
     expect(items.map((item) => item.fields)).toEqual([[inTrash], [inTrash]]);
@@ -199,9 +200,9 @@ describe("/api/history", () => {
 
   it("words a conflict about the time of completion", async () => {
     const one = await task({ title: "A" });
-    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
-    await done(tasks.reopenTask("ui", one.id, {}, db()));
-    await done(tasks.completeTask("ui", one.id, {}, db()));
+    const completed = await done(tasks.completeTask(ui, one.id, {}, db()));
+    await done(tasks.reopenTask(ui, one.id, {}, db()));
+    await done(tasks.completeTask(ui, one.id, {}, db()));
 
     const [item] = await conflictOf(completed.changeId);
     expect(item!.fields).toEqual([
@@ -210,8 +211,8 @@ describe("/api/history", () => {
   });
 
   it("words a conflict about a creation that is in the trash", async () => {
-    const made = await done(tasks.createTask("ui", { title: "A" }, db()));
-    await done(tasks.trashTask("ui", (made.value as { id: string }).id, {}, db()));
+    const made = await done(tasks.createTask(ui, { title: "A" }, db()));
+    await done(tasks.trashTask(ui, (made.value as { id: string }).id, {}, db()));
 
     const [item] = await conflictOf(made.changeId);
     expect(item!.fields).toEqual([
@@ -221,8 +222,8 @@ describe("/api/history", () => {
 
   it("words a conflict about the archive", async () => {
     const project = await h.project({ name: "Haus" });
-    const archived = await done(projects.archiveProject("ui", project.id, {}, db()));
-    await done(projects.unarchiveProject("ui", project.id, {}, db()));
+    const archived = await done(projects.archiveProject(ui, project.id, {}, db()));
+    await done(projects.unarchiveProject(ui, project.id, {}, db()));
 
     const [item] = await conflictOf(archived.changeId);
     expect(item!.fields).toEqual([{ label: "Archiviert", written: "Ja", current: "Nein" }]);
@@ -234,7 +235,7 @@ describe("/api/history", () => {
   };
 
   it("heads the undo of a creation with the task, not with its new tag", async () => {
-    const made = await done(tasks.createTask("ui", { title: "A", tagNames: ["neu"] }, db()));
+    const made = await done(tasks.createTask(ui, { title: "A", tagNames: ["neu"] }, db()));
     const undoing = (await undo(made.changeId)).result;
     expect(await heads()).toEqual({
       text: "„A“ in den Papierkorb gelegt, mit einem weiteren Eintrag",
@@ -247,7 +248,7 @@ describe("/api/history", () => {
   it("heads the undo of a tag deletion with the tag", async () => {
     await task({ title: "A", tagNames: ["neu"] });
     const [made] = await h.query<{ id: string }>("select id from tags");
-    const deleted = await done(tags.deleteTag("ui", made!.id, {}, db()));
+    const deleted = await done(tags.deleteTag(ui, made!.id, {}, db()));
     expect((await heads()).title).toBe("neu");
     await undo(deleted.changeId);
     expect(await heads()).toEqual({
@@ -259,9 +260,9 @@ describe("/api/history", () => {
   it("does not offer an undo that would write nothing", async () => {
     await task({ title: "A" });
     const second = await task({ title: "B" });
-    const moved = await done(tasks.moveTask("ui", second.id, { after: null }, db()));
+    const moved = await done(tasks.moveTask(ui, second.id, { after: null }, db()));
     const project = await h.project({ name: "Haus" });
-    await done(tasks.moveTask("ui", second.id, { projectId: project.id }, db()));
+    await done(tasks.moveTask(ui, second.id, { projectId: project.id }, db()));
 
     const { entries } = await read();
     const found = entries.find((entry: { changeId: string }) => entry.changeId === moved.changeId);
@@ -272,8 +273,8 @@ describe("/api/history", () => {
   it("answers with an empty list for a project that is in the trash", async () => {
     const project = await h.project({ name: "Haus" });
     await task({ title: "B", projectId: project.id });
-    await done(projects.trashProject("ui", project.id, {}, db()));
-    const one = await done(tasks.createTask("ui", { title: "A" }, db()));
+    await done(projects.trashProject(ui, project.id, {}, db()));
+    const one = await done(tasks.createTask(ui, { title: "A" }, db()));
 
     const reply = await (
       await post({ type: "undo", changeId: one.changeId, pages: 1, lists: [project.id, "inbox"] })
@@ -284,10 +285,10 @@ describe("/api/history", () => {
 
   it("names the agent, and nothing of what was deleted for good", async () => {
     const one = await task({ title: "Geheim" });
-    await done(tasks.updateTask("mcp", one.id, { priority: "low" }, db()));
+    await done(tasks.updateTask(mcp(), one.id, { priority: "low" }, db()));
     expect((await read()).entries[0].actor).toBe("Agent");
 
-    await done(tasks.trashTask("ui", one.id, {}, db()));
+    await done(tasks.trashTask(ui, one.id, {}, db()));
     await h.emptyTrash();
     const page = await read();
     expect(JSON.stringify(page)).not.toContain("Geheim");
@@ -301,13 +302,13 @@ describe("/api/history", () => {
     for (let n = 1; n <= 31; n++) await task({ title: `${n}` });
     expect(await read()).toMatchObject({ pages: 1, hasMore: true });
     const { readHistorySnapshot } = await import("@/features/history/snapshot");
-    const two = await readHistorySnapshot({ userId: "" } as never, 2);
+    const two = await readHistorySnapshot({ userId } as never, 2);
     expect(two.entries).toHaveLength(31);
     expect(two.hasMore).toBe(false);
   });
 
   it("says when a list of the answer cannot be read, without failing", async () => {
-    const made = await done(projects.createProject("ui", { name: "Haus" }, db()));
+    const made = await done(projects.createProject(ui, { name: "Haus" }, db()));
     const { id } = made.value as { id: string };
     const reply = await (
       await post({ type: "undo", changeId: made.changeId, pages: 1, lists: [id] })
@@ -317,7 +318,7 @@ describe("/api/history", () => {
   });
 
   it("refuses other origins, other bodies and requests without a session", async () => {
-    const { changeId } = await done(tasks.createTask("ui", { title: "A" }, db()));
+    const { changeId } = await done(tasks.createTask(ui, { title: "A" }, db()));
     expect((await post({ type: "undo", changeId, pages: 1 }, "http://evil.test")).status).toBe(403);
     expect((await post({ type: "redo", changeId, pages: 1 })).status).toBe(400);
     app.loggedIn = false;

@@ -11,16 +11,13 @@ import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
 import { auditLog, eventExceptions, events, tags, tasks, taskTags } from "../db/schema";
 
-import type { Actor } from "./actor";
+import type { Author } from "./actor";
 import { kindNames, kindOf, kinds } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 import type { EventException, EventExceptions, ExceptionTimes } from "./series";
 import { same, touchedOnly } from "./snapshot";
-
-/** Who makes a change. MCP also names the token that it used. */
-export type Author = Actor | { actor: Actor; tokenId: string };
 
 // Arbitrary, but it must stay the same across releases.
 const LOCK_ID = 3_270_003;
@@ -348,7 +345,6 @@ function recorder(tx: Transaction, now: SQL) {
   /** Writes one audit row for each changed item and returns their shared ID. */
   async function writeAudit(by: Author): Promise<string | null> {
     if (tracked.size === 0) return null;
-    const author = typeof by === "string" ? { actor: by, tokenId: null } : by;
     const changeId = randomUUID();
     const after = new Map<string, Items[AuditedEntity]>();
     for (const entity of kindNames()) {
@@ -363,8 +359,8 @@ function recorder(tx: Transaction, now: SQL) {
     }
     const rows = [...tracked.values()].map(({ entity, id, action, before }) => ({
       changeId,
-      actor: author.actor,
-      tokenId: author.tokenId,
+      actor: by.actor,
+      tokenId: by.tokenId ?? null,
       action,
       entityType: entity,
       entityId: id,

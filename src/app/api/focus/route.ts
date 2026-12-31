@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { FocusReply, FocusResult } from "@/lib/focus";
 import { listFocusSchema } from "@/lib/focus-input";
 import { itemIdSchema } from "@/lib/task-input";
+import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import * as focus from "@/server/services/focus";
@@ -50,15 +51,16 @@ async function answer(session: Session, body: Body): Promise<FocusResult> {
       ? { status: "ok", item: null, changed: true, changeId: null, versions: [] }
       : { status: "invalid", reason: "invalid_input", fields: [] };
   }
+  const by = authorOf(session);
   const result =
     body.type === "start"
-      ? await focus.startFocus("ui", body.input)
-      : await actions[body.type]("ui", body.id, body.input);
+      ? await focus.startFocus(by, body.input)
+      : await actions[body.type](by, body.id, body.input);
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
       const versions = changeId
-        ? await changedVersions("ui", changeId).catch(() => undefined)
+        ? await changedVersions(by, changeId).catch(() => undefined)
         : undefined;
       return {
         status: "ok",
@@ -80,10 +82,10 @@ async function answer(session: Session, body: Body): Promise<FocusResult> {
   }
 }
 
-async function read(date: string | undefined) {
+async function read(by: Author, date: string | undefined) {
   const [state, day] = await Promise.all([
-    focus.getFocus("ui"),
-    date ? focus.listFocus("ui", { date }) : undefined,
+    focus.getFocus(by),
+    date ? focus.listFocus(by, { date }) : undefined,
   ]);
   if (state.status !== "ok" || (day && day.status !== "ok")) {
     throw new Error("Focus could not be read");
@@ -95,13 +97,13 @@ async function read(date: string | undefined) {
 }
 
 /** The focus seconds of one task, zero for one without any that is shown. */
-async function totalOf(taskId: string) {
-  const totals = await focus.focusTotals("ui", { taskIds: [taskId] });
+async function totalOf(by: Author, taskId: string) {
+  const totals = await focus.focusTotals(by, { taskIds: [taskId] });
   if (totals.status !== "ok") throw new Error("Focus could not be read");
   return Object.values(totals.value)[0] ?? 0;
 }
 
-export const GET = protectedRoute(async (_session, request: Request) => {
+export const GET = protectedRoute(async (session, request: Request) => {
   const query = new URL(request.url).searchParams;
   // A value that is given twice is as wrong as an empty one.
   const one = (name: string) => {
@@ -111,9 +113,10 @@ export const GET = protectedRoute(async (_session, request: Request) => {
   const date = asked.date.safeParse(one("date"));
   const taskId = itemIdSchema.optional().safeParse(one("total"));
   if (!date.success || !taskId.success) return json({ error: "invalid" }, 400);
+  const by = authorOf(session);
   const [views, total] = await Promise.all([
-    read(date.data),
-    taskId.data ? totalOf(taskId.data) : undefined,
+    read(by, date.data),
+    taskId.data ? totalOf(by, taskId.data) : undefined,
   ]);
   return json({ ...views, total });
 });
@@ -123,6 +126,6 @@ export const POST = protectedRoute(async (session, request: Request) => {
   if (refused) return refused;
   const result = await answer(session, body);
   // The change is made. If the state cannot be read now, the answer still says so.
-  const views = await read(body.date).catch(() => undefined);
+  const views = await read(authorOf(session), body.date).catch(() => undefined);
   return json({ result, ...views } satisfies FocusReply);
 });

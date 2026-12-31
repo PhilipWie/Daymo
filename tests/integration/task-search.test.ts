@@ -8,6 +8,7 @@ import * as tasks from "@/server/services/tasks";
 import { undoChange } from "@/server/services/undo";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -27,19 +28,19 @@ beforeEach(async () => {
 const now = new Date("2027-01-15T11:00:00Z");
 
 const task = async (title: string, input: object = {}) =>
-  value(await tasks.createTask("ui", { title, ...input }, db()));
+  value(await tasks.createTask(ui, { title, ...input }, db()));
 const project = async (name: string) =>
-  value(await projects.createProject("ui", { name }, db()));
-const tag = async (name: string) => value(await tags.createTag("ui", { name }, db()));
-const done = async (id: string) => value(await tasks.completeTask("ui", id, {}, db()));
+  value(await projects.createProject(ui, { name }, db()));
+const tag = async (name: string) => value(await tags.createTag(ui, { name }, db()));
+const done = async (id: string) => value(await tasks.completeTask(ui, id, {}, db()));
 const userIn = (zone: string) =>
   database.pool.query(
-    "insert into users (username, password_hash, timezone) values ('u', 'h', $1)",
-    [zone],
+    "insert into users (id, username, password_hash, timezone) values ($1, 'u', 'h', $2)",
+    [userId, zone],
   );
 
 const search = async (input: object = {}, at = now): Promise<TaskSearchPage> =>
-  value(await searchTasks("ui", input, db(), at));
+  value(await searchTasks(ui, input, db(), at));
 const titles = async (input: object = {}, at = now) =>
   (await search(input, at)).items.map((item) => item.title);
 const found = async (input: object = {}, at = now) => (await titles(input, at)).sort();
@@ -47,11 +48,11 @@ const found = async (input: object = {}, at = now) => (await titles(input, at)).
 describe("an undone change", () => {
   it("is searched as it was before, and the log never holds the search text", async () => {
     const { id } = await task("Gartenschlauch");
-    const renamed = await tasks.updateTask("ui", id, { title: "Rasensprenger" }, db());
+    const renamed = await tasks.updateTask(ui, id, { title: "Rasensprenger" }, db());
     if (renamed.status !== "ok" || !renamed.changeId) throw new Error("not renamed");
     expect(await titles({ text: "sprenger" })).toEqual(["Rasensprenger"]);
 
-    expect(await undoChange("ui", renamed.changeId, db())).toMatchObject({ status: "ok" });
+    expect(await undoChange(ui, renamed.changeId, db())).toMatchObject({ status: "ok" });
 
     expect(await titles({ text: "schlauch" })).toEqual(["Gartenschlauch"]);
     expect(await titles({ text: "sprenger" })).toEqual([]);
@@ -106,7 +107,7 @@ describe("text search", () => {
 
   it("follows a change of the title and the notes", async () => {
     const item = await task("before", { notes: "old" });
-    value(await tasks.updateTask("ui", item.id, { title: "after", notes: "Ärger" }, db()));
+    value(await tasks.updateTask(ui, item.id, { title: "after", notes: "Ärger" }, db()));
     expect(await found({ text: "before" })).toEqual([]);
     expect(await found({ text: "after ärger" })).toEqual(["after"]);
   });
@@ -236,29 +237,29 @@ describe("filters", () => {
 
   it("names the field of a project or tag that does not exist", async () => {
     const unknown = "0198a000-0000-7000-8000-000000000001";
-    expect(await searchTasks("ui", { projects: [unknown, "inbox"] }, db())).toEqual({
+    expect(await searchTasks(ui, { projects: [unknown, "inbox"] }, db())).toEqual({
       status: "invalid",
       reason: "project_not_found",
       fields: ["projects"],
     });
-    expect(await searchTasks("ui", { tags: [ids.red, unknown] }, db())).toEqual({
+    expect(await searchTasks(ui, { tags: [ids.red, unknown] }, db())).toEqual({
       status: "invalid",
       reason: "tag_not_found",
       fields: ["tags"],
     });
-    expect(await searchTasks("ui", { limit: 0, sort: "size" }, db())).toMatchObject({
+    expect(await searchTasks(ui, { limit: 0, sort: "size" }, db())).toMatchObject({
       reason: "invalid_input",
       fields: ["sort", "limit"],
     });
   });
 
   it("never finds the trash", async () => {
-    value(await tasks.trashTask("ui", ids.parent, {}, db()));
+    value(await tasks.trashTask(ui, ids.parent, {}, db()));
     expect(await found({ status: "all" })).toEqual(["inbox", "work done", "work late"]);
-    value(await projects.trashProject("ui", ids.work, {}, db()));
+    value(await projects.trashProject(ui, ids.work, {}, db()));
     expect(await found({ status: "all" })).toEqual(["inbox"]);
     expect((await search({ status: "all" })).total).toBe(1);
-    expect(await searchTasks("ui", { projects: [ids.work] }, db())).toMatchObject({
+    expect(await searchTasks(ui, { projects: [ids.work] }, db())).toMatchObject({
       reason: "project_not_found",
     });
   });
@@ -269,7 +270,7 @@ describe("filters", () => {
   });
 
   it("finds tasks of an archived project", async () => {
-    value(await projects.archiveProject("ui", ids.work, {}, db()));
+    value(await projects.archiveProject(ui, ids.work, {}, db()));
     expect(await found({ projects: [ids.work] })).toEqual(["work late"]);
   });
 });
@@ -390,10 +391,10 @@ describe("recheck", () => {
     const gone = await task("gone");
     const stays = await task("stays");
     await done(parent.id);
-    value(await tasks.trashTask("ui", gone.id, {}, db()));
+    value(await tasks.trashTask(ui, gone.id, {}, db()));
 
     const ids = [parent.id, child.id, gone.id, stays.id];
-    const result = value(await recheckTasks("ui", {}, ids, db(), now));
+    const result = value(await recheckTasks(ui, {}, ids, db(), now));
     expect(result.matching).toEqual([stays.id]);
     expect(result.total).toBe(1);
     expect(result.items.map((item) => [item.title, item.status]).sort()).toEqual([
@@ -404,8 +405,8 @@ describe("recheck", () => {
   });
 
   it("names the field of input that it cannot use", async () => {
-    expect(await recheckTasks("ui", {}, ["nope"], db())).toMatchObject({ fields: ["0"] });
-    expect(await recheckTasks("ui", { status: "x" }, [], db())).toMatchObject({
+    expect(await recheckTasks(ui, {}, ["nope"], db())).toMatchObject({ fields: ["0"] });
+    expect(await recheckTasks(ui, { status: "x" }, [], db())).toMatchObject({
       fields: ["status"],
     });
   });
@@ -420,7 +421,7 @@ describe("what a further page leaves out", () => {
     const first = await search({ limit: 2 });
     const shown = first.items.map((item) => item.id);
     // The first one now comes last. By offset, "day 3" would be skipped.
-    value(await tasks.updateTask("ui", made[0]!.id, { dueDate: "2027-03-01" }, db()));
+    value(await tasks.updateTask(ui, made[0]!.id, { dueDate: "2027-03-01" }, db()));
 
     const second = await search({ limit: 2, exclude: shown });
     expect(second.items.map((item) => item.title)).toEqual(["day 3", "day 4"]);
@@ -440,13 +441,13 @@ describe("projects and tags that do not exist", () => {
     const gone = "0198a000-0000-7000-8000-000000000001";
     const input = { projects: [home.id, gone], tags: [gone] };
 
-    expect(await searchTasks("ui", input, db(), now)).toMatchObject({
+    expect(await searchTasks(ui, input, db(), now)).toMatchObject({
       reason: "project_not_found",
     });
-    const page = value(await searchTasks("ui", input, db(), now, { dropUnknown: true }));
+    const page = value(await searchTasks(ui, input, db(), now, { dropUnknown: true }));
     expect(page.dropped).toEqual({ projects: 1, tags: 1 });
     expect(page.items.map((item) => item.title)).toEqual(["at home"]);
-    const again = value(await recheckTasks("ui", input, [], db(), now, { dropUnknown: true }));
+    const again = value(await recheckTasks(ui, input, [], db(), now, { dropUnknown: true }));
     expect(again.dropped).toEqual({ projects: 1, tags: 1 });
   });
 });
@@ -464,15 +465,15 @@ describe("repeating tasks", () => {
     expect(first.items[0]!.recurrenceStart).toBe("2031-01-06");
     const shown = first.items.map((item) => item.id);
 
-    const completed = await tasks.completeTask("ui", water.id, {}, db());
+    const completed = await tasks.completeTask(ui, water.id, {}, db());
     const next = completed.status === "ok" ? completed.nextOccurrence! : undefined;
     const rest = await search({ exclude: shown });
     expect(rest.items.map((item) => item.id)).toEqual([next!.id]);
     expect(rest.total).toBe(2);
 
-    value(await tasks.reopenTask("ui", water.id, {}, db()));
+    value(await tasks.reopenTask(ui, water.id, {}, db()));
     expect((await search({ status: "all" })).items.map((item) => item.id)).not.toContain(next!.id);
-    const recheck = value(await recheckTasks("ui", {}, [water.id, next!.id], db(), now));
+    const recheck = value(await recheckTasks(ui, {}, [water.id, next!.id], db(), now));
     expect(recheck).toMatchObject({ matching: [water.id], total: 2 });
     expect(recheck.items.map((item) => item.id)).toEqual([water.id]);
   });

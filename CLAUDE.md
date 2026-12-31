@@ -93,7 +93,7 @@ Hermes Agent ───┘                                      ├─ /      UI 
 1. **One service layer.** All business logic lives in `src/server/services`. Server actions, route handlers and MCP tools are thin adapters that validate input, call a service and format the result. They never query the database directly.
 2. **Every write goes through a service**, which writes the change and its audit entry in the same transaction.
 3. **The server is the source of truth**, including for a running focus timer.
-4. **Services receive an actor** (`ui`, `mcp` or `system`) so the audit log shows who made each change.
+4. **Services receive an actor** (`ui`, `mcp` or `system`) so the audit log shows who made each change, **and the user** for whom they act. It comes from the session or the token, never from input.
 
 ### Layout
 

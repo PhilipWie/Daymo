@@ -6,6 +6,7 @@ import { readHistorySnapshot, undoView } from "@/features/history/snapshot";
 import { parsePages, type UndoReply, type UndoView } from "@/features/history/types";
 import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
 import { listKey, maxLists, type UndoAsked } from "@/features/tasks/types";
+import { authorOf } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import type { Session } from "@/server/services/auth";
@@ -22,11 +23,12 @@ const bodySchema = z.strictObject({
 }) satisfies z.ZodType<UndoAsked>;
 
 async function answer(session: Session, changeId: string): Promise<[UndoView, string | null]> {
-  const result = await undoChange("ui", changeId);
+  const by = authorOf(session);
+  const result = await undoChange(by, changeId);
   if (result.status !== "ok") return [await undoView(session, result), null];
   const made = result.changeId;
   // Without them the page only expects older versions, and asks the user.
-  const versions = made ? await changedVersions("ui", made).catch(() => undefined) : undefined;
+  const versions = made ? await changedVersions(by, made).catch(() => undefined) : undefined;
   return [
     {
       status: "ok",
@@ -38,11 +40,11 @@ async function answer(session: Session, changeId: string): Promise<[UndoView, st
 }
 
 /** The lists asked for, and those that the undo changed. */
-async function listsAfter(wanted: string[], made: string | null) {
-  const changed = made ? await changedLists("ui", made) : undefined;
+async function listsAfter(session: Session, wanted: string[], made: string | null) {
+  const changed = made ? await changedLists(authorOf(session), made) : undefined;
   const added = changed?.status === "ok" ? changed.value.map(listKey) : [];
   const keys = [...new Set([...wanted, ...added])].slice(0, maxLists);
-  return readSnapshot(keys);
+  return readSnapshot(session, keys);
 }
 
 export const GET = protectedRoute(async (session, request: Request) => {
@@ -59,7 +61,7 @@ export const POST = protectedRoute(async (session, request: Request) => {
   const reply: UndoReply = {
     result,
     history: await readHistorySnapshot(session, parsePages(body.pages)).catch(() => undefined),
-    tasks: await listsAfter(body.lists, made).catch(() => undefined),
+    tasks: await listsAfter(session, body.lists, made).catch(() => undefined),
   };
   return json(reply);
 });

@@ -5,6 +5,7 @@ import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -20,10 +21,10 @@ beforeEach(async () => {
 });
 
 const task = async (title: string, input: object = {}) =>
-  value(await tasks.createTask("ui", { title, ...input }, db()));
+  value(await tasks.createTask(ui, { title, ...input }, db()));
 const project = async (name: string) =>
-  value(await projects.createProject("ui", { name }, db()));
-const list = async (filter: object = {}) => value(await tasks.listAllTasks("ui", filter, db()));
+  value(await projects.createProject(ui, { name }, db()));
+const list = async (filter: object = {}) => value(await tasks.listAllTasks(ui, filter, db()));
 const titles = (items: { title: string }[]) => items.map(({ title }) => title);
 
 describe("listAllTasks", () => {
@@ -36,9 +37,9 @@ describe("listAllTasks", () => {
     await task("Cellar", { projectId: cellar.id });
     await task("Gone", { projectId: gone.id });
     const trashed = await task("Trashed");
-    value(await tasks.trashTask("ui", trashed.id, {}, db()));
-    value(await projects.archiveProject("ui", cellar.id, {}, db()));
-    value(await projects.trashProject("ui", gone.id, {}, db()));
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
+    value(await projects.archiveProject(ui, cellar.id, {}, db()));
+    value(await projects.trashProject(ui, gone.id, {}, db()));
 
     const result = await list();
 
@@ -68,9 +69,9 @@ describe("listAllTasks", () => {
     const parent = await task("Parent");
     await task("Child", { parentId: parent.id });
     const removed = await task("Removed", { parentId: parent.id });
-    value(await tasks.trashTask("ui", removed.id, {}, db()));
+    value(await tasks.trashTask(ui, removed.id, {}, db()));
     for (const title of ["first", "second"]) {
-      value(await tasks.completeTask("ui", (await task(title)).id, {}, db()));
+      value(await tasks.completeTask(ui, (await task(title)).id, {}, db()));
     }
 
     const result = await list({ completedLimit: 1 });
@@ -89,6 +90,6 @@ describe("listAllTasks", () => {
     const cut = await list({ openLimit: 2 });
     expect([titles(cut.open), cut.more]).toEqual([["a", "b"], true]);
     expect((await list({ openLimit: 3 })).more).toBe(false);
-    expect((await tasks.listAllTasks("ui", { openLimit: 501 }, db())).status).toBe("invalid");
+    expect((await tasks.listAllTasks(ui, { openLimit: 501 }, db())).status).toBe("invalid");
   });
 });

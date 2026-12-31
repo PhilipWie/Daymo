@@ -7,8 +7,8 @@ import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { users } from "../db/schema";
 
+import { authorOf, type Author } from "./actor";
 import type { Session } from "./auth";
-import type { Author } from "./change";
 import { withoutQueryDetails } from "./query-error";
 
 export function setUserLocale(
@@ -22,22 +22,18 @@ export function setUserLocale(
 }
 
 /** The time zone in which "today" and "overdue" are meant. */
-export function getUserTimeZone(session: Session, db: Database = getDb()): Promise<string> {
+export function readTimeZone(by: Author, db: Pick<Database, "select"> = getDb()): Promise<string> {
   return withoutQueryDetails(async () => {
     const [user] = await db
       .select({ timeZone: users.timezone })
       .from(users)
-      .where(eq(users.id, session.userId));
-    return user!.timeZone;
+      .where(eq(users.id, by.userId));
+    return user?.timeZone ?? defaultTimeZone;
   });
 }
 
-/** The same without a session: there is one user. */
-export function readTimeZone(_by: Author, db: Pick<Database, "select"> = getDb()): Promise<string> {
-  return withoutQueryDetails(async () => {
-    const [user] = await db.select({ timeZone: users.timezone }).from(users).limit(1);
-    return user?.timeZone ?? defaultTimeZone;
-  });
+export function getUserTimeZone(session: Session, db: Database = getDb()): Promise<string> {
+  return readTimeZone(authorOf(session), db);
 }
 
 /** Returns false for a name that is not a known time zone. */
@@ -54,9 +50,9 @@ export async function setUserTimeZone(
   return true;
 }
 
-/** The planned lengths of focus sessions and breaks. There is one user. */
+/** The planned lengths of focus sessions and breaks. */
 export function readFocusLengths(
-  _by: Author,
+  by: Author,
   db: Pick<Database, "select"> = getDb(),
 ): Promise<FocusLengths> {
   return withoutQueryDetails(async () => {
@@ -67,8 +63,8 @@ export function readFocusLengths(
         longBreakMinutes: users.longBreakMinutes,
       })
       .from(users)
-      .limit(1);
-    // As the defaults of the columns, for a database without a user.
+      .where(eq(users.id, by.userId));
+    // As the defaults of the columns, for a user that does not exist.
     return user ?? { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15 };
   });
 }

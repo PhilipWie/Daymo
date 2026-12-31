@@ -4,6 +4,7 @@ import { getLocale } from "next-intl/server";
 import { eventTimeText } from "@/lib/event-time";
 import { formatDateTime } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
+import { authorOf } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import { listTrash } from "@/server/services/trash";
 import { getUserTimeZone } from "@/server/services/user-settings";
@@ -15,7 +16,7 @@ export async function readTrashSnapshot(session: Session, pages: number): Promis
   const timeZone = await getUserTimeZone(session);
   // Before the read, so that a later stamp never has older data.
   const readAt = Date.now();
-  const result = await listTrash("ui", { limit: pages * pageSize });
+  const result = await listTrash(authorOf(session), { limit: pages * pageSize });
   if (result.status !== "ok") throw new Error(`The trash could not be listed: ${result.status}`);
   const { entries, hasMore, total, mark, all } = result.value;
   return {

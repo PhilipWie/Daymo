@@ -12,14 +12,14 @@ import {
   withKnownIds,
 } from "../../lib/task-search";
 import type { TaskPriority, TaskStatus } from "../../lib/task-values";
-import { defaultTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
-import { projects, searchable, tags, tasks, taskTags, users } from "../db/schema";
+import { projects, searchable, tags, tasks, taskTags } from "../db/schema";
 
-import type { Author } from "./change";
+import type { Author } from "./actor";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, notTrashed, tagIds, type Reader } from "./records";
 import { invalid, ok, parse, type ReadResult } from "./results";
+import { readTimeZone } from "./user-settings";
 
 /** A found task, without its notes. `getTask` returns all of it. */
 export type TaskHit = {
@@ -210,10 +210,8 @@ function selectHits(read: Reader, range: OverdueRange | null, search: TaskSearch
 }
 
 /** The user's time zone, and what is overdue in it. */
-async function clock(read: Reader, now: Date) {
-  // Daymo has one user.
-  const [user] = await read.select({ timeZone: users.timezone }).from(users);
-  const timeZone = user?.timeZone ?? defaultTimeZone;
+async function clock(by: Author, read: Reader, now: Date) {
+  const timeZone = await readTimeZone(by, read);
   return { timeZone, range: overdueRange(now, timeZone) };
 }
 
@@ -231,7 +229,7 @@ const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } 
  * offset, avoids that.
  */
 export async function searchTasks(
-  _by: Author,
+  by: Author,
   input: unknown,
   db: Database = getDb(),
   now: Date = new Date(),
@@ -247,7 +245,7 @@ export async function searchTasks(
         const { search, dropped, refused } = await resolve(read, asked, options);
         if (refused) return refused;
 
-        const { timeZone, range } = await clock(read, now);
+        const { timeZone, range } = await clock(by, read, now);
         const where = conditions(search, range);
         const rest = exclude.length
           ? and(where, sql`not (${isAnyOf(tasks.id, exclude)})`)
@@ -304,7 +302,7 @@ export type TaskRecheck = {
  * so that a list on screen can keep its rows and say which no longer match.
  */
 export async function recheckTasks(
-  _by: Author,
+  by: Author,
   input: unknown,
   ids: unknown,
   db: Database = getDb(),
@@ -321,7 +319,7 @@ export async function recheckTasks(
       const { search, dropped, refused } = await resolve(read, data, options);
       if (refused) return refused;
 
-      const { range } = await clock(read, now);
+      const { range } = await clock(by, read, now);
       const where = conditions(search, range);
       const matching = await read
         .select({ id: tasks.id })

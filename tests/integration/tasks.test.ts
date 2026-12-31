@@ -5,6 +5,7 @@ import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -21,18 +22,18 @@ beforeEach(async () => {
 });
 
 const task = async (input: object = {}) =>
-  value(await tasks.createTask("ui", { title: "Task", ...input }, db()));
+  value(await tasks.createTask(ui, { title: "Task", ...input }, db()));
 const project = async (name = "Project") =>
-  value(await projects.createProject("ui", { name }, db()));
-const get = async (id: string) => value(await tasks.getTask("ui", id, db()));
+  value(await projects.createProject(ui, { name }, db()));
+const get = async (id: string) => value(await tasks.getTask(ui, id, db()));
 const list = async (projectId: string | null = null) =>
-  value(await tasks.listTasks("ui", { projectId }, db())).map((item) => item.title);
+  value(await tasks.listTasks(ui, { projectId }, db())).map((item) => item.title);
 const subtasks = async (parentId: string) =>
-  value(await tasks.listTasks("ui", { parentId }, db())).map((item) => item.title);
-const move = async (id: string, input: object) => tasks.moveTask("ui", id, input, db());
-const complete = async (id: string) => value(await tasks.completeTask("ui", id, {}, db()));
-const trash = async (id: string) => value(await tasks.trashTask("ui", id, {}, db()));
-const restore = async (id: string) => value(await tasks.restoreTask("ui", id, {}, db()));
+  value(await tasks.listTasks(ui, { parentId }, db())).map((item) => item.title);
+const move = async (id: string, input: object) => tasks.moveTask(ui, id, input, db());
+const complete = async (id: string) => value(await tasks.completeTask(ui, id, {}, db()));
+const trash = async (id: string) => value(await tasks.trashTask(ui, id, {}, db()));
+const restore = async (id: string) => value(await tasks.restoreTask(ui, id, {}, db()));
 const auditCount = async () =>
   Number((await database.pool.query("select count(*) from audit_log")).rows[0].count);
 
@@ -58,7 +59,7 @@ describe("tasks", () => {
       deletedAt: null,
     });
 
-    const result = await tasks.updateTask("ui", created.id, { priority: "low" }, db());
+    const result = await tasks.updateTask(ui, created.id, { priority: "low" }, db());
 
     expect(value(result)).toMatchObject({ priority: "low", title: "Water the plants", version: 2 });
     expect(value(result).updatedAt.getTime()).toBeGreaterThan(created.updatedAt.getTime());
@@ -69,10 +70,10 @@ describe("tasks", () => {
     const before = await auditCount();
 
     for (const result of [
-      await tasks.updateTask("ui", created.id, {}, db()),
-      await tasks.updateTask("ui", created.id, { dueTime: "10:00", title: " Task " }, db()),
-      await tasks.reopenTask("ui", created.id, {}, db()),
-      await tasks.restoreTask("ui", created.id, {}, db()),
+      await tasks.updateTask(ui, created.id, {}, db()),
+      await tasks.updateTask(ui, created.id, { dueTime: "10:00", title: " Task " }, db()),
+      await tasks.reopenTask(ui, created.id, {}, db()),
+      await tasks.restoreTask(ui, created.id, {}, db()),
       await move(created.id, {}),
       await move(created.id, { after: null }),
       await move(created.id, { projectId: null }),
@@ -83,14 +84,14 @@ describe("tasks", () => {
   });
 
   it("keeps a due time only with a due date", async () => {
-    const without = await tasks.createTask("ui", { title: "a", dueTime: "10:00" }, db());
+    const without = await tasks.createTask(ui, { title: "a", dueTime: "10:00" }, db());
     expect(without).toEqual({ status: "invalid", reason: "due_time_without_date" });
 
     const created = await task({ dueDate: "2027-01-02", dueTime: "10:00" });
-    const cleared = await tasks.updateTask("ui", created.id, { dueDate: null }, db());
+    const cleared = await tasks.updateTask(ui, created.id, { dueDate: null }, db());
     expect(value(cleared)).toMatchObject({ dueDate: null, dueTime: null });
 
-    const added = await tasks.updateTask("ui", created.id, { dueTime: "11:00" }, db());
+    const added = await tasks.updateTask(ui, created.id, { dueTime: "11:00" }, db());
     expect(added).toEqual({ status: "invalid", reason: "due_time_without_date" });
   });
 
@@ -104,13 +105,13 @@ describe("tasks", () => {
 
   it("returns the current state instead of overwriting a newer version", async () => {
     const created = await task();
-    await tasks.updateTask("ui", created.id, { title: "First", expectedVersion: 1 }, db());
+    await tasks.updateTask(ui, created.id, { title: "First", expectedVersion: 1 }, db());
     const before = await auditCount();
 
     for (const result of [
-      await tasks.updateTask("ui", created.id, { title: "Second", expectedVersion: 1 }, db()),
-      await tasks.completeTask("ui", created.id, { expectedVersion: 1 }, db()),
-      await tasks.trashTask("ui", created.id, { expectedVersion: 1 }, db()),
+      await tasks.updateTask(ui, created.id, { title: "Second", expectedVersion: 1 }, db()),
+      await tasks.completeTask(ui, created.id, { expectedVersion: 1 }, db()),
+      await tasks.trashTask(ui, created.id, { expectedVersion: 1 }, db()),
       await move(created.id, { after: null, expectedVersion: 1 }),
     ]) {
       expect(result).toMatchObject({ status: "conflict", current: { title: "First", version: 2 } });
@@ -122,23 +123,23 @@ describe("tasks", () => {
   it("answers invalid input and unknown items without throwing", async () => {
     const created = await task();
 
-    expect(await tasks.createTask("ui", { title: " " }, db())).toEqual({
+    expect(await tasks.createTask(ui, { title: " " }, db())).toEqual({
       status: "invalid",
       reason: "invalid_input",
       fields: ["title"],
     });
-    expect(await tasks.getTask("ui", "nonsense", db())).toMatchObject({ status: "invalid" });
-    expect(await tasks.getTask("ui", unknownId, db())).toEqual({ status: "not_found" });
-    expect(await tasks.restoreTask("ui", unknownId, {}, db())).toEqual({ status: "not_found" });
-    expect(await tasks.createTask("ui", { title: "a", projectId: unknownId }, db())).toEqual({
+    expect(await tasks.getTask(ui, "nonsense", db())).toMatchObject({ status: "invalid" });
+    expect(await tasks.getTask(ui, unknownId, db())).toEqual({ status: "not_found" });
+    expect(await tasks.restoreTask(ui, unknownId, {}, db())).toEqual({ status: "not_found" });
+    expect(await tasks.createTask(ui, { title: "a", projectId: unknownId }, db())).toEqual({
       status: "invalid",
       reason: "project_not_found",
     });
-    expect(await tasks.createTask("ui", { title: "a", parentId: unknownId }, db())).toEqual({
+    expect(await tasks.createTask(ui, { title: "a", parentId: unknownId }, db())).toEqual({
       status: "invalid",
       reason: "parent_not_found",
     });
-    expect(await tasks.createTask("ui", { title: "a", tagIds: [unknownId] }, db())).toEqual({
+    expect(await tasks.createTask(ui, { title: "a", tagIds: [unknownId] }, db())).toEqual({
       status: "invalid",
       reason: "tag_not_found",
     });
@@ -151,15 +152,15 @@ describe("tasks", () => {
 
   it("names unknown keys and the fields of a union, but no values", async () => {
     const unknown = { title: "a", ["k".repeat(80)]: "secret-marker", color: "secret-marker" };
-    expect(await tasks.createTask("ui", unknown, db())).toEqual({
+    expect(await tasks.createTask(ui, unknown, db())).toEqual({
       status: "invalid",
       reason: "invalid_input",
       fields: ["k".repeat(50), "color"],
     });
     const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`k${index}`, 1]));
-    const result = await tasks.createTask("ui", { title: "a", ...many }, db());
+    const result = await tasks.createTask(ui, { title: "a", ...many }, db());
     expect((result as { fields: string[] }).fields).toHaveLength(10);
-    expect(await tasks.listTasks("ui", { other: 1 }, db())).toMatchObject({
+    expect(await tasks.listTasks(ui, { other: 1 }, db())).toMatchObject({
       fields: ["projectId", "other", "parentId"],
     });
   });
@@ -168,7 +169,7 @@ describe("tasks", () => {
     const reject = "add constraint test_reject check (false) not valid";
     await database.pool.query(`alter table tasks ${reject}`);
     try {
-      const failed = tasks.createTask("ui", { title: "secret-title-marker" }, db());
+      const failed = tasks.createTask(ui, { title: "secret-title-marker" }, db());
 
       await expect(failed).rejects.toThrow(/^Database query failed \(23514\)\.$/);
     } finally {
@@ -236,7 +237,7 @@ describe("subtasks", () => {
     const child = await task({ parentId: parent.id });
     const other = await task();
 
-    expect(await tasks.createTask("ui", { title: "a", parentId: child.id }, db())).toEqual({
+    expect(await tasks.createTask(ui, { title: "a", parentId: child.id }, db())).toEqual({
       status: "invalid",
       reason: "parent_is_subtask",
     });
@@ -257,7 +258,7 @@ describe("subtasks", () => {
     const child = await task({ title: "child", parentId: parent.id });
     expect(child.projectId).toBe(home.id);
     const mismatch = { title: "a", parentId: parent.id, projectId: work.id };
-    expect(await tasks.createTask("ui", mismatch, db())).toMatchObject({
+    expect(await tasks.createTask(ui, mismatch, db())).toMatchObject({
       reason: "project_differs_from_parent",
     });
 
@@ -282,7 +283,7 @@ describe("subtasks", () => {
     const earlier = await task({ parentId: parent.id });
     const { completedAt } = await complete(earlier.id);
 
-    const result = await tasks.completeTask("ui", parent.id, {}, db());
+    const result = await tasks.completeTask(ui, parent.id, {}, db());
 
     expect(value(result).status).toBe("completed");
     expect((await get(open.id)).status).toBe("completed");
@@ -300,12 +301,12 @@ describe("subtasks", () => {
     const [one, two] = [await task({ parentId: parent.id }), await task({ parentId: parent.id })];
     await complete(parent.id);
 
-    value(await tasks.reopenTask("ui", one.id, {}, db()));
+    value(await tasks.reopenTask(ui, one.id, {}, db()));
     expect((await get(parent.id)).status).toBe("open");
     expect((await get(two.id)).status).toBe("completed");
 
     await complete(parent.id);
-    value(await tasks.reopenTask("ui", parent.id, {}, db()));
+    value(await tasks.reopenTask(ui, parent.id, {}, db()));
     expect((await get(one.id)).status).toBe("completed");
   });
 
@@ -335,27 +336,27 @@ describe("versions", () => {
   const conflict = { status: "conflict", current: { version: expect.any(Number) } };
 
   it("are checked by every action on an existing item", async () => {
-    const home = value(await projects.createProject("ui", { name: "Home" }, db()));
-    const label = value(await tags.createTag("ui", { name: "label" }, db()));
+    const home = value(await projects.createProject(ui, { name: "Home" }, db()));
+    const label = value(await tags.createTag(ui, { name: "label" }, db()));
     const item = await task();
     const trashed = await task();
     await trash(trashed.id);
     const before = await auditCount();
 
     for (const result of [
-      await tasks.restoreTask("ui", trashed.id, stale, db()),
-      await tags.renameTag("ui", label.id, { name: "other", ...stale }, db()),
-      await tags.deleteTag("ui", label.id, stale, db()),
-      await tags.assignTags("ui", item.id, { tagIds: [label.id], ...stale }, db()),
-      await projects.moveProject("ui", home.id, { after: null, ...stale }, db()),
-      await projects.trashProject("ui", home.id, stale, db()),
+      await tasks.restoreTask(ui, trashed.id, stale, db()),
+      await tags.renameTag(ui, label.id, { name: "other", ...stale }, db()),
+      await tags.deleteTag(ui, label.id, stale, db()),
+      await tags.assignTags(ui, item.id, { tagIds: [label.id], ...stale }, db()),
+      await projects.moveProject(ui, home.id, { after: null, ...stale }, db()),
+      await projects.trashProject(ui, home.id, stale, db()),
     ]) {
       expect(result).toMatchObject(conflict);
     }
     expect(await auditCount()).toBe(before);
 
-    value(await projects.trashProject("ui", home.id, {}, db()));
-    expect(await projects.restoreProject("ui", home.id, stale, db())).toMatchObject(conflict);
+    value(await projects.trashProject(ui, home.id, {}, db()));
+    expect(await projects.restoreProject(ui, home.id, stale, db())).toMatchObject(conflict);
   });
 });
 
@@ -368,14 +369,14 @@ describe("trash", () => {
     expect(await list()).toEqual([]);
     expect(await subtasks(parent.id)).toEqual([]);
     for (const id of [parent.id, child.id]) {
-      expect(await tasks.getTask("ui", id, db())).toEqual({ status: "not_found" });
-      expect(await tasks.updateTask("ui", id, { title: "x" }, db())).toEqual({
+      expect(await tasks.getTask(ui, id, db())).toEqual({ status: "not_found" });
+      expect(await tasks.updateTask(ui, id, { title: "x" }, db())).toEqual({
         status: "not_found",
       });
-      expect(await tasks.completeTask("ui", id, {}, db())).toEqual({ status: "not_found" });
+      expect(await tasks.completeTask(ui, id, {}, db())).toEqual({ status: "not_found" });
       expect(await move(id, { after: null })).toEqual({ status: "not_found" });
     }
-    expect(await tasks.trashTask("ui", parent.id, {}, db())).toMatchObject({ changeId: null });
+    expect(await tasks.trashTask(ui, parent.id, {}, db())).toMatchObject({ changeId: null });
   });
 
   it.each(["task first", "project first"])(
@@ -385,9 +386,9 @@ describe("trash", () => {
       const parent = await task({ title: "parent", projectId: home.id });
       await task({ title: "child", parentId: parent.id });
       await trash(parent.id);
-      value(await projects.trashProject("ui", home.id, {}, db()));
+      value(await projects.trashProject(ui, home.id, {}, db()));
       const restoreProject = async () =>
-        value(await projects.restoreProject("ui", home.id, {}, db()));
+        value(await projects.restoreProject(ui, home.id, {}, db()));
 
       if (order === "task first") {
         expect(await restore(parent.id)).toMatchObject({ projectId: null });
@@ -435,17 +436,17 @@ describe("trash", () => {
     await task({ title: "child", parentId: parent.id });
     const earlier = await task({ title: "earlier", projectId: home.id });
     await trash(earlier.id);
-    value(await projects.trashProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
     expect(await list(home.id)).toEqual([]);
-    expect(await tasks.createTask("ui", { title: "a", projectId: home.id }, db())).toMatchObject({
+    expect(await tasks.createTask(ui, { title: "a", projectId: home.id }, db())).toMatchObject({
       reason: "project_not_found",
     });
 
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
 
     expect(await list(home.id)).toEqual(["parent"]);
     expect(await subtasks(parent.id)).toEqual(["child"]);
-    expect(await tasks.getTask("ui", earlier.id, db())).toEqual({ status: "not_found" });
+    expect(await tasks.getTask(ui, earlier.id, db())).toEqual({ status: "not_found" });
   });
 
   it("restores a task into the Inbox while its project is in the trash", async () => {
@@ -454,14 +455,14 @@ describe("trash", () => {
     const child = await task({ title: "child", parentId: parent.id });
     const earlier = await task({ title: "earlier", parentId: parent.id });
     await trash(earlier.id);
-    value(await projects.trashProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
 
     expect(await restore(parent.id)).toMatchObject({ projectId: null });
     expect(await list()).toEqual(["parent"]);
     expect((await get(child.id)).projectId).toBeNull();
     expect(await restore(earlier.id)).toMatchObject({ parentId: parent.id, projectId: null });
 
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
     expect(await list(home.id)).toEqual([]);
   });
 
@@ -469,7 +470,7 @@ describe("trash", () => {
     const home = await project();
     const parent = await task({ projectId: home.id });
     const child = await task({ parentId: parent.id });
-    value(await projects.trashProject("ui", home.id, {}, db()));
+    value(await projects.trashProject(ui, home.id, {}, db()));
 
     expect(await restore(child.id)).toMatchObject({ parentId: null, projectId: null });
   });
@@ -477,36 +478,36 @@ describe("trash", () => {
 
 describe("projects", () => {
   const names = async (includeArchived = false) =>
-    value(await projects.listProjects("ui", { includeArchived }, db())).map((item) => item.name);
+    value(await projects.listProjects(ui, { includeArchived }, db())).map((item) => item.name);
 
   it("are ordered, archived and renamed", async () => {
     const [, b, c] = [await project("a"), await project("b"), await project("c")];
 
-    value(await projects.moveProject("ui", c.id, { after: null }, db()));
+    value(await projects.moveProject(ui, c.id, { after: null }, db()));
     expect(await names()).toEqual(["c", "a", "b"]);
 
-    value(await projects.archiveProject("ui", b.id, {}, db()));
+    value(await projects.archiveProject(ui, b.id, {}, db()));
     expect(await names()).toEqual(["c", "a"]);
     expect(await names(true)).toEqual(["c", "a", "b"]);
-    value(await projects.unarchiveProject("ui", b.id, {}, db()));
+    value(await projects.unarchiveProject(ui, b.id, {}, db()));
     expect(await names()).toEqual(["c", "a", "b"]);
 
     for (const after of [unknownId, b.id]) {
-      if (after === b.id) value(await projects.trashProject("ui", b.id, {}, db()));
-      expect(await projects.moveProject("ui", c.id, { after }, db())).toEqual({
+      if (after === b.id) value(await projects.trashProject(ui, b.id, {}, db()));
+      expect(await projects.moveProject(ui, c.id, { after }, db())).toEqual({
         status: "invalid",
         reason: "sibling_not_found",
       });
     }
-    value(await projects.restoreProject("ui", b.id, {}, db()));
+    value(await projects.restoreProject(ui, b.id, {}, db()));
 
-    const stale = await projects.updateProject("ui", b.id, { name: "x", expectedVersion: 1 }, db());
+    const stale = await projects.updateProject(ui, b.id, { name: "x", expectedVersion: 1 }, db());
     expect(stale).toMatchObject({ status: "conflict", current: { name: "b", version: 5 } });
   });
 });
 
 describe("tags", () => {
-  const create = (name: string) => tags.createTag("ui", { name }, db());
+  const create = (name: string) => tags.createTag(ui, { name }, db());
 
   it.each([
     ["Garten", "GARTEN"],
@@ -533,10 +534,10 @@ describe("tags", () => {
     const first = value(await create("garten"));
     value(await create("work"));
 
-    expect(value(await tags.renameTag("ui", first.id, { name: "Garten" }, db())).name).toBe(
+    expect(value(await tags.renameTag(ui, first.id, { name: "Garten" }, db())).name).toBe(
       "Garten",
     );
-    expect(await tags.renameTag("ui", first.id, { name: "WORK" }, db())).toMatchObject({
+    expect(await tags.renameTag(ui, first.id, { name: "WORK" }, db())).toMatchObject({
       reason: "tag_exists",
     });
   });
@@ -546,18 +547,18 @@ describe("tags", () => {
     const item = await task({ tagIds: [two.id] });
     expect(item.version).toBe(1);
 
-    const assigned = await tags.assignTags("ui", item.id, { tagIds: [two.id, one.id] }, db());
+    const assigned = await tags.assignTags(ui, item.id, { tagIds: [two.id, one.id] }, db());
     expect(value(assigned)).toMatchObject({ tagIds: [one.id, two.id].sort(), version: 2 });
 
-    value(await tags.deleteTag("ui", two.id, {}, db()));
+    value(await tags.deleteTag(ui, two.id, {}, db()));
     expect(await get(item.id)).toMatchObject({ tagIds: [one.id], version: 3 });
-    expect(value(await tags.listTags("ui", db())).map((tag) => tag.name)).toEqual(["one"]);
+    expect(value(await tags.listTags(ui, db())).map((tag) => tag.name)).toEqual(["one"]);
   });
 });
 
 describe("tasks by status", () => {
   const byStatus = async (input: object = {}) =>
-    value(await tasks.listTasksByStatus("ui", { projectId: null, ...input }, db()));
+    value(await tasks.listTasksByStatus(ui, { projectId: null, ...input }, db()));
   const titles = (list: { title: string }[]) => list.map((item) => item.title);
 
   it("returns open tasks in their order and completed ones newest first", async () => {
@@ -606,7 +607,7 @@ describe("tasks by status", () => {
 
   it("rejects unusable input", async () => {
     for (const input of [{}, { projectId: null, completedLimit: 0 }, { projectId: "x" }]) {
-      expect(await tasks.listTasksByStatus("ui", input, db())).toMatchObject({
+      expect(await tasks.listTasksByStatus(ui, input, db())).toMatchObject({
         status: "invalid",
         reason: "invalid_input",
       });
@@ -617,7 +618,7 @@ describe("tasks by status", () => {
 describe("creating with an ID of the caller", () => {
   const id = "0198a000-0000-7000-8000-000000000001";
   const create = (input: object = {}) =>
-    tasks.createTask("ui", { id, title: "Once", ...input }, db());
+    tasks.createTask(ui, { id, title: "Once", ...input }, db());
 
   it("creates the task once, however often it is sent", async () => {
     expect(value(await create()).id).toBe(id);
@@ -656,35 +657,35 @@ describe("the trash, when there is nothing to do", () => {
     await trash(id);
     const before = await auditCount();
 
-    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({
+    expect(await tasks.trashTask(ui, id, stale, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
     expect(await auditCount()).toBe(before);
 
     await restore(id);
-    expect(await tasks.restoreTask("ui", id, stale, db())).toMatchObject({
+    expect(await tasks.restoreTask(ui, id, stale, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
     // With something to do, the version still counts.
-    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({ status: "conflict" });
+    expect(await tasks.trashTask(ui, id, stale, db())).toMatchObject({ status: "conflict" });
   });
 
   it("does the same for projects", async () => {
     const { id } = await project();
-    value(await projects.trashProject("ui", id, {}, db()));
+    value(await projects.trashProject(ui, id, {}, db()));
 
-    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+    expect(await projects.trashProject(ui, id, stale, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
-    value(await projects.restoreProject("ui", id, {}, db()));
-    expect(await projects.restoreProject("ui", id, stale, db())).toMatchObject({
+    value(await projects.restoreProject(ui, id, {}, db()));
+    expect(await projects.restoreProject(ui, id, stale, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
-    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+    expect(await projects.trashProject(ui, id, stale, db())).toMatchObject({
       status: "conflict",
     });
   });
@@ -693,24 +694,24 @@ describe("the trash, when there is nothing to do", () => {
 describe("completing and reopening with a version", () => {
   it("counts a task that is in that state already as done", async () => {
     const { id } = await task();
-    value(await tasks.updateTask("ui", id, { title: "Edited", expectedVersion: 1 }, db()));
+    value(await tasks.updateTask(ui, id, { title: "Edited", expectedVersion: 1 }, db()));
     const before = await auditCount();
 
-    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+    expect(await tasks.reopenTask(ui, id, { expectedVersion: 1 }, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
     expect(await auditCount()).toBe(before);
-    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+    expect(await tasks.completeTask(ui, id, { expectedVersion: 1 }, db())).toMatchObject({
       status: "conflict",
     });
 
     await complete(id);
-    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+    expect(await tasks.completeTask(ui, id, { expectedVersion: 1 }, db())).toMatchObject({
       status: "ok",
       changeId: null,
     });
-    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+    expect(await tasks.reopenTask(ui, id, { expectedVersion: 1 }, db())).toMatchObject({
       status: "conflict",
     });
   });

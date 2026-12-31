@@ -2,13 +2,14 @@
 import { escapeIdentifier } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { Author } from "@/server/services/change";
+import type { Author } from "@/server/services/actor";
 import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
+import { mcp, system, ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -27,20 +28,20 @@ beforeEach(async () => {
 });
 
 const task = async (title: string, input: object = {}) =>
-  value(await tasks.createTask("ui", { title, ...input }, db()));
+  value(await tasks.createTask(ui, { title, ...input }, db()));
 const project = async (name: string) =>
-  value(await projects.createProject("ui", { name }, db()));
-const trashTask = async (id: string) => value(await tasks.trashTask("ui", id, {}, db()));
+  value(await projects.createProject(ui, { name }, db()));
+const trashTask = async (id: string) => value(await tasks.trashTask(ui, id, {}, db()));
 const trashProject = async (id: string) =>
-  value(await projects.trashProject("ui", id, {}, db()));
-const list = async (input: object = {}) => value(await trash.listTrash("ui", input, db()));
+  value(await projects.trashProject(ui, id, {}, db()));
+const list = async (input: object = {}) => value(await trash.listTrash(ui, input, db()));
 const entry = async (id: string) => (await list()).entries.find((found) => found.id === id)!;
 const titles = async () => (await list()).entries.map((found) => found.title);
 const deleteTask = async (id: string) =>
-  trash.deleteTaskForGood("ui", id, { mark: (await entry(id)).mark }, db());
+  trash.deleteTaskForGood(ui, id, { mark: (await entry(id)).mark }, db());
 const deleteProject = async (id: string) =>
-  trash.deleteProjectForGood("ui", id, { mark: (await entry(id)).mark }, db());
-const empty = async () => trash.emptyTrash("ui", { mark: (await list()).mark }, db());
+  trash.deleteProjectForGood(ui, id, { mark: (await entry(id)).mark }, db());
+const empty = async () => trash.emptyTrash(ui, { mark: (await list()).mark }, db());
 
 /** The tasks that exist at all, by title. */
 const stored = async () =>
@@ -89,7 +90,7 @@ describe("a task and a project with the same ID", () => {
     const { mark } = (await list()).entries.find((found) => found.kind === kind)!;
     const remove = kind === "task" ? trash.deleteTaskForGood : trash.deleteProjectForGood;
 
-    expect(await remove("ui", id, { mark }, db())).toMatchObject({ status: "ok" });
+    expect(await remove(ui, id, { mark }, db())).toMatchObject({ status: "ok" });
     expect(await titles()).toEqual([kind === "task" ? "Demo project" : "Demo task"]);
   });
 });
@@ -149,20 +150,20 @@ describe("the list of the trash", () => {
     expect(first.all.slice(0, 2).map((root) => root.mark)).toEqual(
       first.entries.map((found) => found.mark),
     );
-    expect(await trash.listTrash("ui", { limit: 0 }, db())).toMatchObject({ status: "invalid" });
+    expect(await trash.listTrash(ui, { limit: 0 }, db())).toMatchObject({ status: "invalid" });
   });
 });
 
 describe("restoring", () => {
   it("brings back subtasks, tags and the tasks of a project", async () => {
     const home = await project("Home");
-    const label = value(await tags.createTag("ui", { name: "label" }, db()));
+    const label = value(await tags.createTag(ui, { name: "label" }, db()));
     const parent = await task("Parent", { projectId: home.id, tagIds: [label.id] });
     await task("Sub", { parentId: parent.id, tagIds: [label.id] });
     const before = await stored();
     await trashProject(home.id);
 
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
 
     expect(await stored()).toEqual(before);
     expect(await query("select count(*)::int as n from task_tags")).toEqual([{ n: 2 }]);
@@ -178,7 +179,7 @@ describe("restoring", () => {
     value(await deleteProject(home.id));
 
     expect((await entry(sub.id)).parentId).toBeNull();
-    const restored = value(await tasks.restoreTask("ui", sub.id, {}, db()));
+    const restored = value(await tasks.restoreTask(ui, sub.id, {}, db()));
 
     expect(restored).toMatchObject({ parentId: null, projectId: null, deletedAt: null });
   });
@@ -189,7 +190,7 @@ describe("restoring", () => {
     await trashTask(one.id);
     await trashProject(home.id);
 
-    const restored = value(await tasks.restoreTask("ui", one.id, {}, db()));
+    const restored = value(await tasks.restoreTask(ui, one.id, {}, db()));
 
     expect(restored.projectId).toBeNull();
   });
@@ -197,7 +198,7 @@ describe("restoring", () => {
 
 describe("deleting a task for good", () => {
   it("takes the subtasks that went with it, and their tags", async () => {
-    const label = value(await tags.createTag("ui", { name: "label" }, db()));
+    const label = value(await tags.createTag(ui, { name: "label" }, db()));
     const parent = await task("Parent", { tagIds: [label.id] });
     await task("Sub", { parentId: parent.id, tagIds: [label.id] });
     await task("Other", { tagIds: [label.id] });
@@ -267,7 +268,7 @@ describe("deleting a project for good", () => {
     expect((await entry(early.id)).tasks).toBe(1);
     expect(await query("select * from projects")).toEqual([]);
     // And they can still be restored.
-    value(await tasks.restoreTask("ui", early.id, {}, db()));
+    value(await tasks.restoreTask(ui, early.id, {}, db()));
     expect((await stored())["Early's sub"]).toMatchObject({ trashed: false });
   });
 
@@ -275,7 +276,7 @@ describe("deleting a project for good", () => {
     const home = await project("Home");
     const one = await task("One", { projectId: home.id });
     await trashProject(home.id);
-    value(await tasks.restoreTask("ui", one.id, {}, db()));
+    value(await tasks.restoreTask(ui, one.id, {}, db()));
 
     value(await deleteProject(home.id));
 
@@ -306,11 +307,11 @@ describe("emptying the trash", () => {
     ["an item was added", async () => trashTask((await task("Late")).id)],
     [
       "an item was restored",
-      async (ids: { one: string }) => value(await tasks.restoreTask("ui", ids.one, {}, db())),
+      async (ids: { one: string }) => value(await tasks.restoreTask(ui, ids.one, {}, db())),
     ],
     [
       "a task that went along was restored",
-      async (ids: { sub: string }) => value(await tasks.restoreTask("ui", ids.sub, {}, db())),
+      async (ids: { sub: string }) => value(await tasks.restoreTask(ui, ids.sub, {}, db())),
     ],
   ])("deletes nothing if %s in the meantime", async (_, meanwhile) => {
     const one = await task("One");
@@ -323,20 +324,20 @@ describe("emptying the trash", () => {
     await meanwhile({ one: one.id, sub: sub.id });
     const before = await stored();
 
-    const result = await trash.emptyTrash("ui", { mark: seen.mark }, db());
+    const result = await trash.emptyTrash(ui, { mark: seen.mark }, db());
 
     expect(result).toMatchObject({ status: "conflict" });
     expect(await stored()).toEqual(before);
     // The current mark is in the answer.
     if (result.status === "conflict") expect(result.current.mark).toBe((await list()).mark);
     // The entry of the parent only changed if the restored task was part of it.
-    const single = await trash.deleteTaskForGood("ui", parent.id, { mark: parentMark }, db());
+    const single = await trash.deleteTaskForGood(ui, parent.id, { mark: parentMark }, db());
     expect(single.status).toBe(_ === "a task that went along was restored" ? "conflict" : "ok");
   });
 });
 
 describe("who and what may be deleted for good", () => {
-  it.each<Author>(["mcp", "system", { actor: "mcp", tokenId: unknownId }])(
+  it.each<Author>([mcp(), system, mcp(unknownId)])(
     "rejects %j",
     async (by) => {
       const home = await project("Home");
@@ -366,10 +367,10 @@ describe("who and what may be deleted for good", () => {
     const live = await task("Live");
     const parent = await task("Parent", { projectId: home.id });
     const mark = (await list()).mark;
-    const ofTask = (id: string) => trash.deleteTaskForGood("ui", id, { mark }, db());
+    const ofTask = (id: string) => trash.deleteTaskForGood(ui, id, { mark }, db());
 
     expect(await ofTask(live.id)).toEqual({ status: "invalid", reason: "not_in_trash" });
-    expect(await trash.deleteProjectForGood("ui", home.id, { mark }, db())).toEqual({
+    expect(await trash.deleteProjectForGood(ui, home.id, { mark }, db())).toEqual({
       status: "invalid",
       reason: "not_in_trash",
     });
@@ -382,7 +383,7 @@ describe("who and what may be deleted for good", () => {
     // A project is not a task.
     expect(await ofTask(home.id)).toEqual({ status: "not_found" });
     expect(await ofTask("nonsense")).toMatchObject({ status: "invalid" });
-    expect(await trash.emptyTrash("ui", {}, db())).toMatchObject({ reason: "invalid_input" });
+    expect(await trash.emptyTrash(ui, {}, db())).toMatchObject({ reason: "invalid_input" });
     expect(Object.keys(await stored())).toHaveLength(2);
   });
 });
@@ -390,16 +391,16 @@ describe("who and what may be deleted for good", () => {
 describe("the history after deleting for good", () => {
   it("keeps who did what when, without any content", async () => {
     const home = await project("secret-project-name");
-    const label = value(await tags.createTag("ui", { name: "stays" }, db()));
+    const label = value(await tags.createTag(ui, { name: "stays" }, db()));
     const parent = await task("secret-title", {
       projectId: home.id,
       notes: "secret-notes",
       tagIds: [label.id],
     });
     const sub = await task("secret-subtask", { parentId: parent.id });
-    value(await tasks.updateTask("ui", parent.id, { title: "secret-second-title" }, db()));
-    value(await tasks.completeTask("mcp", parent.id, {}, db()));
-    value(await projects.updateProject("ui", home.id, { name: "secret-new-name" }, db()));
+    value(await tasks.updateTask(ui, parent.id, { title: "secret-second-title" }, db()));
+    value(await tasks.completeTask(mcp(), parent.id, {}, db()));
+    value(await projects.updateProject(ui, home.id, { name: "secret-new-name" }, db()));
     await task("unrelated");
     await trashProject(home.id);
     expect(await places("secret-")).toEqual(
@@ -438,8 +439,8 @@ describe("at the same time", () => {
       await task("Sub", { parentId: parent.id });
       await trashTask(parent.id);
       const mark = (await entry(parent.id)).mark;
-      const restore = () => tasks.restoreTask("ui", parent.id, {}, db());
-      const remove = () => trash.deleteTaskForGood("ui", parent.id, { mark }, db());
+      const restore = () => tasks.restoreTask(ui, parent.id, {}, db());
+      const remove = () => trash.deleteTaskForGood(ui, parent.id, { mark }, db());
 
       const [first, second] = await Promise.all(
         round % 2 ? [restore(), remove()] : [remove(), restore()],
@@ -462,7 +463,7 @@ describe("at the same time", () => {
     const mark = (await list()).mark;
 
     const results = await Promise.all(
-      Array.from({ length: 4 }, () => trash.emptyTrash("ui", { mark }, db())),
+      Array.from({ length: 4 }, () => trash.emptyTrash(ui, { mark }, db())),
     );
 
     expect(results.filter((result) => result.status === "ok")).toHaveLength(1);
@@ -475,8 +476,8 @@ describe("at the same time", () => {
 
 describe("repeating tasks in the trash", () => {
   const everyDay = { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
-  const complete = async (id: string) => tasks.completeTask("ui", id, {}, db());
-  const reopen = async (id: string) => tasks.reopenTask("ui", id, {}, db());
+  const complete = async (id: string) => tasks.completeTask(ui, id, {}, db());
+  const reopen = async (id: string) => tasks.reopenTask(ui, id, {}, db());
   const nextOf = async (id: string) =>
     (await query<{ id: string }>(`select id from tasks where previous_id = '${id}'`))[0]?.id;
 
@@ -525,11 +526,11 @@ describe("repeating tasks in the trash", () => {
       total: { projects: 0, tasks: 4, events: 0 },
     });
     const { mark } = await list();
-    expect(await trash.deleteTaskForGood("ui", next, { mark }, db())).toEqual({
+    expect(await trash.deleteTaskForGood(ui, next, { mark }, db())).toEqual({
       status: "invalid",
       reason: "part_of_another_entry",
     });
-    value(await tasks.restoreTask("ui", first.id, {}, db()));
+    value(await tasks.restoreTask(ui, first.id, {}, db()));
     expect((await list()).entries).toMatchObject([{ id: next, withdrawn: true }]);
 
     await trashTask(first.id);
@@ -548,7 +549,7 @@ describe("repeating tasks in the trash", () => {
       entries: [{ kind: "project", tasks: 2, alsoDeleted: 2 }],
       total: { projects: 1, tasks: 4, events: 0 },
     });
-    value(await projects.restoreProject("ui", home.id, {}, db()));
+    value(await projects.restoreProject(ui, home.id, {}, db()));
     expect((await list()).entries).toMatchObject([{ id: next }]);
 
     await trashProject(home.id);
@@ -560,7 +561,7 @@ describe("repeating tasks in the trash", () => {
     const home = await project("Home");
     const { first, next } = await series({ projectId: home.id });
     value(await reopen(first.id));
-    value(await tasks.moveTask("ui", first.id, { projectId: null }, db()));
+    value(await tasks.moveTask(ui, first.id, { projectId: null }, db()));
     await trashProject(home.id);
 
     value(await deleteProject(home.id));

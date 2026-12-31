@@ -8,6 +8,7 @@ import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -24,7 +25,7 @@ beforeEach(async () => {
 });
 
 const task = async (input: object = {}) =>
-  value(await tasks.createTask("ui", { title: "Task", ...input }, db()));
+  value(await tasks.createTask(ui, { title: "Task", ...input }, db()));
 
 const rounds = Array.from({ length: 10 });
 const statuses = (results: { status: string }[]) => results.map((result) => result.status).sort();
@@ -49,7 +50,7 @@ describe("parallel actions", () => {
 
     const results = await Promise.all(
       ["a", "b"].map((title) =>
-        tasks.updateTask("ui", item.id, { title, expectedVersion: 1 }, db()),
+        tasks.updateTask(ui, item.id, { title, expectedVersion: 1 }, db()),
       ),
     );
 
@@ -71,11 +72,11 @@ describe("parallel actions", () => {
       const other = await task();
 
       await Promise.all([
-        tasks.completeTask("ui", parent.id, {}, db()),
-        tasks.createTask("ui", { title: "new", parentId: parent.id }, db()),
-        tasks.reopenTask("ui", child.id, {}, db()),
-        tasks.moveTask("ui", other.id, { parentId: parent.id }, db()),
-        round % 2 ? tasks.trashTask("ui", parent.id, {}, db()) : undefined,
+        tasks.completeTask(ui, parent.id, {}, db()),
+        tasks.createTask(ui, { title: "new", parentId: parent.id }, db()),
+        tasks.reopenTask(ui, child.id, {}, db()),
+        tasks.moveTask(ui, other.id, { parentId: parent.id }, db()),
+        round % 2 ? tasks.trashTask(ui, parent.id, {}, db()) : undefined,
       ]);
 
       await expectConsistent();
@@ -87,8 +88,8 @@ describe("parallel actions", () => {
       const [a, b, c] = [await task(), await task(), await task()];
 
       const results = await Promise.all([
-        tasks.moveTask("ui", a.id, { parentId: b.id }, db()),
-        tasks.moveTask("ui", b.id, { parentId: c.id }, db()),
+        tasks.moveTask(ui, a.id, { parentId: b.id }, db()),
+        tasks.moveTask(ui, b.id, { parentId: c.id }, db()),
       ]);
 
       expect(statuses(results)).toEqual(["invalid", "ok"]);
@@ -98,15 +99,15 @@ describe("parallel actions", () => {
 
   it("keeps a project consistent while it is trashed and filled", async () => {
     for (let round = 0; round < rounds.length; round++) {
-      const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+      const home = value(await projects.createProject(ui, { name: "Home" }, db()));
       const parent = await task({ projectId: home.id });
       const loose = await task();
 
       await Promise.all([
-        tasks.createTask("ui", { title: "new", projectId: home.id }, db()),
-        projects.trashProject("ui", home.id, {}, db()),
-        tasks.createTask("ui", { title: "sub", parentId: parent.id }, db()),
-        tasks.moveTask("ui", loose.id, { projectId: home.id }, db()),
+        tasks.createTask(ui, { title: "new", projectId: home.id }, db()),
+        projects.trashProject(ui, home.id, {}, db()),
+        tasks.createTask(ui, { title: "sub", parentId: parent.id }, db()),
+        tasks.moveTask(ui, loose.id, { projectId: home.id }, db()),
       ]);
 
       await expectConsistent();
@@ -115,18 +116,18 @@ describe("parallel actions", () => {
 
   it("keeps tasks and projects consistent while both are restored", async () => {
     for (let round = 0; round < rounds.length; round++) {
-      const home = value(await projects.createProject("ui", { name: "Home" }, db()));
+      const home = value(await projects.createProject(ui, { name: "Home" }, db()));
       const parent = await task({ projectId: home.id });
       const child = await task({ parentId: parent.id });
       const earlier = await task({ projectId: home.id });
-      value(await tasks.trashTask("ui", earlier.id, {}, db()));
-      value(await projects.trashProject("ui", home.id, {}, db()));
+      value(await tasks.trashTask(ui, earlier.id, {}, db()));
+      value(await projects.trashProject(ui, home.id, {}, db()));
 
       const results = await Promise.all([
-        tasks.restoreTask("ui", child.id, {}, db()),
-        projects.restoreProject("ui", home.id, {}, db()),
-        tasks.restoreTask("ui", earlier.id, {}, db()),
-        tasks.restoreTask("ui", parent.id, {}, db()),
+        tasks.restoreTask(ui, child.id, {}, db()),
+        projects.restoreProject(ui, home.id, {}, db()),
+        tasks.restoreTask(ui, earlier.id, {}, db()),
+        tasks.restoreTask(ui, parent.id, {}, db()),
       ]);
 
       expect(statuses(results)).toEqual(["ok", "ok", "ok", "ok"]);
@@ -137,7 +138,7 @@ describe("parallel actions", () => {
 
   it("creates a tag name once", async () => {
     const results = await Promise.all(
-      ["demo", "Demo", "DEMO"].map((name) => tags.createTag("ui", { name }, db())),
+      ["demo", "Demo", "DEMO"].map((name) => tags.createTag(ui, { name }, db())),
     );
 
     expect(statuses(results)).toEqual(["invalid", "invalid", "ok"]);
@@ -169,13 +170,13 @@ describe("the times of overlapping actions", () => {
     const first = held();
     const second = held();
     const third = held();
-    const completing = tasks.completeTask("ui", item.id, {}, first.slow);
-    const trashing = tasks.trashTask("ui", other.id, {}, second.slow);
-    const creating = tasks.createTask("ui", { title: "late" }, third.slow);
+    const completing = tasks.completeTask(ui, item.id, {}, first.slow);
+    const trashing = tasks.trashTask(ui, other.id, {}, second.slow);
+    const creating = tasks.createTask(ui, { title: "late" }, third.slow);
     await Promise.all([first.started, second.started, third.started]);
 
-    const renamed = value(await tasks.updateTask("ui", item.id, { title: "a" }, db()));
-    const edited = value(await tasks.updateTask("ui", other.id, { title: "b" }, db()));
+    const renamed = value(await tasks.updateTask(ui, item.id, { title: "a" }, db()));
+    const edited = value(await tasks.updateTask(ui, other.id, { title: "b" }, db()));
     first.release();
     const completed = value(await completing);
     second.release();
