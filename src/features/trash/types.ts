@@ -42,6 +42,8 @@ export type RestoreResult =
   /** Where a task is now. Both are null for a project and for the Inbox. */
   | {
       status: "restored";
+      /** What an undo takes back. */
+      changeId: string;
       projectId: string | null;
       parentId: string | null;
       /** The restored subtask reopened its parent, which took this back or kept it. */

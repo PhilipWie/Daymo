@@ -1,0 +1,286 @@
+"use client";
+
+import { History, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useEffect, useId, useRef } from "react";
+
+import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
+import { EmptyState } from "@/components/ui/empty-state";
+import { useTasks } from "@/features/tasks/tasks-provider";
+import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
+import { useReload } from "@/lib/changes/use-reload";
+
+import { loadHistory } from "./api";
+import { historyPath } from "./paths";
+import type { ConflictView, EntryView, HistorySnapshot } from "./types";
+import type { Attempt } from "./use-undo";
+
+const anchor = (changeId: string) => `change-${changeId}`;
+const linkClass = "inline-flex min-h-11 items-center underline";
+
+export function HistoryList({ snapshot: rendered }: { snapshot: HistorySnapshot }) {
+  const t = useTranslations("History");
+  const tasks = useTasks();
+  const { snapshot, receive, attempts, undo, showPages, dismiss } = tasks.history;
+  const { pages } = rendered;
+  useEffect(() => receive(rendered), [receive, rendered]);
+
+  // The loader is kept from the first time, so what it reads must be a ref.
+  const wanted = useRef(pages);
+  const load = useReload(async () => {
+    const loaded = await loadHistory(wanted.current, SEND_TIMEOUT);
+    if ("status" in loaded) return loaded.status === "signed_out";
+    receive(loaded);
+    return true;
+  });
+  // On arriving, as going back shows a page as it was rendered before, and after
+  // a change of the tasks, which is a new entry.
+  const tasksReadAt = tasks.store.meta?.readAt;
+  useEffect(() => {
+    wanted.current = pages;
+    showPages(pages);
+    void load();
+  }, [load, showPages, pages, tasksReadAt]);
+
+  const newest =
+    snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
+  const { entries, hasMore } = newest;
+  const listed = new Set(entries.map((entry) => entry.changeId));
+
+  const container = useRef<HTMLDivElement>(null);
+  // The entry whose button was used, until its answer is there.
+  const acted = useRef<string>(null);
+  // The number of entries before older ones were asked for.
+  const shown = useRef<number>(null);
+
+  useEffect(() => {
+    const root = container.current;
+    if (!root) return;
+    const card = (id: string) => root.querySelector<HTMLElement>(`#${anchor(id)}`);
+    if (shown.current !== null && entries.length > shown.current) {
+      card(entries[shown.current]!.changeId)?.focus();
+      shown.current = null;
+    }
+    const id = acted.current;
+    if (!id || attempts[id]) return;
+    // Undone: the button is gone, so the focus goes to its entry.
+    if (card(id)?.querySelector("[data-undo]")) return;
+    acted.current = null;
+    // Not if the user has moved on meanwhile.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused.tagName !== "MAIN") return;
+    card(id)?.focus();
+  });
+
+  if (entries.length === 0) {
+    return (
+      <EmptyState icon={History} title={t("emptyTitle")} description={t("emptyDescription")} />
+    );
+  }
+
+  return (
+    <div ref={container} className="mt-2">
+      <p className="text-muted">{t("intro")}</p>
+      <ol aria-label={t("list")} className="mt-4">
+        {entries.map((entry) => (
+          <Entry
+            key={entry.changeId}
+            entry={entry}
+            listed={listed}
+            attempt={attempts[entry.changeId]}
+            onUndo={() => {
+              acted.current = entry.changeId;
+              undo(entry.changeId, entry.title);
+            }}
+            onDismiss={() => {
+              dismiss(entry.changeId);
+              container.current?.querySelector<HTMLElement>(`#${anchor(entry.changeId)}`)?.focus();
+            }}
+          />
+        ))}
+      </ol>
+      {hasMore && (
+        <Link
+          href={`${historyPath}?pages=${pages + 1}`}
+          replace
+          scroll={false}
+          onClick={() => {
+            shown.current = entries.length;
+          }}
+          className={`${buttonClass("secondary")} mt-4`}
+        >
+          {t("more")}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+type EntryProps = {
+  entry: EntryView;
+  /** The changes on the page, which a link can lead to. */
+  listed: ReadonlySet<string>;
+  attempt: Attempt | undefined;
+  onUndo: () => void;
+  onDismiss: () => void;
+};
+
+function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
+  const t = useTranslations("History");
+  const loginText = useTranslations("Tasks");
+  const titleId = useId();
+  const { undo, undoOf, undoneBy } = entry;
+  const isDone = undo.state === "done" || !!undoneBy;
+  // An undo of an undo does the first change again.
+  const action = undoOf ? "redo" : "undo";
+  const offered = !isDone && undo.state !== "never";
+  const hasDetails = entry.items.length > 1 || entry.items.some((item) => item.fields.length > 0);
+
+  return (
+    <li
+      id={anchor(entry.changeId)}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      className="scroll-mt-4 border-b border-border py-3 target:bg-accent-soft"
+    >
+      <h2 id={titleId} className="font-medium break-words">
+        {entry.text}
+      </h2>
+      <p className="text-sm text-muted">
+        <time dateTime={entry.createdAt}>{entry.timeLabel}</time> · {entry.actor}
+      </p>
+      {undoOf && (
+        <p className="text-sm text-muted">
+          {listed.has(undoOf.changeId) ? (
+            <a href={`#${anchor(undoOf.changeId)}`} className={linkClass}>
+              {undoOf.label}
+            </a>
+          ) : (
+            undoOf.label
+          )}
+        </p>
+      )}
+      {isDone && (
+        <p className="text-sm font-medium">
+          {undoneBy && listed.has(undoneBy) ? (
+            <a href={`#${anchor(undoneBy)}`} className={linkClass}>
+              {t("undone")}
+            </a>
+          ) : (
+            t("undone")
+          )}
+        </p>
+      )}
+      {hasDetails && (
+        <details>
+          <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-md pr-3 text-sm underline">
+            {t("details")}
+            <span className="sr-only">: {entry.text}</span>
+          </summary>
+          <ul className="border-l-2 border-border pl-3">
+            {entry.items.map((item) => (
+              <li key={item.id} className="py-1">
+                {entry.items.length > 1 && <p className="break-words">{item.text}</p>}
+                <dl className="text-sm">
+                  {item.fields.map((field) => (
+                    <div key={field.label} className="py-1">
+                      <dt className="font-medium">{field.label}</dt>
+                      {field.before !== undefined && (
+                        <dd className="break-words whitespace-pre-line text-muted">
+                          {t("before", { value: field.before })}
+                        </dd>
+                      )}
+                      {field.after !== undefined && (
+                        <dd className="break-words whitespace-pre-line">
+                          {t(field.before === undefined ? "value.only" : "after", {
+                            value: field.after,
+                          })}
+                        </dd>
+                      )}
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+          {entry.moreItems > 0 && (
+            <p className="text-sm text-muted">{t("moreItems", { count: entry.moreItems })}</p>
+          )}
+        </details>
+      )}
+      {!isDone && undo.state === "never" && <p className="text-sm text-muted">{undo.reason}</p>}
+      {undo.state === "changed" && !attempt && (
+        <p className="text-sm text-muted">{t("changedSince")}</p>
+      )}
+      {attempt?.state === "failed" && (
+        <p role="alert" className="mt-1 font-medium">
+          {attempt.text}{" "}
+          {attempt.signedOut && (
+            <a href="/login" target="_blank" rel="noopener" className={linkClass}>
+              {loginText("loginAgain")}
+            </a>
+          )}
+        </p>
+      )}
+      {attempt?.state === "conflict" && <Conflict {...attempt} onDismiss={onDismiss} />}
+      {offered && (
+        <Button
+          data-undo
+          variant="secondary"
+          className="mt-2"
+          aria-label={t(`${action}Label`, { text: entry.text })}
+          pending={attempt?.state === "pending"}
+          onClick={onUndo}
+        >
+          <Undo2 aria-hidden="true" className={`size-4 ${undoOf ? "-scale-x-100" : ""}`} />
+          {t(action)}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+type ConflictProps = { items: ConflictView[]; moreItems: number; onDismiss: () => void };
+
+function Conflict({ items, moreItems, onDismiss }: ConflictProps) {
+  const t = useTranslations("History");
+  const titleId = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={titleId}
+      className="mt-2 rounded-md border border-danger p-3"
+    >
+      <p id={titleId} role="alert" className="font-medium">
+        {t("conflict.title")}
+      </p>
+      <ul>
+        {items.map((item) => (
+          <li key={item.id} className="mt-2">
+            <p className="break-words">{t("conflict.item", { title: item.title })}</p>
+            <dl className="text-sm">
+              {item.fields.map((field) => (
+                <div key={field.label} className="py-1">
+                  <dt className="font-medium">{field.label}</dt>
+                  <dd className="break-words whitespace-pre-line">
+                    {t("conflict.written", { value: field.written })}
+                  </dd>
+                  <dd className="break-words whitespace-pre-line">
+                    {t("conflict.current", { value: field.current })}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+      {moreItems > 0 && <p className="text-sm">{t("moreItems", { count: moreItems })}</p>}
+      <p className="mt-2 text-sm">{t("conflict.advice")}</p>
+      <Button variant="secondary" className="mt-2" onClick={onDismiss}>
+        {t("conflict.close")}
+      </Button>
+    </div>
+  );
+}

@@ -350,6 +350,13 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => history.changedVersions("ui", changeId, db())];
     },
   ],
+  "history.changedLists": [
+    async () => {
+      const one = await task();
+      const { changeId } = (await tasks.completeTask("ui", one.id, {}, db())) as Done;
+      return [[], () => history.changedLists("ui", changeId, db())];
+    },
+  ],
   "history.listHistory": [
     async () => {
       await family();

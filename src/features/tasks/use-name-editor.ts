@@ -82,7 +82,8 @@ export function useNameEditor(core: Core) {
         }
         remove(sent);
         if (intent === "remove") {
-          return core.inform(t(kind === "project" ? "trashed" : "tagDeleted", { name: title }));
+          const text = t(kind === "project" ? "trashed" : "tagDeleted", { name: title });
+          return core.undoable(text, outcome.changeId, title);
         }
         return core.announce(t("saved", { name: title }));
       }

@@ -8,7 +8,7 @@ import { NavLink } from "./nav-link";
 
 const destinations = [
   { href: "/", key: "today", icon: Sun },
-  { href: "/tasks", key: "tasks", icon: ListTodo, also: ["/trash"] },
+  { href: "/tasks", key: "tasks", icon: ListTodo, also: ["/trash", "/history"] },
   { href: "/calendar", key: "calendar", icon: Calendar },
   { href: "/focus", key: "focus", icon: Timer },
   { href: "/settings", key: "settings", icon: Settings },

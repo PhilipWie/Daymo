@@ -17,6 +17,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { useUndo, type Attempt } from "@/features/history/use-undo";
+import type { HistorySnapshot } from "@/features/history/types";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
@@ -71,6 +73,22 @@ type Tasks = {
   /** Takes back an error that turned out to be wrong. */
   withdraw: (about: number) => void;
   inform: (text: string, link?: NotificationMessage["link"]) => void;
+  /** A message with "Undo", if the change wrote something. */
+  undoable: (
+    text: string,
+    changeId: string | null | undefined,
+    title: string,
+    link?: NotificationMessage["link"],
+  ) => void;
+  /** The history and undoing, see `useUndo`. */
+  history: {
+    snapshot: HistorySnapshot | null;
+    receive: (snapshot: HistorySnapshot) => void;
+    attempts: Record<string, Attempt>;
+    undo: (changeId: string, title: string) => void;
+    showPages: (pages: number) => void;
+    dismiss: (changeId: string) => void;
+  };
   /** For a dialog elsewhere: what is shown already would cover its buttons. */
   cover: (open: boolean) => void;
 };
@@ -108,7 +126,11 @@ type Problem = {
   item?: string;
   text: string;
   signedOut: boolean;
+  link?: { href: string; text: string };
 };
+
+/** A message with a button stays longer, so that there is time to use it. */
+const UNDO_DURATION = 10_000;
 
 /**
  * For this long, a next occurrence that just appeared is not completed: a double
@@ -143,6 +165,7 @@ function itemOf(change: Change): string {
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Tasks");
+  const historyText = useTranslations("History");
   const onLogin = usePathname() === "/login";
   const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
     store: emptyStore,
@@ -215,8 +238,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   /** A success settles what went wrong with this item up to the change `key`. */
   const settle = (item: string, key: number) =>
     setProblems((all) => all.filter((p) => p.item !== item || p.about > key));
-  function inform(text: string, link?: NotificationMessage["link"]) {
-    setInfo({ id: nextKey(), text, link });
+  function inform(
+    text: string,
+    link?: NotificationMessage["link"],
+    action?: NotificationMessage["action"],
+  ) {
+    setInfo({ id: nextKey(), text, link, action });
     // It waits behind the errors, so say it now.
     if (problemCount.current > 0) announce(text);
   }
@@ -230,6 +257,28 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   function quiet() {
     setQuietUntil(nextKey());
     setInfo(undefined);
+  }
+  const history = useUndo({
+    lists: () => listsFor(),
+    receive,
+    reload,
+    record: versions.record,
+    report: (text, about, signedOut, link) =>
+      setProblems((all) => [...all, { about, order: nextKey(), text, signedOut, link }]),
+    withdraw,
+    inform,
+    stamp: nextKey,
+  });
+  function undoable(
+    text: string,
+    changeId: string | null | undefined,
+    title: string,
+    link?: NotificationMessage["link"],
+  ) {
+    const action = changeId
+      ? { text: historyText("undo"), run: () => history.undo(changeId, title) }
+      : undefined;
+    inform(text, link, action);
   }
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
@@ -310,11 +359,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     state: () => latest.current,
     announce,
     inform,
-    reopenedSeries(title, next) {
+    undoable,
+    reopenedSeries(title, next, changeId) {
       if (next.outcome !== "trashed" && next.outcome !== "kept") return;
       const date = next.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
       const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
-      inform(t(key, { title, date }));
+      undoable(t(key, { title, date }), changeId, title);
     },
     report(outcome, title, about, item) {
       report(explain(outcome, title), about, item, outcome.status === "signed_out");
@@ -329,7 +379,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const names = useNameEditor(core);
 
   // Closing the tab would lose input and changes that are still on their way.
-  const unsaved = pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved;
+  const unsaved =
+    pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved || history.unsaved;
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -362,9 +413,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  /** What completing or reopening did to the series of a repeating task. */
-  function tellSeries(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
-    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed } = outcome;
+  /**
+   * Says what completing or reopening did. Completing always offers to undo it:
+   * the task leaves the list, and reopening it would not take back the subtasks
+   * completed along with it. Reopening offers it only where it did more than the
+   * check box takes back.
+   */
+  function tell(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
+    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed, changeId } = outcome;
     const completing = task.status === "open";
     // A subtask that is reopened reopens its parent, which is what repeats.
     const parent = findTask(latest.current.lists, task.id)?.parent;
@@ -373,13 +429,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
     if (next && completing && next.outcome !== "trashed") {
       if (next.outcome !== "kept") appeared.set(next.id, Date.now());
-      return inform(t("notice.nextDue", { title, date }));
+      return undoable(t("notice.nextDue", { title, date }), changeId, task.title);
     }
-    if (next && !completing) return core.reopenedSeries(title, next);
-    if (seriesEnded) return inform(t("notice.seriesEnded", { title }));
-    if (ruleUnsupported) return inform(t("notice.unsupportedRule", { title }));
+    if (next && !completing) return core.reopenedSeries(title, next, changeId);
+    if (seriesEnded) return undoable(t("notice.seriesEnded", { title }), changeId, title);
+    if (ruleUnsupported) return undoable(t("notice.unsupportedRule", { title }), changeId, title);
+    if (!completing || !changed) return;
     // Nothing came, and it is not the end: the user has deleted the next one.
-    if (completing && changed && task.recurrenceRule) inform(t("notice.noNext", { title }));
+    const key = task.recurrenceRule ? "notice.noNext" : "notice.completed";
+    undoable(t(key, { title: task.title }), changeId, task.title);
   }
 
   function toggle(task: TaskView) {
@@ -397,7 +455,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }),
       task.title,
       [listKey(task.projectId)],
-      (outcome) => tellSeries(task, outcome),
+      (outcome) => tell(task, outcome),
     );
   }
 
@@ -421,7 +479,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       lists: [listKey(task.projectId)],
       done: (outcome) => {
         if (outcome.status === "ok") {
-          return core.inform(t("notice.trashed", { title: task.title }));
+          const text = t("notice.trashed", { title: task.title });
+          return undoable(text, outcome.changeId, task.title);
         }
         core.report(outcome, task.title, key, task.id);
       },
@@ -470,7 +529,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         text: lines.join("\n"),
         link: shown.some((problem) => problem.signedOut)
           ? { href: "/login", text: t("loginAgain") }
-          : undefined,
+          : shown.map(({ link }) => link && { ...link, here: true }).findLast((link) => link),
       }
     : null;
 
@@ -510,6 +569,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     stamp: nextKey,
     withdraw,
     inform,
+    undoable,
+    history,
     cover,
   };
 
@@ -543,6 +604,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       </p>
       <Notification
         message={onLogin ? null : (errors ?? info ?? null)}
+        duration={errors ? undefined : info?.action ? UNDO_DURATION : undefined}
         tone={errors ? "error" : "info"}
         onDismiss={() =>
           errors

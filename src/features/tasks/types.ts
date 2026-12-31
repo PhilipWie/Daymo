@@ -98,6 +98,8 @@ export type TaskResult =
       status: "ok";
       item: Item;
       changed: boolean;
+      /** What an undo takes back, null if nothing was written. */
+      changeId: string | null;
       versions: ChangedVersion[];
       /** After completing or reopening a repeating task, see `CompletionResult`. */
       nextOccurrence?: NextOccurrence;

@@ -47,6 +47,8 @@ export type HistoryItem = {
   title: string | null;
   /** The item was deleted for good, so the history has no content of it. */
   purged: boolean;
+  /** A task with a parent. */
+  subtask: boolean;
   /** A later occurrence of a repeating task. */
   occurrence: boolean;
   /** Its place in the order of its list changed. */
@@ -279,6 +281,7 @@ export async function listHistory(
             action: row.action,
             title: title === null ? null : (show("title", title).value as string),
             purged: isPurged(row),
+            subtask: !!(row.after ?? row.before)?.parentId,
             occurrence: !!(row.after ?? row.before)?.previousId,
             reordered:
               !!row.before && !!row.after && !same(row.before.position, row.after.position),
@@ -345,5 +348,28 @@ export async function changedVersions(
         return typeof from === "number" && typeof to === "number" ? [{ id, from, to }] : [];
       }),
     );
+  });
+}
+
+/**
+ * The task lists that a change touched: the projects of its items before and
+ * after it. Null stands for the Inbox.
+ */
+export async function changedLists(
+  _by: Author,
+  changeId: string,
+  db: Database = getDb(),
+): Promise<ReadResult<(string | null)[]>> {
+  return withoutQueryDetails(async () => {
+    const rows = await db
+      .select({ kind: auditLog.entityType, before: auditLog.before, after: auditLog.after })
+      .from(auditLog)
+      .where(eq(auditLog.changeId, changeId));
+    const lists = rows.flatMap(({ kind, before, after }) =>
+      kind === "task"
+        ? [before, after].flatMap((item) => (item ? [item.projectId as string | null] : []))
+        : [],
+    );
+    return ok([...new Set(lists)]);
   });
 }

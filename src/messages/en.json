@@ -151,7 +151,9 @@
       "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
       "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
       "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed.",
-      "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created."
+      "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
+      "completed": "“{title}” is completed.",
+      "saved": "“{title}” was saved."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
@@ -448,7 +450,8 @@
     "noTags": "No tags yet",
     "noTagsDescription": "You create tags while editing a task.",
     "trashList": "Trash",
-    "toTrash": "Go to the trash"
+    "toTrash": "Go to the trash",
+    "historyList": "History"
   },
   "Recurrence": {
     "daily": "{interval, plural, one {Daily} other {Every # days}}",
@@ -460,5 +463,103 @@
     "yearlyOn": "{interval, plural, one {Yearly on {date}} other {Every # years on {date}}}",
     "until": "{rule}, until {date}",
     "count": "{rule}, {count, plural, one {# time} other {# times}} in total"
+  },
+  "History": {
+    "title": "History",
+    "intro": "Every change, newest first. What was deleted for good cannot be brought back.",
+    "list": "Changes",
+    "emptyTitle": "No changes yet",
+    "emptyDescription": "What you change in tasks, projects and tags appears here and can be undone.",
+    "more": "Show older",
+    "show": "Show history",
+    "details": "Details",
+    "moreItems": "And {count, plural, one {# more item} other {# more items}}.",
+    "before": "Before: {value}",
+    "after": "After: {value}",
+    "undo": "Undo",
+    "redo": "Redo",
+    "undoLabel": "Undo: {text}",
+    "redoLabel": "Redo: {text}",
+    "undone": "Undone",
+    "undoOf": "Undoes the change of {time} ({actor})",
+    "changedSince": "Changed again since then. “Undo” shows what stands against it.",
+    "actor": {
+      "ui": "You",
+      "mcp": "Agent",
+      "agentNamed": "Agent “{name}”",
+      "system": "System"
+    },
+    "kindName": "{kind, select, project {Project} tag {Tag} other {Task}}",
+    "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
+    "untitled": "{kind, select, project {Project} tag {Tag} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
+    "deletedForGood": "{kind, select, project {Project} tag {Tag} other {Task}} deleted for good",
+    "withOthers": "{text}, with {count, plural, one {# more item} other {# more items}}",
+    "field": {
+      "title": "Title",
+      "name": "Name",
+      "notes": "Notes",
+      "priority": "Priority",
+      "status": "Status",
+      "dueDate": "Due date",
+      "dueTime": "Time",
+      "projectId": "List",
+      "parentId": "Parent task",
+      "tagIds": "Tags",
+      "estimateMinutes": "Estimate",
+      "recurrenceRule": "Repeats",
+      "recurrenceStart": "Series starts",
+      "color": "Colour",
+      "other": "Other detail"
+    },
+    "value": {
+      "none": "Nothing",
+      "missing": "no longer there",
+      "open": "Open",
+      "completed": "Completed",
+      "ownRule": "Custom rule",
+      "minutes": "{count, plural, one {# minute} other {# minutes}}",
+      "only": "{value}"
+    },
+    "refused": {
+      "deleted_for_good": "Something of it was deleted for good. That cannot be undone.",
+      "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
+      "tag_name_taken": "Another tag has this name by now. Rename it and try again.",
+      "tag_in_use": "The tag is on other tasks by now. Remove it there, or delete the tag yourself.",
+      "project_gone": "The former project was deleted for good. Move the task to another list yourself.",
+      "project_in_trash": "The project is in the trash. Restore it there and try again.",
+      "project_not_empty": "The project has other tasks by now. Move them to another list, or move the project to the trash yourself.",
+      "parent_gone": "The parent task was deleted for good. Change the task yourself.",
+      "parent_in_trash": "The parent task is in the trash. Restore it there and try again.",
+      "parent_is_subtask": "The former parent is a subtask by now. Make it a task of its own first.",
+      "parent_completed": "The parent task is completed. Reopen it and try again.",
+      "project_differs_from_parent": "The parent task is in another list by now. Move it back and try again.",
+      "has_subtasks": "The task has subtasks by now. Move or delete them first.",
+      "open_subtask": "The task has open subtasks by now. Complete them first.",
+      "trash_group_changed": "What was in the trash together is not together any more. Use the trash to restore entries.",
+      "due_time_without_date": "The time would be left without a date. Remove the time first.",
+      "recurrence_without_date": "The repetition would be left without a date. Stop it from repeating first.",
+      "recurrence_on_subtask": "A subtask cannot repeat. Stop it from repeating first.",
+      "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again."
+    },
+    "conflict": {
+      "title": "Not undone: there were further changes since.",
+      "item": "In “{title}”:",
+      "written": "This change had written: {value}",
+      "current": "Now it says: {value}",
+      "advice": "Nothing was changed. Undo the later change first, or adjust the entry yourself.",
+      "close": "Got it"
+    },
+    "notice": {
+      "done": "Undone: “{title}”.",
+      "already": "“{title}” had already been undone.",
+      "conflict": "“{title}” was not undone: there were further changes since.",
+      "refused": "“{title}” was not undone. {reason}",
+      "gone": "This change to “{title}” does not exist any more. Reload the page.",
+      "rejected": "“{title}” was not undone: Daymo rejected the request. Reload the page.",
+      "offline": "It is unknown whether “{title}” was undone: Daymo cannot be reached. Check your connection and the history.",
+      "timeout": "It is unknown whether “{title}” was undone: Daymo did not answer in time. Check the history.",
+      "serverError": "It is unknown whether “{title}” was undone: something went wrong in Daymo. Check the history.",
+      "signedOut": "“{title}” was not undone: your session has ended. Sign in in a new tab and try again here."
+    }
   }
 }

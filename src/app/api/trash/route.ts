@@ -41,6 +41,7 @@ function restored(
       const task = "parentId" in result.value ? result.value : null;
       return {
         status: "restored",
+        changeId: result.changeId,
         projectId: task?.projectId ?? null,
         parentId: task?.parentId ?? null,
         nextOccurrence: result.nextOccurrence,

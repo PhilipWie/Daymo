@@ -32,8 +32,10 @@ export type Core = {
   announce: (text: string) => void;
   /** A message that goes away by itself. */
   inform: (text: string) => void;
+  /** A message that offers to undo the change, if there was one. */
+  undoable: (text: string, changeId: string | null | undefined, title: string) => void;
   /** Says what reopening the task with this title did to its next occurrence. */
-  reopenedSeries: (title: string, next: NextOccurrence) => void;
+  reopenedSeries: (title: string, next: NextOccurrence, changeId?: string | null) => void;
   /** An error that stays until it is dismissed. */
   report: (outcome: Outcome, title: string, about?: number, item?: string) => void;
   dismiss: (about: number) => void;

@@ -1,12 +1,13 @@
 "use client";
 
-import { Archive, ArrowUpDown, Inbox, Plus, Tags, Trash2 } from "lucide-react";
+import { Archive, ArrowUpDown, History, Inbox, Plus, Tags, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { historyPath } from "@/features/history/paths";
 import { formatNumber } from "@/lib/format";
 
 import { ColorDot } from "./color-dot";
@@ -51,7 +52,7 @@ function ListLink({ href, icon, name, count, onNavigate }: ItemProps) {
   );
 }
 
-/** The Inbox, the projects, the tags and the trash: the way around the tasks. */
+/** The Inbox, the projects, the tags, the trash and the history: the way around the tasks. */
 export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => void }) {
   const t = useTranslations("Projects");
   const { openProject, reorderProject, announce } = useTasks();
@@ -159,6 +160,14 @@ export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => 
             href={trashPath}
             icon={<Trash2 aria-hidden="true" className="size-4 shrink-0" />}
             name={t("trashList")}
+            onNavigate={onNavigate}
+          />
+        </li>
+        <li className="flex">
+          <ListLink
+            href={historyPath}
+            icon={<History aria-hidden="true" className="size-4 shrink-0" />}
+            name={t("historyList")}
             onNavigate={onNavigate}
           />
         </li>

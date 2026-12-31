@@ -63,6 +63,7 @@ async function answer<T>(
         status: "ok",
         item: view(result.value),
         changed: changeId !== null,
+        changeId,
         versions: versions?.status === "ok" ? versions.value : [],
         nextOccurrence: result.nextOccurrence,
         seriesEnded: result.seriesEnded,
