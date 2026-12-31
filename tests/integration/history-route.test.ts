@@ -60,7 +60,7 @@ describe("/api/history", () => {
   };
   const post = async (body: unknown, from = origin) => {
     const { POST } = await import("@/app/api/history/route");
-    const headers = { Origin: from, Host: "daymo.test" };
+    const headers = { Origin: from, Host: "daymo.test", "Content-Type": "application/json" };
     return POST(
       new Request(`${origin}/api/history`, { method: "POST", headers, body: JSON.stringify(body) }),
     );

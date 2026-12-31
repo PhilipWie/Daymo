@@ -80,15 +80,18 @@ test("the route of the list refuses other sites and missing sessions", async ({
     "not json",
     JSON.stringify({ ...data, extra: true }),
     JSON.stringify({ type: "delete" }),
-    JSON.stringify({ type: "create", input: { title: "x".repeat(600_000) } }),
   ];
-  for (const body of bodies) {
-    const response = await page.request.post("/api/tasks", {
+  const send = (body: string, type = "application/json") =>
+    page.request.post("/api/tasks", {
       data: Buffer.from(body),
-      headers: { Origin: baseURL!, "Content-Type": "application/json" },
+      headers: { Origin: baseURL!, "Content-Type": type },
     });
-    expect(response.status(), body.slice(0, 60)).toBe(400);
+  for (const body of bodies) {
+    expect((await send(body)).status(), body.slice(0, 60)).toBe(400);
   }
+  const long = JSON.stringify({ type: "create", input: { title: "x".repeat(600_000) } });
+  expect((await send(long)).status()).toBe(413);
+  expect((await send(JSON.stringify(data), "text/plain")).status()).toBe(415);
 
   const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   // A cookie, or the proxy would answer instead of the route.
