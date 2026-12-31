@@ -5,6 +5,7 @@ import { useActionState, useRef, useState, type FormEvent } from "react";
 
 import { logoutOtherDevices } from "@/app/(app)/settings/actions";
 import { Button } from "@/components/ui/button";
+import { Section } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
@@ -56,11 +57,8 @@ export function SessionActions({ failed = false }: { failed?: boolean }) {
   }
 
   return (
-    <section aria-labelledby="sessions-heading">
-      <h2 id="sessions-heading" className="mb-2 font-display text-xl font-semibold">
-        {t("sessions")}
-      </h2>
-      <div className="flex flex-wrap gap-2">
+    <Section title={t("sessions")}>
+      <div className="flex flex-wrap gap-2 px-3.5 pt-3.5">
         <form action={endOthers}>
           <Button type="submit" variant="secondary" pending={ending}>
             {t("logoutOthers")}
@@ -73,7 +71,7 @@ export function SessionActions({ failed = false }: { failed?: boolean }) {
           </Button>
         </form>
       </div>
-      <p className="mt-2 text-sm text-muted">{t("logoutOthersHint")}</p>
+      <p className="px-3.5 pt-2 pb-3.5 text-sm text-muted">{t("logoutOthersHint")}</p>
       <Dialog
         open={asking}
         onClose={() => setAsking(false)}
@@ -95,6 +93,6 @@ export function SessionActions({ failed = false }: { failed?: boolean }) {
         message={ended !== dismissed ? { id: ended, text: t("loggedOutOthers") } : null}
         onDismiss={() => setDismissed(ended)}
       />
-    </section>
+    </Section>
   );
 }

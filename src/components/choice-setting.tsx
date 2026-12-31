@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
+import { useId } from "react";
 
 import { buttonClass } from "@/components/ui/button-class";
+import { settingClass } from "@/components/ui/card";
 
 type Option = { value: string; label: string; lang?: string };
 
@@ -23,10 +25,23 @@ export function ChoiceSetting({
   options,
   action,
 }: ChoiceSettingProps) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+
   return (
     <form action={action}>
-      <fieldset>
-        <legend className="mb-2 font-display text-xl font-semibold">{legend}</legend>
+      {/* Not a `fieldset`, whose legend cannot stand beside the buttons. */}
+      <div role="group" aria-labelledby={id} aria-describedby={hintId} className={settingClass}>
+        <div className="min-w-0 flex-[1_1_10rem]">
+          <p id={id} className="font-medium">
+            {legend}
+          </p>
+          {hint && (
+            <p id={hintId} className="text-sm text-muted">
+              {hint}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           {options.map((option) => (
             <button
@@ -43,8 +58,7 @@ export function ChoiceSetting({
             </button>
           ))}
         </div>
-        {hint && <p className="mt-2 text-sm text-muted">{hint}</p>}
-      </fieldset>
+      </div>
     </form>
   );
 }

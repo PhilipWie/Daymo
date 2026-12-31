@@ -20,7 +20,7 @@ export default async function TrashPage({ searchParams }: PageProps<"/trash">) {
   return (
     <>
       {/* Takes the focus when the last entry has left the list. */}
-      <PageHeader data-after-entries tabIndex={-1}>
+      <PageHeader data-after-entries tabIndex={-1} subtitle={t("intro")}>
         {t("title")}
       </PageHeader>
       <TrashList snapshot={snapshot} />

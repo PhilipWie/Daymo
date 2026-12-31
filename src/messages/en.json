@@ -333,10 +333,13 @@
     "emptyDescription": "You will work on your tasks in focus sessions here. This is not built yet."
   },
   "Settings": {
-    "title": "Settings"
+    "title": "Settings",
+    "appearance": "Appearance",
+    "about": "About {name}",
+    "license": "Free software under the MIT license."
   },
   "ThemeSwitch": {
-    "label": "Appearance",
+    "label": "Theme",
     "hint": "“System” follows the settings of your device.",
     "light": "Light",
     "dark": "Dark",
@@ -702,7 +705,9 @@
       "serverError": "It is unknown whether “{title}” was redone: something went wrong in Daymo. Check the history.",
       "signedOut": "“{title}” was not redone: your session has ended. Sign in in a new tab and try again here."
     },
-    "detailsLabel": "Details: {text}"
+    "detailsLabel": "Details: {text}",
+    "today": "Today",
+    "yesterday": "Yesterday"
   },
   "QuickAdd": {
     "open": "Quick add",

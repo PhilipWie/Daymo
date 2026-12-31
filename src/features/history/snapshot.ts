@@ -1,7 +1,14 @@
 // The history as the browser gets it, in the words of the user, only on the server.
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { formatDateTime, formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
+import { today } from "@/lib/due-date";
+import {
+  formatDateTime,
+  formatNumber,
+  formatPlainDate,
+  formatPlainTime,
+  formatTime,
+} from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
@@ -35,6 +42,24 @@ async function words(session: Session) {
     actor === "mcp" && tokenName
       ? t("actor.agentNamed", { name: tokenName })
       : t(`actor.${actor}`);
+
+  // Of the calendar date, so that a day of 23 or 25 hours makes no difference.
+  const current = today(new Date(), timeZone);
+  const previous = new Date(Date.parse(current) - 86_400_000).toISOString().slice(0, 10);
+  /** The heading under which a change is listed. */
+  function day(instant: Date) {
+    const date = today(instant, timeZone);
+    const dayLabel =
+      date === current
+        ? t("today")
+        : date === previous
+          ? t("yesterday")
+          : formatPlainDate(date, {
+              locale,
+              options: { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+            });
+    return { day: date, dayLabel, timeLabel: formatTime(instant, { locale, timeZone }) };
+  }
 
   /** A value of a field, never a raw key or ID. */
   function value(field: string, raw: unknown): string {
@@ -138,7 +163,7 @@ async function words(session: Session) {
     };
   }
 
-  return { t, locale, time, actor, value, label, conflict };
+  return { t, locale, time, day, actor, value, label, conflict };
 }
 
 type Words = Awaited<ReturnType<typeof words>>;
@@ -216,8 +241,9 @@ function entryView(say: Words, entry: HistoryEntry): EntryView {
     text: others > 0 ? t("withOthers", { text, count: others }) : text,
     title: main.title ?? t("kindName", { kind: main.kind }),
     createdAt: entry.createdAt.toISOString(),
-    timeLabel: say.time(entry.createdAt),
+    ...say.day(entry.createdAt),
     actor: say.actor(entry),
+    actorKind: entry.actor,
     items: entry.items.map((item) => ({
       id: item.id,
       text: sentence(say, item, entry.items),

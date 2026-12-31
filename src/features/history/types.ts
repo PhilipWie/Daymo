@@ -26,9 +26,13 @@ export type EntryView = {
   title: string;
   /** ISO 8601. */
   createdAt: string;
-  /** The same for the user, in their language and time zone. */
+  /** The day of it for the user, `YYYY-MM-DD`, and in words. */
+  day: string;
+  dayLabel: string;
+  /** The time of day, in their language and time zone. */
   timeLabel: string;
   actor: string;
+  actorKind: "ui" | "mcp" | "system";
   items: ItemView[];
   /** Items of the change that are not listed. */
   moreItems: number;

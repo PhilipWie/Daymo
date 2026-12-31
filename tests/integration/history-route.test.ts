@@ -84,8 +84,11 @@ describe("/api/history", () => {
       text: "„A“ geändert",
       title: "A",
       createdAt: expect.any(String),
+      day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      dayLabel: "Heute",
       timeLabel: expect.any(String),
       actor: "Du",
+      actorKind: "ui",
       items: [
         {
           id: one.id,

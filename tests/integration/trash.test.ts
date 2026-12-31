@@ -113,6 +113,7 @@ describe("the list of the trash", () => {
     const first = await list({ limit: 2 });
     expect(first.entries.map((found) => found.title)).toEqual(["three", "two"]);
     expect(first.entries[0]!.projectName).toBe("Home");
+    expect(first.entries[0]!.projectColor).toBe(home.color);
     expect(first.hasMore).toBe(true);
     // The counts and the mark are of the whole trash.
     expect(first.total).toEqual({ projects: 0, tasks: 3 });

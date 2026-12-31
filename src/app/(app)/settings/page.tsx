@@ -7,6 +7,8 @@ import { LanguageSwitch } from "@/components/language-switch";
 import { PageHeader } from "@/components/page-header";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
+import { Section } from "@/components/ui/card";
+import { appName } from "@/lib/app";
 import { timeZoneNames } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
 import { getUserTimeZone } from "@/server/services/user-settings";
@@ -22,6 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const session = await requireSession();
   const t = await getTranslations("Settings");
+  const app = await getTranslations("Metadata");
   const timeZone = await getUserTimeZone(session);
   const { logout } = await searchParams;
 
@@ -29,11 +32,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     <>
       <PageHeader>{t("title")}</PageHeader>
       <div className="flex flex-col gap-8">
-        <ThemeSwitch current={await getUserTheme()} />
-        <LanguageSwitch />
-        <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
+        <Section title={t("appearance")}>
+          <ThemeSwitch current={await getUserTheme()} />
+          <LanguageSwitch />
+          <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
+        </Section>
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />
+        <Section title={t("about", { name: appName })}>
+          <div className="px-3.5 py-2.5">
+            <p>{app("description")}</p>
+            <p className="text-sm text-muted">{t("license")}</p>
+          </div>
+        </Section>
       </div>
     </>
   );
