@@ -303,6 +303,7 @@ export function TimeGrid({
       // It scrolls, so it has to be reachable with the keyboard.
       tabIndex={0}
       data-scrolls
+      data-keeps-wheel
       data-zoom={zoom}
       // One finger scrolls, two zoom the hours and not the page. The zoom keeps
       // the place itself.

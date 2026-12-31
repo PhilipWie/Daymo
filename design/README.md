@@ -76,6 +76,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Calendar** (`M-CAL-*`)
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
+- A pinch or Ctrl with the wheel moves the hours freely and then settles on a step; a button or key slides to the next one, not with reduced motion. With a mouse, the wheel over the grid never scrolls the page.
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
