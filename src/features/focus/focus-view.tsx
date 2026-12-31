@@ -21,7 +21,15 @@ import { useRemaining } from "./use-remaining";
 
 export function FocusView({ initial }: { initial: FocusSnapshot }) {
   const t = useTranslations("Focus");
-  const { snapshot = initial, offset, start, act, declined, decline } = useFocus(initial);
+  const {
+    snapshot = initial,
+    offset,
+    ending,
+    start,
+    act,
+    declined,
+    decline,
+  } = useFocus(initial);
   const { state, day = [], timeZone } = snapshot;
   const { report } = useChanges();
   const { session } = state;
@@ -130,6 +138,7 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
           act={act}
           onAct={onAct}
           onStartNext={() => void startNext()}
+          ending={ending}
           asking={cancelling}
           onAsk={(ask) => setAsking(ask ? session?.id : undefined)}
           onClose={() => setFull(undefined)}

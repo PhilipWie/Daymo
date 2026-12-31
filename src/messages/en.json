@@ -654,6 +654,7 @@
     "fullScreen": {
       "open": "Full screen",
       "leave": "Leave full screen",
+      "next": "Next session",
       "over": "Session over"
     },
     "timeUp": {

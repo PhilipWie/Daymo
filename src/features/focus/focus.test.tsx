@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import type { FocusReply, ListedSessionView } from "@/lib/focus";
 import de from "@/messages/de.json";
 
@@ -900,6 +901,100 @@ describe("the full screen", () => {
     await wait(200);
     expect(sent).toMatchObject([{ type: "start", input: { kind: "short_break" } }]);
     expect(screen.getByRole("dialog", { name: new RegExp(t.heading.short_break) })).toBeTruthy();
+  });
+
+  describe("after finishing, while the answer is slow", () => {
+    let release = () => {};
+    const slow = () => {
+      next = (body) => new Promise((resolve) => (release = () => resolve(serve(body!))));
+    };
+    const primary = () => screen.getByRole("dialog").querySelector<HTMLElement>("[data-primary]")!;
+
+    it.each(["focus", "short_break"] as const)("holds it back after a %s", async (kind) => {
+      // The state before still suggests what the finished session was.
+      session = made({ kind });
+      day = [session];
+      if (kind === "short_break") day = [made({ id: "zero", status: "completed" }), session];
+      await open();
+      await openFull();
+      slow();
+      // Its name is that of the kind, so not `inView`.
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.finish }));
+      await wait(200);
+      const held = primary();
+      expect(held.getAttribute("aria-disabled")).toBe("true");
+      expect(held.textContent).toContain(t.fullScreen.next);
+      expect(document.activeElement).toBe(held);
+      fireEvent.click(held);
+      await wait(1000);
+      expect(sent).toHaveLength(1);
+
+      // As the server says it.
+      next = undefined;
+      release();
+      await wait(1000);
+      expect(primary()).toBe(held);
+      expect(held.getAttribute("aria-disabled")).toBeNull();
+      // The stub of the server suggests a break once anything is completed.
+      expect(held.textContent).toBe(t.timeUp.start.short_break);
+    });
+
+    it("does not start the next session by a double press on finish", async () => {
+      await running();
+      await openFull();
+      await act(async () => {
+        fireEvent.click(inView(t.finish));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.activeElement).toBe(primary());
+      expect(primary().getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(primary());
+      await wait(100);
+      expect(sent).toHaveLength(1);
+
+      await wait(DOUBLE_CLICK);
+      fireEvent.click(primary());
+      await wait(200);
+      expect(sent).toMatchObject([{ type: "finish" }, { type: "start" }]);
+    });
+
+    it("brings the session back when finishing fails", async () => {
+      await running();
+      await openFull();
+      offline = true;
+      await press(t.finish);
+      expect(inView(t.pause)).toBeTruthy();
+    });
+  });
+
+  it("opens a paused session and resumes it there", async () => {
+    session = made({ status: "paused", pausedAt: iso(serverNow()) });
+    day = [session];
+    await open();
+    await openFull();
+    expect(view()!.textContent).toContain(t.paused);
+    expect(document.activeElement).toBe(inView(t.resume));
+    await press(t.resume);
+    expect(sent).toMatchObject([{ type: "resume", id: "one" }]);
+    expect(inView(t.pause)).toBeTruthy();
+  });
+
+  it("says the round in words", async () => {
+    await running();
+    await openFull();
+    expect(view()!.textContent).toContain("Erste von vier Runden");
+  });
+
+  it("stays when the browser leaves its full screen with the question open", async () => {
+    supported();
+    await running();
+    await openFull();
+    await press(t.cancel);
+    element = null;
+    fireEvent(document, new Event("fullscreenchange"));
+    await wait(200);
+    expect(view()).not.toBeNull();
+    expect(screen.getByText(t.cancelTitle)).toBeTruthy();
   });
 
   it("shows an error of an action inside", async () => {

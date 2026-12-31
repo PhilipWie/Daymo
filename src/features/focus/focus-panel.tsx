@@ -50,6 +50,28 @@ export function doneRounds(rounds: number, onBreak: boolean) {
   return done === 0 && rounds > 0 && onBreak ? roundsPerLongBreak : done;
 }
 
+/** The round in words. Without a focus session, the rounds that are done. */
+export function RoundsText({
+  state,
+  done,
+  focus,
+}: {
+  state: FocusStateView;
+  done: number;
+  focus: boolean;
+}) {
+  const t = useTranslations("Focus");
+  const long = done === roundsPerLongBreak - 1;
+  const minutes = state.lengths[long ? "longBreakMinutes" : "shortBreakMinutes"];
+  return (
+    <p className="text-on-accent-muted">
+      {focus
+        ? t(long ? "roundThenLong" : "roundThenShort", { round: done + 1, count: minutes })
+        : t("roundsDone", { count: done })}
+    </p>
+  );
+}
+
 type Actions = ReturnType<typeof useFocus>;
 
 type SessionAction = "pause" | "resume" | "finish" | "cancel";
@@ -62,10 +84,18 @@ export const sessionSender =
   };
 
 /** The kind of the session, whether it is paused, and its task. */
-export function SessionName({ session, id }: { session: ListedSessionView; id?: string }) {
+export function SessionName({
+  session,
+  id,
+  className = "",
+}: {
+  session: ListedSessionView;
+  id?: string;
+  className?: string;
+}) {
   const t = useTranslations("Focus");
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       <p id={id} className="text-on-accent-muted">
         {t(`heading.${session.kind}`)}
         {session.status === "paused" && ` · ${t("paused")}`}
@@ -144,8 +174,6 @@ export function Timer({ session, state, remaining, act, onAct, onFullScreen }: T
   const [asking, setAsking] = useState<string>();
   const focus = session.kind === "focus";
   const done = doneRounds(state.rounds, !focus);
-  const long = done === roundsPerLongBreak - 1;
-  const minutes = state.lengths[long ? "longBreakMinutes" : "shortBreakMinutes"];
   const send = sessionSender(session, act, onAct);
 
   return (
@@ -170,11 +198,7 @@ export function Timer({ session, state, remaining, act, onAct, onFullScreen }: T
         </p>
         <Rounds done={done} progress={focus ? 1 - remaining / session.plannedSeconds : 0} />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-on-accent-muted">
-            {focus
-              ? t(long ? "roundThenLong" : "roundThenShort", { round: done + 1, count: minutes })
-              : t("roundsDone", { count: done })}
-          </p>
+          <RoundsText state={state} done={done} focus={focus} />
           <div className="flex flex-wrap gap-2">
             <SessionButtons session={session} send={send} onCancel={() => setAsking(session.id)} />
           </div>

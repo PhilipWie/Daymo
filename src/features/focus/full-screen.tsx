@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { restoreFocus } from "@/components/ui/dialog";
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { addOpenDialog } from "@/components/ui/open-dialogs";
 import type { FocusStateView } from "@/lib/focus";
 
@@ -15,6 +16,7 @@ import {
   CancelQuestion,
   doneRounds,
   Rounds,
+  RoundsText,
   SessionButtons,
   SessionName,
   sessionSender,
@@ -49,6 +51,8 @@ type FullScreenProps = {
   act: ReturnType<typeof useFocus>["act"];
   onAct: (outcome: Promise<unknown>) => void;
   onStartNext: () => void;
+  /** A session was ended and the server has not said yet what comes next. */
+  ending: boolean;
   /** Whether the cancel question is open. */
   asking: boolean;
   onAsk: (ask: boolean) => void;
@@ -66,6 +70,7 @@ export function FullScreen({
   act,
   onAct,
   onStartNext,
+  ending,
   asking,
   onAsk,
   onClose,
@@ -158,11 +163,19 @@ export function FullScreen({
   }, [cancelled]);
 
   // After a start or an end the buttons are others.
+  const changedAt = useRef(0);
   useEffect(() => {
+    changedAt.current = Date.now();
     const at = document.activeElement;
     if (ref.current?.open && (at === document.body || at === ref.current)) focusPrimary();
   }, [session?.id]);
 
+  /** Not by the second press of a double one on the button that ended the session. */
+  function startNext() {
+    if (Date.now() - changedAt.current > DOUBLE_CLICK) onStartNext();
+  }
+
+  const time = clockText(remaining);
   const send = session && sessionSender(session, act, onAct);
   const focus = session?.kind === "focus";
   const done = doneRounds(state.rounds, session ? !focus : state.suggested !== "focus");
@@ -205,7 +218,7 @@ export function FullScreen({
         )}
         <div className="m-auto flex w-full max-w-4xl flex-col items-center gap-[min(1.5rem,3dvh)] text-center">
           {session ? (
-            <SessionName session={session} id={titleId} />
+            <SessionName session={session} id={titleId} className="w-full" />
           ) : (
             <p id={titleId} className="font-display text-3xl font-semibold">
               {t("fullScreen.over")}
@@ -216,21 +229,24 @@ export function FullScreen({
             <p
               role="timer"
               aria-live="off"
-              className="font-display text-[min(26vw,34dvh)] leading-[0.9] font-bold tracking-[-0.03em] tabular-nums"
+              // Smaller from 100 minutes on, so that it fits a narrow phone.
+              className={`font-display ${time.length > 5 ? "text-[min(21vw,34dvh)]" : "text-[min(26vw,34dvh)]"} leading-[0.9] font-bold tracking-[-0.03em] tabular-nums`}
             >
-              {clockText(remaining)}
+              {time}
             </p>
           )}
           <div className="w-full max-w-md">
             <Rounds done={done} progress={focus ? 1 - remaining / session.plannedSeconds : 0} />
           </div>
+          <RoundsText state={state} done={done} focus={focus} />
           <div className="flex flex-wrap justify-center gap-2">
             {session ? (
               <SessionButtons session={session} send={send!} onCancel={() => onAsk(true)} />
             ) : (
               <>
-                <Button data-primary variant="onAccent" onClick={onStartNext}>
-                  {t(`timeUp.start.${state.suggested}`)}
+                {/* Held back, not removed, so that it keeps the focus. */}
+                <Button data-primary variant="onAccent" pending={ending} onClick={startNext}>
+                  {ending ? t("fullScreen.next") : t(`timeUp.start.${state.suggested}`)}
                 </Button>
                 <Button variant="ghostOnAccent" onClick={onClose}>
                   {t("fullScreen.leave")}
@@ -247,6 +263,8 @@ export function FullScreen({
           onConfirm={() => {
             onAsk(false);
             send?.("cancel");
+            // Closes at once. Should the cancel fail, the session is back on the
+            // page, with the message about it.
             setCancelled(true);
           }}
         />

@@ -654,6 +654,7 @@
     "fullScreen": {
       "open": "Vollbild",
       "leave": "Vollbild verlassen",
+      "next": "Nächste Sitzung",
       "over": "Einheit beendet"
     },
     "timeUp": {
