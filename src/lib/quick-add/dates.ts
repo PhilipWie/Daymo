@@ -6,6 +6,7 @@ import { dayPeriodAt, periodNoun } from "./periods";
 import { timeFollows } from "./times";
 import type { Token } from "./tokens";
 import {
+  amountWords,
   isOpen,
   nextWord,
   nextWords,
@@ -87,15 +88,33 @@ function calendarDate(month: number, day: number, year: number | null): DateValu
 
 const yearOf = (word: string) => (/^(19|2\d)\d\d$/.test(word) ? Number(word) : null);
 
+const fullYear = (written: string | undefined) =>
+  written === undefined ? null : Number(written) + (written.length === 2 ? 2000 : 0);
+
+/**
+ * "bis 15.10": a date without its last dot, which only a word before it can make
+ * one. An amount after it, as in "bis 2.5 Prozent", is no date.
+ */
+export function undottedDate(tokens: Token[], index: number): Match | null {
+  const parsed = /^(\d\d?)\.(\d\d?)$/.exec(wordAt(tokens, index));
+  if (!parsed || amountWords.has(nextWord(tokens, index + 1))) return null;
+  const value = calendarDate(Number(parsed[2]), Number(parsed[1]), null);
+  return value && following(tokens, dateMatch(tokens, index, index + 1, value));
+}
+
 function numericDate(tokens: Token[], index: number): Match | null {
   const token = tokens[index]!;
   const iso = /^(\d{4})-(\d\d)-(\d\d)$/.exec(token.word);
   // The dot after the month belongs to the date: "24.12." but not "2.10".
-  const dotted = /^(\d\d?)\.(\d\d?)\.(?:(\d{4})[.,;:!?]*|[,;:!?]*)$/.exec(token.lower);
+  // Two digits are a year only if day or month cannot be read as a version number:
+  // both written with two digits ("24.12.27"), or no release like "1.2.10".
+  const dotted =
+    /^(\d\d?)\.(\d\d?)\.(?:(\d{4})[.,;:!?]*|[,;:!?]*)$/.exec(token.lower) ??
+    /^(\d\d)\.(\d\d)\.(\d\d)[.,;:!?]*$/.exec(token.lower);
   if (!iso && (!dotted || numberingWords.has(tokens[index - 1]?.lower ?? ""))) return null;
   const value = iso
     ? calendarDate(Number(iso[2]), Number(iso[3]), Number(iso[1]))
-    : calendarDate(Number(dotted![2]), Number(dotted![1]), dotted![3] ? Number(dotted![3]) : null);
+    : calendarDate(Number(dotted![2]), Number(dotted![1]), fullYear(dotted![3]));
   if (!value) return null;
   const found = dateMatch(tokens, index, index + 1, value);
   // `wordEnd` would cut off the dot of "24.12.".

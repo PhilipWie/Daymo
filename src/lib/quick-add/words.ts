@@ -58,3 +58,8 @@ export const nextWords = set(
 
 /** Joins the two ends of a range. */
 export const rangeWords = set("bis to until till - – —");
+
+/** After a number, these make it an amount and not an hour or a date. */
+export const amountWords = set(
+  "prozent percent % euro € dollar stück mal times minuten minutes stunden hours km kg liter",
+);

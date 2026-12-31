@@ -10,6 +10,8 @@
 //   too much for one task, so nothing in them is recognised.
 // - "nächste Woche" is the Monday of next week, "next month" the first of it.
 // - "8 Uhr abends" is 20:00. Words that contradict the number leave it as written.
+//   "12" in the evening is midnight, the start of the next day.
+// - "heute Nacht um 2" is the coming 02:00: today if it is earlier than that.
 // - A day with a part of the day gets a time: morning 09:00, noon 12:00,
 //   afternoon 15:00, evening 19:00. An explicit time wins. The default time is a
 //   part of its own, with an empty range if one word says both ("Freitagabend",
@@ -17,7 +19,16 @@
 // - "jeden 1. im Monat" is BYMONTHDAY, which skips months that lack the day.
 // - One date, time, repetition, project and priority count. If there are several,
 //   the last one does and the others stay in the title. Every tag counts.
-// - A date without a year is the next one that is not in the past.
+// - A date without a year is the next one that is not in the past. "24.12.27" is
+//   in 2027, but "1.2.10" stays: it may be a version.
+// - After "bis", "by", "vor" and the like, "15.10" without "um", "at" or "Uhr" is
+//   15 October. After "ab" or "from" it is one only with a repetition.
+// - A weekday directly before its date belongs to it: "Montag, 4. Januar". If the
+//   two name different days, the weekday stays in the title.
+// - A weekday by its place in the month, as in "jeden ersten Montag", cannot be
+//   repeated here, so nothing in it is recognised. "jeden zweiten Montag" without
+//   a month is every other week.
+// - "9 am tomorrow" is a time: an English day after "am" is not German.
 // - A weekday, with or without "next" or "nächsten", is the first such day after
 //   today, so on a Monday "Monday" is in a week.
 // - A time without a date is today, or tomorrow if it has passed on the clock of
@@ -37,19 +48,20 @@
 // words and by how many equal phrases stand before it. Positions would move with
 // every key press before the part, these do not: text typed after the part, or
 // other text before it, keeps the removal. It ends when the words of the part
-// change, and it moves to the new phrase if the same words are typed before it.
+// are gone from the text (see `remainingRemovals`), and it moves to the new phrase if the same words are typed before it.
 // Which phrase counts is decided before removals, so removing one never brings
 // another into effect.
 
 import { maxLength, maxTagsPerTask } from "../task-input";
 import type { TaskPriority } from "../task-values";
-import { formatDay, wallClock, type WallClock } from "./calendar";
+import { formatDay, wallClock, weekdayOf, type WallClock } from "./calendar";
 import { after, type Match, type TimeValue } from "./matches";
 import { defaultHours, type PeriodName } from "./periods";
 import { phraseAt } from "./phrases";
 import { firstOccurrence, toRule, type Repetition } from "./recurrence";
 import { repeatAt } from "./repeats";
 import { tokenize, type Token } from "./tokens";
+import { isOpen, weekdayNames, wordAt } from "./words";
 
 export type QuickAddKind = Match["kind"];
 
@@ -112,8 +124,50 @@ type Candidate = Match & {
   owner?: Candidate;
 };
 
-function findCandidates(tokens: Token[]): Candidate[] {
-  const candidates: Candidate[] = [];
+type Found = Match & { start: number };
+
+/** Between a weekday and its date: "Montag, den 4. Januar". */
+const beforeDate = new Set(["am", "on", "den", "dem", "the"]);
+
+/** The one date of "Montag, 4. Januar", or `null` if these are two phrases. */
+function weekdayWithDate(tokens: Token[], day: Found, date: Found, today: number): Found | null {
+  if (day.kind !== "date" || date.kind !== "date" || day.period) return null;
+  const weekday = weekdayNames.get(wordAt(tokens, day.to - 1));
+  const last = tokens[day.to - 1]!;
+  if (weekday === undefined || !(last.open || last.lower === `${last.word},`)) return null;
+  for (let index = day.to; index < date.from; index += 1) {
+    if (!beforeDate.has(wordAt(tokens, index)) || !isOpen(tokens, index)) return null;
+  }
+  const written = wordAt(tokens, date.from);
+  // Only a date of the calendar: "Freitag, morgen" are two.
+  if (!/\d/.test(written + wordAt(tokens, date.from + 1))) return null;
+  if (weekdayOf(date.value(today)) !== weekday) return null;
+  return { ...date, from: day.from, start: day.start };
+}
+
+function findMatches(tokens: Token[], today: number): Found[] {
+  const matches: Found[] = [];
+  const repeats = tokens.some((_, index) => repeatAt(tokens, index) !== null);
+
+  for (let index = 0; index < tokens.length;) {
+    const found = phraseAt(tokens, index, repeats);
+    if (!found) {
+      index += 1;
+      continue;
+    }
+    if (found.kind !== "skip") {
+      const next = { ...found, start: tokens[index]!.start };
+      const before = matches.at(-1);
+      const merged = before && weekdayWithDate(tokens, before, next, today);
+      if (merged) matches[matches.length - 1] = merged;
+      else matches.push(next);
+    }
+    index = after(found);
+  }
+  return matches;
+}
+
+function findCandidates(tokens: Token[], today: number): Candidate[] {
   const seen = new Map<string, number>();
   const removalFor = (kind: QuickAddKind, from: number, to: number): QuickAddRemoval => {
     const phrase = tokens
@@ -125,21 +179,10 @@ function findCandidates(tokens: Token[]): Candidate[] {
     seen.set(key, occurrence + 1);
     return { kind, phrase, occurrence };
   };
-  const repeats = tokens.some((_, index) => repeatAt(tokens, index) !== null);
-
-  for (let index = 0; index < tokens.length;) {
-    const found = phraseAt(tokens, index, repeats);
-    if (!found) {
-      index += 1;
-      continue;
-    }
-    if (found.kind !== "skip") {
-      const removal = removalFor(found.kind, found.from, found.to);
-      candidates.push({ ...found, start: tokens[index]!.start, removal });
-    }
-    index = after(found);
-  }
-  return candidates;
+  return findMatches(tokens, today).map((found) => ({
+    ...found,
+    removal: removalFor(found.kind, found.from, found.to),
+  }));
 }
 
 /** The candidates that count: the last of each kind, and all tags. */
@@ -160,7 +203,9 @@ function select(candidates: Candidate[]): Candidate[] {
 function hourIn(period: PeriodName, hour: number): number {
   if (period === "noon") return hour >= 1 && hour <= 3 ? hour + 12 : hour;
   if (period === "afternoon") return hour >= 1 && hour <= 8 ? hour + 12 : hour;
-  if (period === "evening") return hour >= 4 && hour <= 11 ? hour + 12 : hour;
+  if (period === "evening") {
+    return hour === 12 ? 0 : hour >= 4 && hour <= 11 ? hour + 12 : hour;
+  }
   if (period === "night") return hour === 12 ? 0 : hour >= 8 && hour <= 11 ? hour + 12 : hour;
   return hour;
 }
@@ -177,33 +222,52 @@ function minutesOf({ hour, offset, exact, spoken, period }: TimeValue, day?: Per
 const todayPhrases = new Set(["heute", "today", "tonight"]);
 
 /**
+ * An explicit time, moved by the part of the day. The day moves on if the time
+ * is after the midnight that ends it.
+ */
+function applyToTime(selected: Candidate[], clock: WallClock): Candidate[] {
+  const time = selected.find((candidate) => candidate.kind === "time");
+  if (time?.kind !== "time") return selected;
+  const owner = selected.findLast((candidate) => candidate.period);
+  const day = owner?.period?.name;
+  const period = time.value.period ?? day;
+  const minutes = minutesOf(time.value, day);
+  const early = minutes < 6 * 60 && (period === "night" || period === "evening");
+  // "tonight at 12" and "morgen Abend um 12" are the midnight after that evening.
+  const midnight = early && period === "evening" && time.value.hour === 12;
+  // "heute Nacht um 2" is the coming 02:00, which at 00:30 is still today.
+  const passed =
+    early && !!owner && todayPhrases.has(owner.removal.phrase) && minutes * 60 < clock.seconds;
+  const date = selected.find((candidate) => candidate.kind === "date");
+
+  return selected.map((candidate) => {
+    if (candidate === time) {
+      const value = { ...time.value, hour: 0, offset: minutes, exact: true, period: undefined };
+      return { ...time, value };
+    }
+    // The words of the part of the day go with the date.
+    const own = candidate === owner && owner.period?.own;
+    const extended = own ? { ...candidate, end: own.end } : candidate;
+    if (extended !== date && candidate !== date) return extended;
+    if (extended.kind !== "date" || !(midnight || passed)) return extended;
+    const { value } = extended;
+    // From today, not from the written date: "heute" plus one day.
+    return { ...extended, value: (today: number) => value(today) + 1 };
+  });
+}
+
+/**
  * Applies the part of the day that was said with a date or a repetition: to the
  * explicit time, or else as a default time of its own.
  */
-function applyPeriod(tokens: Token[], selected: Candidate[]): Candidate[] {
+function applyPeriod(tokens: Token[], selected: Candidate[], clock: WallClock): Candidate[] {
+  if (selected.some((candidate) => candidate.kind === "time")) {
+    return applyToTime(selected, clock);
+  }
   const owner = selected.findLast((candidate) => candidate.period);
   if (!owner?.period) return selected;
   const { name, own } = owner.period;
   const hours = defaultHours[name];
-  const time = selected.find((candidate) => candidate.kind === "time");
-  if (time?.kind === "time") {
-    const minutes = minutesOf(time.value, name);
-    // "heute Nacht um 2" and "tonight at 1" are after midnight.
-    const lateNight =
-      minutes < 6 * 60 &&
-      (name === "night" || name === "evening") &&
-      todayPhrases.has(owner.removal.phrase);
-    return selected.map((candidate) => {
-      if (candidate === time) {
-        return { ...time, value: { ...time.value, hour: 0, offset: minutes, exact: true } };
-      }
-      if (candidate !== owner) return candidate;
-      // The words of the part of the day go with the date.
-      const extended = own ? { ...owner, end: own.end } : owner;
-      if (!lateNight || extended.kind !== "date") return extended;
-      return { ...extended, value: (today: number) => today + 1 };
-    });
-  }
   if (hours === null) return selected;
   const words = own ?? { from: owner.from, to: owner.to, end: owner.end };
   const fallback: Candidate = {
@@ -287,7 +351,7 @@ export function parseQuickAdd(input: QuickAddInput): QuickAddResult {
   const clock = wallClock(now, timeZone);
   const tokens = tokenize(text);
   // Everything is decided before the removals, so that they change nothing else.
-  const all = applyPeriod(tokens, select(findCandidates(tokens)));
+  const all = applyPeriod(tokens, select(findCandidates(tokens, clock.today)), clock);
   const isRemoved = (candidate: Candidate) =>
     removed.some((removal) => sameRemoval(removal, candidate.removal));
   const active = all.filter(
@@ -344,4 +408,25 @@ export function parseQuickAdd(input: QuickAddInput): QuickAddResult {
   }
   result.tags = [...tags.values()];
   return result;
+}
+
+/**
+ * The removals whose words are still in the text. The others are over, so that
+ * typing the same words again is recognised.
+ */
+export function remainingRemovals(
+  text: string,
+  removed: readonly QuickAddRemoval[],
+): QuickAddRemoval[] {
+  const words = ` ${tokenize(text)
+    .map((token) => token.word)
+    .join(" ")} `;
+  return removed.filter(({ phrase, occurrence }) => {
+    let at = -1;
+    for (let found = 0; found <= occurrence; found += 1) {
+      at = words.indexOf(` ${phrase} `, at + 1);
+      if (at < 0) return false;
+    }
+    return true;
+  });
 }

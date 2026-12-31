@@ -2,14 +2,22 @@
 // from one position, so that the whole text is read in linear time. No regular
 // expression here can backtrack badly: each runs on a single token.
 
-import { calendarPhrase, dateAt } from "./dates";
+import { calendarPhrase, dateAt, undottedDate } from "./dates";
 import { marked } from "./marked";
 import { after, type Match, type Skip } from "./matches";
 import { dayPeriodAt, timePeriodAt } from "./periods";
-import { monthDayAt, repeatAt } from "./repeats";
+import { monthDayAt, ordinalWeekdayAt, repeatAt } from "./repeats";
 import { timeAt } from "./times";
 import type { Token } from "./tokens";
-import { isOpen, nextWord, rangeWords, set, weekdayPlurals, wordAt } from "./words";
+import {
+  amountWords,
+  isOpen,
+  nextWord,
+  rangeWords,
+  set,
+  weekdayPlurals,
+  wordAt,
+} from "./words";
 
 /** After these, a date says what the task is about and not when it is due. */
 const contentWords = set("für fuer for über ueber about vom von from of thema topic wegen regarding");
@@ -21,10 +29,6 @@ const startWords = set("ab from starting");
 const rangeStarts = set("von vom from zwischen between um at ab am on");
 const listWords = set("und and oder or & +");
 const followsBareHour = set("with mit");
-/** After a number, these make it an amount and not an hour. */
-const amountWords = set(
-  "prozent percent % euro € dollar stück mal times minuten minutes stunden hours km kg liter",
-);
 /** After "am" or "zum": only dates that are written with a day or a number. */
 const dateConnectors = set("am on zum");
 /** Before a time that is written in full. */
@@ -182,7 +186,9 @@ function deadlineAt(tokens: Token[], index: number): Match | null {
   const connector = wordAt(tokens, at - 1);
   return (
     dateAt(tokens, at) ??
-    (connector === "um" || connector === "at" ? introducedTime(tokens, at) : timeAt(tokens, at, true))
+    (connector === "um" || connector === "at"
+      ? introducedTime(tokens, at)
+      : (timeAt(tokens, at, true, false) ?? undottedDate(tokens, at)))
   );
 }
 
@@ -198,14 +204,17 @@ function connectedAt(tokens: Token[], index: number, repeats: boolean): Match | 
   }
   if (word === "um" || word === "at") return introducedTime(tokens, index + 1);
   if (timeConnectors.has(word)) {
-    const time = timeAt(tokens, index + 1, true);
+    // "ab 15.10" is neither: only a repetition makes "ab" begin with a date.
+    const startsDate = startWords.has(word);
+    const time = timeAt(tokens, index + 1, true, !startsDate);
     if (time) return time;
   }
   if (word === "im" && /^(monat|month)$/.test(nextWord(tokens, index + 2))) {
     return calendarPhrase(tokens, index + 1);
   }
   // Where a repetition begins.
-  return repeats && startWords.has(word) ? dateAt(tokens, index + 1) : null;
+  if (!repeats || !startWords.has(word)) return null;
+  return dateAt(tokens, index + 1) ?? undottedDate(tokens, index + 1);
 }
 
 /**
@@ -215,6 +224,7 @@ function connectedAt(tokens: Token[], index: number, repeats: boolean): Match | 
  */
 export function phraseAt(tokens: Token[], index: number, repeats: boolean): Match | Skip | null {
   return (
+    ordinalWeekdayAt(tokens, index) ??
     monthDayAt(tokens, index) ??
     datesAt(tokens, index) ??
     contentAt(tokens, index) ??

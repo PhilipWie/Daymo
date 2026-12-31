@@ -1,5 +1,6 @@
 export {
   parseQuickAdd,
+  remainingRemovals,
   type QuickAddInput,
   type QuickAddKind,
   type QuickAddPart,

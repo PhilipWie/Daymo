@@ -1,7 +1,7 @@
 // Repetitions.
 
 import { count, units, type Unit, compoundWeekday } from "./dates";
-import { match, withPeriod, type Match } from "./matches";
+import { match, withPeriod, type Match, type Skip } from "./matches";
 import { dayPeriodAt, periodNoun, type PeriodName } from "./periods";
 import type { Repetition } from "./recurrence";
 import type { Token } from "./tokens";
@@ -95,6 +95,32 @@ export function monthDayAt(tokens: Token[], index: number): Match | null {
   return tail === 0
     ? null
     : match({ kind: "repeat", value: monthDayRepetition(day) }, tokens, index, at + 1 + tail);
+}
+
+const ordinal =
+  /^(erste[nrs]?|dritte[nrs]?|vierte[nrs]?|fünfte[nrs]?|(vor)?letzte[nrs]?|first|third|fourth|fifth|last|[13-5]\.|1st|3rd|[45]th)$/;
+/** These mean "every other" unless a month is named: "jeden zweiten Montag". */
+const otherOrdinal = /^(zweite[nrs]?|second|2\.|2nd)$/;
+
+/**
+ * "jeden ersten Montag im Monat", "every first Monday": a weekday by its place in
+ * the month, which no rule here can say. Nothing in it is recognised, also not
+ * the weekday.
+ */
+export function ordinalWeekdayAt(tokens: Token[], index: number): Skip | null {
+  const counted = every.has(wordAt(tokens, index)) && isOpen(tokens, index);
+  const at = counted ? index + 1 : index;
+  const written = tokens[at]?.lower ?? "";
+  const other = otherOrdinal.test(written);
+  if (!other && !ordinal.test(written)) return null;
+  const word = wordAt(tokens, at + 1);
+  const first = weekdayNames.get(word) ?? weekdayPlurals.get(word);
+  if (first === undefined) return null;
+  const { to } = weekdayList(tokens, at + 1, first);
+  const tail = isOpen(tokens, to - 1) ? sequence(tokens, to, [...monthly, ...ofTheMonth]) : 0;
+  // Without "jeden", only a month makes it a rule: "last Monday" is a day.
+  if (tail === 0 && (!counted || other)) return null;
+  return { kind: "skip", to: to + tail };
 }
 
 type RepeatMatch = Match & { kind: "repeat" };

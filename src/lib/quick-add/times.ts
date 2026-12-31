@@ -3,7 +3,7 @@
 import { match, type Match, type TimeValue } from "./matches";
 import { timeAdverbs, timePeriodAt, type PeriodName } from "./periods";
 import type { Token } from "./tokens";
-import { isArticle, isOpen, nextWord, numberWords, wordAt } from "./words";
+import { isArticle, isOpen, nextWord, numberWords, set, wordAt } from "./words";
 
 const timeMatch = (
   tokens: Token[],
@@ -38,8 +38,50 @@ function spokenTime(tokens: Token[], index: number): Match | null {
   return hour === null ? null : timeMatch(tokens, index, at + 1, hour, { offset, spoken: true });
 }
 
-/** "14 Uhr", "14:30", "14.30 Uhr", "2pm", "2:30 p.m." and "noon". */
-function clockTime(tokens: Token[], index: number, introduced: boolean): Match | null {
+const englishWeekdays = set(
+  "monday tuesday wednesday thursday friday saturday sunday " +
+    "mondays tuesdays wednesdays thursdays fridays saturdays sundays",
+);
+const englishDays = set("today tomorrow tonight daily weekly");
+const englishUnits = set("day days week weeks month months year years weekday");
+/** Month names that German does not share. */
+const englishMonths = set("january february march may june july october december oct dec");
+
+/**
+ * Whether English words for a day start here. After "am" they say that it means
+ * the morning, because German would not go on like this.
+ */
+function englishDayAt(tokens: Token[], index: number): boolean {
+  const word = wordAt(tokens, index);
+  const next = nextWord(tokens, index + 1);
+  if (englishDays.has(word) || englishWeekdays.has(word)) return true;
+  if (word === "on") return englishDayAt(tokens, index + 1) || /^\d/.test(next);
+  if (word === "next" || word === "this" || word === "coming") {
+    return englishWeekdays.has(next) || /^(week|month|morning|evening|afternoon)$/.test(next);
+  }
+  if (word === "every" || word === "each") {
+    return next === "other" || englishUnits.has(next) || englishWeekdays.has(next);
+  }
+  if (word === "in") {
+    const counted = /^\d+$/.test(next) || numberWords.has(next);
+    return counted && englishUnits.has(nextWord(tokens, index + 2));
+  }
+  if (word === "the") return englishDayAt(tokens, index + 1);
+  if (word === "day") return next === "after" && nextWord(tokens, index + 2) === "tomorrow";
+  if (englishMonths.has(word)) return /^\d\d?(st|nd|rd|th)?$/.test(next);
+  return /^\d\d?(st|nd|rd|th)?$/.test(word) && englishMonths.has(next);
+}
+
+/**
+ * "14 Uhr", "14:30", "14.30 Uhr", "2pm", "2:30 p.m." and "noon". `dots` says
+ * that "14.30" is a time without "Uhr".
+ */
+function clockTime(
+  tokens: Token[],
+  index: number,
+  introduced: boolean,
+  dots = introduced,
+): Match | null {
   const token = tokens[index]!;
   if (token.word === "noon" || token.word === "mittags") {
     return timeMatch(tokens, index, index + 1, 12, { exact: true });
@@ -59,7 +101,8 @@ function clockTime(tokens: Token[], index: number, introduced: boolean): Match |
   } else if (!half && (following === "am" || following === "a.m")) {
     // "am" is also German, as in "2 am Bahnhof".
     const atEnd = index + 2 === tokens.length;
-    if (following === "a.m" || separator === ":" || introduced || atEnd) {
+    const english = englishDayAt(tokens, index + 2);
+    if (following === "a.m" || separator === ":" || introduced || atEnd || english) {
       half = "a";
       to += 1;
     }
@@ -71,7 +114,7 @@ function clockTime(tokens: Token[], index: number, introduced: boolean): Match |
   }
   if (hour > 23) return null;
   if (following === "uhr") return timeMatch(tokens, index, index + 2, hour, { offset: minute });
-  if (separator === ":" || (separator === "." && introduced)) {
+  if (separator === ":" || (separator === "." && dots)) {
     return timeMatch(tokens, index, index + 1, hour, { offset: minute });
   }
   return null;
@@ -108,9 +151,15 @@ function hourWithPeriod(tokens: Token[], index: number, introduced: boolean): Ma
 
 /**
  * A time without "um" or "at". A bare number is never one. `introduced` says
- * that such a word stands before it.
+ * that a word stands before it which announces a time. Only "um" and "at", or
+ * another time, also make "14.30" one: after "bis" it can be a date.
  */
-export function timeAt(tokens: Token[], index: number, introduced = false): Match | null {
+export function timeAt(
+  tokens: Token[],
+  index: number,
+  introduced = false,
+  dots = introduced,
+): Match | null {
   if (!tokens[index]) return null;
   // "abends um 8", "morgens 7 Uhr".
   const adverb = timeAdverbs.get(wordAt(tokens, index));
@@ -129,7 +178,7 @@ export function timeAt(tokens: Token[], index: number, introduced = false): Matc
   }
   const found =
     spokenTime(tokens, index) ??
-    clockTime(tokens, index, introduced) ??
+    clockTime(tokens, index, introduced, dots) ??
     hourWithPeriod(tokens, index, introduced);
   return found && withSuffix(tokens, found);
 }
