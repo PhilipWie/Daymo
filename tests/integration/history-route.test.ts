@@ -101,7 +101,7 @@ describe("/api/history", () => {
       undo: { state: "possible" },
     });
     // A new task with its new tag is about the task.
-    expect(page.entries[1].text).toBe("„A“ angelegt, mit 1 weiteren Eintrag");
+    expect(page.entries[1].text).toBe("„A“ angelegt, mit einem weiteren Eintrag");
     expect(page.entries[1].items[1].fields).toContainEqual({ label: "Tags", after: "t" });
 
     const { version } = moved.value as { version: number };
@@ -148,6 +148,24 @@ describe("/api/history", () => {
       reason: expect.stringContaining("Das Projekt liegt im Papierkorb."),
     });
     expect(moved.changeId).toBeTruthy();
+  });
+
+  it("names the next occurrence of a repeating task", async () => {
+    const one = await task({ title: "A", dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" });
+    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
+
+    const [entry] = (await read()).entries;
+    expect(entry.text).toBe("„A“ erledigt, mit einem weiteren Eintrag");
+    expect(entry.items.map((item: { text: string }) => item.text)).toContain(
+      "Nächster Termin von „A“ angelegt",
+    );
+
+    await undo(completed.changeId);
+    const [undone] = (await read()).entries;
+    expect(undone.text).toContain("„A“ wieder geöffnet");
+    expect(undone.items.map((item: { text: string }) => item.text)).toContain(
+      "Nächster Termin von „A“ zurückgenommen",
+    );
   });
 
   it("says when a list of the answer cannot be read, without failing", async () => {

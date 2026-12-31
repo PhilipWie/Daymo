@@ -96,9 +96,19 @@ type Words = Awaited<ReturnType<typeof words>>;
 const onlyReordered = (item: HistoryItem) =>
   item.reordered && item.fields.every(({ field }) => field !== "projectId" && field !== "parentId");
 
-/** What happened to one item, with its title. */
-function sentence({ t }: Words, item: HistoryItem): string {
+/**
+ * What happened to one item, with its title. `items` are those of its change,
+ * which tell whether a repeating task made or took back its next occurrence.
+ */
+function sentence({ t }: Words, item: HistoryItem, items: HistoryItem[]): string {
   const { kind, title, action } = item;
+  const along = (other: string) => items.some((one) => one.action === other);
+  if (item.occurrence && title !== null) {
+    if ((action === "create" || action === "restore") && along("complete")) {
+      return t("nextCreated", { title });
+    }
+    if (action === "trash" && along("reopen")) return t("nextWithdrawn", { title });
+  }
   const what = action === "move" && onlyReordered(item) ? "reorder" : action;
   if (title === null) {
     return action === "delete"
@@ -136,7 +146,7 @@ function entryView(say: Words, entry: HistoryEntry): EntryView {
   const { t } = say;
   const main = mainItem(entry.items);
   const others = entry.totalItems - 1;
-  const text = sentence(say, main);
+  const text = sentence(say, main, entry.items);
   const { undo } = entry;
   return {
     changeId: entry.changeId,
@@ -147,7 +157,7 @@ function entryView(say: Words, entry: HistoryEntry): EntryView {
     actor: say.actor(entry),
     items: entry.items.map((item) => ({
       id: item.id,
-      text: sentence(say, item),
+      text: sentence(say, item, entry.items),
       fields: fieldViews(say, item),
     })),
     moreItems: entry.totalItems - entry.items.length,

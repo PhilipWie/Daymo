@@ -526,7 +526,7 @@
       "only": "{value}"
     },
     "refused": {
-      "deleted_for_good": "Something of it was deleted for good. That cannot be undone.",
+      "deleted_for_good": "What was deleted for good cannot be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
       "tag_name_taken": "Another tag has this name by now. Rename it and try again.",
       "tag_in_use": "The tag is on other tasks by now. Remove it there, or delete the tag yourself.",
@@ -565,6 +565,8 @@
       "timeout": "It is unknown whether “{title}” was undone: Daymo did not answer in time. Check the history.",
       "serverError": "It is unknown whether “{title}” was undone: something went wrong in Daymo. Check the history.",
       "signedOut": "“{title}” was not undone: your session has ended. Sign in in a new tab and try again here."
-    }
+    },
+    "nextCreated": "Next occurrence of “{title}” created",
+    "nextWithdrawn": "Next occurrence of “{title}” taken back"
   }
 }

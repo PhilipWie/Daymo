@@ -1,14 +1,24 @@
 // The history and undoing. Every test starts with an empty database, so these
 // run one after the other, see `playwright.config.ts`.
 import { query } from "./support/database";
-import { button, fits, measure, open, toList, violations } from "./support/task-views";
+import {
+  button,
+  fits,
+  measure,
+  open,
+  toList,
+  violations,
+  warnsOnClose,
+} from "./support/task-views";
 import { expect, test, type Page, type Route } from "./support/test";
 
 // The worker would answer instead of `page.route`.
 test.use({ serviceWorkers: "block" });
 
 async function clear() {
-  await query("truncate projects, tasks, tags, task_tags, audit_log");
+  // The audit log first: a page of the history that is still being read locks it
+  // first, so this waits for it instead of running into a deadlock.
+  await query("truncate audit_log, projects, tasks, tags, task_tags");
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }
 test.beforeEach(clear);
@@ -50,8 +60,7 @@ const undoButton = (page: Page, text: string) => button(page, `Rückgängig: ${t
 /** The text in the box of a notification, not the announcement. */
 const notice = (page: Page, text: string | RegExp) =>
   page.locator("p:not([role])").filter({ hasText: text });
-const details = (page: Page, text: string) =>
-  entry(page, text).locator("summary");
+const details = (page: Page, text: string) => entry(page, text).locator("summary");
 
 test("says that there is nothing yet", async ({ page }) => {
   await open(page, "/tasks");
@@ -227,6 +236,25 @@ test("a lost answer is called unknown, and trying again undoes only once", async
   expect(await undos()).toBe(1);
 });
 
+test("an unanswered undo blocks neither navigation nor anything else", async ({ page }) => {
+  await withHistory(page, () => change(page, "create", { title: "Langsam" }));
+  const held: Route[] = [];
+  await page.route("**/api/history", (route) => void held.push(route));
+
+  const made = "„Langsam“ angelegt";
+  await undoButton(page, made).click();
+  await expect.poll(() => held.length).toBe(1);
+  await expect(undoButton(page, made)).toHaveAttribute("aria-disabled", "true");
+  expect(await warnsOnClose(page)).toBe(true);
+  await toList(page, "Tags");
+  await expect(page).toHaveURL("/tasks/tags");
+
+  await held[0]!.continue();
+  await expect(notice(page, "Rückgängig gemacht: „Langsam“.")).toBeVisible();
+  await expect.poll(async () => (await stored("Langsam")).trashed).toBe(true);
+  expect(await warnsOnClose(page)).toBe(false);
+});
+
 test("what was deleted for good says that it cannot be undone", async ({ page }) => {
   await open(page, "/tasks");
   const { id } = await change(page, "create", { title: "Geheim" });
@@ -238,7 +266,7 @@ test("what was deleted for good says that it cannot be undone", async ({ page })
 
   await open(page, "/history");
   const gone = entry(page, "Aufgabe endgültig gelöscht");
-  await expect(gone).toContainText("Das lässt sich nicht rückgängig machen.");
+  await expect(gone).toContainText("Endgültig Gelöschtes lässt sich nicht rückgängig machen.");
   await expect(list(page).getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("Geheim");
 });
