@@ -13,6 +13,6 @@ export const focusSessionKind = {
   // It has no name of its own: it is called after its task.
   titleField: "taskId",
   references: { taskId: "task" },
-  history: { hidden: ["taskId"], defaults: { pausedSeconds: 0 }, listedLast: true },
+  history: { hidden: ["taskId"], defaults: { pausedMs: 0 }, listRank: 2 },
   detached: { kind: "task", field: "taskId", column: focusSessions.taskId },
 } satisfies KindDescription;

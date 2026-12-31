@@ -39,6 +39,8 @@ async function words(session: Session) {
   const recurrence = await getTranslations("Recurrence");
 
   const time = (instant: Date) => formatDateTime(instant, { locale, timeZone });
+  const duration = (seconds: number) =>
+    t("value.duration", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
   const actor = ({ actor, tokenName }: Pick<HistoryEntry, "actor" | "tokenName">) =>
     actor === "mcp" && tokenName
       ? t("actor.agentNamed", { name: tokenName })
@@ -109,11 +111,9 @@ async function words(session: Session) {
       case "estimateMinutes":
         return t("value.minutes", { count: Number(raw) });
       case "plannedSeconds":
-      case "pausedSeconds":
-        return t("value.duration", {
-          minutes: Math.floor(Number(raw) / 60),
-          seconds: Number(raw) % 60,
-        });
+        return duration(Number(raw));
+      case "pausedMs":
+        return duration(Math.floor(Number(raw) / 1000));
       case "kind":
         return t(`value.sessionKind.${raw as FocusKind}`);
       case "sessionStatus":
@@ -151,7 +151,7 @@ async function words(session: Session) {
     "plannedSeconds",
     "startedAt",
     "pausedAt",
-    "pausedSeconds",
+    "pausedMs",
     "endedAt",
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
@@ -243,7 +243,7 @@ const sessionOrder = [
   "plannedSeconds",
   "startedAt",
   "pausedAt",
-  "pausedSeconds",
+  "pausedMs",
   "endedAt",
 ];
 

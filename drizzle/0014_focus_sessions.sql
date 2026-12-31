@@ -6,7 +6,7 @@ CREATE TABLE "focus_sessions" (
 	"planned_seconds" integer NOT NULL,
 	"started_at" timestamp with time zone NOT NULL,
 	"paused_at" timestamp with time zone,
-	"paused_seconds" integer DEFAULT 0 NOT NULL,
+	"paused_ms" bigint DEFAULT 0 NOT NULL,
 	"ended_at" timestamp with time zone,
 	"version" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -15,10 +15,10 @@ CREATE TABLE "focus_sessions" (
 	CONSTRAINT "focus_sessions_status_check" CHECK ("focus_sessions"."status" in ('running', 'paused', 'completed', 'cancelled')),
 	CONSTRAINT "focus_sessions_task_check" CHECK ("focus_sessions"."kind" = 'focus' or "focus_sessions"."task_id" is null),
 	CONSTRAINT "focus_sessions_planned_check" CHECK ("focus_sessions"."planned_seconds" between 1 and 10800),
-	CONSTRAINT "focus_sessions_paused_seconds_check" CHECK ("focus_sessions"."paused_seconds" >= 0),
+	CONSTRAINT "focus_sessions_paused_ms_check" CHECK ("focus_sessions"."paused_ms" >= 0),
 	CONSTRAINT "focus_sessions_paused_at_check" CHECK (("focus_sessions"."status" = 'paused') = ("focus_sessions"."paused_at" is not null)),
 	CONSTRAINT "focus_sessions_ended_at_check" CHECK (("focus_sessions"."status" in ('completed', 'cancelled')) = ("focus_sessions"."ended_at" is not null)),
-	CONSTRAINT "focus_sessions_times_check" CHECK (coalesce("focus_sessions"."ended_at", "focus_sessions"."paused_at") - "focus_sessions"."started_at" >= make_interval(secs => "focus_sessions"."paused_seconds"))
+	CONSTRAINT "focus_sessions_times_check" CHECK (coalesce("focus_sessions"."ended_at", "focus_sessions"."paused_at") - "focus_sessions"."started_at" >= "focus_sessions"."paused_ms" * interval '1 millisecond')
 );
 --> statement-breakpoint
 ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_entity_type_check";--> statement-breakpoint

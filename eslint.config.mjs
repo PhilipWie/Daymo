@@ -97,7 +97,7 @@ const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventE
 const audited = `/^(${auditedNames.join("|")})$/`;
 const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
 // With or without a schema, such as `public.tasks` or `"public"."tasks"`.
-const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|focus_sessions|audit_log)\b/i`;
+const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|time_blocks|focus_sessions|audit_log)\b/i`;
 // Renamed, the selectors above would not know the table.
 const renamedImports = auditedNames.map(
   (name) =>

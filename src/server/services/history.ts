@@ -169,14 +169,17 @@ type Row = {
   purged: boolean;
 };
 
-// Of each change the items to show: the kinds that are listed last after the
-// others, and before all of them the item whose history it is.
+// Of each change the items to show: by the rank of their kind, and before all of
+// them the item whose history it is.
 async function itemsOf(
   read: Pick<Database, "execute">,
   changeIds: string[],
   item: ItemFilter,
 ) {
-  const last = kindNames().filter((kind) => kindOf(kind).history?.listedLast);
+  const rank = sql.join(
+    kindNames().map((kind) => sql`when ${kind} then ${kindOf(kind).history?.listRank ?? 0}::int`),
+    sql` `,
+  );
   const result = await read.execute<Row>(sql`
     select * from (
       select change_id, actor, token_id, action, entity_type, entity_id, undo_of,
@@ -186,7 +189,7 @@ async function itemsOf(
         row_number() over (
           partition by change_id
           order by ${item ? sql`(entity_id = ${item.id}) desc,` : sql``}
-            (entity_type = any(${sql.param(last)}::text[])), seq
+            case entity_type ${rank} end, seq
         ) as place
       from audit_log
       where ${isAnyOf(auditLog.changeId, changeIds)}

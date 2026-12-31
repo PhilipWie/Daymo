@@ -16,7 +16,7 @@ const session = (more: Partial<FocusClock> = {}): FocusClock & { version: number
   plannedSeconds: 1500,
   startedAt: "2027-03-01T09:00:00Z",
   pausedAt: null,
-  pausedSeconds: 0,
+  pausedMs: 0,
   endedAt: null,
   version: 1,
   ...more,
@@ -26,11 +26,11 @@ const at = (time: string) => new Date(`2027-03-01T${time}Z`);
 describe("elapsedSeconds", () => {
   it("counts from the start without the pauses", () => {
     expect(elapsedSeconds(session(), at("09:10:00.900"))).toBe(600);
-    expect(elapsedSeconds(session({ pausedSeconds: 120 }), at("09:10:00"))).toBe(480);
+    expect(elapsedSeconds(session({ pausedMs: 120_000 }), at("09:10:00"))).toBe(480);
   });
 
   it("stands still while paused and after the end", () => {
-    const paused = session({ status: "paused", pausedAt: at("09:05:00"), pausedSeconds: 60 });
+    const paused = session({ status: "paused", pausedAt: at("09:05:00"), pausedMs: 60_000 });
     expect(elapsedSeconds(paused, at("18:00:00"))).toBe(240);
     const over = session({ status: "completed", endedAt: at("09:20:00") });
     expect(elapsedSeconds(over, at("18:00:00"))).toBe(1200);
@@ -53,7 +53,7 @@ describe("elapsedSeconds", () => {
 
 describe("plannedEnd", () => {
   it("moves with the pauses, and only a running session has one", () => {
-    expect(plannedEnd(session({ pausedSeconds: 60 }))).toEqual(at("09:26:00"));
+    expect(plannedEnd(session({ pausedMs: 60_500 }))).toEqual(at("09:26:00.500"));
     expect(plannedEnd(session({ status: "paused", pausedAt: at("09:01:00") }))).toBeNull();
     expect(plannedEnd(session({ status: "cancelled", endedAt: at("09:01:00") }))).toBeNull();
   });

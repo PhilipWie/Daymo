@@ -50,7 +50,7 @@ export const timeBlockKind = {
   // It has no name of its own: it is called after its task.
   titleField: "taskId",
   references: { taskId: "task" },
-  history: { hidden: ["taskId"], listedLast: true },
+  history: { hidden: ["taskId"], listRank: 1 },
   owner: { kind: "task", field: "taskId", column: timeBlocks.taskId },
   undo: { check },
 } satisfies KindDescription;

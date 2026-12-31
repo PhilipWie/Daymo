@@ -433,8 +433,8 @@ export const focusSessions = pgTable(
     startedAt: timestamptz().notNull(),
     /** Only while paused. */
     pausedAt: timestamptz(),
-    /** The pauses that are over. */
-    pausedSeconds: integer().notNull().default(0),
+    /** The pauses that are over, in milliseconds. */
+    pausedMs: bigint({ mode: "number" }).notNull().default(0),
     /** Only when completed or cancelled. */
     endedAt: timestamptz(),
     version: version(),
@@ -448,7 +448,7 @@ export const focusSessions = pgTable(
       "focus_sessions_planned_check",
       sql`${table.plannedSeconds} between 1 and 10800`,
     ),
-    check("focus_sessions_paused_seconds_check", sql`${table.pausedSeconds} >= 0`),
+    check("focus_sessions_paused_ms_check", sql`${table.pausedMs} >= 0`),
     check(
       "focus_sessions_paused_at_check",
       sql`(${table.status} = 'paused') = (${table.pausedAt} is not null)`,
@@ -460,7 +460,7 @@ export const focusSessions = pgTable(
     // Neither a pause nor the end is before the start, and the pauses fit between.
     check(
       "focus_sessions_times_check",
-      sql`coalesce(${table.endedAt}, ${table.pausedAt}) - ${table.startedAt} >= make_interval(secs => ${table.pausedSeconds})`,
+      sql`coalesce(${table.endedAt}, ${table.pausedAt}) - ${table.startedAt} >= ${table.pausedMs} * interval '1 millisecond'`,
     ),
     // One row at most is running or paused, in the whole table.
     uniqueIndex("focus_sessions_active_unique")

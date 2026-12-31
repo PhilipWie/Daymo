@@ -22,6 +22,7 @@ import {
 } from "../../lib/focus-input";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { itemIdSchema } from "../../lib/task-input";
+import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import type { AuditAction } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
 import { auditLog, focusSessions, projects, tasks } from "../db/schema";
@@ -64,7 +65,9 @@ export type AlreadyActive = { status: "already_active"; current: FocusSession };
 /** How long a read waits for its turn to complete a session. */
 const SETTLE_WAIT_MS = 1_000;
 
-const plannedEndSql = sql`(${focusSessions.startedAt} + make_interval(secs => ${focusSessions.plannedSeconds} + ${focusSessions.pausedSeconds}))`;
+const pausesSql = sql`${focusSessions.pausedMs} * interval '1 millisecond'`;
+
+const plannedEndSql = sql`(${focusSessions.startedAt} + make_interval(secs => ${focusSessions.plannedSeconds}) + ${pausesSql})`;
 
 const isDue = (now: SQL) =>
   and(eq(focusSessions.status, "running"), sql`${plannedEndSql} <= ${now}`);
@@ -232,13 +235,19 @@ export async function pauseFocus(
     action: "update",
     done: (session) => session.status === "paused",
     refuse: (session) => (session.status === "running" ? undefined : "session_over"),
-    values: (now) => ({ status: "paused", pausedAt: now }),
+    values: (now) => ({ status: "paused", pausedAt: notBefore(now) }),
   });
 }
 
-// The pause that goes on at `now` joins those that are over.
-const allPauses = (now: SQL) =>
-  sql`${focusSessions.pausedSeconds} + coalesce(floor(extract(epoch from (${now} - ${focusSessions.pausedAt}))), 0)::int`;
+// The time to write for an action at `now`. The clock of the database can step
+// back: nothing is written before the pause that goes on began, or without one
+// before the start and the pauses, which the checks of the table would refuse.
+const notBefore = (now: SQL) =>
+  sql`greatest(${now}, coalesce(${focusSessions.pausedAt}, ${focusSessions.startedAt} + ${pausesSql}))`;
+
+// The pause that goes on until `end` joins those that are over.
+const allPauses = (end: SQL) =>
+  sql`${focusSessions.pausedMs} + coalesce(round(extract(epoch from (${end} - ${focusSessions.pausedAt})) * 1000), 0)::bigint`;
 
 export async function resumeFocus(
   by: Author,
@@ -250,7 +259,11 @@ export async function resumeFocus(
     action: "update",
     done: (session) => session.status === "running",
     refuse: (session) => (session.status === "paused" ? undefined : "session_over"),
-    values: (now) => ({ status: "running", pausedAt: null, pausedSeconds: allPauses(now) }),
+    values: (now) => ({
+      status: "running",
+      pausedAt: null,
+      pausedMs: allPauses(notBefore(now)),
+    }),
   });
 }
 
@@ -262,9 +275,9 @@ function end(status: "completed" | "cancelled", action: AuditAction) {
       refuse: (session) => (isActive(session.status) ? undefined : "session_over"),
       values: (now) => ({
         status,
-        endedAt: now,
+        endedAt: notBefore(now),
         pausedAt: null,
-        pausedSeconds: allPauses(now),
+        pausedMs: allPauses(notBefore(now)),
       }),
     });
 }
@@ -314,13 +327,31 @@ function toListed(now: Date) {
   });
 }
 
-/** Those that started on this day in the zone. */
-function onDay(date: string, timeZone: string) {
+/** A stored name that this runtime does not know must not fail a read. */
+const zoneOf = async (by: Author, read: Pick<Database, "select">) =>
+  parseTimeZone(await readTimeZone(by, read)) ?? defaultTimeZone;
+
+/** The first instant of this day in the zone, and of the next one. */
+function dayBounds(date: string, timeZone: string) {
   const startOf = (day: string) => instantOf(day, "00:00", timeZone);
-  return and(
-    gte(focusSessions.startedAt, startOf(date)),
-    lt(focusSessions.startedAt, startOf(addDays(date, 1) ?? lastDate)),
+  return [startOf(date), startOf(addDays(date, 1) ?? lastDate)] as const;
+}
+
+/** Those that started on this day in the zone. */
+function startedOn(date: string, timeZone: string) {
+  const [from, to] = dayBounds(date, timeZone);
+  return and(gte(focusSessions.startedAt, from), lt(focusSessions.startedAt, to));
+}
+
+/** Those that ended on this day in the zone, as they are at `now`. */
+function endedOn(date: string, timeZone: string, now: Date) {
+  const [from, to] = dayBounds(date, timeZone).map(
+    (instant) => sql`${instant.toISOString()}::timestamptz`,
   );
+  // A due one that is not written yet ends at its planned end.
+  const end = sql`coalesce(${focusSessions.endedAt},
+    case when ${isDue(sql`${now.toISOString()}::timestamptz`)} then ${plannedEndSql} end)`;
+  return sql`${end} >= ${from} and ${end} < ${to}`;
 }
 
 async function serverTime(read: Pick<Database, "execute">) {
@@ -337,16 +368,19 @@ export async function getFocus(by: Author, db: Database = getDb()): Promise<Read
     db.transaction(
       async (tx) => {
         const lengths = await readFocusLengths(by, tx);
-        const zone = await readTimeZone(by, tx);
+        const zone = await zoneOf(by, tx);
         const open = await listed(tx, active);
         const now = await serverTime(tx);
-        const day = await listed(tx, onDay(today(now, zone), zone));
+        // For the rounds, a session over midnight belongs to the day it ended on.
+        const ended = (await listed(tx, endedOn(today(now, zone), zone, now)))
+          .map(toListed(now))
+          .sort((a, b) => a.endedAt!.getTime() - b.endedAt!.getTime());
         const session = open.map(toListed(now)).find((found) => isActive(found.status));
         return ok({
           now,
           session: session ?? null,
           lengths,
-          ...roundsOf(day.map(toListed(now))),
+          ...roundsOf(ended),
         });
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -364,8 +398,7 @@ export async function listFocus(
   if (failure) return failure;
   await settleForRead(db);
   return withoutQueryDetails(async () => {
-    const zone = await readTimeZone(by, db);
-    const rows = await listed(db, onDay(data.date, zone));
+    const rows = await listed(db, startedOn(data.date, await zoneOf(by, db)));
     return ok(rows.map(toListed(await serverTime(db))));
   });
 }
@@ -389,7 +422,7 @@ export async function focusTotals(
       select owner.id, sum(
         case when ${focusSessions.status} = 'completed'
           then least(${focusSessions.plannedSeconds}, floor(extract(epoch from
-            (${focusSessions.endedAt} - ${focusSessions.startedAt}))) - ${focusSessions.pausedSeconds})
+            (${focusSessions.endedAt} - ${focusSessions.startedAt})) - ${focusSessions.pausedMs} / 1000.0))
           else ${focusSessions.plannedSeconds}
         end)::int as seconds
       from ${focusSessions}

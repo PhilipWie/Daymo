@@ -871,7 +871,7 @@
       "plannedSeconds": "Planned length",
       "startedAt": "Start",
       "pausedAt": "Paused since",
-      "pausedSeconds": "Pauses",
+      "pausedMs": "Pauses",
       "endedAt": "End"
     },
     "value": {

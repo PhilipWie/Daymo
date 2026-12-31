@@ -26,8 +26,8 @@ export type FocusClock = {
   plannedSeconds: number;
   startedAt: Instant;
   pausedAt: Instant | null;
-  /** The pauses that are over. */
-  pausedSeconds: number;
+  /** The pauses that are over, in milliseconds. */
+  pausedMs: number;
   endedAt: Instant | null;
 };
 
@@ -36,7 +36,7 @@ const ms = (instant: Instant) => new Date(instant).getTime();
 /** The time that counts, without pauses. Never negative, never more than planned. */
 export function elapsedSeconds(session: FocusClock, now: Instant): number {
   const until = ms(session.endedAt ?? session.pausedAt ?? now);
-  const seconds = Math.floor((until - ms(session.startedAt)) / 1000 - session.pausedSeconds);
+  const seconds = Math.floor((until - ms(session.startedAt) - session.pausedMs) / 1000);
   return Math.min(Math.max(seconds, 0), session.plannedSeconds);
 }
 
@@ -46,8 +46,7 @@ export const remainingSeconds = (session: FocusClock, now: Instant) =>
 /** When a running session ends by itself. Null for any other one. */
 export function plannedEnd(session: FocusClock): Date | null {
   if (session.status !== "running") return null;
-  const seconds = session.plannedSeconds + session.pausedSeconds;
-  return new Date(ms(session.startedAt) + seconds * 1000);
+  return new Date(ms(session.startedAt) + session.plannedSeconds * 1000 + session.pausedMs);
 }
 
 /**
@@ -62,7 +61,7 @@ export function asOf<T extends FocusClock & { version: number }>(session: T, now
 
 /**
  * The completed focus sessions since the last completed long break, and what
- * comes next. `day` holds the sessions of one day, by start.
+ * comes next. `day` holds the sessions that ended on one day, by end.
  */
 export function roundsOf(day: { kind: FocusKind; status: FocusStatus }[]) {
   let rounds = 0;

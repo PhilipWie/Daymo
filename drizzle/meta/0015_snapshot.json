@@ -1,6 +1,6 @@
 {
-  "id": "b92291d3-7d1b-4840-bb75-8dedd2714708",
-  "prevId": "0f7b575f-a9eb-4aaf-a537-67c5b685ec86",
+  "id": "c9d3f550-de98-4d23-ae88-3528868cfd30",
+  "prevId": "ea05b900-f0cf-4a2c-8c2d-f3ad85a2ed78",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -667,9 +667,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "paused_seconds": {
-          "name": "paused_seconds",
-          "type": "integer",
+        "paused_ms": {
+          "name": "paused_ms",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -785,9 +785,9 @@
           "name": "focus_sessions_planned_check",
           "value": "\"focus_sessions\".\"planned_seconds\" between 1 and 10800"
         },
-        "focus_sessions_paused_seconds_check": {
-          "name": "focus_sessions_paused_seconds_check",
-          "value": "\"focus_sessions\".\"paused_seconds\" >= 0"
+        "focus_sessions_paused_ms_check": {
+          "name": "focus_sessions_paused_ms_check",
+          "value": "\"focus_sessions\".\"paused_ms\" >= 0"
         },
         "focus_sessions_paused_at_check": {
           "name": "focus_sessions_paused_at_check",
@@ -799,7 +799,7 @@
         },
         "focus_sessions_times_check": {
           "name": "focus_sessions_times_check",
-          "value": "coalesce(\"focus_sessions\".\"ended_at\", \"focus_sessions\".\"paused_at\") - \"focus_sessions\".\"started_at\" >= make_interval(secs => \"focus_sessions\".\"paused_seconds\")"
+          "value": "coalesce(\"focus_sessions\".\"ended_at\", \"focus_sessions\".\"paused_at\") - \"focus_sessions\".\"started_at\" >= \"focus_sessions\".\"paused_ms\" * interval '1 millisecond'"
         }
       },
       "isRLSEnabled": false

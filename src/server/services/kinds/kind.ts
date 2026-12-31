@@ -146,8 +146,8 @@ export type KindDescription = {
     defaults?: Record<string, unknown>;
     /** Fields that others say already on a new or deleted item. */
     hiddenWhenNew?: string[];
-    /** Listed after the items of other kinds in a change. */
-    listedLast?: boolean;
+    /** The items of a change are listed by rising rank of their kind, 0 if unset. */
+    listRank?: number;
     /** The project whose task list shows the item, null for the Inbox. */
     taskList?(item: Snapshot): string | null;
   };

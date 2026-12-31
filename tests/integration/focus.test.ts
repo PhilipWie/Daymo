@@ -2,6 +2,8 @@
 // No test waits for real time: it moves the timestamps of the stored session.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { instantOf, today as dateIn } from "@/lib/due-date";
+import { addDays } from "@/lib/recurrence/dates";
 import * as focus from "@/server/services/focus";
 import { loadItem } from "@/server/services/records";
 import * as tasks from "@/server/services/tasks";
@@ -70,7 +72,7 @@ const sessionRows = () =>
   );
 
 const elapsed = (session: focus.FocusSession) =>
-  (session.endedAt!.getTime() - session.startedAt.getTime()) / 1000 - session.pausedSeconds;
+  (session.endedAt!.getTime() - session.startedAt.getTime() - session.pausedMs) / 1000;
 
 describe("startFocus", () => {
   it("takes the length of the settings, or the given one", async () => {
@@ -143,13 +145,60 @@ describe("pause, resume and the end", () => {
     await pass(one.id, 3600);
     const resumed = value(await act("resumeFocus", one.id));
     expect(resumed).toMatchObject({ status: "running", pausedAt: null, version: 5 });
-    expect(resumed.pausedSeconds).toBeGreaterThanOrEqual(3600);
+    expect(resumed.pausedMs).toBeGreaterThanOrEqual(3_600_000);
     await pass(one.id, 300);
     const over = value(await act("finishFocus", one.id));
     expect(over.status).toBe("completed");
     expect(elapsed(over)).toBeGreaterThanOrEqual(900);
     expect(elapsed(over)).toBeLessThan(910);
   });
+
+  it("adds up pauses to the millisecond", async () => {
+    const { value: one } = await start();
+    let pauses = 0;
+    for (let round = 0; round < 2; round++) {
+      await act("pauseFocus", one.id);
+      await pass(one.id, 0.6);
+      const resumed = value(await act("resumeFocus", one.id));
+      expect(resumed.pausedMs - pauses).toBeGreaterThanOrEqual(600);
+      pauses = resumed.pausedMs;
+    }
+  });
+
+  /** As if the clock of the database had stepped back by half a minute since then. */
+  const later = (id: string, column: "started_at" | "paused_at") =>
+    database.pool.query(
+      `update focus_sessions
+       set ${column} = date_trunc('milliseconds', clock_timestamp()) + interval '30 seconds'
+       where id = $1`,
+      [id],
+    );
+
+  it.each(["finishFocus", "cancelFocus"] as const)(
+    "writes no time before the start or the pause, and can %s",
+    async (name) => {
+      const { value: one } = await start();
+      await later(one.id, "started_at");
+      const paused = value(await act("pauseFocus", one.id));
+      expect(paused.pausedAt).toEqual(paused.startedAt);
+
+      await later(one.id, "paused_at");
+      const resumed = value(await act("resumeFocus", one.id));
+      expect(resumed).toMatchObject({ status: "running", pausedMs: 0 });
+
+      await later(one.id, "started_at");
+      const over = value(await act(name, one.id));
+      expect(over.endedAt).toEqual(over.startedAt);
+
+      const { value: other } = await start();
+      await act("pauseFocus", other.id);
+      await later(other.id, "paused_at");
+      const { pausedAt } = await get(other.id);
+      const ended = value(await act(name, other.id));
+      expect(ended).toMatchObject({ endedAt: pausedAt, pausedMs: 0 });
+      expect(await startResult()).toMatchObject({ status: "ok" });
+    },
+  );
 
   it("can finish and cancel a paused session", async () => {
     for (const name of ["finishFocus", "cancelFocus"] as const) {
@@ -230,7 +279,7 @@ describe("when the time is up", () => {
     await pass(one.id, 5000);
     await state();
     const stored = await get(one.id);
-    expect(ended(stored)).toBe((1500 + stored.pausedSeconds) * 1000);
+    expect(ended(stored)).toBe(1_500_000 + stored.pausedMs);
   });
 
   it("never ends a paused session", async () => {
@@ -247,6 +296,47 @@ describe("when the time is up", () => {
     expect(await act("finishFocus", one.id)).toMatchObject({ status: "ok", changeId: null });
     expect(await act("cancelFocus", one.id)).toMatchObject({ reason: "session_over" });
     expect(await startResult()).toMatchObject({ status: "ok" });
+  });
+
+  it("completes it if the time runs out while a write waits for its turn", async () => {
+    const { value: one } = await start();
+    // It ends in 300 ms.
+    await pass(one.id, 1499.7);
+    const end = (await get(one.id)).startedAt.getTime() + 1_500_000;
+    const holder = await database.pool.connect();
+    let pausing: ReturnType<typeof act>;
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(3270003)");
+      pausing = act("pauseFocus", one.id);
+      await vi.waitFor(
+        async () => {
+          const waiting = await query(
+            `select 1 from pg_locks where locktype = 'advisory' and not granted
+             and database = (select oid from pg_database where datname = current_database())`,
+          );
+          expect(waiting).toHaveLength(1);
+        },
+        { interval: 10 },
+      );
+      // It was not due yet when the write began to wait.
+      expect(Date.now()).toBeLessThan(end);
+      await holder.query("select pg_sleep(greatest($1 - extract(epoch from clock_timestamp()), 0))", [
+        end / 1000 + 0.02,
+      ]);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    expect(await pausing).toMatchObject({ reason: "session_over" });
+    const stored = await get(one.id);
+    expect(stored.status).toBe("completed");
+    expect(stored.endedAt!.getTime()).toBe(end);
+    const rows = await sessionRows();
+    expect(rows.map((row) => `${row.actor} ${row.action}`)).toEqual([
+      "ui create",
+      "system complete",
+    ]);
   });
 
   it("shows it as completed if it cannot be written in time", async () => {
@@ -297,6 +387,48 @@ describe("the day", () => {
     expect(await state()).toMatchObject({ rounds: 4, suggested: "long_break" });
     await today("long_break", 10);
     expect(await state()).toMatchObject({ rounds: 0, suggested: "focus" });
+  });
+
+  it.each(["written", "not written yet"])(
+    "counts a session over midnight for the day it ended on, %s",
+    async (how) => {
+      const zone = zoneAtNoon();
+      await database.pool.query("update users set timezone = $1", [zone]);
+      const date = dateIn(new Date(), zone);
+      // From 23:50 to 00:15.
+      const startedAt = new Date(instantOf(date, "00:00", zone).getTime() - 600_000).toISOString();
+      let id: string;
+      const holder = await database.pool.connect();
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await holder.query("begin");
+        if (how === "written") {
+          id = await recorded(startedAt);
+        } else {
+          id = (await start()).value.id;
+          await database.pool.query("update focus_sessions set started_at = $2 where id = $1", [
+            id,
+            startedAt,
+          ]);
+          await holder.query("select pg_advisory_xact_lock(3270003)");
+        }
+        expect(await state()).toMatchObject({ session: null, rounds: 1, suggested: "short_break" });
+        expect((await get(id)).status).toBe(how === "written" ? "completed" : "running");
+        expect(await list(date)).toEqual([]);
+        expect(await list(addDays(date, -1)!)).toEqual([id]);
+      } finally {
+        await holder.query("rollback");
+        holder.release();
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("does not fail on a time zone that is not known", async () => {
+    await database.pool.query("update users set timezone = 'Nowhere/Town'");
+    const id = await recorded("2027-01-01T10:00:00Z");
+    expect(await state()).toMatchObject({ session: null });
+    expect(await list("2027-01-01")).toEqual([id]);
   });
 
   it("gives the settings, the time and the active session with its task", async () => {
@@ -412,6 +544,21 @@ describe("a task that goes", () => {
     await done(act("pauseFocus", session.id));
   });
 
+  it("does not push the deleted task out of the history, however many", async () => {
+    const one = await task();
+    await database.pool.query(
+      `insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
+       select $1, 'focus', 'completed', 60, '2027-01-01T10:00Z', '2027-01-01T10:01Z'
+       from generate_series(1, 51)`,
+      [one.id],
+    );
+    value(await tasks.trashTask("ui", one.id, {}, db()));
+    const { changeId } = await emptyTrash();
+    const found = await entry(changeId);
+    expect(found.totalItems).toBe(52);
+    expect(found.items[0]).toMatchObject({ kind: "task", id: one.id, action: "delete" });
+  });
+
   it("stays without it, also in the history, when the task is deleted for good", async () => {
     const one = await task({ title: "Secret" });
     const { value: kept } = await start({ taskId: one.id });
@@ -471,8 +618,8 @@ describe("the database", () => {
     [`${base}, paused_at`, `${running}, '2027-01-01T11:00Z'`, "paused_at_check"],
     [base, "'focus', 'running', 0, '2027-01-01T10:00Z'", "planned_check"],
     [
-      `${base}, paused_seconds, ended_at`,
-      "'focus', 'completed', 60, '2027-01-01T10:00Z', 61, '2027-01-01T10:01Z'",
+      `${base}, paused_ms, ended_at`,
+      "'focus', 'completed', 60, '2027-01-01T10:00Z', 60001, '2027-01-01T10:01Z'",
       "times_check",
     ],
   ])("refuses %s %s", async (columns, values, constraint) => {
