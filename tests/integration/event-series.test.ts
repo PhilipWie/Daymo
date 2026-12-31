@@ -306,6 +306,71 @@ describe("undo and trash of a series", () => {
     });
   });
 
+  // The exceptions that the rows of a change store.
+  const storedDates = async (changeId: string) => {
+    const [row] = await query<{ before: { exceptions: object }; after: { exceptions: object } }>(
+      `select before, after from audit_log where change_id = '${changeId}'`,
+    );
+    return [row!.before.exceptions, row!.after.exceptions];
+  };
+  const exam = { title: "Exam" };
+  const off = { cancelled: true };
+
+  it("stores only the date of a change, and undo and redo keep the others", async () => {
+    const { id } = await make();
+    await done(cancel(id, "2026-03-02"));
+    const added = await done(move(id, "2026-03-09", exam));
+    await done(cancel(id, "2026-03-16"));
+    expect(await storedDates(added.changeId)).toEqual([{}, { "2026-03-09": exam }]);
+    const changed = await done(move(id, "2026-03-09", { title: "Test" }));
+    expect(await storedDates(changed.changeId)).toEqual([
+      { "2026-03-09": exam },
+      { "2026-03-09": { title: "Test" } },
+    ]);
+    const removed = await done(reset(id, "2026-03-09"));
+    expect(await storedDates(removed.changeId)).toEqual([{ "2026-03-09": { title: "Test" } }, {}]);
+    // Later changes of this date stand against it, those of other dates do not.
+    expect(await undo(added.changeId)).toMatchObject({ status: "conflict" });
+
+    const others = { "2026-03-02": off, "2026-03-16": off };
+    const all = { ...others, "2026-03-09": { title: "Test" } };
+    const back = await undone(removed.changeId);
+    expect(await exceptionsOf(id)).toEqual(all);
+    expect(await storedDates(back.changeId)).toEqual([{}, { "2026-03-09": { title: "Test" } }]);
+    const again = await undone(back.changeId);
+    expect(await exceptionsOf(id)).toEqual(others);
+    await undone(again.changeId);
+    expect(await exceptionsOf(id)).toEqual(all);
+  });
+
+  it("stores no dates for a change of the series itself", async () => {
+    const { id } = await make();
+    await done(cancel(id, "2026-03-09"));
+    const renamed = await done(update(id, { title: "Renamed" }));
+    expect(await storedDates(renamed.changeId)).toEqual([{}, {}]);
+    const trashed = await done(events.trashEvent("ui", id, {}, db()));
+    expect(await storedDates(trashed.changeId)).toEqual([{}, {}]);
+    await undone(trashed.changeId);
+    await undone(renamed.changeId);
+    expect(await stored(id)).toMatchObject({ title: "Course", exceptions: { "2026-03-09": off } });
+  });
+
+  it("takes back a row from before, which stores all dates", async () => {
+    const { id } = await make();
+    await done(cancel(id, "2026-03-02"));
+    const { changeId } = await done(move(id, "2026-03-09", exam));
+    const old = { "2026-03-02": off };
+    await query(
+      `update audit_log set
+         before = jsonb_set(before, '{exceptions}', '${JSON.stringify(old)}'),
+         after = jsonb_set(after, '{exceptions}', '${JSON.stringify({ ...old, "2026-03-09": exam })}')
+       where change_id = '${changeId}'`,
+    );
+    await done(cancel(id, "2026-03-16"));
+    await undone(changeId);
+    expect(await exceptionsOf(id)).toEqual({ ...old, "2026-03-16": off });
+  });
+
   it("shows only the dates of a change", async () => {
     const { id } = await make();
     await done(cancel(id, "2026-03-09"));

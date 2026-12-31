@@ -2,6 +2,7 @@
 // them. Without database access.
 import { isActive } from "../../lib/focus";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
+import { exceptionText, maxExceptionText, type EventExceptions } from "./series";
 
 /** An item as JSON, the form of `before` and `after`. */
 export type Snapshot = Record<string, unknown>;
@@ -60,6 +61,29 @@ export const onKeys = (value: unknown, keys: string[]): Keyed =>
       return found === undefined ? [] : [[key, found]];
     }),
   );
+
+/**
+ * The two states of an audit row as they are stored: of a field by keys only
+ * those that the change touched, as undoing needs no other ones. A state that
+ * stands alone stays whole, so that the item can come back from it. So do
+ * exceptions with more text than the limit allows, from before there was one:
+ * undoing may bring back as much as there was, so all of it has to be known.
+ */
+export function touchedOnly(before: object | null, after: object | null) {
+  if (!before || !after) {
+    return { before: before as Snapshot | null, after: after as Snapshot | null };
+  }
+  const [from, to]: [Snapshot, Snapshot] = [{ ...before }, { ...after }];
+  for (const field of keyedFields) {
+    if (!(field in from) || !(field in to)) continue;
+    if (field === "exceptions" && exceptionText(from[field] as EventExceptions) > maxExceptionText) {
+      continue;
+    }
+    const touched = differingKeys(from[field], to[field]);
+    [from[field], to[field]] = [onKeys(from[field], touched), onKeys(to[field], touched)];
+  }
+  return { before: from, after: to };
+}
 
 /** The names of the fields that differ between the two, without technical ones. */
 export function differences(a: Snapshot, b: Snapshot): string[] {
