@@ -91,6 +91,13 @@ export async function createTask(
       return invalid("project_not_found");
     }
     if (parentId && subtasks.length > 0) return invalid("parent_is_subtask");
+    const subtaskIds = subtasks.flatMap((subtask) => subtask.id?.toLowerCase() ?? []);
+    if (new Set([...subtaskIds, givenId?.toLowerCase()]).size !== subtaskIds.length + 1) {
+      return invalid("subtask_id_taken");
+    }
+    for (const id of subtaskIds) {
+      if (await loadItem(change.read, "task", id)) return invalid("subtask_id_taken");
+    }
     const allTags = await change.resolveTags(tagIds, tagNames);
     if (!allTags) return invalid("tag_not_found");
     if (allTags.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
