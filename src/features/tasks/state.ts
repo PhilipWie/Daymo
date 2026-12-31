@@ -252,6 +252,22 @@ export function applyChange(state: State, change: Change): State {
   }
 }
 
+/**
+ * A task that no list has, such as a completed one behind the newest, with a
+ * change of it or of its subtasks. Unchanged if the change is about something
+ * else.
+ */
+export function followTask(task: TaskView, change: Change): TaskView {
+  const list: TaskLists = { open: [], completed: [], completedTotal: 0 };
+  list[task.status === "open" ? "open" : "completed"] = [task];
+  const state: State = {
+    meta: { projects: [], tags: [], inboxOpen: 0 },
+    lists: { [listKey(task.projectId)]: list },
+  };
+  // A change that moves it elsewhere takes it out: keep what there was.
+  return findTask(applyChange(state, change).lists, task.id)?.task ?? task;
+}
+
 /** The stored and the rendered parts, newest first, with the pending changes. */
 export function view(store: Store, rendered: Snapshot | null, pending: Change[]): State {
   const merged = rendered ? merge(store, rendered) : store;

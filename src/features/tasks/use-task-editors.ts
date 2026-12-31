@@ -17,7 +17,7 @@ import {
   toDraft,
   type Draft,
 } from "./draft";
-import type { Change } from "./state";
+import { followTask, type Change } from "./state";
 import { listKey, type TaskView } from "./types";
 
 export type Editor = {
@@ -61,6 +61,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   const [editors, setEditors] = useState<Editor[]>([]);
   // For answers that arrive late, when the dialogs may have changed.
   const latest = useRef(editors);
+  // The tasks that were opened, kept up to date: the dialog needs their
+  // subtasks, also when no list has the task.
+  const [opened, setOpened] = useState<Record<string, TaskView>>({});
   useEffect(() => {
     latest.current = editors;
   }, [editors]);
@@ -95,7 +98,19 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     setEditors((all) => [editor, ...all]);
   }
 
-  const openTask = (task: TaskView) => show(editorFor(task, toDraft(task)));
+  function openTask(task: TaskView) {
+    setOpened((all) => ({ ...all, [task.id]: task }));
+    show(editorFor(task, toDraft(task)));
+  }
+
+  /** A change that the server has made. */
+  function follow(change: Change) {
+    setOpened((all) =>
+      Object.fromEntries(
+        Object.entries(all).map(([id, task]) => [id, followTask(task, change)]),
+      ),
+    );
+  }
 
   function openNew(projectId: string | null = null, input: Partial<Draft> = {}) {
     const draft = { ...emptyDraft, projectId: projectId ?? "" };
@@ -316,6 +331,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
   return {
     editor,
+    opened,
+    follow,
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openTask,
     openNew,

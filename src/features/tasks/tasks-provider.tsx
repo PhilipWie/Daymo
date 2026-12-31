@@ -25,7 +25,15 @@ import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
 import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
-import { emptyStore, findTask, merge, view, type Change, type Store } from "./state";
+import {
+  emptyStore,
+  findTask,
+  followTask,
+  merge,
+  view,
+  type Change,
+  type Store,
+} from "./state";
 import { TaskDialog } from "./task-dialog";
 import { inbox, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
 import { useNameEditor } from "./use-name-editor";
@@ -167,6 +175,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     return () => void watchers.delete(listener);
   });
   const publish = (change: Change, outcome: Outcome) => {
+    if (outcome.status === "ok") {
+      // A new task as the server has it, not as the pending view of it.
+      const made =
+        change.type === "create" ? { ...change, task: outcome.item as TaskView } : change;
+      tasks.follow(made);
+    }
     for (const listener of watchers) listener(change, outcome);
   };
   // The unanswered requests, to end those of an item before its next one.
@@ -425,6 +439,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   const { editor } = tasks;
+  // The task of the dialog, for its subtasks. Of this render, not of the last
+  // one: a list can arrive with the dialog. A completed task may be behind the
+  // newest, which are all that a list has.
+  const base = editor?.base;
+  const opened = base?.status === "completed" ? tasks.opened[base.id] : undefined;
+  const dialogTask =
+    base &&
+    (findTask(state.lists, base.id)?.task ??
+      (opened && pending.reduce((task, { change }) => followTask(task, change), opened)));
   const nameEditor = names.editor;
   const open = !!editor || !!nameEditor;
   useBackCloses(open && !onLogin, nameEditor ? names.close : tasks.close);
@@ -490,8 +513,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       <TaskDialog
         // One dialog at a time.
         editor={onLogin || nameEditor ? undefined : editor}
-        // Of this render, not of the last one: a list can arrive with the dialog.
-        task={editor?.base ? findTask(state.lists, editor.base.id)?.task : undefined}
+        task={dialogTask ?? undefined}
         meta={state.meta}
         onClose={tasks.close}
         onChange={tasks.put}
