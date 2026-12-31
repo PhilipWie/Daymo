@@ -41,10 +41,25 @@ describe("what an audit row stores of fields by keys", () => {
     });
   });
 
-  it("keeps all dates of more text than the limit, from before there was one", () => {
+  describe("of more text than the limit, from before there was one", () => {
     const long = { notes: "n".repeat(maxExceptionText) };
     const before = { exceptions: { "2026-03-02": long, "2026-03-09": exam } };
-    const after = { exceptions: { "2026-03-02": long } };
-    expect(touchedOnly(before, after)).toEqual({ before, after });
+
+    it("keeps all dates if the text got shorter, which undo has to know", () => {
+      const after = { exceptions: { "2026-03-02": long } };
+      expect(touchedOnly(before, after)).toEqual({ before, after });
+    });
+
+    it("keeps only the touched dates else", () => {
+      expect(touchedOnly(before, { ...before, title: "New" })).toEqual({
+        before: { exceptions: {} },
+        after: { title: "New", exceptions: {} },
+      });
+      const after = { exceptions: { ...before.exceptions, "2026-03-16": off } };
+      expect(touchedOnly(before, after)).toEqual({
+        before: { exceptions: {} },
+        after: { exceptions: { "2026-03-16": off } },
+      });
+    });
   });
 });

@@ -355,20 +355,38 @@ describe("undo and trash of a series", () => {
     expect(await stored(id)).toMatchObject({ title: "Course", exceptions: { "2026-03-09": off } });
   });
 
-  it("takes back a row from before, which stores all dates", async () => {
-    const { id } = await make();
-    await done(cancel(id, "2026-03-02"));
-    const { changeId } = await done(move(id, "2026-03-09", exam));
-    const old = { "2026-03-02": off };
-    await query(
-      `update audit_log set
-         before = jsonb_set(before, '{exceptions}', '${JSON.stringify(old)}'),
-         after = jsonb_set(after, '{exceptions}', '${JSON.stringify({ ...old, "2026-03-09": exam })}')
-       where change_id = '${changeId}'`,
-    );
-    await done(cancel(id, "2026-03-16"));
-    await undone(changeId);
-    expect(await exceptionsOf(id)).toEqual({ ...old, "2026-03-16": off });
+  describe("a row from before, which stores all dates", () => {
+    const old = { "2026-03-02": { title: "Start" } };
+    async function oldRow() {
+      const { id } = await make();
+      await done(move(id, "2026-03-02", { title: "Start" }));
+      const { changeId } = await done(move(id, "2026-03-09", exam));
+      await query(
+        `update audit_log set
+           before = jsonb_set(before, '{exceptions}', '${JSON.stringify(old)}'),
+           after = jsonb_set(after, '{exceptions}', '${JSON.stringify({ ...old, "2026-03-09": exam })}')
+         where change_id = '${changeId}'`,
+      );
+      return { id, changeId };
+    }
+
+    it("is taken back and made again beside later changes of other dates", async () => {
+      const { id, changeId } = await oldRow();
+      await done(cancel(id, "2026-03-16"));
+      // Also a date that the row stores, but did not touch.
+      await done(move(id, "2026-03-02", { title: "Kick-off" }));
+      const others = { "2026-03-02": { title: "Kick-off" }, "2026-03-16": off };
+      const back = await undone(changeId);
+      expect(await exceptionsOf(id)).toEqual(others);
+      await undone(back.changeId);
+      expect(await exceptionsOf(id)).toEqual({ ...others, "2026-03-09": exam });
+    });
+
+    it("conflicts with a later change of its date", async () => {
+      const { id, changeId } = await oldRow();
+      await done(move(id, "2026-03-09", { title: "Test" }));
+      expect(await undo(changeId)).toMatchObject({ status: "conflict" });
+    });
   });
 
   it("shows only the dates of a change", async () => {

@@ -63,11 +63,19 @@ export const onKeys = (value: unknown, keys: string[]): Keyed =>
   );
 
 /**
+ * Whether exceptions got shorter from more text than the limit allows, which is
+ * only possible with text from before there was one. Undoing may bring back as
+ * much as there was, so all of it has to be known.
+ */
+function shortenedFromTooLong(before: unknown, after: unknown) {
+  const had = exceptionText(before as EventExceptions);
+  return had > maxExceptionText && had > exceptionText(after as EventExceptions);
+}
+
+/**
  * The two states of an audit row as they are stored: of a field by keys only
  * those that the change touched, as undoing needs no other ones. A state that
- * stands alone stays whole, so that the item can come back from it. So do
- * exceptions with more text than the limit allows, from before there was one:
- * undoing may bring back as much as there was, so all of it has to be known.
+ * stands alone stays whole, so that the item can come back from it.
  */
 export function touchedOnly(before: object | null, after: object | null) {
   if (!before || !after) {
@@ -76,9 +84,7 @@ export function touchedOnly(before: object | null, after: object | null) {
   const [from, to]: [Snapshot, Snapshot] = [{ ...before }, { ...after }];
   for (const field of keyedFields) {
     if (!(field in from) || !(field in to)) continue;
-    if (field === "exceptions" && exceptionText(from[field] as EventExceptions) > maxExceptionText) {
-      continue;
-    }
+    if (field === "exceptions" && shortenedFromTooLong(from[field], to[field])) continue;
     const touched = differingKeys(from[field], to[field]);
     [from[field], to[field]] = [onKeys(from[field], touched), onKeys(to[field], touched)];
   }
