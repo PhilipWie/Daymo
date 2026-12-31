@@ -276,6 +276,24 @@ describe("the rules of a repeating task", () => {
   });
 });
 
+describe("redoing a rule change", () => {
+  it("starts the series again, although its next occurrence was deleted meanwhile", async () => {
+    const first = await weekly();
+    const daily = await done(
+      tasks.updateTask("ui", first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
+    );
+    const undoing = await undone(daily.changeId);
+    const next = await nextId(first.id);
+    await done(tasks.trashTask("ui", next, {}, db()));
+    await done(tasks.reopenTask("ui", first.id, {}, db()));
+    await undone(undoing.changeId);
+
+    const completed = await complete(first.id);
+    expect(completed.nextOccurrence).toMatchObject({ outcome: "created" });
+    expect(await liveOpen()).toHaveLength(1);
+  });
+});
+
 describe("deleted items", () => {
   it("leave no text behind, also not in undos", async () => {
     const first = await weekly({ title: "Secret errand", notes: "Secret note" });

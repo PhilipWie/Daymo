@@ -122,31 +122,45 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
 
 /**
  * The last time the user changed the rule or started the series again. A change
- * that was undone does not count, and neither does the undo itself: together
- * they leave the series as it was.
+ * that is undone does not count, and an undo of it does not either: together
+ * they leave the series as it was. A redo brings the change back, so from then
+ * on it counts again.
  */
 async function lastNewSeries(read: Reader, id: string): Promise<number | undefined> {
   const differs = (key: string) =>
     sql`${auditLog.before}->>${key} is distinct from ${auditLog.after}->>${key}`;
+  const ofTask = and(eq(auditLog.entityType, "task"), eq(auditLog.entityId, id));
   const found = await read
     .select({ seq: auditLog.seq, changeId: auditLog.changeId })
     .from(auditLog)
     .where(
       and(
-        eq(auditLog.entityType, "task"),
-        eq(auditLog.entityId, id),
+        ofTask,
         eq(auditLog.action, "update"),
         isNull(auditLog.undoOf),
         sql`(${differs("recurrenceRule")} or ${differs("recurrenceStart")})`,
       ),
-    )
-    .orderBy(desc(auditLog.seq));
+    );
   if (found.length === 0) return undefined;
   const undone = await undoneBy(
     read,
     found.map((row) => row.changeId),
   );
-  return found.find((row) => !undone.has(row.changeId))?.seq ?? undefined;
+  const standing = found.filter((row) => !undone.has(row.changeId));
+  if (standing.length === 0) return undefined;
+
+  // The redos: every second step down the chain of undos.
+  const seqs = standing.map((row) => row.seq!);
+  let targets = standing.map((row) => row.changeId);
+  for (let redo = false; targets.length > 0; redo = !redo) {
+    const next = await read
+      .select({ seq: auditLog.seq, changeId: auditLog.changeId })
+      .from(auditLog)
+      .where(and(ofTask, isAnyOf(auditLog.undoOf, targets)));
+    if (redo) seqs.push(...next.map((row) => row.seq!));
+    targets = next.map((row) => row.changeId);
+  }
+  return Math.max(...seqs);
 }
 
 /**
