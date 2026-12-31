@@ -102,6 +102,7 @@ export type TaskResult =
       /** After completing or reopening a repeating task, see `CompletionResult`. */
       nextOccurrence?: NextOccurrence;
       seriesEnded?: true;
+      ruleUnsupported?: true;
     }
   | { status: "conflict"; current: Item }
   | { status: "not_found" }

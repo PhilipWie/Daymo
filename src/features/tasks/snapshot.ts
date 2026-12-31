@@ -54,7 +54,7 @@ export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {
       projects: value(await listProjectsWithCounts("ui")).map(toProjectView),
       tags: value(await listTagsWithCounts("ui")).map(toTagView),
       inboxOpen: value(await countInbox("ui")),
-      timeZone: await readTimeZone(),
+      timeZone: await readTimeZone("ui"),
     },
   };
 }

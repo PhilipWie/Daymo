@@ -14,6 +14,8 @@ export type Draft = {
   dueDate: string;
   dueTime: string;
   repeat: Repeat;
+  /** Count the series from the new due date again, see `restartable`. */
+  restart: boolean;
   projectId: string;
   /** IDs, and `new:` with a name for a tag that does not exist yet. Sorted. */
   tags: string[];
@@ -32,6 +34,7 @@ export const emptyDraft: Draft = {
   dueDate: "",
   dueTime: "",
   repeat: noRepeat,
+  restart: false,
   projectId: "",
   tags: [],
   tagText: "",
@@ -70,6 +73,22 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 /** What counts of a field: the repetition is its rule, not the hidden fields. */
 const valueOf = (draft: Draft, field: keyof Draft) =>
   field === "repeat" ? ruleOf(draft.repeat) : draft[field];
+
+/**
+ * Whether the draft corrects the due date of a repeating task and keeps its
+ * rule, so that the user can choose whether the series moves with it.
+ */
+export function restartable(from: Draft, draft: Draft): boolean {
+  const rule = ruleOf(from.repeat);
+  return (
+    !!rule &&
+    draft.repeat.mode !== "other" &&
+    ruleOf(draft.repeat) === rule &&
+    !!from.dueDate &&
+    !!draft.dueDate &&
+    draft.dueDate !== from.dueDate
+  );
+}
 
 export const isChanged = (from: Draft, draft: Draft) =>
   fields.some((field) => !same(valueOf(from, field), valueOf(draft, field)));
@@ -134,8 +153,8 @@ export function settle(draft: Draft, known: TagView[], id: () => string): Draft 
  * what the task has now. This is what saving on top will result in.
  */
 export function rebase(from: Draft, draft: Draft, current: Draft): Draft {
-  const { tagText, subtasks, subtaskText } = draft;
-  const result = { ...current, tagText, subtasks, subtaskText };
+  const { tagText, subtasks, subtaskText, restart } = draft;
+  const result = { ...current, tagText, subtasks, subtaskText, restart };
   for (const field of taskFields) {
     if (!same(valueOf(draft, field), valueOf(from, field))) {
       Object.assign(result, { [field]: draft[field] });
@@ -189,8 +208,8 @@ export const createInput = (draft: Draft, known: TagView[]) => ({
   subtasks: draft.subtasks,
 });
 
-/** Checks with the schema that the service uses. */
-export function checkDraft(draft: Draft, known: TagView[] = []): DraftErrors {
+/** Checks with the schema that the service uses. `from` is the saved task. */
+export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): DraftErrors {
   const errors: DraftErrors = {};
   const input = createInput(draft, known);
   const result = createTaskSchema.safeParse(input);
@@ -222,6 +241,11 @@ export function checkDraft(draft: Draft, known: TagView[] = []): DraftErrors {
     const parsed = parseRule(rule);
     if ("problem" in parsed) errors[fieldOfProblem(parsed.problem)] = `rule.${parsed.problem}`;
     if (!draft.dueDate) errors.dueDate = "repeatWithoutDate";
+    // As the service: only a new or changed rule, or one that starts again.
+    const begins =
+      !from || ruleOf(from.repeat) !== rule || (draft.restart && restartable(from, draft));
+    const until = "rule" in parsed ? parsed.rule.until : null;
+    if (begins && until && draft.dueDate && until < draft.dueDate) errors.until = "endsBeforeStart";
   }
   return errors;
 }
@@ -262,12 +286,21 @@ export function isOwnChange(
  * list. A field that was sent with another value and got no answer counts too:
  * the server may have it, even if the user has changed it back since.
  */
-export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], known: TagView[] = []) {
+export function changedValues(
+  from: Draft,
+  draft: Draft,
+  lost: Draft[] = [],
+  known: TagView[] = [],
+  /** The user chose to start again, and the task has the new date meanwhile. */
+  restarting = false,
+) {
   const changed = taskFields.filter((field) =>
     [draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field))),
   );
   const all = values(draft);
-  const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> = {};
+  const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> & {
+    restartSeries?: boolean;
+  } = {};
   const view: Partial<TaskView> = {};
   for (const field of changed) {
     if (field === "tags") {
@@ -284,6 +317,10 @@ export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], kno
       Object.assign(input, { [field]: all[field] });
       Object.assign(view, { [field]: all[field] });
     }
+  }
+  if (draft.restart && draft.dueDate && (restarting || restartable(from, draft))) {
+    input.restartSeries = true;
+    view.recurrenceStart = draft.dueDate;
   }
   return { input, view };
 }

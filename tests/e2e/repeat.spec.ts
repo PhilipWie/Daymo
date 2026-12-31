@@ -23,6 +23,9 @@ async function seed(title: string, date: string, rule: string | null = null) {
   );
 }
 
+/** The next dates and words, as screen readers get them. */
+const spoken = (page: Page) => dialog(page).getByRole("status").first();
+
 const stored = () =>
   query(
     `select title, status, due_date::text as date, recurrence_rule as rule,
@@ -425,4 +428,231 @@ test("with the keyboard, the focus moves on and the next occurrence appears", as
   await expect(checkbox(page, "Brot backen")).toBeFocused();
   // It takes the place of the completed one.
   await expect(openList(page).locator("[data-title]")).toHaveText(["Blumen gießen", "Brot backen"]);
+});
+
+test("the route of the preview needs a session and usable input", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const good = "rule=FREQ%3DDAILY&start=2031-03-01&dueDate=2031-03-01";
+  const ask = (query: string) => page.request.get(`/api/tasks/preview?${query}`);
+  expect(await (await ask(good)).json()).toEqual({
+    dates: ["2031-03-02", "2031-03-03", "2031-03-04"],
+  });
+  for (const bad of ["", "rule=FREQ%3DHOURLY&start=2031-03-01&dueDate=2031-03-01", `${good}&x=1`]) {
+    expect((await ask(bad)).status(), bad).toBe(400);
+  }
+  expect((await ask(`${good}&task=1`)).status()).toBe(400);
+
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  expect((await context.request.get(`/api/tasks/preview?${good}`)).status()).toBe(401);
+  await context.close();
+});
+
+test("a next occurrence that has just appeared is not completed", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await page.clock.setFixedTime(new Date("2031-02-01T12:00:00Z"));
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+
+  // No time has passed: this is still the double click.
+  await checkbox(page).click();
+  await page.waitForLoadState("networkidle");
+  expect((await stored()).map((task) => task.status)).toEqual(["completed", "open"]);
+
+  await page.clock.setFixedTime(new Date("2031-02-01T12:00:01Z"));
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 03.03.2031");
+});
+
+const editFirst = async (page: Page) => {
+  await open(page);
+  await button(openList(page), "Blumen gießen").click();
+};
+
+for (const restart of [false, true]) {
+  test(`a corrected date ${restart ? "can start the series again" : "keeps the rhythm"}`, async ({
+    page,
+  }) => {
+    await seed("Blumen gießen", "2031-03-03", "FREQ=YEARLY");
+    await editFirst(page);
+    const choice = dialog(page).getByRole("checkbox", {
+      name: "Serie ab diesem Datum neu beginnen",
+    });
+    await expect(choice).toHaveCount(0);
+
+    await field(page, "Fällig am").fill("2031-03-04");
+    await expect(choice).not.toBeChecked();
+    await expect(summary(page)).toContainText("Sonst bleibt der Rhythmus");
+    if (restart) await choice.check();
+    const year = restart ? "04.03.2032" : "03.03.2032";
+    await expect(summary(page)).toContainText(`Danach: ${year}`);
+    expect(await violations(page)).toEqual([]);
+    await save(page).click();
+    await expect(dialog(page)).toBeHidden();
+
+    await checkbox(page).click();
+    await expect(notice(page, `Nächster Termin am ${year}.`)).toBeVisible();
+  });
+}
+
+test("adding a subtask to a completed task says what was taken back", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+  await page.locator("summary").click();
+  await button(completedList(page), "Blumen gießen").click();
+
+  await dialog(page).getByPlaceholder("Neue Unteraufgabe").fill("Kanne füllen");
+  await dialog(page).getByPlaceholder("Neue Unteraufgabe").press("Enter");
+
+  await expect(
+    notice(page, "Der nächste Termin von „Blumen gießen“ am 02.03.2031 wurde zurückgenommen."),
+  ).toBeVisible();
+});
+
+test("restoring a subtask says what was taken back", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await query(
+    `insert into tasks (title, parent_id, position, deleted_at)
+     select 'Kanne füllen', id, 1, now() from tasks`,
+  );
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+
+  await toList(page, "Papierkorb");
+  await button(page.getByRole("main"), "Wiederherstellen: Kanne füllen").click();
+
+  await expect(notice(page, "am 02.03.2031 wurde zurückgenommen.")).toBeVisible();
+});
+
+test("the preview promises nothing after the next one was deleted", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+  await button(openList(page), "Blumen gießen").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(openList(page).getByRole("checkbox")).toHaveCount(0);
+  await page.locator("summary").click();
+  await completedList(page).getByRole("checkbox").click();
+  // Saved, before the page is loaded again.
+  await expect.poll(async () => (await stored())[0].status).toBe("open");
+  await editFirst(page);
+
+  await expect(summary(page)).toContainText("Du hast den nächsten Termin gelöscht");
+  await expect(summary(page)).not.toContainText("Danach:");
+
+  // Another rule begins a new series.
+  await field(page, "Wiederholen").selectOption({ label: "Wöchentlich" });
+  await expect(summary(page)).toContainText("Danach: 08.03.2031");
+  await save(page).click();
+  await expect(dialog(page)).toBeHidden();
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 08.03.2031");
+});
+
+test("what the dialog fills in and shows is announced once it has settled", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2031-03-10T12:00:00Z"));
+  await newTask(page, "");
+  await expect(spoken(page)).toHaveText("");
+
+  await preset("Täglich")(page);
+
+  await expect(spoken(page)).toContainText("daher ist 10.03.2031, heute, eingetragen.");
+  await expect(spoken(page)).toContainText("Täglich Danach: 11.03.2031");
+});
+
+test("the repetition comes back with a retyped date", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await editFirst(page);
+
+  await field(page, "Fällig am").fill("");
+  await field(page, "Fällig am").blur();
+  await expect(field(page, "Wiederholen")).toHaveValue("never");
+  await field(page, "Fällig am").fill("2031-03-05");
+
+  await expect(field(page, "Wiederholen")).toHaveValue("daily");
+});
+
+test("a changed rule with a count says that it begins again", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY;COUNT=10");
+  await editFirst(page);
+  const again = "Die Anzahl von 10 beginnt ab diesem Fälligkeitsdatum neu.";
+  await expect(summary(page)).not.toContainText(again);
+
+  await field(page, "Alle").fill("2");
+
+  await expect(summary(page)).toContainText(again);
+});
+
+test("an end before the start is explained at once", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY;UNTIL=20310401");
+  await editFirst(page);
+  let asked = false;
+  page.on("request", (request) => {
+    if (request.method() === "POST") asked = true;
+  });
+
+  await field(page, "Letztes Datum").fill("2031-02-01");
+  await save(page).click();
+
+  await expect(field(page, "Letztes Datum")).toBeFocused();
+  await expect(field(page, "Letztes Datum")).toHaveAccessibleDescription(
+    "Das Ende liegt vor dem Fälligkeitsdatum.",
+  );
+  expect(asked).toBe(false);
+});
+
+test("a rule that cannot be calculated is completed, and says why nothing follows", async ({
+  page,
+}) => {
+  await seed("Blumen gießen", "2031-03-03", "FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO");
+  await open(page);
+
+  await checkbox(page).click();
+
+  await expect(notice(page, "Daymo kann die Wiederholungsregel nicht berechnen")).toBeVisible();
+  await expect(openList(page)).toHaveCount(0);
+});
+
+test("a restart chosen after a lost answer is still saved", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-03", "FREQ=YEARLY");
+  await editFirst(page);
+  await loseAnswer(page);
+  await field(page, "Fällig am").fill("2031-03-04");
+  await save(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
+
+  await dialog(page).getByRole("checkbox", { name: "Serie ab diesem Datum neu beginnen" }).check();
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect
+    .poll(() => query("select recurrence_start::text as start from tasks"))
+    .toEqual([{ start: "2031-03-04" }]);
+});
+
+test("deleting for good counts the occurrence that was taken back", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+  await page.locator("summary").click();
+  await completedList(page).getByRole("checkbox").click();
+  await expect(notice(page, "wurde zurückgenommen.")).toBeVisible();
+  await button(openList(page), "Blumen gießen").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(openList(page)).toHaveCount(0);
+
+  await toList(page, "Papierkorb");
+  await button(page.getByRole("main"), "Endgültig löschen: Blumen gießen").click();
+
+  await expect(dialog(page)).toContainText("zusammen mit 1 weiteren Aufgabe");
+  await button(dialog(page), "Endgültig löschen").click();
+  await expect.poll(() => stored()).toEqual([]);
 });

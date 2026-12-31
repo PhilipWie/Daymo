@@ -79,6 +79,8 @@ function TaskForm(props: TaskFormProps) {
   const form = useRef<HTMLFormElement>(null);
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
 
+  // The repetition that went with an emptied date, for when a date returns.
+  const removed = useRef<Repeat>(null);
   // The date that was filled in because a repetition needs one.
   const [proposed, setProposed] = useState("");
   const asked = useRef(false);
@@ -110,16 +112,30 @@ function TaskForm(props: TaskFormProps) {
 
   /** A repetition needs a date, so it proposes today. */
   function setRepeat(repeat: Repeat) {
+    removed.current = null;
     if (repeat.mode === "never" || draft.dueDate) return set({ repeat });
     const date = today(new Date(), meta.timeZone);
     setProposed(date);
     set({ repeat, dueDate: date });
   }
 
+  /** Also takes what needs the date. */
+  function removeDate(values: Partial<Draft>) {
+    if (draft.repeat.mode !== "never") removed.current = draft.repeat;
+    set({ ...values, dueTime: "", repeat: noRepeat, restart: false });
+  }
+
+  function setDate(dueDate: string) {
+    const repeat = dueDate && draft.repeat.mode === "never" ? removed.current : null;
+    if (repeat) removed.current = null;
+    set({ dueDate, ...(repeat && { repeat }) });
+  }
+
   /** Checks the input, for every way of saving it. Shows what is wrong. */
   function isValid() {
+    const saved = editor.base ? toDraft(editor.base) : undefined;
     const found: Editor["errors"] = Object.fromEntries(
-      Object.entries(checkDraft(draft, meta.tags)).map(([field, error]) => [
+      Object.entries(checkDraft(draft, meta.tags, saved)).map(([field, error]) => [
         field,
         t(`error.${error}`, {
           max:
@@ -270,7 +286,7 @@ function TaskForm(props: TaskFormProps) {
           max="9999-12-31"
           onChange={(event) => {
             if (event.target.value) hadDate.current = true;
-            set({ dueDate: event.target.value });
+            setDate(event.target.value);
           }}
           // Not while typing, when the date is empty for a moment.
           // Also fires when the cursor moves to another part of the date.
@@ -282,7 +298,7 @@ function TaskForm(props: TaskFormProps) {
             // Only if the user emptied it: a time may be entered first.
             const emptied = hadDate.current && !value && !validity.badInput;
             hadDate.current = false;
-            if (emptied) set({ dueTime: "", repeat: noRepeat });
+            if (emptied) removeDate({});
           }}
         />
         <TextField
@@ -302,7 +318,7 @@ function TaskForm(props: TaskFormProps) {
           className="self-start px-2!"
           aria-disabled={saving}
           onClick={() => {
-            set({ dueDate: "", dueTime: "", repeat: noRepeat });
+            removeDate({ dueDate: "" });
             // The button goes away.
             dateField.current?.focus();
           }}
@@ -321,6 +337,7 @@ function TaskForm(props: TaskFormProps) {
           readOnly={saving}
           proposed={!!proposed && proposed === draft.dueDate}
           onChange={setRepeat}
+          onRestart={(restart) => set({ restart })}
         />
       )}
 

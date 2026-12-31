@@ -609,8 +609,8 @@ describe("a repeated request", () => {
   });
 });
 
-// What undoing a completion writes, see `undo.ts`: the task is reopened, and what
-// the completion created goes into the trash as items of their own.
+// What undoing a completion from the history will write: the task is reopened,
+// and what the completion created goes into the trash as items of their own.
 describe("after a completion was undone", () => {
   async function undone() {
     const first = await weekly();
@@ -703,13 +703,175 @@ describe("what the views need to know", () => {
   ])("previews the dates of %s", async (rule, dates) => {
     const series = { rule, start: "2027-03-01", dueDate: "2027-03-01" };
 
-    expect(await previewDates(series, db())).toEqual(dates);
+    expect(await previewDates("ui", series, db())).toEqual({ dates });
   });
 
   it("previews no date before today in the time zone of the user", async () => {
     await setTimeZone("Pacific/Kiritimati");
     const series = { rule: "FREQ=DAILY", start: "2027-02-01", dueDate: "2027-02-01" };
 
-    expect((await previewDates(series, db()))[0]).toBe("2027-03-02");
+    expect(await previewDates("ui", series, db())).toMatchObject({
+      dates: ["2027-03-02", "2027-03-03", "2027-03-04"],
+    });
+  });
+});
+
+describe("a former subtask with a rule of its own", () => {
+  it("repeats, although it was once completed with its parent", async () => {
+    const parent = await weekly();
+    const part = await task({ title: "part", parentId: parent.id });
+    await repeat(parent.id);
+    await trash(part.id);
+    await trash(parent.id);
+    await restore(part.id);
+    await reopen(part.id);
+    await update(part.id, { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" });
+
+    expect(await complete(part.id)).toMatchObject({
+      nextOccurrence: { outcome: "created", dueDate: "2027-03-02" },
+    });
+  });
+});
+
+describe("starting the series again", () => {
+  const corrected = async (input: object) => {
+    const first = await weekly({ recurrenceRule: "FREQ=YEARLY" });
+    value(await update(first.id, { dueDate: "2027-03-04", ...input }));
+    return complete(first.id);
+  };
+
+  it("keeps the rhythm of a corrected date", async () => {
+    expect(await corrected({})).toMatchObject({ nextOccurrence: { dueDate: "2028-03-01" } });
+  });
+
+  it("counts from the new date if asked to", async () => {
+    expect(await corrected({ restartSeries: true })).toMatchObject({
+      nextOccurrence: { dueDate: "2028-03-04" },
+    });
+  });
+
+  it("does not restart behind the end of the rule", async () => {
+    const first = await weekly({ recurrenceRule: "FREQ=DAILY;UNTIL=20270310" });
+
+    expect(await update(first.id, { dueDate: "2027-03-20", restartSeries: true })).toMatchObject({
+      reason: "recurrence_ends_before_start",
+    });
+  });
+});
+
+describe("a next occurrence that the user deleted", () => {
+  async function deleted() {
+    const first = await weekly();
+    const next = await repeat(first.id);
+    await trash(next.id);
+    await reopen(first.id);
+    return { first, next };
+  }
+  const preview = (id: string, rule: string, start = "2027-03-01") =>
+    previewDates("ui", { rule, start, dueDate: "2027-03-01", taskId: id }, db());
+
+  it("counts while the rule stays, and the preview says so", async () => {
+    const { first } = await deleted();
+    value(await update(first.id, { title: "Water the herbs" }));
+
+    expect(await preview(first.id, "FREQ=WEEKLY")).toEqual({ blocked: "deleted" });
+    expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
+  });
+
+  it.each([
+    ["another rule", { recurrenceRule: "FREQ=DAILY" }, "2027-03-02"],
+    ["a new start", { dueDate: "2027-03-03", restartSeries: true }, "2027-03-10"],
+  ])("does not count after %s", async (_, change, dueDate) => {
+    const { first, next } = await deleted();
+    value(await update(first.id, change));
+
+    const result = await complete(first.id);
+
+    expect(result).toMatchObject({ nextOccurrence: { outcome: "created", dueDate } });
+    expect(result).not.toMatchObject({ nextOccurrence: { id: next.id } });
+    expect(await row(next.id)).toMatchObject({ trashed: true, previous_id: null });
+  });
+
+  it("does not count in the preview of a rule that is not saved yet", async () => {
+    const { first } = await deleted();
+
+    expect(await preview(first.id, "FREQ=DAILY")).toMatchObject({ dates: expect.any(Array) });
+  });
+
+  it("does not count if it was also deleted for good", async () => {
+    const { first } = await deleted();
+    const { mark } = value(await trashService.listTrash("ui", {}, db()));
+    value(await trashService.emptyTrash("ui", { mark }, db()));
+    value(await update(first.id, { recurrenceRule: "FREQ=DAILY" }));
+
+    expect(await complete(first.id)).toMatchObject({ nextOccurrence: { outcome: "created" } });
+  });
+
+  it("counts again if it is deleted after the change", async () => {
+    const { first } = await deleted();
+    value(await update(first.id, { recurrenceRule: "FREQ=DAILY" }));
+    const next = await repeat(first.id);
+    await trash(next.id);
+    await reopen(first.id);
+
+    expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
+  });
+
+  it("is told apart from one that exists", async () => {
+    const first = await weekly();
+    await repeat(first.id);
+
+    expect(await preview(first.id, "FREQ=WEEKLY")).toEqual({ blocked: "exists" });
+  });
+});
+
+describe("reopening through a subtask", () => {
+  async function completed() {
+    const first = await weekly();
+    const next = await repeat(first.id);
+    return { first, next, taken: { id: next.id, outcome: "trashed", dueDate: "2027-03-08" } };
+  }
+
+  it("says so for a new one, also when the request is repeated", async () => {
+    const { first, taken } = await completed();
+    const input = { id: crypto.randomUUID(), title: "part", parentId: first.id };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await tasks.createTask("ui", input, db())).toMatchObject({ nextOccurrence: taken });
+    }
+  });
+
+  it("says so for a moved one", async () => {
+    const { first, taken } = await completed();
+    const other = await task({ title: "part" });
+
+    expect(await tasks.moveTask("ui", other.id, { parentId: first.id }, db())).toMatchObject({
+      nextOccurrence: taken,
+    });
+  });
+
+  it("says so for a restored one", async () => {
+    const first = await weekly();
+    const part = await task({ title: "part", parentId: first.id });
+    await trash(part.id);
+    const next = await repeat(first.id);
+
+    expect(await tasks.restoreTask("ui", part.id, {}, db())).toMatchObject({
+      nextOccurrence: { id: next.id, outcome: "trashed" },
+    });
+  });
+});
+
+describe("a stored rule that cannot be calculated", () => {
+  it("lets the task be completed and says why nothing follows", async () => {
+    const first = await weekly();
+    await query(`update tasks set recurrence_rule = 'FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO'`);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await complete(first.id);
+      expect(result).toMatchObject({ status: "ok", ruleUnsupported: true });
+      expect(result).not.toHaveProperty("nextOccurrence");
+    }
+    expect(await count()).toBe(1);
   });
 });

@@ -1,14 +1,14 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { TextField } from "@/components/ui/text-field";
 import { formatPlainDate, formatWeekdays } from "@/lib/format";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import { frequencies, parseRule, type Frequency } from "@/lib/recurrence/rule";
 
-import type { Draft, FieldName } from "./draft";
+import { restartable, toDraft, type Draft, type FieldName } from "./draft";
 import { presets, ruleOf, type Repeat } from "./repeat";
 import type { TaskView } from "./types";
 import { useNextDates } from "./use-next-dates";
@@ -22,7 +22,11 @@ type RepeatFieldProps = {
   /** The date that was filled in because a repetition needs one. */
   proposed: boolean;
   onChange: (repeat: Repeat) => void;
+  onRestart: (restart: boolean) => void;
 };
+
+/** A change is read out when nothing has been typed for this long. */
+const SETTLED = 800;
 
 const selectClass =
   "min-h-11 w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger";
@@ -31,7 +35,7 @@ const units = { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "y
 
 /** How often a task repeats, with the rule in words and the dates that follow. */
 export function RepeatField(props: RepeatFieldProps) {
-  const { draft, base, errors, readOnly, proposed, onChange } = props;
+  const { draft, base, errors, readOnly, proposed, onChange, onRestart } = props;
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
   const locale = useLocale();
@@ -44,13 +48,56 @@ export function RepeatField(props: RepeatFieldProps) {
 
   const rule = ruleOf(repeat);
   const valid = rule !== null && "rule" in parseRule(rule);
-  // The series keeps its start as long as the rule stays.
-  const start = (rule === base?.recurrenceRule && base?.recurrenceStart) || dueDate;
+  // The series keeps its start as long as the rule stays, unless it starts again.
+  const kept = (rule === base?.recurrenceRule && base?.recurrenceStart) || "";
+  // Offered where keeping the start and starting again differ.
+  const offered = !!base && restartable(toDraft(base), draft) && kept !== dueDate;
+  const restarts = offered && draft.restart;
+  const start = (!restarts && kept) || dueDate;
   const parts = valid ? describeRule(rule, start || null) : null;
   const query =
-    valid && dueDate && start ? new URLSearchParams({ rule, start, dueDate }).toString() : null;
-  const dates = useNextDates(query);
+    valid && dueDate && start
+      ? new URLSearchParams({ rule, start, dueDate, ...(base && { task: base.id }) }).toString()
+      : null;
+  const next = useNextDates(query);
   const date = (value: string) => formatPlainDate(value, { locale });
+  const text = parts && recurrenceText(parts, words, locale);
+
+  const coming =
+    next === null
+      ? null
+      : next === "loading" || next === "failed"
+        ? t(`repeat.${next}`)
+        : "blocked" in next
+          ? t(next.blocked === "exists" ? "repeat.blockedExists" : "repeat.blockedDeleted")
+          : next.dates.length === 0
+            ? t("repeat.last")
+            : t("repeat.next", { dates: next.dates.map(date).join(" · ") });
+
+  // A count is of the series, and a new series counts from the start.
+  const countsAgain =
+    !!base?.recurrenceRule &&
+    parts?.end.type === "count" &&
+    (rule !== base.recurrenceRule || start !== base.recurrenceStart)
+      ? t("repeat.countAgain", { count: parts.end.count })
+      : null;
+
+  // Read out after a change, not on opening, and not for every key.
+  const changed = !base || rule !== base.recurrenceRule || dueDate !== (base.dueDate ?? "");
+  const spoken =
+    !changed || repeat.mode === "never"
+      ? ""
+      : next === "loading"
+        ? null
+        : [proposed && t("repeat.proposed", { date: date(dueDate) }), text, coming, countsAgain]
+            .filter(Boolean)
+            .join(" ");
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (spoken === null) return;
+    const timer = setTimeout(() => setSaid(spoken), spoken ? SETTLED : 0);
+    return () => clearTimeout(timer);
+  }, [spoken]);
 
   function choose(mode: Repeat["mode"]) {
     // Custom starts from what was chosen before.
@@ -232,17 +279,27 @@ export function RepeatField(props: RepeatFieldProps) {
           {repeat.mode === "other" && (
             <p className="break-words">{t("repeat.unsupported", { rule: repeat.stored })}</p>
           )}
-          {parts && <p className="font-medium">{recurrenceText(parts, words, locale)}</p>}
-          {dates !== null && (
-            <p className="text-muted">
-              {dates === "loading"
-                ? t("repeat.loading")
-                : dates === "failed"
-                  ? t("repeat.failed")
-                  : dates.length === 0
-                    ? t("repeat.last")
-                    : t("repeat.next", { dates: dates.map(date).join(" · ") })}
-            </p>
+          {text && <p className="font-medium">{text}</p>}
+          {coming && <p className="text-muted">{coming}</p>}
+          {countsAgain && <p>{countsAgain}</p>}
+          {offered && (
+            <div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-base">
+                <input
+                  type="checkbox"
+                  name="restart"
+                  checked={draft.restart}
+                  aria-disabled={readOnly || undefined}
+                  aria-describedby={`${id}-restart-hint`}
+                  onChange={(event) => onRestart(event.target.checked)}
+                  className="size-5 shrink-0 accent-accent"
+                />
+                {t("repeat.restart")}
+              </label>
+              <p id={`${id}-restart-hint`} className="text-muted">
+                {t("repeat.restartHint")}
+              </p>
+            </div>
           )}
           {parts?.frequency === "MONTHLY" && parts.day !== null && parts.day > 28 && (
             <p className="text-muted">{t("repeat.shortMonths", { day: parts.day })}</p>
@@ -257,6 +314,9 @@ export function RepeatField(props: RepeatFieldProps) {
           )}
         </div>
       )}
+      <p role="status" className="sr-only">
+        {said}
+      </p>
     </div>
   );
 }

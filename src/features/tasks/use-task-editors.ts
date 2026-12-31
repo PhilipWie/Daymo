@@ -12,6 +12,7 @@ import {
   isOwnChange,
   rebase,
   resolveTags,
+  restartable,
   sentDraft,
   settle,
   toDraft,
@@ -39,6 +40,8 @@ export type Editor = {
   confirming: boolean;
   /** What was sent without getting an answer, and may have been saved. */
   lost: Draft[];
+  /** The series was to start again when the task turned out to differ. */
+  restarting?: boolean;
   /** The task was moved to the trash elsewhere. */
   gone?: boolean;
   /** Why the last attempt to save failed. */
@@ -227,7 +230,11 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     const { base, lost } = editor;
     const from = base && toDraft(base);
     const now = toDraft(current);
-    const next = { ...editor, base: current, lost: [] };
+    // Measured against the date that the user saw, not the one the task has now.
+    const restarting =
+      editor.restarting ||
+      (editor.draft.restart && !!from && restartable(from, editor.draft));
+    const next = { ...editor, base: current, lost: [], restarting };
     // The draft is what the user wants, all of it.
     if (isOwnChange(from, lost, now, known)) {
       return intent === "trash" ? trash(next) : save(next, { tags: known });
@@ -297,7 +304,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       request = () => ({ type: "create", input });
       lists = [listKey(projectId)];
     } else {
-      const values = changedValues(toDraft(base), draft, editor.lost, tags);
+      const from = toDraft(base);
+      const values = changedValues(from, draft, editor.lost, tags, editor.restarting);
       if (Object.keys(values.input).length === 0) return succeeded(editor, "save");
       change = { type: "update", id: base.id, values: values.view };
       request = () => ({

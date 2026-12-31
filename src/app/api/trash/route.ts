@@ -32,7 +32,9 @@ const bodySchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("empty"), mark, pages, lists }),
 ]);
 
-function restored(result: WriteResult<Task | Project>): RestoreResult {
+function restored(
+  result: WriteResult<Task | Project> & Pick<tasks.CompletionResult, "nextOccurrence">,
+): RestoreResult {
   switch (result.status) {
     case "ok": {
       if (result.changeId === null) return { status: "already" };
@@ -41,6 +43,7 @@ function restored(result: WriteResult<Task | Project>): RestoreResult {
         status: "restored",
         projectId: task?.projectId ?? null,
         parentId: task?.parentId ?? null,
+        nextOccurrence: result.nextOccurrence,
       };
     }
     case "conflict":

@@ -11,10 +11,13 @@ const query = z.strictObject({
   rule: recurrenceRuleSchema,
   start: z.iso.date(),
   dueDate: z.iso.date(),
+  /** The saved task, if there is one. */
+  task: z.uuid().optional(),
 });
 
 export const GET = protectedRoute(async (_session, request: Request) => {
   const input = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!input.success) return json({ error: "invalid" }, 400);
-  return json({ dates: await previewDates(input.data) });
+  const { task: taskId, ...series } = input.data;
+  return json(await previewDates("ui", { ...series, taskId }));
 });

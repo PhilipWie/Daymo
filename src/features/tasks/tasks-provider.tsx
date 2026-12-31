@@ -315,6 +315,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     state: () => latest.current,
     announce,
     inform,
+    reopenedSeries(title, next) {
+      if (next.outcome !== "trashed" && next.outcome !== "kept") return;
+      const date = next.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
+      const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
+      inform(t(key, { title, date }));
+    },
     report(outcome, title, about, item) {
       report(explain(outcome, title), about, item, outcome.status === "signed_out");
     },
@@ -369,7 +375,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   /** What completing or reopening did to the series of a repeating task. */
   function tellSeries(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
-    const { nextOccurrence: next, seriesEnded, changed } = outcome;
+    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed } = outcome;
     const completing = task.status === "open";
     // A subtask that is reopened reopens its parent, which is what repeats.
     const parent = findTask(latest.current.lists, task.id)?.parent;
@@ -380,12 +386,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (next.outcome !== "kept") appeared.set(next.id, Date.now());
       return inform(t("notice.nextDue", { title, date }));
     }
-    if (next && !completing) {
-      return inform(
-        t(next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept", { title, date }),
-      );
-    }
+    if (next && !completing) return core.reopenedSeries(title, next);
     if (seriesEnded) return inform(t("notice.seriesEnded", { title }));
+    if (ruleUnsupported) return inform(t("notice.unsupportedRule", { title }));
     // Nothing came, and it is not the end: the user has deleted the next one.
     if (completing && changed && task.recurrenceRule) inform(t("notice.noNext", { title }));
   }

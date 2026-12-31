@@ -6,6 +6,7 @@ import { getDb, type Database } from "../db/client";
 import { users } from "../db/schema";
 
 import type { Session } from "./auth";
+import type { Author } from "./change";
 import { withoutQueryDetails } from "./query-error";
 
 export function setUserLocale(
@@ -30,7 +31,7 @@ export function getUserTimeZone(session: Session, db: Database = getDb()): Promi
 }
 
 /** The same without a session: there is one user. */
-export function readTimeZone(db: Database = getDb()): Promise<string> {
+export function readTimeZone(_by: Author, db: Database = getDb()): Promise<string> {
   return withoutQueryDetails(async () => {
     const [user] = await db.select({ timeZone: users.timezone }).from(users).limit(1);
     return user?.timeZone ?? defaultTimeZone;
