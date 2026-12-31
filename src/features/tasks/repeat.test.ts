@@ -145,6 +145,13 @@ describe("starting the series again", () => {
     expect(changedValues(saved, { ...saved, restart: true }).input).toEqual({});
   });
 
+  it("is still sent when the task turns out to have the date already", () => {
+    const mine = { ...corrected, restart: true };
+    // As after an attempt that saved the date but whose answer was lost.
+    expect(changedValues(corrected, mine).input).toEqual({});
+    expect(changedValues(corrected, mine, [], [], true).input).toEqual({ restartSeries: true });
+  });
+
   it("stays chosen over a change elsewhere", () => {
     const mine = { ...corrected, restart: true };
     expect(rebase(saved, mine, { ...saved, title: "Water the garden" }).restart).toBe(true);

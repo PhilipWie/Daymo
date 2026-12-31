@@ -12,6 +12,7 @@ import {
   isOwnChange,
   rebase,
   resolveTags,
+  restartable,
   sentDraft,
   settle,
   toDraft,
@@ -20,10 +21,12 @@ import {
 } from "./draft";
 import { fieldOfProblem } from "./repeat";
 import { findTask, type Change } from "./state";
-import { listKey, type TaskView } from "./types";
+import { listKey, type TagView, type TaskView } from "./types";
 
 export type Editor = {
   key: number;
+  /** Of all waiting dialogs, task or name, the lowest is shown. */
+  rank: number;
   /** The ID that a new task gets, so that sending it again creates no second one. */
   newId: string;
   /** The task as the user last saw it, or `null` for a new one. */
@@ -37,6 +40,8 @@ export type Editor = {
   confirming: boolean;
   /** What was sent without getting an answer, and may have been saved. */
   lost: Draft[];
+  /** The series was to start again when the task turned out to differ. */
+  restarting?: boolean;
   /** The task was moved to the trash elsewhere. */
   gone?: boolean;
   /** Why the last attempt to save failed. */
@@ -67,20 +72,24 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     latest.current = editors;
   }, [editors]);
 
-  /** Updates the editor, or shows it again if it was closed while saving. */
+  /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: Editor) {
     if (!latest.current.some((other) => other.key === next.key)) core.hush();
+    const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? next : other))
-        : [...all, next],
+        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
+        : [...all, { ...next, rank }],
     );
   }
   const remove = ({ key }: Editor) => setEditors((all) => all.filter((other) => other.key !== key));
 
   function editorFor(base: TaskView | null, draft: Draft): Editor {
+    const key = core.nextKey();
     return {
-      key: core.nextKey(),
+      key,
+      // Before any that still wait, which are kept.
+      rank: -key,
       newId: crypto.randomUUID(),
       base,
       initial: draft,
@@ -92,7 +101,6 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     };
   }
 
-  /** Before any that still wait, which are kept. */
   function show(editor: Editor) {
     setEditors((all) => [editor, ...all]);
   }
@@ -114,7 +122,13 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   }
 
   /** What an answer means for the editor. `editor` is as it was when it was sent. */
-  function finish(editor: Editor, intent: "save" | "trash", outcome: Outcome) {
+  function finish(
+    editor: Editor,
+    intent: "save" | "trash",
+    outcome: Outcome,
+    /** The tags of the answer, which the state may not have yet. */
+    known = core.state().meta.tags,
+  ) {
     const { base, lost } = editor;
     const kept = { ...editor, saving: false, confirming: false, failure: undefined };
     const title = base?.title ?? editor.draft.title.trim();
@@ -123,12 +137,12 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       case "ok": {
         // A new task that the server already had, from an attempt without answer.
         if (!base && !outcome.changed && intent === "save") {
-          return resend(kept, outcome.item as TaskView, intent);
+          return resend(kept, outcome.item as TaskView, intent, known);
         }
         return succeeded(editor, intent);
       }
       case "conflict":
-        return resend(kept, outcome.current as TaskView, intent);
+        return resend(kept, outcome.current as TaskView, intent, known);
       case "not_found": {
         // Nothing left to lose: the user wanted it gone, or had not typed anything.
         if (intent === "trash" || !isUnsaved(editor)) {
@@ -139,7 +153,6 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       }
       default: {
         const unknown = isUnknown(outcome) && intent === "save";
-        const known = core.state().meta.tags;
         const reason = outcome.status === "invalid" ? outcome.reason : undefined;
         let { draft } = editor;
         let failure = core.explain(outcome, title);
@@ -187,15 +200,18 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
    * The task is not as the dialog expected. If only this page's own lost
    * attempts changed it, carry on, else ask the user.
    */
-  function resend(editor: Editor, current: TaskView, intent: "save" | "trash") {
+  function resend(editor: Editor, current: TaskView, intent: "save" | "trash", known: TagView[]) {
     const { base, lost } = editor;
-    const known = core.state().meta.tags;
     const from = base && toDraft(base);
     const now = toDraft(current);
-    const next = { ...editor, base: current, lost: [] };
+    // Measured against the date that the user saw, not the one the task has now.
+    const restarting =
+      editor.restarting ||
+      (editor.draft.restart && !!from && restartable(from, editor.draft));
+    const next = { ...editor, base: current, lost: [], restarting };
     // The draft is what the user wants, all of it.
     if (isOwnChange(from, lost, now, known)) {
-      return intent === "trash" ? trash(next) : save(next);
+      return intent === "trash" ? trash(next) : save(next, { tags: known });
     }
     // What the user changed, on top of what the task has now.
     const mine = { ...editor.draft, tags: resolveTags(editor.draft.tags, known) };
@@ -203,15 +219,18 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     put({ ...next, draft, conflict: { current, intent } });
   }
 
-  function save(given: Editor) {
-    const { meta } = core.state();
+  /** `repeat` is set when the page sends it again, not the user. */
+  function save(given: Editor, repeat?: { tags: TagView[] }) {
+    const tags = repeat?.tags ?? core.state().meta.tags;
     const { base, newId } = given;
-    let draft = settle(given.draft, meta.tags, () => crypto.randomUUID());
+    let draft = settle(given.draft, tags, () => crypto.randomUUID());
     if (base) {
       // Subtasks of a saved task are changes of their own, also what an attempt
       // to create it did not bring along.
       for (const subtask of draft.subtasks) subtasks.add(base, subtask);
-      if (!base.parentId) subtasks.submit(base);
+      // Only for the user: a repeat would take the text as it was back then, and
+      // add it a second time.
+      if (!base.parentId && !repeat) subtasks.submit(base);
       draft = { ...draft, subtasks: [] };
     }
     const editor = { ...given, draft };
@@ -221,7 +240,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     let lists: string[];
 
     if (!base) {
-      const input = { ...createInput(draft, meta.tags), id: newId };
+      const input = { ...createInput(draft, tags), id: newId };
       const { title, notes, priority, dueDate, dueTime, projectId } = input;
       const view: TaskView = {
         id: newId,
@@ -234,7 +253,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         recurrenceStart: input.recurrenceRule && dueDate,
         projectId,
         parentId: null,
-        tags: resolveTags(draft.tags, meta.tags),
+        tags: resolveTags(draft.tags, tags),
         status: "open",
         position: Number.MAX_SAFE_INTEGER,
         version: 1,
@@ -259,7 +278,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       request = () => ({ type: "create", input });
       lists = [listKey(projectId)];
     } else {
-      const values = changedValues(toDraft(base), draft, editor.lost, meta.tags);
+      const from = toDraft(base);
+      const values = changedValues(from, draft, editor.lost, tags, editor.restarting);
       if (Object.keys(values.input).length === 0) return succeeded(editor, "save");
       change = { type: "update", id: base.id, values: values.view };
       request = () => ({
@@ -275,7 +295,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       change,
       request,
       lists,
-      done: (outcome) => finish(editor, "save", outcome),
+      done: (outcome, snapshot) => finish(editor, "save", outcome, snapshot?.meta.tags),
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
         if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
@@ -301,7 +321,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         input: { expectedVersion: core.latestVersion(base.id, base.version) },
       }),
       lists: [listKey(base.projectId)],
-      done: (outcome) => finish(editor, "trash", outcome),
+      done: (outcome, snapshot) => finish(editor, "trash", outcome, snapshot?.meta.tags),
       late: (outcome) => {
         if (outcome.status !== "ok") return;
         const waiting = latest.current.find((other) => other.key === editor.key);
@@ -320,7 +340,12 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   function saveAsNew(gone: Editor) {
     const { projects } = core.state().meta;
     const known = projects.some((project) => project.id === gone.draft.projectId);
-    const draft = known ? gone.draft : { ...gone.draft, projectId: "" };
+    const draft = {
+      ...gone.draft,
+      projectId: known ? gone.draft.projectId : "",
+      // The task with the old ones may be in the trash, with their IDs.
+      subtasks: gone.draft.subtasks.map((subtask) => ({ ...subtask, id: crypto.randomUUID() })),
+    };
     save({ ...gone, draft, base: null, newId: crypto.randomUUID(), gone: false, lost: [] });
   }
 
@@ -345,7 +370,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     close,
     put,
     remove,
-    save,
+    save: (editor: Editor) => save(editor),
     trash,
     saveAsNew,
   };

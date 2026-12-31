@@ -2,7 +2,9 @@
 // client code.
 import type { Snapshot } from "@/features/tasks/types";
 import type { NextOccurrence } from "@/server/services/occurrences";
-import type { TrashEntry } from "@/server/services/trash";
+import type { TrashEntry, TrashRoot } from "@/server/services/trash";
+
+export type { TrashRoot };
 
 export type TrashEntryView = Omit<TrashEntry, "deletedAt"> & {
   /** ISO 8601. */
@@ -29,6 +31,8 @@ export type TrashSnapshot = {
   total: { projects: number; tasks: number };
   /** Stands for the whole trash. */
   mark: string;
+  /** Every entry, also those of pages that are not loaded. */
+  all: TrashRoot[];
 };
 
 export type Kind = TrashEntryView["kind"];

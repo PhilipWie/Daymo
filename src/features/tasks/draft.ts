@@ -286,7 +286,14 @@ export function isOwnChange(
  * list. A field that was sent with another value and got no answer counts too:
  * the server may have it, even if the user has changed it back since.
  */
-export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], known: TagView[] = []) {
+export function changedValues(
+  from: Draft,
+  draft: Draft,
+  lost: Draft[] = [],
+  known: TagView[] = [],
+  /** The user chose to start again, and the task has the new date meanwhile. */
+  restarting = false,
+) {
   const changed = taskFields.filter((field) =>
     [draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field))),
   );
@@ -311,7 +318,7 @@ export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], kno
       Object.assign(view, { [field]: all[field] });
     }
   }
-  if (draft.restart && restartable(from, draft)) {
+  if (draft.restart && draft.dueDate && (restarting || restartable(from, draft))) {
     input.restartSeries = true;
     view.recurrenceStart = draft.dueDate;
   }

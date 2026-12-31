@@ -619,3 +619,40 @@ test("a rule that cannot be calculated is completed, and says why nothing follow
   await expect(notice(page, "Daymo kann die Wiederholungsregel nicht berechnen")).toBeVisible();
   await expect(openList(page)).toHaveCount(0);
 });
+
+test("a restart chosen after a lost answer is still saved", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-03", "FREQ=YEARLY");
+  await editFirst(page);
+  await loseAnswer(page);
+  await field(page, "Fällig am").fill("2031-03-04");
+  await save(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
+
+  await dialog(page).getByRole("checkbox", { name: "Serie ab diesem Datum neu beginnen" }).check();
+  await save(page).click();
+
+  await expect(dialog(page)).toBeHidden();
+  await expect
+    .poll(() => query("select recurrence_start::text as start from tasks"))
+    .toEqual([{ start: "2031-03-04" }]);
+});
+
+test("deleting for good counts the occurrence that was taken back", async ({ page }) => {
+  await seed("Blumen gießen", "2031-03-01", "FREQ=DAILY");
+  await open(page);
+  await checkbox(page).click();
+  await expect(openList(page)).toContainText("Fällig am 02.03.2031");
+  await page.locator("summary").click();
+  await completedList(page).getByRole("checkbox").click();
+  await expect(notice(page, "wurde zurückgenommen.")).toBeVisible();
+  await button(openList(page), "Blumen gießen").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(openList(page)).toHaveCount(0);
+
+  await toList(page, "Papierkorb");
+  await button(page.getByRole("main"), "Endgültig löschen: Blumen gießen").click();
+
+  await expect(dialog(page)).toContainText("zusammen mit 1 weiteren Aufgabe");
+  await button(dialog(page), "Endgültig löschen").click();
+  await expect.poll(() => stored()).toEqual([]);
+});
