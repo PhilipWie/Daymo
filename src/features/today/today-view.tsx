@@ -181,6 +181,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         now={now}
         loading={behind}
         onOpen={open}
+        onNew={editing.openNew}
       />
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
         <section aria-labelledby="today-tasks" className="min-w-0">

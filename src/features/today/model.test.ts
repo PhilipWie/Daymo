@@ -4,7 +4,7 @@ import type { BlockView } from "@/features/planning/types";
 import type { TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 
-import { postponementOf, todayRows } from "./model";
+import { halfHourAt, postponementOf, todayRows } from "./model";
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -145,5 +145,28 @@ describe("postponementOf", () => {
     const [row] = rows([task("a")], blocks).open;
 
     expect(postponementOf(row!, now, day)).toMatchObject({ due: false, moved: ["last"] });
+  });
+});
+
+describe("halfHourAt", () => {
+  // 8 to 21, 100 px an hour.
+  const at = (x: number, width = 1300) => halfHourAt(x, width, 8 * 60, 21 * 60);
+
+  it.each([
+    [0, "8:00"],
+    [49, "8:00"],
+    [50, "8:30"],
+    [275, "10:30"],
+    [1299, "20:30"],
+  ])("takes the half hour that starts at or before %s px", (x, time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    expect(at(x)).toBe(hours! * 60 + minutes!);
+  });
+
+  it("stays within the band, and takes its start without a width", () => {
+    expect(at(-20)).toBe(8 * 60);
+    expect(at(1300)).toBe(20 * 60 + 30);
+    expect(at(2000)).toBe(20 * 60 + 30);
+    expect(at(100, 0)).toBe(8 * 60);
   });
 });
