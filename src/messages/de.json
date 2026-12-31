@@ -74,7 +74,8 @@
       "dueDate": "Fällig am",
       "dueTime": "Uhrzeit",
       "project": "Projekt",
-      "tags": "Tags"
+      "tags": "Tags",
+      "repeat": "Wiederholen"
     },
     "removeDate": "Datum entfernen",
     "save": "Speichern",
@@ -90,7 +91,23 @@
       "tagTooLong": "Ein Tag ist zu lang (höchstens {max} Zeichen).",
       "tooManyTags": "Höchstens {max} Tags.",
       "subtaskTooLong": "Eine Unteraufgabe ist zu lang (höchstens {max} Zeichen).",
-      "tooManySubtasks": "Zu viele Unteraufgaben."
+      "tooManySubtasks": "Zu viele Unteraufgaben.",
+      "repeatWithoutDate": "Eine Wiederholung braucht ein Fälligkeitsdatum.",
+      "endsBeforeStart": "Das Ende liegt vor dem Fälligkeitsdatum.",
+      "recurrence_on_subtask": "Unteraufgaben können sich nicht wiederholen.",
+      "recurring_task_to_subtask": "Eine wiederkehrende Aufgabe kann keine Unteraufgabe werden.",
+      "rule": {
+        "syntax": "Diese Wiederholungsregel ist nicht lesbar.",
+        "unsupported_part": "Daymo unterstützt einen Teil dieser Regel nicht.",
+        "frequency": "Wähle Tage, Wochen, Monate oder Jahre.",
+        "interval": "Gib eine ganze Zahl von 1 bis 999 ein.",
+        "weekdays": "Wähle Wochentage aus der Liste.",
+        "month_day": "Gib einen Tag von 1 bis 31 ein.",
+        "part_not_for_frequency": "Wochentage gehören zu Wochen, ein Tag im Monat zu Monaten.",
+        "until": "Gib das letzte Datum ein.",
+        "count": "Gib eine ganze Zahl von 1 bis 999 ein.",
+        "count_and_until": "Wähle entweder ein letztes Datum oder eine Anzahl."
+      }
     },
     "discardQuestion": "Deine Eingaben verwerfen?",
     "keepEditing": "Weiter bearbeiten",
@@ -128,7 +145,12 @@
       "more": "und {count} weitere",
       "projectGone": "„{title}“ wurde nicht gespeichert: Das Projekt liegt im Papierkorb. Wähle ein anderes oder speichere in den Eingang.",
       "tagGone": "„{title}“ wurde nicht gespeichert: Ein Tag wurde woanders gelöscht. Prüfe die Tags und speichere noch einmal.",
-      "parentGone": "„{title}“ wurde nicht gespeichert: Die übergeordnete Aufgabe gibt es nicht mehr."
+      "parentGone": "„{title}“ wurde nicht gespeichert: Die übergeordnete Aufgabe gibt es nicht mehr.",
+      "nextDue": "„{title}“ wiederholt sich: Nächster Termin am {date}.",
+      "seriesEnded": "„{title}“ war der letzte Termin: Die Serie ist beendet.",
+      "noNext": "Kein neuer Termin für „{title}“: Du hast den nächsten früher gelöscht.",
+      "nextTaken": "Der nächste Termin von „{title}“ am {date} wurde zurückgenommen.",
+      "nextKept": "Der nächste Termin von „{title}“ am {date} bleibt, weil er geändert wurde."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
@@ -156,7 +178,50 @@
     "progress": "{done} von {total} erledigt",
     "failedSubtasks": "Nicht gespeicherte Unteraufgaben",
     "retry": "Erneut versuchen",
-    "orphan": "„{parent}“ ist nicht mehr in dieser Liste. Das ist noch nicht gespeichert:"
+    "orphan": "„{parent}“ ist nicht mehr in dieser Liste. Das ist noch nicht gespeichert:",
+    "repeatPrefix": "Wiederholt sich: ",
+    "repeat": {
+      "never": "Nie",
+      "daily": "Täglich",
+      "weekly": "Wöchentlich",
+      "monthly": "Monatlich",
+      "yearly": "Jährlich",
+      "custom": "Benutzerdefiniert",
+      "other": "Eigene Regel",
+      "customGroup": "Eigene Wiederholung",
+      "every": "Alle",
+      "unit": "Einheit",
+      "units": {
+        "daily": "Tage",
+        "weekly": "Wochen",
+        "monthly": "Monate",
+        "yearly": "Jahre"
+      },
+      "weekdays": "Wochentage",
+      "weekdaysHint": "Keiner gewählt: der Wochentag des Fälligkeitsdatums.",
+      "monthDay": "Tag im Monat",
+      "monthDayHint": "Leer: der Tag des Fälligkeitsdatums.",
+      "end": "Endet",
+      "ends": {
+        "never": "Nie",
+        "until": "An einem Datum",
+        "count": "Nach einer Anzahl"
+      },
+      "until": "Letztes Datum",
+      "count": "Anzahl der Termine",
+      "countHint": "Zählt jeden Termin der Regel, auch übersprungene.",
+      "loading": "Nächste Termine werden berechnet …",
+      "failed": "Die nächsten Termine lassen sich gerade nicht anzeigen. Speichern geht trotzdem.",
+      "last": "Kein weiterer Termin: Die Serie endet mit dieser Aufgabe.",
+      "next": "Danach: {dates}",
+      "shortMonths": "Monate ohne den {day}. werden übersprungen.",
+      "leapYears": "Nur in Schaltjahren.",
+      "proposed": "Eine Wiederholung braucht ein Fälligkeitsdatum, daher ist {date}, heute, eingetragen.",
+      "unsupported": "Diese Aufgabe hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
+      "scope": "Änderungen gelten für diese Aufgabe und alle, die aus ihr folgen.",
+      "scopeDone": "Diese ist erledigt. Änderungen hier ändern keine schon vorhandenen Termine.",
+      "notForSubtasks": "Unteraufgaben wiederholen sich nicht einzeln. Sie kommen mit, wenn sich ihre Aufgabe wiederholt."
+    }
   },
   "Trash": {
     "title": "Papierkorb",
@@ -234,7 +299,12 @@
       "isEmpty": "Der Papierkorb ist jetzt leer.",
       "deleteDropped": "Nichts wurde gelöscht: Du hast inzwischen etwas wiederhergestellt."
     },
-    "show": "Anzeigen"
+    "show": "Anzeigen",
+    "alsoDeleted": "Endgültiges Löschen entfernt auch {count, plural, one {# zurückgenommene Aufgabe} other {# zurückgenommene Aufgaben}}.",
+    "withdrawn": "Zurückgenommen, weil der vorherige Termin wieder geöffnet wurde.",
+    "twoCopies": "Ist der vorherige Termin noch offen, hast du danach zwei offene Kopien.",
+    "restoreAnyway": "Trotzdem wiederherstellen",
+    "keepInTrash": "Im Papierkorb lassen"
   },
   "Calendar": {
     "title": "Kalender",

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
 import { countInbox, listTasksByStatus } from "@/server/services/tasks";
+import { readTimeZone } from "@/server/services/user-settings";
 
 import {
   inbox,
@@ -53,6 +54,7 @@ export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {
       projects: value(await listProjectsWithCounts("ui")).map(toProjectView),
       tags: value(await listTagsWithCounts("ui")).map(toTagView),
       inboxOpen: value(await countInbox("ui")),
+      timeZone: await readTimeZone(),
     },
   };
 }

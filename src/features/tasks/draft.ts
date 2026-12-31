@@ -1,7 +1,9 @@
 // What the dialog holds while the user types.
+import { parseRule, type RuleProblem } from "@/lib/recurrence/rule";
 import { createTaskSchema, maxTagsPerTask } from "@/lib/task-input";
 import type { TaskPriority } from "@/lib/task-values";
 
+import { fieldOfProblem, noRepeat, repeatFrom, ruleOf, type Repeat } from "./repeat";
 import type { TagView, TaskView } from "./types";
 
 /** The values of the form fields. No date, time or project is an empty string. */
@@ -11,6 +13,7 @@ export type Draft = {
   priority: TaskPriority;
   dueDate: string;
   dueTime: string;
+  repeat: Repeat;
   projectId: string;
   /** IDs, and `new:` with a name for a tag that does not exist yet. Sorted. */
   tags: string[];
@@ -28,6 +31,7 @@ export const emptyDraft: Draft = {
   priority: "none",
   dueDate: "",
   dueTime: "",
+  repeat: noRepeat,
   projectId: "",
   tags: [],
   tagText: "",
@@ -42,6 +46,7 @@ export const toDraft = (task: TaskView): Draft => ({
   priority: task.priority,
   dueDate: task.dueDate ?? "",
   dueTime: task.dueTime ?? "",
+  repeat: repeatFrom(task.recurrenceRule),
   projectId: task.projectId ?? "",
   tags: [...task.tags].sort(),
 });
@@ -53,6 +58,7 @@ const taskFields = [
   "priority",
   "dueDate",
   "dueTime",
+  "repeat",
   "projectId",
   "tags",
 ] as const;
@@ -61,8 +67,12 @@ const fields = Object.keys(emptyDraft) as (keyof Draft)[];
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+/** What counts of a field: the repetition is its rule, not the hidden fields. */
+const valueOf = (draft: Draft, field: keyof Draft) =>
+  field === "repeat" ? ruleOf(draft.repeat) : draft[field];
+
 export const isChanged = (from: Draft, draft: Draft) =>
-  fields.some((field) => !same(from[field], draft[field]));
+  fields.some((field) => !same(valueOf(from, field), valueOf(draft, field)));
 
 const newTag = "new:";
 export const newTagKey = (name: string) => `${newTag}${name}`;
@@ -127,10 +137,12 @@ export function rebase(from: Draft, draft: Draft, current: Draft): Draft {
   const { tagText, subtasks, subtaskText } = draft;
   const result = { ...current, tagText, subtasks, subtaskText };
   for (const field of taskFields) {
-    if (!same(draft[field], from[field])) Object.assign(result, { [field]: draft[field] });
+    if (!same(valueOf(draft, field), valueOf(from, field))) {
+      Object.assign(result, { [field]: draft[field] });
+    }
   }
-  // A time needs a date.
-  if (!result.dueDate) result.dueTime = "";
+  // A time and a repetition need a date.
+  if (!result.dueDate) Object.assign(result, { dueTime: "", repeat: noRepeat });
   return result;
 }
 
@@ -142,11 +154,16 @@ export type DraftError =
   | "invalidDate"
   | "invalidTime"
   | "timeWithoutDate"
+  | "repeatWithoutDate"
+  | "endsBeforeStart"
+  | `rule.${RuleProblem}`
   | "tagTooLong"
   | "tooManyTags"
   | "subtaskTooLong"
   | "tooManySubtasks";
-export type DraftErrors = Partial<Record<keyof Draft, DraftError>>;
+/** A field of the form. The repetition has several. */
+export type FieldName = keyof Draft | "every" | "weekdays" | "monthDay" | "until" | "count";
+export type DraftErrors = Partial<Record<FieldName, DraftError>>;
 
 /** The values for the service. */
 function values(draft: Draft) {
@@ -157,6 +174,8 @@ function values(draft: Draft) {
     priority,
     dueDate: dueDate || null,
     dueTime: dueTime || null,
+    // Without a date there is nothing to repeat.
+    recurrenceRule: dueDate ? ruleOf(draft.repeat) : null,
     projectId: projectId || null,
   };
 }
@@ -164,6 +183,8 @@ function values(draft: Draft) {
 /** The input to create the task, with its tags and subtasks. */
 export const createInput = (draft: Draft, known: TagView[]) => ({
   ...values(draft),
+  // A rule that the form cannot show was never accepted as input.
+  ...(draft.repeat.mode === "other" && { recurrenceRule: null }),
   ...tagInput(draft.tags, known),
   subtasks: draft.subtasks,
 });
@@ -196,6 +217,12 @@ export function checkDraft(draft: Draft, known: TagView[] = []): DraftErrors {
   }
   if (input.tagIds.length + input.tagNames.length > maxTagsPerTask) errors.tags = "tooManyTags";
   if (draft.dueTime && !draft.dueDate) errors.dueTime = "timeWithoutDate";
+  const rule = draft.repeat.mode === "other" ? null : ruleOf(draft.repeat);
+  if (rule) {
+    const parsed = parseRule(rule);
+    if ("problem" in parsed) errors[fieldOfProblem(parsed.problem)] = `rule.${parsed.problem}`;
+    if (!draft.dueDate) errors.dueDate = "repeatWithoutDate";
+  }
   return errors;
 }
 
@@ -204,6 +231,7 @@ export const sentDraft = (draft: Draft): Draft => ({
   ...draft,
   title: draft.title.trim(),
   dueTime: draft.dueDate ? draft.dueTime : "",
+  repeat: draft.dueDate ? draft.repeat : noRepeat,
 });
 
 /**
@@ -218,7 +246,7 @@ export function isOwnChange(
   known: TagView[] = [],
 ): boolean {
   const value = (draft: Draft, field: TaskField) =>
-    field === "tags" ? resolveTags(draft.tags, known) : draft[field];
+    field === "tags" ? resolveTags(draft.tags, known) : valueOf(draft, field);
   return (
     sent.length > 0 &&
     taskFields.every(
@@ -236,7 +264,7 @@ export function isOwnChange(
  */
 export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], known: TagView[] = []) {
   const changed = taskFields.filter((field) =>
-    [draft, ...lost].some((other) => !same(other[field], from[field])),
+    [draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field))),
   );
   const all = values(draft);
   const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> = {};
@@ -245,6 +273,13 @@ export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], kno
     if (field === "tags") {
       Object.assign(input, tagInput(draft.tags, known));
       view.tags = resolveTags(draft.tags, known);
+    } else if (field === "repeat") {
+      const rule = all.recurrenceRule;
+      // A rule that the form cannot show stays, unless the date goes.
+      if (draft.repeat.mode === "other" && rule) continue;
+      input.recurrenceRule = rule;
+      view.recurrenceRule = rule;
+      view.recurrenceStart = rule && draft.dueDate;
     } else {
       Object.assign(input, { [field]: all[field] });
       Object.assign(view, { [field]: all[field] });

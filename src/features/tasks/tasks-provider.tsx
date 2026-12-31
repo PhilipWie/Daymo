@@ -12,11 +12,12 @@
 // A view reads with `useTaskState` and changes through `useTasks`. A feature
 // with changes of its own describes each as a `Command` and gives it to `send`.
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useReload } from "@/lib/changes/use-reload";
@@ -109,6 +110,12 @@ type Problem = {
   signedOut: boolean;
 };
 
+/**
+ * For this long, a next occurrence that just appeared is not completed: a double
+ * click on the one before it would complete it in the same go.
+ */
+const JUST_APPEARED = 600;
+
 /** More than these are only counted. */
 const SHOWN_PROBLEMS = 3;
 
@@ -155,6 +162,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
+  // When each next occurrence appeared.
+  const [appeared] = useState(() => new Map<string, number>());
+  const locale = useLocale();
   // The unanswered requests, to end those of an item before its next one.
   const [requests] = useState(() => new Set<Sent>());
   const state = view(
@@ -322,23 +332,56 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [unsaved]);
 
   /** A change without a dialog: a failure is undone and explained in a message. */
-  function act(change: Change, request: Command["request"], title: string, lists: ListKey[] = []) {
+  function act(
+    change: Change,
+    request: Command["request"],
+    title: string,
+    lists: ListKey[] = [],
+    succeeded?: (outcome: Extract<Outcome, { status: "ok" }>) => void,
+  ) {
     const key: number = send({
       change,
       request,
       lists,
       done: (outcome) => {
-        if (outcome.status === "ok") return;
+        if (outcome.status === "ok") return succeeded?.(outcome);
         announce("");
         core.report(outcome, title, key, itemOf(change));
       },
       late: (outcome) => {
-        if (outcome.status === "ok") core.dismiss(key);
+        if (outcome.status !== "ok") return;
+        core.dismiss(key);
+        succeeded?.(outcome);
       },
     });
   }
 
+  /** What completing or reopening did to the series of a repeating task. */
+  function tellSeries(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
+    const { nextOccurrence: next, seriesEnded, changed } = outcome;
+    const completing = task.status === "open";
+    // A subtask that is reopened reopens its parent, which is what repeats.
+    const parent = findTask(latest.current.lists, task.id)?.parent;
+    const series = completing ? task : (parent ?? task);
+    const title = series.title;
+    const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
+    if (next && completing && next.outcome !== "trashed") {
+      if (next.outcome !== "kept") appeared.set(next.id, Date.now());
+      return inform(t("notice.nextDue", { title, date }));
+    }
+    if (next && !completing) {
+      return inform(
+        t(next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept", { title, date }),
+      );
+    }
+    if (seriesEnded) return inform(t("notice.seriesEnded", { title }));
+    // Nothing came, and it is not the end: the user has deleted the next one.
+    if (completing && changed && task.recurrenceRule) inform(t("notice.noNext", { title }));
+  }
+
   function toggle(task: TaskView) {
+    const since = Date.now() - (appeared.get(task.id) ?? 0);
+    if (task.status === "open" && since < JUST_APPEARED) return;
     const completing = task.status === "open";
     const type = completing ? "complete" : "reopen";
     announce(t(completing ? "announce.completed" : "announce.reopened", { title: task.title }));
@@ -351,6 +394,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }),
       task.title,
       [listKey(task.projectId)],
+      (outcome) => tellSeries(task, outcome),
     );
   }
 

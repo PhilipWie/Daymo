@@ -74,7 +74,8 @@
       "dueDate": "Due date",
       "dueTime": "Time",
       "project": "Project",
-      "tags": "Tags"
+      "tags": "Tags",
+      "repeat": "Repeat"
     },
     "removeDate": "Remove date",
     "save": "Save",
@@ -90,7 +91,23 @@
       "tagTooLong": "A tag is too long (at most {max} characters).",
       "tooManyTags": "At most {max} tags.",
       "subtaskTooLong": "A subtask is too long (at most {max} characters).",
-      "tooManySubtasks": "Too many subtasks."
+      "tooManySubtasks": "Too many subtasks.",
+      "repeatWithoutDate": "A repetition needs a due date.",
+      "endsBeforeStart": "The end is before the due date.",
+      "recurrence_on_subtask": "Subtasks cannot repeat.",
+      "recurring_task_to_subtask": "A repeating task cannot become a subtask.",
+      "rule": {
+        "syntax": "This repetition rule cannot be read.",
+        "unsupported_part": "Daymo does not support a part of this rule.",
+        "frequency": "Choose days, weeks, months or years.",
+        "interval": "Enter a whole number from 1 to 999.",
+        "weekdays": "Choose weekdays from the list.",
+        "month_day": "Enter a day from 1 to 31.",
+        "part_not_for_frequency": "Weekdays belong to weeks, a day of the month to months.",
+        "until": "Enter the last date.",
+        "count": "Enter a whole number from 1 to 999.",
+        "count_and_until": "Choose either a last date or a number of times."
+      }
     },
     "discardQuestion": "Discard what you entered?",
     "keepEditing": "Keep editing",
@@ -128,7 +145,12 @@
       "more": "and {count} more",
       "projectGone": "“{title}” was not saved: the project is in the trash. Choose another one or save it into the Inbox.",
       "tagGone": "“{title}” was not saved: a tag was deleted elsewhere. Check the tags and save again.",
-      "parentGone": "“{title}” was not saved: its parent task no longer exists."
+      "parentGone": "“{title}” was not saved: its parent task no longer exists.",
+      "nextDue": "“{title}” repeats: the next one is due {date}.",
+      "seriesEnded": "“{title}” was the last one: the series has ended.",
+      "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
+      "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
+      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
@@ -156,7 +178,50 @@
     "progress": "{done} of {total} done",
     "failedSubtasks": "Subtasks that are not saved",
     "retry": "Try again",
-    "orphan": "“{parent}” is not in this list anymore. This is not saved yet:"
+    "orphan": "“{parent}” is not in this list anymore. This is not saved yet:",
+    "repeatPrefix": "Repeats: ",
+    "repeat": {
+      "never": "Never",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "yearly": "Yearly",
+      "custom": "Custom",
+      "other": "Own rule",
+      "customGroup": "Custom repetition",
+      "every": "Every",
+      "unit": "Unit",
+      "units": {
+        "daily": "Days",
+        "weekly": "Weeks",
+        "monthly": "Months",
+        "yearly": "Years"
+      },
+      "weekdays": "Weekdays",
+      "weekdaysHint": "None chosen: the weekday of the due date.",
+      "monthDay": "Day of the month",
+      "monthDayHint": "Empty: the day of the due date.",
+      "end": "Ends",
+      "ends": {
+        "never": "Never",
+        "until": "On a date",
+        "count": "After a number of times"
+      },
+      "until": "Last date",
+      "count": "Number of times",
+      "countHint": "Counts every date of the rule, also skipped ones.",
+      "loading": "Looking up the next dates…",
+      "failed": "The next dates cannot be shown right now. You can still save.",
+      "last": "No further date: the series ends with this task.",
+      "next": "Then: {dates}",
+      "shortMonths": "Months without day {day} are skipped.",
+      "leapYears": "Only in leap years.",
+      "proposed": "A repetition needs a due date, so {date}, today, is filled in.",
+      "unsupported": "This task has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
+      "scope": "Changes apply to this task and those that follow from it.",
+      "scopeDone": "This one is done. Changes here do not change occurrences that already exist.",
+      "notForSubtasks": "Subtasks do not repeat on their own. They come along when their task repeats."
+    }
   },
   "Trash": {
     "title": "Trash",
@@ -234,7 +299,12 @@
       "isEmpty": "The trash is empty now.",
       "deleteDropped": "Nothing was deleted: you have restored something in the meantime."
     },
-    "show": "Show"
+    "show": "Show",
+    "alsoDeleted": "Deleting forever also removes {count, plural, one {# taken back task} other {# taken back tasks}}.",
+    "withdrawn": "Taken back because the previous occurrence was reopened.",
+    "twoCopies": "If the previous occurrence is still open, you will then have two open copies.",
+    "restoreAnyway": "Restore anyway",
+    "keepInTrash": "Keep in trash"
   },
   "Calendar": {
     "title": "Calendar",

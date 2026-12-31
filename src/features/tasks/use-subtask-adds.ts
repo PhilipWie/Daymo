@@ -61,6 +61,8 @@ export function useSubtaskAdds(core: Core) {
           priority: "none",
           dueDate: null,
           dueTime: null,
+          recurrenceRule: null,
+          recurrenceStart: null,
           tags: [],
           subtasks: [],
           parentId: parent.id,

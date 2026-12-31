@@ -16,7 +16,9 @@ import {
   settle,
   toDraft,
   type Draft,
+  type FieldName,
 } from "./draft";
+import { fieldOfProblem } from "./repeat";
 import { findTask, type Change } from "./state";
 import { listKey, type TaskView } from "./types";
 
@@ -29,7 +31,7 @@ export type Editor = {
   /** What a new task started with. */
   initial: Draft;
   draft: Draft;
-  errors: Partial<Record<keyof Draft, string>>;
+  errors: Partial<Record<FieldName, string>>;
   saving: boolean;
   /** Asking whether to discard the input. */
   confirming: boolean;
@@ -155,8 +157,23 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
           };
           failure = t("notice.tagGone", { title });
         }
+        const errors: Editor["errors"] = {};
+        if (outcome.status === "invalid") {
+          const { problem } = outcome;
+          if (problem) errors[fieldOfProblem(problem)] = t(`error.rule.${problem}`);
+          if (reason === "recurrence_without_date") {
+            errors.dueDate = t("error.repeatWithoutDate");
+          }
+          if (reason === "recurrence_ends_before_start") {
+            errors.until = t("error.endsBeforeStart");
+          }
+          if (reason === "recurrence_on_subtask" || reason === "recurring_task_to_subtask") {
+            errors.repeat = t(`error.${reason}`);
+          }
+        }
         return put({
           ...kept,
+          errors,
           draft,
           lost: unknown ? [...lost, sentDraft(editor.draft)] : lost,
           failure,
@@ -213,6 +230,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         priority,
         dueDate,
         dueTime,
+        recurrenceRule: input.recurrenceRule,
+        recurrenceStart: input.recurrenceRule && dueDate,
         projectId,
         parentId: null,
         tags: resolveTags(draft.tags, meta.tags),
@@ -229,6 +248,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         priority: "none",
         dueDate: null,
         dueTime: null,
+        recurrenceRule: null,
+        recurrenceStart: null,
         tags: [],
         parentId: newId,
         position: index + 1,
