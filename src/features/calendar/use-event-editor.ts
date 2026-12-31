@@ -310,6 +310,13 @@ export function useEventEditor(core: Core) {
         const one = occurrence ?? editor.occurrence;
         const scoped = editor.scope === "one" ? one : current;
         next = { ...next, base: scoped, occurrence: one, series: current };
+        if (editor.other) {
+          // Only what was typed for the other target stays of its draft, too.
+          const [was, is] =
+            editor.scope === "one" ? [editor.series!, current] : [editor.occurrence, one];
+          const other = rebase(draftOf(was, userZone), editor.other, draftOf(is, userZone));
+          next = { ...next, other };
+        }
       }
     }
     const before = base && targetOf(editor, intent);
@@ -359,7 +366,10 @@ export function useEventEditor(core: Core) {
         const span = daysBetween(draft.startDate, draft.endDate);
         endDate = addDays(other.startDate, span) ?? other.endDate;
       }
-      draft = { ...draft, startDate: other.startDate, endDate };
+      const sameTimes = other.allDay === draft.allDay && other.startTime === draft.startTime;
+      // With the start before it was cleared, to keep the length.
+      const movedFrom = sameTimes ? other.movedFrom : undefined;
+      draft = { ...draft, startDate: other.startDate, endDate, movedFrom };
     }
     if (other && ruleOf(other.repeat) !== ruleOf(to.repeat)) {
       draft = { ...draft, repeat: other.repeat };

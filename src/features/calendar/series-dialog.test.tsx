@@ -314,6 +314,35 @@ describe("the dialog of an occurrence, at its edges", () => {
     expect(screen.queryByText(/Papierkorb verschoben/)).toBeNull();
   });
 
+  it("shows the series as it is now when switching after a conflict", async () => {
+    const daily = { ...series, title: "Kurs neu", recurrenceRule: "FREQ=DAILY", version: 2 };
+    const now = { ...event, title: "Kurs neu", version: 2 };
+    answer({ status: "conflict", current: daily, occurrence: now });
+    answer(ok);
+    start();
+    choose("Ganze Serie");
+    choose("Nur dieser Termin");
+    type("Notizen", "Meine");
+    await press("Speichern");
+    choose("Ganze Serie");
+    expect(field("Titel").value).toBe("Kurs neu");
+    expect(field("Wiederholen").value).toBe("daily");
+    await press("Speichern");
+    expect(sent(1)).toMatchObject({ type: "update", input: { notes: "Meine" } });
+    expect(sent(1).input).not.toHaveProperty("recurrenceRule");
+    expect(sent(1).input).not.toHaveProperty("title");
+  });
+
+  it("keeps the length of a series whose start was cleared before switching", () => {
+    start();
+    choose("Ganze Serie");
+    type("Beginn", "");
+    choose("Nur dieser Termin");
+    choose("Ganze Serie");
+    type("Beginn", "2026-12-26");
+    expect(field("Ende").value).toBe("2026-12-26");
+  });
+
   it("goes back from an open question on Escape, without any input", async () => {
     start();
     await press("In den Papierkorb");

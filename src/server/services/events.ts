@@ -540,6 +540,8 @@ export async function listCalendar(
                 or (x.start_date <= ${to} and x.end_date >= ${from})))`,
           ),
         ),
+        // One more says that there are too many, without reading them all.
+        maxExpandedSeries + 1,
       );
 
       return { singles, series };
