@@ -510,3 +510,53 @@ test("the parser is not part of the page itself", async ({ page }) => {
   expect(parser).toHaveLength(1);
   expect(html).not.toContain(parser[0]!.split("/").pop()!);
 });
+
+test("a tag is shown however it was typed, and all its occurrences are removed", async ({
+  page,
+}) => {
+  await query("insert into tags (name) values ('Straße')");
+  await start(page);
+  await type(page, "Kehren #strasse #Strasse");
+  expect(await shown(page)).toMatchObject({ Titel: "Kehren", Tag: "Straße" });
+  await quickAdd(page)
+    .getByRole("button", { name: /^Entfernen: Tag Straße/ })
+    .click();
+  expect(await shown(page)).not.toHaveProperty("Tag");
+  expect((await shown(page)).Titel).toBe("Kehren #strasse #Strasse");
+});
+
+test("words that are typed again are recognised again", async ({ page }) => {
+  await start(page);
+  await type(page, "Karte morgen");
+  await quickAdd(page)
+    .getByRole("button", { name: /^Entfernen: Fällig/ })
+    .click();
+  await input(page).fill("Karte ");
+  await input(page).fill("Karte morgen");
+  expect(await shown(page)).toMatchObject({ Titel: "Karte", "Fällig am": "Sa., 11. Mai 2030" });
+});
+
+test("show opens the new task that failed, not an earlier failed edit", async ({ page }) => {
+  await query("insert into tasks (title, position) values ('Vorhanden', 1)");
+  await open(page);
+  let fail = () => {};
+  const waiting = new Promise<void>((resolve) => (fail = resolve));
+  await page.route("**/api/tasks", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await waiting;
+    await route.abort("internetdisconnected");
+  });
+  await button(page, "Vorhanden").click();
+  const edit = page.getByRole("dialog", { name: "Aufgabe bearbeiten" });
+  await edit.getByLabel("Titel", { exact: true }).fill("Geändert");
+  await button(edit, "Speichern").click();
+  await button(edit, "Schließen").click();
+  await trigger(page).click();
+  await type(page, "Ganz neu");
+  await enter(page);
+  fail();
+
+  await expect(quickAdd(page)).toContainText("Eine Aufgabe wurde nicht gespeichert.");
+  await button(quickAdd(page), "Ansehen").click();
+  await expect(taskDialog(page).getByLabel("Titel", { exact: true })).toHaveValue("Ganz neu");
+});
