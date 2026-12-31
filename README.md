@@ -76,7 +76,7 @@ Open Daymo over HTTPS and choose "Install" in desktop Chrome or Android Chrome, 
 
 ## Development
 
-Requirements, architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
+Architecture, workflow and milestones are described in [CLAUDE.md](CLAUDE.md), requirements, data model and MCP tools in [docs/spec.md](docs/spec.md). `develop` contains finished issues, and `main` contains accepted milestones and urgent fixes.
 
 ### Setup
 
