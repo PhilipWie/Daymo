@@ -448,7 +448,10 @@ describe("the days of a series", () => {
       recurrenceRule: "FREQ=WEEKLY",
     });
     const oneDay = change(event.id, { start: "2031-03-17T20:00", end: "2031-03-17T23:00" });
-    expect(await refused("update_event", oneDay)).toContain("number of days");
+    const message = await refused("update_event", oneDay);
+    expect(message).toContain("The first day stays");
+    expect(message).not.toContain("lost");
+    expect(message).not.toContain("send start and end");
     await ok("update_event", change(event.id, { start: "2031-03-17T23:00", end: "2031-03-18T03:00" }));
   });
 
@@ -467,6 +470,8 @@ describe("the days of a series", () => {
         "from 2031-03-17 to 2031-03-17",
       );
     }
+    const later = change(event.id, { start: "2031-03-24T07:00", end: "2031-03-24T07:15" });
+    expect(await refused("update_event", later)).toContain("on another day");
     // To timed on the first day.
     await ok("update_event", change(event.id, { start: "2031-03-17T07:00", end: "2031-03-17T07:15" }));
   });
@@ -494,6 +499,36 @@ describe("the days of a series", () => {
       start: "2031-03-18T01:00:00+01:00",
       eventTimeZone: "America/New_York",
     });
+  });
+
+  it("are kept when only the zone changes", async () => {
+    const { event } = await ok("create_event", {
+      title: "Backup",
+      start: "2031-03-17T01:00",
+      end: "2031-03-17T02:00",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+    const zone = (timeZone: string) => change(event.id, { timeZone });
+    // Sunday evening in New York.
+    expect(await refused("update_event", zone("America/New_York"))).toContain(
+      "In America/New_York its times fall on other days",
+    );
+    const same = await ok("update_event", zone("Europe/London"));
+    expect(same.event).toMatchObject({
+      start: "2031-03-17T01:00:00+01:00",
+      eventTimeZone: "Europe/London",
+    });
+  });
+
+  it("are kept also with a new rule or none", async () => {
+    const { event } = await weekly();
+    const later = { start: "2031-03-24T09:00", end: "2031-03-24T09:30" };
+    for (const recurrenceRule of ["FREQ=DAILY", null]) {
+      expect(
+        await refused("update_event", change(event.id, { ...later, recurrenceRule })),
+      ).toContain("begins on 2031-03-17");
+    }
+    expect((await first(event.id)).version).toBe(1);
   });
 
   it("does not take a new start without the end", async () => {

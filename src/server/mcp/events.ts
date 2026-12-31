@@ -239,7 +239,7 @@ const updateInput = z.strictObject({
     .boolean()
     .describe(
       "With scope series: agrees that the series moves to another first day or number of " +
-        "days, which loses or moves earlier occurrences. Only after the user has agreed.",
+        "days. Another first day loses or moves earlier occurrences. Only after the user has agreed.",
     )
     .optional(),
   recurrenceRule: fields.recurrenceRule
@@ -312,18 +312,38 @@ function refusedStartAlone(
 }
 
 /** Why the series would not stay on its days, and what to send instead. */
-function refusedDays(series: CalendarEvent, userZoneName: string) {
+function refusedDays(
+  series: CalendarEvent,
+  times: { start?: string; startDate?: string; timeZone?: string },
+  userZoneName: string,
+) {
   const event = inKnownZones(series, userZoneName);
   const local = (at: Date) => localTimeAt(at, event.timezone!);
   const present = event.allDay
     ? `from ${event.startDate} to ${event.endDate}`
     : `from ${local(event.startsAt!)} to ${local(event.endsAt!)} in ${event.timezone}`;
+  const first = seriesStart(event);
+  const begins =
+    `Nothing was changed: the series begins on ${first}, its first occurrence is ${present}. `;
+  const agree = "If that is intended, ask the user, then call again with moveSeries: true.";
+  const start = times.startDate ?? times.start?.slice(0, 10);
+  if (start === undefined && times.timeZone !== undefined) {
+    return (
+      `${begins}In ${times.timeZone} its times fall on other days, so the series would move. ` +
+      "To keep the local times in the new zone, send start and end too, on the first day. " +
+      agree
+    );
+  }
+  if (start === undefined || start === first) {
+    return (
+      `${begins}The first day stays, but each occurrence would cover another number of days ` +
+      `than now. ${agree}`
+    );
+  }
   return (
-    `Nothing was changed: the series begins on ${seriesStart(event)}, its first occurrence is ` +
-    `${present}. The new times have another first day or number of days, so earlier ` +
-    "occurrences would be lost or moved, and each could get longer or shorter. To change only " +
-    `the time of day, send start and end on ${seriesStart(event)} with the new time. If the ` +
-    "user really wants to move the series, ask them, then call again with moveSeries: true."
+    `${begins}The new times start on another day, so earlier occurrences would be lost or ` +
+    `moved. To change only the time of day, send start and end on ${first} with the new time. ` +
+    agree
   );
 }
 
@@ -401,7 +421,7 @@ const update = defineTool({
           : await updateOccurrence(author, id, date, { ...times, ...expected });
     if (result.status === "conflict") throw changedSince(result.current, zone);
     if (result.status === "invalid" && result.reason === "series_days_change") {
-      throw new ToolError(refusedDays(event, zone));
+      throw new ToolError(refusedDays(event, times, zone));
     }
     if (result.status === "invalid" && result.reason === "exceptions_without_occurrence") {
       const first = seriesStart(inKnownZones(event, zone));
