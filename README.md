@@ -4,7 +4,18 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 
 **Status:** early development. Tasks can be used. The calendar, the focus timer, the Today view and MCP follow. There are no backups yet, so do not keep anything important in it.
 
-![The Today view in light mode](docs/screenshots/today-light-desktop.png)
+![All open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
+
+<details>
+<summary>More images: dark mode, history and phone</summary>
+
+![The same tasks in dark mode](docs/screenshots/tasks-dark.png)
+
+![The history on the desktop: every change of the day with its time, who made it, and a button to undo it](docs/screenshots/history-light.png)
+
+<img src="docs/screenshots/tasks-phone.png" width="300" alt="The tasks on a phone, with a header, a round button to add a task and a tab bar at the bottom">
+
+</details>
 
 ## What works
 
