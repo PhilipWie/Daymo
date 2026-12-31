@@ -151,6 +151,19 @@ const offered = {
   search: ["api"],
 };
 
+/**
+ * Today shows the other areas in one place, and only it may also use these, so
+ * that their rows, positions and state are not written a second time.
+ */
+const composed = {
+  today: [
+    "calendar/(agenda|entry|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
+    "focus/(focus-panel|focus-provider|state|use-remaining)",
+    "search/types",
+    "tasks/(state|task-row|use-task-rows)",
+  ],
+};
+
 const restrictImports = (patterns = []) => ({
   "no-restricted-imports": ["error", { paths: formatterImports, patterns }],
 });
@@ -171,7 +184,10 @@ const sharedImports = {
 const featureImports = featureNames.map((feature) => {
   const area = featureAreas.find((names) => names.includes(feature)) ?? [feature];
   const others = featureNames.filter((name) => !area.includes(name));
-  const open = others.flatMap((name) => (offered[name] ?? []).map((file) => `${name}/${file}`));
+  const open = [
+    ...others.flatMap((name) => (offered[name] ?? []).map((file) => `${name}/${file}`)),
+    ...(composed[feature] ?? []),
+  ];
   const allowed = open.length ? String.raw`(?!(${open.join("|")})(\.tsx?)?$)` : "";
   return {
     files: [`src/features/${feature}/**/*.{js,jsx,ts,tsx}`],

@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+
+import type { BlockView } from "@/features/planning/types";
+import type { TaskView } from "@/features/tasks/types";
+import { instantOf } from "@/lib/due-date";
+
+import { postponementOf, todayRows } from "./model";
+
+const zone = "Europe/Berlin";
+const day = "2027-05-03";
+const now = instantOf(day, "12:00", zone);
+const at = (time: string, date = day) => instantOf(date, time, zone).toISOString();
+
+const task = (id: string, values: Partial<TaskView> = {}): TaskView => ({
+  id,
+  title: id,
+  notes: "",
+  priority: "none",
+  status: "open",
+  dueDate: null,
+  dueTime: null,
+  recurrenceRule: null,
+  recurrenceStart: null,
+  projectId: null,
+  parentId: null,
+  tags: [],
+  subtasks: [],
+  position: 1,
+  createdAt: "2027-01-01T00:00:00Z",
+  version: 1,
+  ...values,
+});
+
+const block = (taskId: string, start: string, end: string, id = `${taskId}-${start}`) =>
+  ({ id, taskId, startsAt: at(start), endsAt: at(end), version: 2 }) as BlockView;
+
+const rows = (open: TaskView[], blocks: BlockView[] = [], completed: TaskView[] = []) =>
+  todayRows({ open, completed }, blocks, { now, timeZone: zone });
+const ids = (list: ReturnType<typeof rows>["open"]) => list.map(({ task }) => task.id);
+
+describe("todayRows", () => {
+  it("puts overdue first, then by time, then the rest, each once", () => {
+    const list = [
+      task("untimed", { dueDate: day }),
+      task("due-15", { dueDate: day, dueTime: "15:00" }),
+      task("both", { dueDate: day, dueTime: "18:00" }),
+      task("planned"),
+      task("late-today", { dueDate: day, dueTime: "09:00" }),
+      task("yesterday", { dueDate: "2027-05-02" }),
+    ];
+    const blocks = [block("both", "13:00", "14:00"), block("planned", "16:00", "17:00")];
+
+    const { open } = rows(list, blocks);
+
+    expect(ids(open)).toEqual(["yesterday", "late-today", "both", "due-15", "planned", "untimed"]);
+    expect(open[2]!.task.planned?.startsAt).toBe(at("13:00"));
+  });
+
+  it("shows the coming block of a task, else its last one", () => {
+    const blocks = [block("a", "08:00", "09:00"), block("a", "14:00", "15:00")];
+    expect(rows([task("a")], blocks).open[0]!.task.planned?.startsAt).toBe(at("14:00"));
+    expect(rows([task("a")], blocks.slice(0, 1)).open[0]!.task.planned?.startsAt).toBe(at("08:00"));
+  });
+
+  it("lists a subtask by itself only if its task does not belong to today", () => {
+    const child = (id: string, values: Partial<TaskView> = {}) =>
+      task(id, { parentId: "parent", ...values });
+    const subtasks = [
+      child("due", { dueDate: day }),
+      child("other"),
+      child("done", { status: "completed", completedAt: at("10:00") }),
+      child("old", { status: "completed", completedAt: at("10:00", "2027-05-01") }),
+    ];
+
+    const own = rows([task("parent", { subtasks })]);
+    expect(ids(own.open)).toEqual(["due"]);
+    expect(own.open[0]!.parent?.id).toBe("parent");
+    expect(ids(own.done)).toEqual(["done"]);
+
+    const whole = rows([task("parent", { dueDate: day, subtasks })]);
+    expect(ids(whole.open)).toEqual(["parent"]);
+    expect(whole.done).toEqual([]);
+  });
+
+  it("leaves out an open task that no longer belongs to today", () => {
+    expect(rows([task("moved", { dueDate: "2027-05-04" })]).open).toEqual([]);
+  });
+});
+
+describe("a task with a block of today that has ended", () => {
+  const ended = [block("a", "08:00", "09:00"), block("a", "10:00", "11:00")];
+  const later = { startsAt: at("09:00", "2027-05-04"), endsAt: at("10:00", "2027-05-04") };
+  const planned = { blockId: "next", version: 1, more: 0, ...later };
+
+  it("leaves today if something later is arranged for it", () => {
+    expect(rows([task("a", { dueDate: "2027-05-04" })], ended).open).toEqual([]);
+    expect(rows([task("a", { planned })], ended).open).toEqual([]);
+  });
+
+  it("stays if nothing is, if it is due, or with a block that has not ended", () => {
+    expect(ids(rows([task("a")], ended).open)).toEqual(["a"]);
+    expect(ids(rows([task("a", { dueDate: day, planned })], ended).open)).toEqual(["a"]);
+    const coming = [block("a", "11:00", "13:00")];
+    expect(ids(rows([task("a", { dueDate: "2027-05-04" })], coming).open)).toEqual(["a"]);
+  });
+
+  it("counts only the blocks of the day", () => {
+    const other = (date: string) =>
+      ({ ...block("a", "10:00", "11:00"), startsAt: at("10:00", date), endsAt: at("11:00", date) });
+    expect(ids(rows([task("a")], [other("2027-05-02")]).open)).toEqual([]);
+    expect(ids(rows([task("a")], [other("2027-05-04")]).open)).toEqual([]);
+    const night = { ...block("a", "10:00", "11:00"), startsAt: at("23:00", "2027-05-02") };
+    expect(rows([task("a")], [night]).open[0]!.blocks).toHaveLength(1);
+  });
+
+  it("is judged for a subtask by itself", () => {
+    const child = task("a", { parentId: "parent", dueDate: "2027-05-04" });
+    expect(rows([task("parent", { subtasks: [child] })], ended).open).toEqual([]);
+  });
+});
+
+it("leaves out a task that was completed on another day", () => {
+  const old = task("old", { status: "completed", completedAt: at("10:00", "2027-05-02") });
+  expect(rows([], [], [old]).done).toEqual([]);
+});
+
+describe("postponementOf", () => {
+  it("moves the date of a due task and the blocks that have not ended", () => {
+    const blocks = [block("a", "08:00", "09:00"), block("a", "14:00", "15:00", "coming")];
+    const [row] = rows([task("a", { dueDate: day })], blocks).open;
+
+    expect(postponementOf(row!, now, day)).toEqual({
+      to: "2027-05-04",
+      due: true,
+      blocks: [
+        { id: "a-08:00", version: 2 },
+        { id: "coming", version: 2 },
+      ],
+      moved: ["coming"],
+    });
+  });
+
+  it("moves the last block of a planned task whose blocks are over", () => {
+    const blocks = [block("a", "07:00", "08:00"), block("a", "09:00", "10:00", "last")];
+    const [row] = rows([task("a")], blocks).open;
+
+    expect(postponementOf(row!, now, day)).toMatchObject({ due: false, moved: ["last"] });
+  });
+});

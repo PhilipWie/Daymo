@@ -50,6 +50,8 @@ type TaskRowProps = {
   note?: ReactNode;
   /** The ID of a text that describes the task, for its button. */
   describedBy?: string;
+  /** A button of the view, which goes below the task where there is no room. */
+  action?: ReactNode;
 };
 
 export function TaskRow({
@@ -69,6 +71,7 @@ export function TaskRow({
   context,
   note,
   describedBy,
+  action,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
@@ -132,7 +135,8 @@ export function TaskRow({
           !context && <span className="w-11 shrink-0" />
         )}
         <CheckButton task={task} color={color} onToggle={onToggle} />
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-1">
+        <div className={`min-w-0 flex-1 ${action ? "basis-44" : ""}`}>
           <button
             type="button"
             data-title
@@ -230,6 +234,8 @@ export function TaskRow({
             </div>
           )}
           {note}
+        </div>
+        {action}
         </div>
         {!done && !task.pending && <FocusButton task={task} />}
       </div>

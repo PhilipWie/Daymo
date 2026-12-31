@@ -8,7 +8,12 @@ import {
   plannedTimes,
   type PlannedTime,
 } from "@/server/services/time-blocks";
-import { countInbox, listAllTasks, listTasksByStatus } from "@/server/services/tasks";
+import {
+  countInbox,
+  listAllTasks,
+  listTasksByStatus,
+  listToday,
+} from "@/server/services/tasks";
 import { readTimeZone } from "@/server/services/user-settings";
 
 import {
@@ -17,6 +22,7 @@ import {
   maxLists,
   toProjectView,
   toTagView,
+  todayList,
   toTaskView,
   type ListKey,
   type Snapshot,
@@ -33,7 +39,9 @@ async function readList(key: ListKey): Promise<TaskLists> {
   const read =
     key === all
       ? await listAllTasks("ui")
-      : await listTasksByStatus("ui", { projectId: key === inbox ? null : key });
+      : key === todayList
+        ? await listToday("ui")
+        : await listTasksByStatus("ui", { projectId: key === inbox ? null : key });
   const { open, completed, completedTotal, subtasks, ...rest } = value(read);
   const views = (tasks: typeof open) =>
     tasks.map((task) =>
@@ -65,7 +73,7 @@ export async function addPlanned(tasks: TaskView[]) {
 
 /** The lists that a change asks to have back with its answer. */
 export const listsSchema = z
-  .array(z.union([z.literal(inbox), z.literal(all), z.uuid()]))
+  .array(z.union([z.literal(inbox), z.literal(all), z.literal(todayList), z.uuid()]))
   .max(maxLists);
 
 /** The projects, tags and counts, and the lists with these keys. */

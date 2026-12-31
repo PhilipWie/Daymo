@@ -35,8 +35,24 @@
   },
   "Today": {
     "title": "Today",
-    "emptyTitle": "Your day is still empty",
-    "emptyDescription": "Your events, due tasks and focus time will show up here. This is not built yet."
+    "summary": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}}.",
+    "summaryNext": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}} and an event at {time}.",
+    "toDo": "To do today",
+    "emptyTitle": "Nothing is up today",
+    "emptyDescription": "Tasks that are due or planned for today show up here.",
+    "openList": "Open tasks for today",
+    "doneList": "Completed today",
+    "tomorrow": "Tomorrow",
+    "tomorrowNamed": "Move “{title}” to tomorrow",
+    "partOf": "Part of “{title}”",
+    "ribbon": "Your day",
+    "timeline": "Timeline",
+    "entries": "Entries of the day",
+    "noEntries": "No events and no planned time today.",
+    "now": "Now: {time}",
+    "focus": "Focus",
+    "focusStart": "Start focus",
+    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}"
   },
   "Tasks": {
     "title": "Tasks",
@@ -135,7 +151,8 @@
       "subtaskAdded": "Subtask “{title}” added",
       "trashed": "Subtask “{title}” moved to the trash",
       "archived": "Project “{title}” archived",
-      "unarchived": "Project “{title}” brought back"
+      "unarchived": "Project “{title}” brought back",
+      "postponed": "Task “{title}” moved to tomorrow"
     },
     "notice": {
       "trashed": "“{title}” is now in the trash.",
@@ -157,7 +174,8 @@
       "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed or planned.",
       "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
       "completed": "“{title}” is completed.",
-      "saved": "“{title}” was saved."
+      "saved": "“{title}” was saved.",
+      "postponed": "“{title}” was moved to tomorrow."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",

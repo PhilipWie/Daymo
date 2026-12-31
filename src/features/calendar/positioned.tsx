@@ -13,21 +13,33 @@ export type Box = {
   width?: number;
 };
 
-type Props = HTMLAttributes<HTMLElement> & { as?: "li" | "div"; box: Box };
+type Props = HTMLAttributes<HTMLElement> & {
+  as?: "li" | "div";
+  box: Box;
+  /** `parts`: also `top` and `height` are parts, from 0 to 1. */
+  unit?: "minutes" | "parts";
+};
 
-export function Positioned({ as: Element = "div", box, className = "", ...props }: Props) {
+export function Positioned({
+  as: Element = "div",
+  box,
+  unit = "minutes",
+  className = "",
+  ...props
+}: Props) {
   const ref = useRef<HTMLElement>(null);
   const { top, height, left, width } = box;
 
   useLayoutEffect(() => {
     const element = ref.current!;
-    const hours = (minutes: number) => `calc(${minutes / 60} * var(--hour))`;
-    element.style.setProperty("top", hours(top));
-    if (height !== undefined) element.style.setProperty("height", hours(height));
+    const down = (value: number) =>
+      unit === "parts" ? `${value * 100}%` : `calc(${value / 60} * var(--hour))`;
+    element.style.setProperty("top", down(top));
+    if (height !== undefined) element.style.setProperty("height", down(height));
     if (left !== undefined) element.style.setProperty("left", `${left * 100}%`);
     if (width !== undefined) element.style.setProperty("width", `${width * 100}%`);
     element.dataset.placed = "";
-  }, [top, height, left, width]);
+  }, [top, height, left, width, unit]);
 
   return (
     <Element

@@ -6,6 +6,7 @@ import {
   all,
   inbox,
   listKey,
+  todayList,
   type ListKey,
   type Meta,
   type ProjectView,
@@ -45,6 +46,8 @@ export type Change =
   | { type: "create"; task: TaskView }
   | { type: "update"; id: string; values: Partial<TaskView> }
   | { type: "complete" | "reopen" | "trash"; id: string }
+  /** To tomorrow: a new due date, if it moves, and the blocks that move. */
+  | { type: "postpone"; id: string; dueDate?: string; blocks: string[] }
   /** `after` is the sibling before it now, `null` for the first place. */
   | { type: "reorder"; id: string; after: string | null }
   | { type: "project-create"; project: ProjectView }
@@ -127,16 +130,23 @@ function replaceTask(state: State, before?: TaskView, after?: TaskView): State {
   if (after) count(after, 1);
 
   const id = (before ?? after)!.id;
-  for (const key of new Set([from, to, all])) {
+  for (const key of new Set([from, to, all, todayList])) {
     const list = key === undefined ? undefined : lists[key];
     if (!list) continue;
     const next = { ...list };
     for (const section of ["open", "completed"] as const) {
       const other = section === "open" ? "completed" : "open";
-      const had = (key === all ? inAll(before) : key === from) && before?.status === section;
-      const has = (key === all ? inAll(after) : key === to) && after?.status === section;
       // Lists read at different times can disagree with `before`.
       const contained = list[section].some((task) => task.id === id);
+      // Only the server says which tasks belong to today. They stay until then.
+      const today = key === todayList;
+      const inToday = today && (contained || list[other].some((task) => task.id === id));
+      const had = today
+        ? contained
+        : (key === all ? inAll(before) : key === from) && before?.status === section;
+      const has = today
+        ? inToday && after?.status === section
+        : (key === all ? inAll(after) : key === to) && after?.status === section;
       if (has && contained) {
         next[section] = next[section].map((task) => (task.id === id ? after! : task));
       } else if (has && (!had || list[other].some((task) => task.id === id))) {
@@ -261,6 +271,11 @@ export function applyChange(state: State, change: Change): State {
     case "tag-delete":
       // Rows and the dialog leave out tags that do not exist.
       return withTags(state, (tags) => tags.filter((tag) => tag.id !== change.id));
+    case "postpone": {
+      const { id, dueDate, blocks } = change;
+      const values = { ...(dueDate && { dueDate }), ...(blocks.length && { postponed: true }) };
+      return applyTaskChange(state, { type: "update", id, values });
+    }
     default:
       return applyTaskChange(state, change);
   }

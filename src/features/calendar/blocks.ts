@@ -4,8 +4,13 @@ import type { BlockChange, BlockView } from "@/features/planning/types";
 
 import type { CalendarSnapshot, DueTaskView, EventView } from "./types";
 
-/** What is pending or settled for a task: completed, open again, or gone. */
-export type TaskMark = { id: string; type: "complete" | "reopen" | "trash" };
+/**
+ * What is pending or settled for a task: completed, open again, gone, or moved
+ * to tomorrow with these blocks.
+ */
+export type TaskMark =
+  | { id: string; type: "complete" | "reopen" | "trash" }
+  | { id: string; type: "postpone"; blocks: string[] };
 
 function withChange(blocks: BlockView[], change: BlockChange, snapshot: CalendarSnapshot) {
   const present = blocks.find((block) => block.id === change.id);
@@ -62,7 +67,12 @@ export function withBlocks(
     (all, change) => withChange(all, change, snapshot),
     snapshot.blocks ?? [],
   );
-  for (const { id, type } of marks) {
+  for (const mark of marks) {
+    const { id, type } = mark;
+    if (mark.type === "postpone") {
+      blocks = blocks.filter((block) => !mark.blocks.includes(block.id));
+      continue;
+    }
     blocks =
       type === "trash"
         ? blocks.filter((block) => block.taskId !== id && block.parentId !== id)
@@ -74,7 +84,7 @@ export function withBlocks(
           );
   }
   const planned = new Set(changes.flatMap((change) => (change.type === "create" ? change.taskId : [])));
-  const done = new Set(marks.flatMap(({ id, type }) => (type === "reopen" ? [] : id)));
+  const done = new Set(marks.flatMap(({ id, type }) => (type === "complete" || type === "trash" ? id : [])));
   const { unplanned } = snapshot;
   const waiting = unplanned?.tasks.filter((task) => !planned.has(task.id) && !done.has(task.id));
   return {
