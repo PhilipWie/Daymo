@@ -63,7 +63,7 @@ function MenuSheet({ children, onCover }: { children: ReactNode; onCover: (on: b
 
   return (
     <>
-      {/* On the green header of a page. Its focus ring is inside, so that it
+      {/* On the coloured header of a page. Its focus ring is inside, so that it
           also shows where a page has no header. */}
       <button
         type="button"

@@ -3,8 +3,15 @@ import { useId } from "react";
 
 import { buttonClass } from "@/components/ui/button-class";
 import { settingClass } from "@/components/ui/card";
+import type { ColorSet } from "@/lib/theme";
 
-type Option = { value: string; label: string; lang?: string };
+type Option = {
+  value: string;
+  label: string;
+  lang?: string;
+  /** A dot in the accent of this colour set. Decoration: the label names the option. */
+  swatch?: ColorSet;
+};
 
 type ChoiceSettingProps = {
   legend: string;
@@ -54,6 +61,13 @@ export function ChoiceSetting({
               className={`${buttonClass("secondary")} font-semibold! aria-pressed:bg-selected aria-pressed:text-on-selected`}
             >
               {option.value === current && <Check aria-hidden="true" className="size-4" />}
+              {option.swatch && (
+                <span
+                  aria-hidden="true"
+                  data-color={option.swatch}
+                  className="size-4 shrink-0 rounded-full border-2 border-surface bg-accent"
+                />
+              )}
               {option.label}
             </button>
           ))}

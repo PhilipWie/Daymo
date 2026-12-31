@@ -46,7 +46,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
-- Green is the only accent. It marks primary actions, the active page, today and the running focus session.
+- There is one accent at a time: green by default, or another set that the user chooses in the settings. It marks primary actions, the active page, today and the running focus session.
 - Orange, blue and the other project colours carry meaning only: they identify a project, on checkboxes, labels and calendar blocks.
 - Each project colour has three values: solid for checkboxes, ink for text, soft for block backgrounds. New project colours need all three in both themes.
 - Never rely on colour alone. The project name or the title is always visible as text.

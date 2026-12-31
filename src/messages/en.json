@@ -727,6 +727,16 @@
     "dark": "Dark",
     "system": "System"
   },
+  "ColorSwitch": {
+    "label": "Colour",
+    "hint": "Applies to this device only.",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "red": "Red",
+    "orange": "Orange",
+    "grey": "Grey"
+  },
   "TimeZone": {
     "label": "Time zone",
     "hint": "It decides what is today and what is overdue.",
