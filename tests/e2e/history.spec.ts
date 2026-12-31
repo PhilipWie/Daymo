@@ -27,7 +27,7 @@ async function change(page: Page, type: string, input?: object, id?: string) {
 
 /** Opens the history after making the changes of `prepare`. */
 async function withHistory(page: Page, prepare: () => Promise<unknown>) {
-  await open(page, "/tasks");
+  await open(page, "/tasks/inbox");
   await prepare();
   await open(page, "/history");
 }
@@ -79,7 +79,7 @@ test("an edit shows its old and new values and can be undone and redone", { tag:
 });
 
 test("a conflict shows both values and changes nothing", async ({ page }) => {
-  await open(page, "/tasks");
+  await open(page, "/tasks/inbox");
   const { id } = await change(page, "create", { title: "Eins" });
   await change(page, "update", { title: "Zwei" }, id);
   await change(page, "update", { title: "Drei" }, id);

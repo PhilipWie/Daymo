@@ -47,7 +47,7 @@ const shown = (page: Page) =>
     ),
   );
 
-async function start(page: Page, path = "/tasks") {
+async function start(page: Page, path = "/tasks/inbox") {
   await open(page, path);
   await trigger(page).click();
   await expect(input(page)).toBeFocused();
