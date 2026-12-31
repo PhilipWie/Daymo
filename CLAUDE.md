@@ -229,7 +229,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
 | `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
 | `projects` | `name`, `color`, `position`, `archived_at`, `version` |
-| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `version` |
+| `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
 | `events` | `calendar_id`, `title`, start and end, `all_day`, `timezone`, `recurrence_rule`, `external_id`, `external_etag` |
