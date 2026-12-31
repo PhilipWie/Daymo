@@ -151,7 +151,7 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
   }, [asking]);
   const { kind, title, parentTitle, projectName, projectColor } = entry;
   const from =
-    kind === "project"
+    kind !== "task"
       ? null
       : parentTitle !== null
         ? t("from.parent", { title: parentTitle })

@@ -24,6 +24,8 @@ export type InvalidReason =
   | "has_subtasks"
   /** A subtask belongs to the project of its parent, another one was given. */
   | "project_differs_from_parent"
+  /** An event cannot end before it starts. */
+  | "end_before_start"
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"

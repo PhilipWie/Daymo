@@ -23,3 +23,18 @@ export function parseTimeZone(value: unknown): string | null {
 export function timeZoneNames(current: string): string[] {
   return [...new Set([...Intl.supportedValuesOf("timeZone"), "UTC", current])].sort();
 }
+
+/** The local date and time of an instant in a zone, as `YYYY-MM-DDTHH:MM`. */
+export function localTimeAt(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}

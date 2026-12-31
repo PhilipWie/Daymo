@@ -23,16 +23,18 @@ export type Asked =
   /** Emptying the trash, as the list shows it at the time of the confirmation. */
   | { entry?: never };
 
-/** The numbers of projects and tasks that deleting these entries removes. */
+/** The numbers of projects, tasks and events that deleting these entries removes. */
 function count(roots: TrashRoot[]) {
   let projects = 0;
   let tasks = 0;
+  let events = 0;
   for (const root of roots) {
     if (root.kind === "project") projects++;
+    else if (root.kind === "event") events++;
     else tasks++;
     tasks += root.tasks + root.alsoDeleted;
   }
-  return { projects, tasks };
+  return { projects, tasks, events };
 }
 
 export type Question = Asked & {

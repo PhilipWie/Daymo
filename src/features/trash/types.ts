@@ -28,7 +28,7 @@ export type TrashSnapshot = {
   pages: number;
   entries: TrashEntryView[];
   hasMore: boolean;
-  total: { projects: number; tasks: number };
+  total: { projects: number; tasks: number; events: number };
   /** Stands for the whole trash. */
   mark: string;
   /** Every entry, also those of pages that are not loaded. */
@@ -43,7 +43,7 @@ export type TrashRequest =
   | { type: "empty"; mark: string };
 
 export type RestoreResult =
-  /** Where a task is now. Both are null for a project and for the Inbox. */
+  /** Where a task is now. Both are null for a project, an event and the Inbox. */
   | {
       status: "restored";
       /** What an undo takes back. */

@@ -40,7 +40,9 @@ export type UndoRefusal =
   | "recurrence_without_date"
   | "recurrence_on_subtask"
   /** Another task is the next occurrence by now. */
-  | "occurrence_exists";
+  | "occurrence_exists"
+  /** The start or the end of the event changed since, so the two would not fit. */
+  | "event_end_before_start";
 
 /** Ends the check of an undo, which then writes nothing. */
 export class Refusal {

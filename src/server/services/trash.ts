@@ -1,5 +1,5 @@
 // The trash: what the user put into it, and deleting it for good. Restoring is
-// done by `restoreTask` and `restoreProject`.
+// done by `restoreTask`, `restoreProject` and `restoreEvent`.
 import { deleteForGoodSchema, itemIdSchema, listTrashSchema } from "../../lib/task-input";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
@@ -22,7 +22,7 @@ import {
 import { alongIndex, isEntry, isWithdrawn, markOf, takenAlong } from "./trash-content";
 
 export type TrashEntry = {
-  kind: "task" | "project";
+  kind: "task" | "project" | "event";
   id: string;
   title: string;
   deletedAt: Date;
@@ -38,7 +38,7 @@ export type TrashEntry = {
   withdrawn: boolean;
   /** Pass it to delete this entry for good. */
   mark: string;
-  /** Where it belonged. Always null for a project. */
+  /** Where it belonged. Always null for a project and an event. */
   projectId: string | null;
   projectName: string | null;
   /** Of that project, or of the project that the entry is. Null in the Inbox. */
@@ -56,7 +56,7 @@ export type Trash = {
   /** There are more entries than the limit. */
   hasMore: boolean;
   /** Everything that emptying the trash would delete. */
-  total: { projects: number; tasks: number };
+  total: { projects: number; tasks: number; events: number };
   /** Pass it to empty the trash. */
   mark: string;
   /** Every entry, also those beyond the limit. */
@@ -64,7 +64,7 @@ export type Trash = {
 };
 
 /** What was deleted for good, or what would be if the caller confirms again. */
-export type Deleted = { projects: number; tasks: number; mark: string };
+export type Deleted = { projects: number; tasks: number; events: number; mark: string };
 
 export type DeleteForGoodResult = WriteResult<Deleted> | Forbidden;
 
@@ -109,6 +109,7 @@ const idsOf = (items: Item[], kind: ItemKind) =>
 const countsOf = (items: Item[]) => ({
   projects: idsOf(items, "project").length,
   tasks: idsOf(items, "task").length,
+  events: idsOf(items, "event").length,
 });
 
 export async function listTrash(
@@ -227,7 +228,7 @@ async function deleteNow(
 }
 
 async function deleteEntry(
-  entity: "task" | "project",
+  entity: TrashEntry["kind"],
   by: Author,
   id: string,
   input: unknown,
@@ -268,6 +269,16 @@ export async function deleteProjectForGood(
   db: Database = getDb(),
 ): Promise<DeleteForGoodResult> {
   return deleteEntry("project", by, id, input, db);
+}
+
+/** Deletes an event in the trash for good. */
+export async function deleteEventForGood(
+  by: Author,
+  id: string,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<DeleteForGoodResult> {
+  return deleteEntry("event", by, id, input, db);
 }
 
 /** Deletes everything in the trash for good, if it is still what the user saw. */

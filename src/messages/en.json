@@ -257,7 +257,8 @@
     "emptyDescription": "What you move to the trash shows up here and can be restored.",
     "kind": {
       "task": "Task",
-      "project": "Project"
+      "project": "Project",
+      "event": "Event"
     },
     "along": "with {count, plural, one {# task} other {# tasks}}",
     "deleted": "Deleted {date}",
@@ -278,7 +279,7 @@
       "emptyTitle": "Empty the trash?",
       "task": "“{title}” will be deleted{count, plural, =0 {} one {, together with # more task} other {, together with # more tasks}}, also its content in the history.",
       "project": "The project “{title}” will be deleted{count, plural, =0 {} one {, together with # task} other {, together with # tasks}}, also its content in the history.",
-      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}} and {tasks, plural, one {# task} other {# tasks}}.",
+      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}}, {tasks, plural, one {# task} other {# tasks}} and {events, plural, one {# event} other {# events}}.",
       "final": "This cannot be undone.",
       "rest": "What you moved to the trash on its own earlier stays there.",
       "cancel": "Cancel",
@@ -286,14 +287,17 @@
       "trashChanged": "The trash has changed.",
       "entryChanged": "“{title}” has changed.",
       "notRestored": "“{title}” was not restored and would be deleted too.",
-      "accept": "Confirm the new content"
+      "accept": "Confirm the new content",
+      "eventTitle": "Delete this event forever?",
+      "event": "“{title}” will be deleted, also its content in the history."
     },
     "restored": {
       "project": "The project “{title}” is restored{count, plural, =0 {} one {, with # task} other {, with # tasks}}.",
       "subtask": "“{title}” is a subtask of “{parent}” again.",
       "back": "“{title}” is {home, select, inbox {in the Inbox} project {in project “{name}”} other {back}} again.",
       "withoutParent": "The parent of “{title}” is gone. It is now a normal task{home, select, inbox { in the Inbox} project { in project “{name}”} other {}}.",
-      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox."
+      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox.",
+      "event": "“{title}” is restored."
     },
     "notice": {
       "already": "“{title}” was already restored.",
@@ -619,10 +623,10 @@
       "agentNamed": "Agent “{name}”",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Project} tag {Tag} other {Task}}",
-    "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
-    "untitled": "{kind, select, project {Project} tag {Tag} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
-    "deletedForGood": "{kind, select, project {Project} tag {Tag} other {Task}} deleted for good",
+    "kindName": "{kind, select, project {Project} tag {Tag} event {Event} other {Task}}",
+    "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} event {Event “{title}” {action, select, create {created} trash {moved to the trash} restore {restored} delete {deleted} other {changed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
+    "untitled": "{kind, select, project {Project} tag {Tag} event {Event} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
+    "deletedForGood": "{kind, select, project {Project} tag {Tag} event {Event} other {Task}} deleted for good",
     "withOthers": "{text}, with {count, plural, one {# more item} other {# more items}}",
     "field": {
       "title": "Title",
@@ -678,7 +682,8 @@
       "recurrence_without_date": "The repetition would be left without a date. Stop it from repeating first.",
       "recurrence_on_subtask": "A subtask cannot repeat. Stop it from repeating first.",
       "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again.",
-      "nothing_to_undo": "There is nothing left to change here: what was reordered is in another list by now."
+      "nothing_to_undo": "There is nothing left to change here: what was reordered is in another list by now.",
+      "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself."
     },
     "conflict": {
       "title": "Not undone: there were further changes since.",

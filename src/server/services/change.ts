@@ -57,6 +57,10 @@ export type Change = {
   undoes(changeId: string): void;
 };
 
+// Two instants are the same value, also as two objects.
+const differs = (a: unknown, b: unknown) =>
+  a instanceof Date && b instanceof Date ? a.getTime() !== b.getTime() : a !== b;
+
 type Tracked = {
   entity: AuditedEntity;
   id: string;
@@ -118,7 +122,7 @@ function recorder(tx: Transaction, now: SQL) {
         wanted.some(
           ([key, value]) =>
             value !== undefined &&
-            (value instanceof SQL || (item as Record<string, unknown>)[key] !== value),
+            (value instanceof SQL || differs((item as Record<string, unknown>)[key], value)),
         ),
       );
       if (changed.length === 0) return;

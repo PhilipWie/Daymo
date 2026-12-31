@@ -12,8 +12,8 @@ export const maxSubtasksPerCreate = 100;
 export const defaultProjectColor = "#64748b";
 
 // PostgreSQL cannot store the null character.
-const text = () => z.string().refine((value) => !value.includes("\0"), "Invalid character");
-const name = (max: number) => text().trim().min(1).max(max);
+export const text = () => z.string().refine((value) => !value.includes("\0"), "Invalid character");
+export const name = (max: number) => text().trim().min(1).max(max);
 
 const id = z.uuid().transform((value) => value.toLowerCase());
 const title = name(maxLength.title);
@@ -39,7 +39,7 @@ const tagName = text()
 const tagNames = z.array(tagName).max(maxTagsPerTask);
 
 /** The version that the caller last saw. A newer one is a conflict. */
-const expectedVersion = z.int().min(1).optional();
+export const expectedVersion = z.int().min(1).optional();
 /**
  * The sibling to place an item after, or `null` for the first place. Without it,
  * an item that changes its list goes to the end and any other stays.

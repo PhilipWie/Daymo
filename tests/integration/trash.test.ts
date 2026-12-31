@@ -107,7 +107,7 @@ describe("the list of the trash", () => {
       { kind: "task", title: "Alone", tasks: 0, projectColor: null },
       { kind: "task", title: "Trashed early", tasks: 0, parentTitle: "Parent" },
     ]);
-    expect(result.total).toEqual({ projects: 1, tasks: 6 });
+    expect(result.total).toEqual({ projects: 1, tasks: 6, events: 0 });
     expect(result.hasMore).toBe(false);
     expect(result.entries[0]!.deletedAt).toBeInstanceOf(Date);
   });
@@ -124,7 +124,7 @@ describe("the list of the trash", () => {
     expect(first.entries[0]!.projectColor).toBe(home.color);
     expect(first.hasMore).toBe(true);
     // The counts and the mark are of the whole trash.
-    expect(first.total).toEqual({ projects: 0, tasks: 3 });
+    expect(first.total).toEqual({ projects: 0, tasks: 3, events: 0 });
     expect(first.mark).toBe((await list()).mark);
     expect((await list({ limit: 3 })).hasMore).toBe(false);
     // So are the entries that a confirmation compares.
@@ -281,7 +281,7 @@ describe("emptying the trash", () => {
     expect(result).toMatchObject({ status: "ok", value: { projects: 1, tasks: 2 } });
     expect(Object.keys(await stored())).toEqual(["Kept"]);
     expect(await query("select name from projects")).toEqual([{ name: "Kept project" }]);
-    expect(await list()).toMatchObject({ entries: [], total: { projects: 0, tasks: 0 } });
+    expect(await list()).toMatchObject({ entries: [], total: { projects: 0, tasks: 0, events: 0 } });
     expect(await empty()).toMatchObject({ status: "ok", changeId: null });
   });
 
@@ -477,7 +477,7 @@ describe("repeating tasks in the trash", () => {
 
     expect(await list()).toMatchObject({
       entries: [{ id: next, withdrawn: true, tasks: 1, alsoDeleted: 0 }],
-      total: { projects: 0, tasks: 2 },
+      total: { projects: 0, tasks: 2, events: 0 },
     });
     value(await deleteTask(next));
 
@@ -492,7 +492,7 @@ describe("repeating tasks in the trash", () => {
     value(await reopen(first.id));
 
     expect(value(await empty())).toMatchObject({ projects: 0, tasks: 2 });
-    expect((await list()).total).toEqual({ projects: 0, tasks: 0 });
+    expect((await list()).total).toEqual({ projects: 0, tasks: 0, events: 0 });
     value(await complete(first.id));
     expect(await nextOf(first.id)).toBeDefined();
   });
@@ -505,7 +505,7 @@ describe("repeating tasks in the trash", () => {
     // Restoring brings the subtask back, not the two of the next occurrence.
     expect(await list()).toMatchObject({
       entries: [{ id: first.id, withdrawn: false, tasks: 1, alsoDeleted: 2 }],
-      total: { projects: 0, tasks: 4 },
+      total: { projects: 0, tasks: 4, events: 0 },
     });
     const { mark } = await list();
     expect(await trash.deleteTaskForGood("ui", next, { mark }, db())).toEqual({
@@ -529,7 +529,7 @@ describe("repeating tasks in the trash", () => {
 
     expect(await list()).toMatchObject({
       entries: [{ kind: "project", tasks: 2, alsoDeleted: 2 }],
-      total: { projects: 1, tasks: 4 },
+      total: { projects: 1, tasks: 4, events: 0 },
     });
     value(await projects.restoreProject("ui", home.id, {}, db()));
     expect((await list()).entries).toMatchObject([{ id: next }]);

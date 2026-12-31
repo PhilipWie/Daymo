@@ -74,7 +74,7 @@ const reasons = {
 
 type FailureStatus = keyof typeof reasons;
 
-const isEmpty = ({ total }: TrashSnapshot) => total.projects === 0 && total.tasks === 0;
+const isEmpty = ({ total }: TrashSnapshot) => total.projects + total.tasks + total.events === 0;
 
 /**
  * Whether the server's trash no longer holds the entry. In a list that is only
@@ -250,6 +250,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   /** Where a restored item is now. */
   function where(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
     const title = entry.title;
+    if (entry.kind === "event") return t("restored.event", { title });
     if (entry.kind === "project") {
       return t("restored.project", { title, count: entry.tasks });
     }
@@ -302,16 +303,19 @@ export function TrashProvider({ children }: { children: ReactNode }) {
             [where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(),
             outcome.changeId,
             title,
-            {
-              href:
-                entry.kind === "project"
-                  ? projectPath(id)
-                  : outcome.projectId
-                    ? projectPath(outcome.projectId)
-                    : inboxPath,
-              text: t("show"),
-              here: true,
-            },
+            // There is no page for events yet.
+            entry.kind === "event"
+              ? undefined
+              : {
+                  href:
+                    entry.kind === "project"
+                      ? projectPath(id)
+                      : outcome.projectId
+                        ? projectPath(outcome.projectId)
+                        : inboxPath,
+                  text: t("show"),
+                  here: true,
+                },
           );
         case "already":
           closeQuestion();
