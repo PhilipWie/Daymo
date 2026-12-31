@@ -36,7 +36,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **MCP**
 
 - `M-MCP-01` MCP endpoint at `/mcp` with the tools listed under [MCP tools](#mcp-tools).
-- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, are shown once, and are stored only as hashes.
+- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, need the current password when they are created, are shown once, and are stored only as hashes.
 - `M-MCP-03` Tokens have a `read` or `read_write` scope, enforced on the server.
 
 **Safety and history**

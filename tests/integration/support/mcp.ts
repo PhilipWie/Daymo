@@ -1,6 +1,6 @@
 // A local server for `/mcp` with a new database, a user and a real client. The
 // test file mocks `getDb` to return `db`.
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
@@ -15,7 +15,7 @@ import { createMcpEndpoint } from "@/server/mcp/endpoint";
 import { createLimiter } from "@/server/mcp/limit";
 import type { Author } from "@/server/services/actor";
 import { createApiToken } from "@/server/services/api-tokens";
-import { login, type Session } from "@/server/services/auth";
+import { findSession, login, type Session } from "@/server/services/auth";
 import { createInitialUser } from "@/server/services/initial-user";
 
 import { createTestDatabase } from "./database";
@@ -37,13 +37,8 @@ export async function openMcp() {
   if (entered.status !== "ok") throw new Error(entered.status);
   const { rows } = await pool.query("select id from users");
   const userId = rows[0].id as string;
-  const session: Session = {
-    actor: "ui",
-    userId,
-    sessionId: randomUUID(),
-    username: "demo",
-    locale: "de",
-  };
+  // A real one: creating a token checks that it is still usable.
+  const session: Session = (await findSession("ui", entered.token, db))!;
   const ui: Author = { actor: "ui", userId };
   const clients: Client[] = [];
   // A test file makes more requests in a minute than one agent may.
@@ -82,7 +77,7 @@ export async function openMcp() {
     /** How the local server handles a request. */
     handle,
     async createToken(scope: "read" | "read_write", name: string = scope) {
-      const made = await createApiToken(session, { name, scope }, db);
+      const made = await createApiToken(session, { name, scope, currentPassword: password }, db);
       if (made.status !== "ok") throw new Error(made.status);
       const { rows } = await pool.query("select id from api_tokens order by id desc limit 1");
       return { token: made.token, id: rows[0].id as string };

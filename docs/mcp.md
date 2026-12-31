@@ -17,7 +17,8 @@ The names below are those of the English interface.
 2. Choose **New access**.
 3. Enter a **Name**, for example `hermes`. The history shows it with every change of this agent.
 4. Choose the **Rights**: **Read only**, or **Read and write**.
-5. Choose **Create**, then **Copy token**.
+5. Enter your **Current password**.
+6. Choose **Create**, then **Copy token**.
 
 The token is shown only this once. If you lose it, revoke it and create a new one.
 

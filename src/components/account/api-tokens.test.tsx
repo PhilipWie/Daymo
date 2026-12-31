@@ -52,19 +52,24 @@ const type = (name: string) =>
   fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: name } });
 const tokenField = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Token" });
 
+const passwordField = () => screen.getByLabelText<HTMLInputElement>("Aktuelles Passwort");
+const password = "invented-test-password";
+const enter = (value = password) => fireEvent.change(passwordField(), { target: { value } });
+
 async function create() {
   await press("Neuer Zugang");
   type("Demo");
+  enter();
   await press("Anlegen");
 }
 
 describe("access for agents", () => {
   it("says that there is none, and offers only revoking active ones", () => {
-    const { unmount } = renderWithMessages(<ApiTokens tokens={[]} />);
+    const { unmount } = renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     expect(screen.getByText("Noch kein Zugang angelegt.")).not.toBeNull();
     unmount();
 
-    renderWithMessages(<ApiTokens tokens={[active, revoked]} />);
+    renderWithMessages(<ApiTokens tokens={[active, revoked]} username="demo" />);
     expect(button("Demo agent: Widerrufen")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Old agent: Widerrufen" })).toBeNull();
     expect(screen.getByText("Widerrufen: 2. Jan.")).not.toBeNull();
@@ -75,14 +80,21 @@ describe("access for agents", () => {
     vi.mocked(createToken).mockImplementation(
       () => new Promise((resolve) => (answer = () => resolve({ status: "ok", token }))),
     );
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
+    // For password managers, so that they do not take the name for the account.
+    const account = document.querySelector<HTMLInputElement>("input[autocomplete=username]");
+    expect(account!.value).toBe("demo");
     await press("Anlegen");
     // Closing now would lose the token.
     await press("Schließen");
 
     expect(createToken).toHaveBeenCalledTimes(1);
-    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read" });
+    expect(createToken).toHaveBeenCalledWith({
+      name: "Demo",
+      scope: "read",
+      currentPassword: password,
+    });
     await act(async () => answer());
 
     expect(tokenField()!.value).toBe(token);
@@ -92,20 +104,76 @@ describe("access for agents", () => {
   });
 
   it("sends the chosen scope, and asks for a name", async () => {
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await press("Neuer Zugang");
     await press("Anlegen");
     expect(createToken).not.toHaveBeenCalled();
     expect(screen.getByText(/Gib einen Namen/)).not.toBeNull();
 
     type("Demo");
+    enter();
     chooseOption(screen.getByRole("combobox", { name: "Rechte" }), "Lesen und schreiben");
     await press("Anlegen");
-    expect(createToken).toHaveBeenCalledWith({ name: "Demo", scope: "read_write" });
+    expect(createToken).toHaveBeenCalledWith({
+      name: "Demo",
+      scope: "read_write",
+      currentPassword: password,
+    });
+  });
+
+  it("asks for the password in a field of its own", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
+    await press("Neuer Zugang");
+    expect(passwordField().type).toBe("password");
+    expect(passwordField().autocomplete).toBe("current-password");
+    expect(screen.getByText(/Deshalb brauchst du dafür dein Passwort/)).not.toBeNull();
+
+    type("Demo");
+    await press("Anlegen");
+    expect(createToken).not.toHaveBeenCalled();
+    expect(screen.getByText("Gib dein aktuelles Passwort ein.")).not.toBeNull();
+    expect(document.activeElement).toBe(passwordField());
+  });
+
+  it("empties the field and goes there after a wrong password", async () => {
+    vi.mocked(createToken).mockResolvedValue({ status: "wrongPassword" });
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
+    await create();
+
+    expect(passwordField().value).toBe("");
+    expect(passwordField().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(passwordField());
+    await vi.waitFor(() =>
+      expect(screen.getAllByText("Das aktuelle Passwort ist falsch.")).toHaveLength(2),
+    );
+    expect(tokenField()).toBeNull();
+  });
+
+  it("says when it can be tried again", async () => {
+    vi.mocked(createToken).mockResolvedValue({ status: "limited", retryInMinutes: 3 });
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
+    await create();
+
+    expect(screen.getByRole("alert").textContent).toContain("in 3 Minuten");
+  });
+
+  it("does not keep the password", async () => {
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
+    await create();
+    expect(document.body.innerHTML).not.toContain(password);
+    expect(screen.queryByLabelText("Aktuelles Passwort")).toBeNull();
+    await press("Fertig");
+    await press("Neuer Zugang");
+    expect(passwordField().value).toBe("");
+
+    enter();
+    await press("Abbrechen");
+    await press("Neuer Zugang");
+    expect(passwordField().value).toBe("");
   });
 
   it("forgets the token when it is closed or the page is left", async () => {
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
     await press("Fertig");
     expect(tokenField()).toBeNull();
@@ -114,6 +182,7 @@ describe("access for agents", () => {
     expect(tokenField()).toBeNull();
 
     type("Demo");
+    enter();
     await press("Anlegen");
     // No `act`: the token has to be gone before the event is over, as the browser
     // may freeze the page then. React warns about that here.
@@ -125,7 +194,7 @@ describe("access for agents", () => {
   });
 
   it("copies, and says so if that does not work", async () => {
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
     // No clipboard, as without HTTPS.
     await press("Token kopieren");
@@ -140,7 +209,7 @@ describe("access for agents", () => {
 
   it("says that creating failed", async () => {
     vi.mocked(createToken).mockRejectedValue(new Error("offline"));
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
 
     expect(screen.getByRole("alert").textContent).toContain("Das hat nicht geklappt");
@@ -148,7 +217,7 @@ describe("access for agents", () => {
   });
 
   it("asks before revoking", async () => {
-    renderWithMessages(<ApiTokens tokens={[active]} />);
+    renderWithMessages(<ApiTokens tokens={[active]} username="demo" />);
     await press("Demo agent: Widerrufen");
     expect(screen.getByRole("dialog").textContent).toContain("Demo agent");
     await press("Abbrechen");
@@ -166,7 +235,7 @@ describe("access for agents", () => {
 
   it("keeps the question open if revoking fails", async () => {
     vi.mocked(revokeToken).mockResolvedValue(false);
-    renderWithMessages(<ApiTokens tokens={[active]} />);
+    renderWithMessages(<ApiTokens tokens={[active]} username="demo" />);
     await press("Demo agent: Widerrufen");
     await press("Widerrufen");
 
@@ -200,7 +269,7 @@ describe("a slow answer about access for agents", () => {
 
   it("cannot be left while revoking, until it takes too long", async () => {
     const answers = held<boolean>(vi.mocked(revokeToken));
-    renderWithMessages(<ApiTokens tokens={[active]} />);
+    renderWithMessages(<ApiTokens tokens={[active]} username="demo" />);
     await press("Demo agent: Widerrufen");
     await press("Widerrufen");
 
@@ -225,7 +294,7 @@ describe("a slow answer about access for agents", () => {
 
   it("does not let a late revocation close another dialog", async () => {
     const answers = held<boolean>(vi.mocked(revokeToken));
-    renderWithMessages(<ApiTokens tokens={[active, other]} />);
+    renderWithMessages(<ApiTokens tokens={[active, other]} username="demo" />);
     await press("Demo agent: Widerrufen");
     await press("Widerrufen");
     await wait();
@@ -240,7 +309,7 @@ describe("a slow answer about access for agents", () => {
 
   it("shows a late token while its dialog is open", async () => {
     const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
     expect(disabled("Abbrechen")).toBe("true");
 
@@ -255,7 +324,7 @@ describe("a slow answer about access for agents", () => {
 
   it("ignores the answer of an earlier attempt", async () => {
     const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
     await wait();
     await press("Anlegen");
@@ -267,7 +336,7 @@ describe("a slow answer about access for agents", () => {
 
   it("opens nothing for a token that arrives after closing", async () => {
     const answers = held<Awaited<ReturnType<typeof createToken>>>(vi.mocked(createToken));
-    renderWithMessages(<ApiTokens tokens={[]} />);
+    renderWithMessages(<ApiTokens tokens={[]} username="demo" />);
     await create();
     await wait();
     await press("Abbrechen");
@@ -282,7 +351,7 @@ describe("a slow answer about access for agents", () => {
 
   it("leaves no timer behind", async () => {
     held<boolean>(vi.mocked(revokeToken));
-    const { unmount } = renderWithMessages(<ApiTokens tokens={[active]} />);
+    const { unmount } = renderWithMessages(<ApiTokens tokens={[active]} username="demo" />);
     await press("Demo agent: Widerrufen");
     await press("Widerrufen");
     refresh.mockReset();

@@ -66,7 +66,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>
         <LengthSettings initial={focus} />
-        <ApiTokens tokens={tokens} />
+        <ApiTokens tokens={tokens} username={session.username} />
         <RecordLinks />
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />

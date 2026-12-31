@@ -6,10 +6,13 @@ import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { maxActiveApiTokens, newApiTokenSchema, type ApiTokenScope } from "../../lib/api-token";
+import { currentPasswordMaxLength } from "../../lib/credentials";
 import { getDb, type Database } from "../db/client";
-import { apiTokens, users } from "../db/schema";
+import { apiTokens } from "../db/schema";
 
-import type { Session } from "./auth";
+import { checkCurrentPassword, isSessionUsable, lockPassword, type Session } from "./auth";
+import { clearFailures } from "./login-limit";
+import { logRejected, logUnusableInput } from "./login-log";
 import { withoutQueryDetails } from "./query-error";
 
 const PREFIX = "daymo_";
@@ -45,25 +48,46 @@ export type CreateApiTokenResult =
   /** The only time that the token is handed out. */
   | { status: "ok"; token: string }
   | { status: "invalid" }
+  | { status: "wrongPassword" }
+  | { status: "limited"; retryInMinutes: number }
   /** There are as many active tokens as there may be. */
-  | { status: "full" };
+  | { status: "full" }
+  /** The session ended while the password was checked. */
+  | { status: "ended" };
 
+const createSchema = newApiTokenSchema.extend({
+  currentPassword: z.string().min(1).max(currentPasswordMaxLength),
+});
+
+/**
+ * Creates a token, for which the current password is needed: the token stays
+ * valid for good, also when the password changes.
+ */
 export function createApiToken(
   session: Session,
   input: unknown,
   db: Database = getDb(),
 ): Promise<CreateApiTokenResult> {
-  const parsed = newApiTokenSchema.safeParse(input);
-  if (!parsed.success) return Promise.resolve({ status: "invalid" });
+  const parsed = createSchema.safeParse(input);
+  if (!parsed.success) {
+    logUnusableInput("token creation");
+    return Promise.resolve({ status: "invalid" });
+  }
+  const { currentPassword, ...values } = parsed.data;
 
-  return withoutQueryDetails(() =>
-    db.transaction<CreateApiTokenResult>(async (tx) => {
-      // Parallel creations take turns, so none of them can get past the limit.
-      await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, session.userId))
-        .for("no key update");
+  return withoutQueryDetails<CreateApiTokenResult>(async () => {
+    const check = await checkCurrentPassword(session, currentPassword, db);
+    if (check.status !== "ok") return check;
+
+    return db.transaction<CreateApiTokenResult>(async (tx) => {
+      // Also makes parallel creations take turns, so none gets past the limit.
+      if (!(await lockPassword(tx, session.userId, check.passwordHash))) {
+        return { status: "wrongPassword" };
+      }
+      if (!(await isSessionUsable(tx, session))) return { status: "ended" };
+
+      // The password was right, also if there is no room for another token.
+      await clearFailures(tx);
       const [active] = await tx
         .select({ tokens: count() })
         .from(apiTokens)
@@ -73,10 +97,10 @@ export function createApiToken(
       const token = PREFIX + randomBytes(32).toString("base64url");
       await tx
         .insert(apiTokens)
-        .values({ userId: session.userId, tokenHash: hashToken(token), ...parsed.data });
+        .values({ userId: session.userId, tokenHash: hashToken(token), ...values });
       return { status: "ok", token };
-    }),
-  );
+    });
+  }).then(logRejected("token creation"));
 }
 
 /** The tokens of the user: the active ones first, each group with the newest first. */
