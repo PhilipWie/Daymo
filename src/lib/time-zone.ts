@@ -62,7 +62,8 @@ export const readableTimeZone = (zone: string) => zone.replaceAll("_", " ");
 function offsetAt(instant: Date, zone: string): number | null {
   try {
     const local = Date.parse(`${localTimeAt(instant, zone)}Z`);
-    return Math.round((local - instant.getTime()) / 60_000);
+    // The local time has no seconds.
+    return local / 60_000 - Math.floor(instant.getTime() / 60_000);
   } catch {
     return null;
   }

@@ -63,4 +63,15 @@ describe("the important time zones", () => {
     expect(label(zone, winter)).toBe(`${zone} (${cold})`);
     expect(label(zone, summer)).toBe(`${zone} (${warm})`);
   });
+
+  it.each([
+    ["Europe/Berlin", "UTC+1"],
+    ["UTC", "UTC+0"],
+    ["America/New_York", "UTC-5"],
+    ["Asia/Kolkata", "UTC+5:30"],
+  ])("show the offset of %s at any second", (zone, offset) => {
+    for (const time of ["12:00:00.001", "12:00:30.000", "12:00:45.500", "12:00:59.999"]) {
+      expect(label(zone, new Date(`2026-01-15T${time}Z`))).toBe(`${zone} (${offset})`);
+    }
+  });
 });
