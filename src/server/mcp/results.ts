@@ -45,7 +45,8 @@ const hints: Partial<Record<InvalidReason, string>> = {
   project_differs_from_parent:
     "A subtask is in the project of its parent and cannot be moved alone. Leave projectId out.",
   end_before_start: "The end is before the start. Give an end after it.",
-  not_recurring: "This event does not repeat. Leave occurrenceDate out, and use scope single to change it.",
+  not_recurring:
+    "This event does not repeat. Leave occurrenceDate out, and use scope single to change it.",
   not_an_occurrence:
     "The series has no occurrence on this date. Call list_events for its occurrenceDate values.",
   exceptions_without_occurrence:
@@ -57,19 +58,20 @@ const hints: Partial<Record<InvalidReason, string>> = {
   too_much_changed_text:
     "The changed occurrences of this series hold too much text. Use a shorter title or notes, " +
     "or change the whole series.",
+  series_days_change:
+    "This would move the series to other days. Ask the user, then call again with moveSeries: true.",
   series_too_long: "An occurrence of a series may end at most 31 days after it starts.",
   task_completed:
     "The task is completed, so no time can be planned or focused for it. " +
     "Only the user can reopen it, in the app.",
   block_too_long: "A time block is at most 24 hours long.",
   break_with_task: "A break has no task. Leave taskId out, or use kind focus.",
-  session_over:
-    "The session is over already, so nothing was changed. Call get_focus_status.",
+  session_over: "The session is over already, so nothing was changed. Call get_focus_status.",
   session_active: "The session is still running or paused. Stop it first with stop_focus.",
   too_many_entries: "Too many entries. Ask for fewer days.",
 };
 
-function explain({ reason, fields, problem, dates }: Invalid): string {
+export function explain({ reason, fields, problem, dates }: Invalid): string {
   // The user decides, so they need to know which.
   if (reason === "exceptions_without_occurrence" && dates?.length) {
     return (

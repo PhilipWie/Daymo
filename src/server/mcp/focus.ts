@@ -28,7 +28,7 @@ import { getTask } from "../services/tasks";
 
 import { userZone } from "./calendar";
 import { createOnce, idempotencyKey } from "./idempotency";
-import { conflictError, ToolError, unwrap } from "./results";
+import { conflictError, logFailure, ToolError, unwrap } from "./results";
 import { defineTool } from "./tool";
 
 export const sessionSchema = z.object({
@@ -230,8 +230,10 @@ const start = defineTool({
         result = await begin();
         if (result.status === "already_active") throw await activeRefusal(author, timeZone);
       } catch (error) {
-        if (done && error instanceof ToolError) throw new ToolError(done + error.message);
-        throw error;
+        if (!done) throw error;
+        if (error instanceof ToolError) throw new ToolError(done + error.message);
+        logFailure("tool start_focus", error);
+        throw new ToolError(`${done}Something went wrong in Daymo. Call get_focus_status.`);
       }
     }
     if (result.status !== "ok") throw await activeRefusal(author, timeZone);

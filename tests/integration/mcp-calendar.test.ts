@@ -325,12 +325,14 @@ describe("update_event", () => {
       scope: "series",
       start: "2031-03-18T09:00",
       end: "2031-03-18T09:30",
+      moveSeries: true,
     };
 
     const message = await refused("update_event", change);
     expect(message).toContain("2031-03-24");
     expect(message).toContain("Ask the user");
     expect(message).toContain("dropChangedOccurrences: true");
+    expect(message).toContain("start on 2031-03-18 instead of 2031-03-17");
     expect(value(await events.getEvent(ui, event.id, db)).version).toBe(2);
 
     const done = await ok("update_event", { ...change, dropChangedOccurrences: true });
@@ -377,11 +379,273 @@ describe("update_event", () => {
       id: single.id,
       version: 2,
       scope: "single",
-      // Local times of another zone, and ones with an offset in the zone of the event.
+      // With an offset, as list_events answers it.
       start: "2031-05-02T11:00:00+02:00",
       end: "2031-05-02T12:00:00+02:00",
     });
     expect(renamed.event).toMatchObject({ title: "Newer", start: "2031-05-02T11:00:00+02:00" });
+  });
+});
+
+describe("the days of a series", () => {
+  const first = async (id: string) => (await ok("get_event", { id })).event;
+  const change = (id: string, args: object) => ({ id, version: 1, scope: "series", ...args });
+  const starts = async () =>
+    (await listed("2031-03-17", "2031-03-31")).map((entry) => entry.start);
+
+  it("are not moved by the date of a later occurrence unless agreed", async () => {
+    const { event } = await weekly();
+    const later = change(event.id, { start: "2031-03-31T10:00", end: "2031-03-31T10:30" });
+
+    const message = await refused("update_event", later);
+    expect(message).toContain("begins on 2031-03-17");
+    expect(message).toContain("from 2031-03-17T09:00 to 2031-03-17T09:30 in Europe/Berlin");
+    expect(message).toContain("send start and end on 2031-03-17");
+    expect(message).toContain("moveSeries: true");
+    expect(await starts()).toHaveLength(3);
+
+    await ok("update_event", { ...later, moveSeries: true });
+    expect(await starts()).toEqual(["2031-03-31T10:00:00+02:00"]);
+  });
+
+  it("stay with a new time of day on the first day", async () => {
+    const { event } = await weekly();
+
+    await ok("update_event", change(event.id, { start: "2031-03-17T10:00", end: "2031-03-17T10:30" }));
+
+    expect(await starts()).toEqual([
+      "2031-03-17T10:00:00+01:00",
+      "2031-03-24T10:00:00+01:00",
+      "2031-03-31T10:00:00+02:00",
+    ]);
+  });
+
+  it("are kept for a series with a count, and by an end alone", async () => {
+    const { event } = await ok("create_event", {
+      title: "Course",
+      start: "2031-03-17T09:00",
+      end: "2031-03-17T10:00",
+      recurrenceRule: "FREQ=WEEKLY;COUNT=3",
+    });
+    for (const times of [
+      { start: "2031-03-24T09:00", end: "2031-03-24T10:00" },
+      { end: "2031-03-24T10:00" },
+    ]) {
+      expect(await refused("update_event", change(event.id, times))).toContain(
+        "begins on 2031-03-17",
+      );
+    }
+    expect((await first(event.id)).version).toBe(1);
+    const longer = await ok("update_event", change(event.id, { end: "2031-03-17T11:00" }));
+    expect(longer.event.end).toBe("2031-03-17T11:00:00+01:00");
+  });
+
+  it("count both days of an event across midnight", async () => {
+    const { event } = await ok("create_event", {
+      title: "Night shift",
+      start: "2031-03-17T22:00",
+      end: "2031-03-18T02:00",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+    const oneDay = change(event.id, { start: "2031-03-17T20:00", end: "2031-03-17T23:00" });
+    expect(await refused("update_event", oneDay)).toContain("number of days");
+    await ok("update_event", change(event.id, { start: "2031-03-17T23:00", end: "2031-03-18T03:00" }));
+  });
+
+  it("are kept for an all-day series", async () => {
+    const { event } = await ok("create_event", {
+      title: "Bins",
+      startDate: "2031-03-17",
+      endDate: "2031-03-17",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+    for (const dates of [
+      { startDate: "2031-03-24", endDate: "2031-03-24" },
+      { endDate: "2031-03-18" },
+    ]) {
+      expect(await refused("update_event", change(event.id, dates))).toContain(
+        "from 2031-03-17 to 2031-03-17",
+      );
+    }
+    // To timed on the first day.
+    await ok("update_event", change(event.id, { start: "2031-03-17T07:00", end: "2031-03-17T07:15" }));
+  });
+
+  it("are those of the zone of the series", async () => {
+    // Monday evening in New York is Tuesday in Berlin.
+    const { event } = await ok("create_event", {
+      title: "Call",
+      start: "2031-03-17T21:00",
+      end: "2031-03-17T22:00",
+      timeZone: "America/New_York",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+    expect(event.start).toBe("2031-03-18T02:00:00+01:00");
+    const tuesday = change(event.id, { start: "2031-03-18T20:00", end: "2031-03-18T21:00" });
+    expect(await refused("update_event", tuesday)).toContain("begins on 2031-03-17");
+    const moved = await ok(
+      "update_event",
+      change(event.id, {
+        start: "2031-03-18T01:00:00+01:00",
+        end: "2031-03-18T02:00:00+01:00",
+      }),
+    );
+    expect(moved.event).toMatchObject({
+      start: "2031-03-18T01:00:00+01:00",
+      eventTimeZone: "America/New_York",
+    });
+  });
+
+  it("does not take a new start without the end", async () => {
+    const { event } = await weekly();
+    const days = await ok("create_event", {
+      title: "Trip",
+      startDate: "2031-05-02",
+      endDate: "2031-05-04",
+    });
+    for (const args of [
+      change(event.id, { start: "2031-03-17T08:00" }),
+      { id: event.id, version: 1, scope: "occurrence", occurrenceDate: "2031-03-24", start: "2031-03-24T08:00" },
+    ]) {
+      expect(await refused("update_event", args)).toContain("Send both start and end");
+    }
+    const message = await refused("update_event", {
+      id: days.event.id,
+      version: 1,
+      scope: "single",
+      startDate: "2031-05-03",
+    });
+    expect(message).toContain("to 2031-05-04");
+    expect(message).toContain("startDate and endDate");
+    expect((await first(event.id)).version).toBe(1);
+  });
+});
+
+describe("times of an event in another zone", () => {
+  const newYork = () =>
+    ok("create_event", {
+      title: "Call",
+      start: "2031-05-05T09:00",
+      end: "2031-05-05T10:00",
+      timeZone: "America/New_York",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+
+  it("are read in the zone of the event, or by their offset", async () => {
+    const { event } = await ok("create_event", {
+      title: "Call",
+      start: "2031-05-05T09:00",
+      end: "2031-05-05T10:00",
+      timeZone: "America/New_York",
+    });
+    const local = await ok("update_event", {
+      id: event.id,
+      version: 1,
+      scope: "single",
+      start: "2031-05-05T11:00",
+      end: "2031-05-05T12:00",
+    });
+    expect(local.event.start).toBe("2031-05-05T17:00:00+02:00");
+    const listedTimes = (await listed("2031-05-05"))[0]!;
+    const same = await ok("update_event", {
+      id: event.id,
+      version: 2,
+      scope: "single",
+      start: listedTimes.start,
+      end: listedTimes.end,
+    });
+    expect(same.event).toMatchObject({ start: listedTimes.start, end: listedTimes.end });
+  });
+
+  it("are read in the zone that an occurrence has", async () => {
+    const { event } = await newYork();
+    const occurrence = { id: event.id, scope: "occurrence", occurrenceDate: "2031-05-12" };
+    await ok("update_event", {
+      ...occurrence,
+      version: 1,
+      start: "2031-05-12T09:00",
+      end: "2031-05-12T10:00",
+      timeZone: "Asia/Tokyo",
+    });
+    const local = await ok("update_event", {
+      ...occurrence,
+      version: 2,
+      start: "2031-05-12T11:00",
+      end: "2031-05-12T12:00",
+    });
+    // 11:00 in Tokyo.
+    expect(local.occurrence).toMatchObject({
+      start: "2031-05-12T04:00:00+02:00",
+      eventTimeZone: "Asia/Tokyo",
+    });
+    const offset = await ok("update_event", {
+      ...occurrence,
+      version: 3,
+      start: "2031-05-12T05:00:00+02:00",
+      end: "2031-05-12T06:00:00+02:00",
+    });
+    expect(offset.occurrence).toMatchObject({ start: "2031-05-12T05:00:00+02:00" });
+  });
+});
+
+describe("undo by the user", () => {
+  const undo = async () => (await undoChange(ui, (await history())[0]!.changeId, db)).status;
+
+  it("takes back the creation of an event", async () => {
+    await ok("create_event", { title: "Once", startDate: "2031-05-02", endDate: "2031-05-02" });
+
+    expect((await history())[0]).toMatchObject({ actor: "mcp", tokenName: "Helper" });
+    expect(await undo()).toBe("ok");
+    expect(await listed("2031-05-02")).toEqual([]);
+  });
+
+  it("is possible for a session only after its removal, as in the app", async () => {
+    const { session } = await ok("start_focus");
+    expect(await undo()).toBe("refused");
+    await ok("stop_focus");
+    expect(await undo()).toBe("refused");
+
+    value((await focus.removeFocus(ui, session.id, {}, db)) as { status: "ok"; value: unknown });
+    expect(await undo()).toBe("ok");
+    expect(await count("focus_sessions")).toBe(1);
+  });
+});
+
+describe("a failure after a write", () => {
+  const fail = () => Promise.reject(new Error("broken"));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("does not make a planned block look refused", async () => {
+    const work = await task();
+    vi.spyOn(tasks, "getTask").mockImplementation(fail);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const planned = await ok("schedule_task", {
+      taskId: work.id,
+      start: "2031-05-02T09:00",
+      minutes: 30,
+    });
+
+    expect(planned).toMatchObject({ created: true, block: { title: "" } });
+    expect(planned.note).toContain("was written");
+  });
+
+  it("says that the old session ended when the new one could not start", async () => {
+    const { session } = await ok("start_focus");
+    const start = focus.startFocus;
+    let calls = 0;
+    vi.spyOn(focus, "startFocus").mockImplementation((...args) =>
+      ++calls > 1 ? fail() : start(...args),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const message = await refused("start_focus", {
+      replace: { sessionId: session.id, version: 1, as: "cancel" },
+    });
+
+    expect(message).toContain("was ended (cancel), but the new one was not started");
+    expect(message).not.toContain("broken");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("start_focus failed"));
   });
 });
 

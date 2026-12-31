@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { occurrenceDateSchema } from "../../lib/event-input";
 import { maxLength } from "../../lib/task-input";
-import { knownZone } from "../../lib/time-zone";
+import { knownZone, localTimeAt } from "../../lib/time-zone";
 import {
   cancelOccurrence,
   createEvent,
@@ -13,11 +13,11 @@ import {
 } from "../services/events";
 import type { CalendarEvent } from "../services/records";
 import { invalid } from "../services/results";
-import { inKnownZones, occurrenceOf } from "../services/series";
+import { inKnownZones, occurrenceOf, seriesStart } from "../services/series";
 
 import { entrySchema, eventEntry, shortened, userZone } from "./calendar";
 import { createOnce, idempotencyKey } from "./idempotency";
-import { conflictError, ToolError, unwrap } from "./results";
+import { conflictError, explain, ToolError, unwrap } from "./results";
 import { localTimes, timeFormats } from "./times";
 import { defineTool } from "./tool";
 
@@ -128,6 +128,7 @@ const get = defineTool({
     const event = unwrap(await getEvent(author, input.id), { notFound }).value;
     const zone = await userZone(author);
     const dates = Object.keys(event.exceptions).sort();
+    const known = inKnownZones(event, zone);
     const one =
       input.occurrenceDate === undefined
         ? undefined
@@ -136,9 +137,10 @@ const get = defineTool({
       event: view(event, zone, true),
       ...(one !== undefined && { occurrence: one && view(one, zone, true) }),
       changedOccurrences: dates.slice(-MAX_CHANGED).map((date) => {
-        // Also one that the rule does not have, so not by `occurrenceOn`.
-        const found = occurrenceOf(inKnownZones(event, zone), date);
-        if (!found) return { occurrenceDate: date, cancelled: true };
+        if (event.exceptions[date]!.cancelled) return { occurrenceDate: date, cancelled: true };
+        // None for a date that the rule does not have, so not by `occurrenceOn`.
+        const found = occurrenceOf(known, date);
+        if (!found) return { occurrenceDate: date, cancelled: false };
         const { title, start, end } = eventEntry(found, zone);
         return {
           occurrenceDate: date,
@@ -163,6 +165,7 @@ const create = defineTool({
     "Creates an event in the calendar: an appointment or anything else at a fixed time.",
     "To plan time for working on a task, use schedule_task instead.",
     "A timed event needs `start` and `end`, an all-day event `startDate` and `endDate`.",
+    "An offset in a time does not set the zone of the event: see `timeZone`.",
     'Example: { "title": "Dentist", "start": "2027-01-05T09:00", "end": "2027-01-05T09:45" }.',
     "Without `timeZone` the local times are those of the user. Events may overlap:",
     "call find_free_slots first if it should be free time.",
@@ -173,7 +176,13 @@ const create = defineTool({
     notes: fields.notes.optional(),
     start: fields.start.optional(),
     end: fields.end.optional(),
-    timeZone: fields.timeZone.optional(),
+    timeZone: fields.timeZone
+      .describe(
+        "The IANA zone of the event, such as America/New_York. The default is that of the " +
+          "user, also for times with an offset. Give it for a repeating event in another zone, " +
+          "or it follows the clock changes of the user's zone.",
+      )
+      .optional(),
     startDate: fields.startDate.optional(),
     endDate: fields.endDate.optional(),
     recurrenceRule: fields.recurrenceRule.optional(),
@@ -209,11 +218,30 @@ const updateInput = z.strictObject({
   cancel: z.boolean().describe("With scope occurrence: takes this one out.").optional(),
   title: fields.title.optional(),
   notes: fields.notes.optional(),
-  start: fields.start.optional(),
-  end: fields.end.optional(),
+  start: fields.start
+    .describe(
+      `Of a timed event, only together with end: ${timeFormats}. With scope series it is on ` +
+        "the first day of the series, not that of a later occurrence.",
+    )
+    .optional(),
+  end: fields.end
+    .describe(
+      "Of a timed event, in the same formats as start. Alone it changes the length. With " +
+        "scope series it keeps the number of days.",
+    )
+    .optional(),
   timeZone: fields.timeZone.optional(),
-  startDate: fields.startDate.optional(),
+  startDate: fields.startDate
+    .describe("Of an all-day event, only together with endDate: its first day, YYYY-MM-DD.")
+    .optional(),
   endDate: fields.endDate.optional(),
+  moveSeries: z
+    .boolean()
+    .describe(
+      "With scope series: agrees that the series moves to another first day or number of " +
+        "days, which loses or moves earlier occurrences. Only after the user has agreed.",
+    )
+    .optional(),
   recurrenceRule: fields.recurrenceRule
     .nullable()
     .describe("Not for one occurrence. null ends the repetition, else an RFC 5545 rule.")
@@ -239,6 +267,9 @@ function refusedScope(event: CalendarEvent, input: z.output<typeof updateInput>)
   if (!event.recurrenceRule && scope !== "single") {
     return "This event does not repeat. Use scope single.";
   }
+  if (scope !== "series" && input.moveSeries !== undefined) {
+    return "moveSeries goes only with scope series.";
+  }
   if (scope !== "occurrence") {
     if (occurrenceDate !== undefined) return "occurrenceDate goes only with scope occurrence.";
     if (cancel) {
@@ -261,6 +292,41 @@ const changedSince = (event: CalendarEvent, zone: string) =>
       "series: read a single occurrence again with get_event.",
   );
 
+/** Why a new start alone is refused: the length would change without a word. */
+function refusedStartAlone(
+  given: { start?: string; end?: string; startDate?: string; endDate?: string },
+  present: Parameters<typeof eventEntry>[0],
+  zone: string,
+) {
+  for (const [start, end] of [
+    ["start", "end"],
+    ["startDate", "endDate"],
+  ] as const) {
+    if (given[start] === undefined || given[end] !== undefined) continue;
+    const now = eventEntry(present, zone);
+    return (
+      `${start} alone would change how long it takes. It is now from ${now.start} to ` +
+      `${now.end}. Send both ${start} and ${end}.`
+    );
+  }
+}
+
+/** Why the series would not stay on its days, and what to send instead. */
+function refusedDays(series: CalendarEvent, userZoneName: string) {
+  const event = inKnownZones(series, userZoneName);
+  const local = (at: Date) => localTimeAt(at, event.timezone!);
+  const present = event.allDay
+    ? `from ${event.startDate} to ${event.endDate}`
+    : `from ${local(event.startsAt!)} to ${local(event.endsAt!)} in ${event.timezone}`;
+  return (
+    `Nothing was changed: the series begins on ${seriesStart(event)}, its first occurrence is ` +
+    `${present}. The new times have another first day or number of days, so earlier ` +
+    "occurrences would be lost or moved, and each could get longer or shorter. To change only " +
+    `the time of day, send start and end on ${seriesStart(event)} with the new time. If the ` +
+    "user really wants to move the series, ask them, then call again with moveSeries: true."
+  );
+}
+
 const changes = ["title", "notes", "start", "end", "timeZone", "startDate", "endDate"] as const;
 
 const update = defineTool({
@@ -276,6 +342,9 @@ const update = defineTool({
     '"occurrenceDate": "2027-01-05", "start": "2027-01-12T09:00", "end": "2027-01-12T10:00" }.',
     "Local times are read in `timeZone`, else in the zone of the event.",
     "`notes` replaces the whole text: read it with get_event before.",
+    "Give a new `start` together with `end`. With scope series, `start` and `end` are those of",
+    "the first occurrence: to change the time of all, send the first day of the series with the",
+    "new time. Another day is refused without `moveSeries`: get_event shows the first day.",
     "If the event was changed since that version, nothing is written and the answer shows",
     "its present state. To remove a whole event or series, use move_to_trash.",
   ].join(" "),
@@ -312,6 +381,8 @@ const update = defineTool({
     if (!present && !cancel) {
       throw new ToolError("This occurrence is cancelled. Only the user can bring it back.");
     }
+    const alone = present && refusedStartAlone(given, present, zone);
+    if (alone) throw new ToolError(alone);
     // The service reads local times in the zone that the event or occurrence has.
     const times = localTimes(given, knownZone(present?.timezone ?? zone, zone));
 
@@ -322,12 +393,25 @@ const update = defineTool({
             ...times,
             recurrenceRule: input.recurrenceRule,
             dropExceptions,
+            keepDays: !input.moveSeries,
             ...expected,
           })
         : cancel
           ? await cancelOccurrence(author, id, date, expected)
           : await updateOccurrence(author, id, date, { ...times, ...expected });
     if (result.status === "conflict") throw changedSince(result.current, zone);
+    if (result.status === "invalid" && result.reason === "series_days_change") {
+      throw new ToolError(refusedDays(event, zone));
+    }
+    if (result.status === "invalid" && result.reason === "exceptions_without_occurrence") {
+      const first = seriesStart(inKnownZones(event, zone));
+      const moved = times.startDate ?? times.start?.slice(0, 10);
+      if (moved && moved !== first) {
+        throw new ToolError(
+          `${explain(result)} The series would also start on ${moved} instead of ${first}.`,
+        );
+      }
+    }
     const { value, changeId } = unwrap(result, { notFound });
     const one = scope === "occurrence" ? occurrenceOn(value, date, zone) : undefined;
     return {
