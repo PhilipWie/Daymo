@@ -18,6 +18,7 @@ The planned solution in plain language, with alternatives when there was a real 
 Affected areas, schema changes, new dependencies and risks.
 
 ## Acceptance criteria
+<!-- Each one can be tested. -->
 - [ ]
 
 ## Out of scope
