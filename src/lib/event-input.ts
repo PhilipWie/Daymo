@@ -80,10 +80,15 @@ export const updateEventSchema = z
   })
   .superRefine(oneForm);
 
+const isRange = ({ from, to }: { from: string; to: string }) =>
+  to >= from && daysBetween(from, to) < maxRangeDays;
+
 /** The days from `from` to `to`, both included, in the given zone or that of the user. */
 export const listEventsSchema = z
   .strictObject({ from: day, to: day, timeZone: zone.optional() })
-  .refine(({ from, to }) => to >= from && daysBetween(from, to) < maxRangeDays, {
-    path: ["to"],
-    message: "Invalid range",
-  });
+  .refine(isRange, { path: ["to"], message: "Invalid range" });
+
+/** The days from `from` to `to`, both included, of the tasks that are due in them. */
+export const listDueTasksSchema = z
+  .strictObject({ from: day, to: day })
+  .refine(isRange, { path: ["to"], message: "Invalid range" });

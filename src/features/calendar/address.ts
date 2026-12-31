@@ -1,0 +1,96 @@
+// The view and the date of the calendar in the address, and the days they mean.
+import { z } from "zod";
+
+import { eventYears } from "@/lib/event-input";
+import type { PlainDate } from "@/lib/format";
+import { addDays, daysBetween, isoWeekday } from "@/lib/recurrence/dates";
+
+import type { CalendarView } from "./types";
+
+export const calendarPath = "/calendar";
+
+/** The first and the last day that the services read. */
+const firstDay: PlainDate = `${eventYears.first}-01-01`;
+const lastDay: PlainDate = `${eventYears.last}-12-31`;
+
+const within = (date: PlainDate) =>
+  date < firstDay ? firstDay : date > lastDay ? lastDay : date;
+
+export type CalendarAddress = {
+  /** Null if none is given: a phone shows the day, a wide screen the week. */
+  view: CalendarView | null;
+  date: PlainDate;
+};
+
+type Params = URLSearchParams | Record<string, string | string[] | undefined>;
+
+function single(params: Params, name: string): string | undefined {
+  const value = params instanceof URLSearchParams ? params.getAll(name) : params[name];
+  if (!Array.isArray(value)) return value;
+  return value.length === 1 ? value[0] : undefined;
+}
+
+/** Never fails. What cannot be used means no view, and `today`. */
+export function parseAddress(params: Params, today: PlainDate): CalendarAddress {
+  const view = single(params, "view");
+  const { data: date } = z.iso.date().safeParse(single(params, "date"));
+  return {
+    view: view === "day" || view === "week" || view === "month" ? view : null,
+    // Plain dates of four digits compare as text.
+    date: date !== undefined && date >= firstDay && date <= lastDay ? date : today,
+  };
+}
+
+/** Without a date, the address means today, whenever it is opened. */
+export function calendarAddress({ view, date }: { view: CalendarView | null; date?: PlainDate }) {
+  const params = new URLSearchParams();
+  if (view) params.set("view", view);
+  if (date) params.set("date", date);
+  const query = params.toString();
+  return query ? `${calendarPath}?${query}` : calendarPath;
+}
+
+// Only near the years 1900 to 2999, far from where `addDays` gives up.
+const plus = (date: PlainDate, days: number) => addDays(date, days)!;
+
+export const weekStart = (date: PlainDate) => plus(date, 1 - isoWeekday(date));
+
+/** The first day of the month that is `months` after that of the date. */
+function monthStart(date: PlainDate, months = 0): PlainDate {
+  const month = Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1 + months;
+  const year = String(Math.floor(month / 12)).padStart(4, "0");
+  return `${year}-${String((month % 12) + 1).padStart(2, "0")}-01`;
+}
+
+const range = (first: PlainDate, count: number) =>
+  Array.from({ length: count }, (_, index) => plus(first, index));
+
+/**
+ * The days that a view shows, in order. A week starts on Monday, and a month is
+ * the 4 to 6 whole weeks that have its days.
+ */
+export function viewDays(view: CalendarView, date: PlainDate): PlainDate[] {
+  if (view === "day") return [date];
+  if (view === "week") return range(weekStart(date), 7);
+  const first = weekStart(monthStart(date));
+  const last = plus(weekStart(plus(monthStart(date, 1), -1)), 6);
+  return range(first, daysBetween(first, last) + 1);
+}
+
+/**
+ * The days to read for an address. Without a view it is the week, which has the
+ * day that a phone shows. Cut to the years that can be read.
+ */
+export function loadRange({ view, date }: CalendarAddress): { from: PlainDate; to: PlainDate } {
+  const days = viewDays(view ?? "week", date);
+  return { from: within(days[0]!), to: within(days.at(-1)!) };
+}
+
+/** The date one day, week or month before (-1) or after (1). */
+export function stepDate(view: CalendarView, date: PlainDate, direction: -1 | 1): PlainDate {
+  if (view !== "month") return within(plus(date, direction * (view === "week" ? 7 : 1)));
+  const start = monthStart(date, direction);
+  const length = daysBetween(start, monthStart(start, 1));
+  const day = Math.min(Number(date.slice(8)), length);
+  return within(`${start.slice(0, 8)}${String(day).padStart(2, "0")}`);
+}
