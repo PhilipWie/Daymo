@@ -147,7 +147,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
       id={anchor(entry.changeId)}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className="scroll-mt-4 border-b border-border py-3 target:bg-surface-active"
+      className="scroll-mt-4 border-b border-border py-3 target:bg-accent-soft"
     >
       <h2 id={titleId} className="font-medium break-words">
         {entry.text}

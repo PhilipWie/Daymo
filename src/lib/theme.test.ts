@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -91,13 +91,36 @@ const pairs: Pair[] = [
   ...projectColors.flatMap(({ name }) => {
     const solid = `project-${name}`;
     return [
-      ...on([solid], surfaces, 3),
+      // Also in the chosen entry of a list or form.
+      ...on([solid], [...surfaces, "accent-soft"], 3),
       ...on(["on-solid"], [solid], 3),
       ...on([`${solid}-ink`], [...surfaces, `${solid}-soft`], 4.5),
       ...on(["text"], [`${solid}-soft`], 4.5),
     ];
   }),
 ];
+
+// Tailwind says nothing about a class or variable that does not exist: the
+// element only loses its colour.
+describe("names", () => {
+  it("lead to variables that exist", () => {
+    const mapped = [...css.matchAll(/--(?:color|shadow)-[\w-]+: var\(--([\w-]+)\)/g)];
+    const missing = mapped.map(([, name]) => name).filter((name) => !css.includes(`  --${name}:`));
+
+    expect(mapped.length).toBeGreaterThan(50);
+    expect(missing).toEqual([]);
+  });
+
+  it("are not the ones from before the new design", () => {
+    const old =
+      /(?<![\w-])(?:(?:bg|text|border|outline|fill|stroke|decoration)-(?:danger|danger-text|accent-text)|border-control|rounded-md)(?![\w-])/;
+    const root = new URL("../", import.meta.url).pathname;
+    const files = globSync("**/*.{ts,tsx}", { cwd: root }).filter((f) => !f.includes(".test."));
+
+    expect(files.length).toBeGreaterThan(50);
+    expect(files.filter((file) => old.test(readFileSync(root + file, "utf8")))).toEqual([]);
+  });
+});
 
 describe("contrast pairs", () => {
   it("cover every colour of the theme", () => {

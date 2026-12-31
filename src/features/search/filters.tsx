@@ -71,7 +71,7 @@ function Checks(props: {
     <fieldset>
       <legend className="font-medium">{props.legend}</legend>
       {props.hint && <p className="text-sm text-muted">{props.hint}</p>}
-      <div className="mt-1 flex max-h-56 flex-wrap gap-2 overflow-y-auto p-1">
+      <div className="mt-1 flex max-h-56 flex-wrap gap-2 overflow-y-auto p-1.5">
         {props.options.map(([value, text]) => (
           // The whole label is the target. The mark does not rely on colour.
           <label
