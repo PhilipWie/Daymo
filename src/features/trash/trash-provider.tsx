@@ -12,6 +12,10 @@
 // or its outcome unknown and the list not read since, the entry (for emptying:
 // any entry) cannot be deleted, and a deletion that still waits in the queue when
 // the user restores is not sent.
+//
+// A click deletes only what the dialog has shown. If the trash differs from
+// that, the dialog says how, and the user has to accept it first. Only their own
+// successful restore makes it smaller without asking.
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -23,11 +27,17 @@ import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, newer } from "@/lib/request";
 
 import { loadTrash, sendTrashChange, type Answer, type Outcome } from "./api";
-import { Confirmation, type Asked, type Question } from "./confirmation";
-import type { RestoreResult, TrashEntryView, TrashRequest, TrashSnapshot } from "./types";
+import { Confirmation, type Asked, type Change, type Question } from "./confirmation";
+import type {
+  RestoreResult,
+  TrashEntryView,
+  TrashRequest,
+  TrashRoot,
+  TrashSnapshot,
+} from "./types";
 
-/** `id` is the entry that a restore takes out of the list. */
-type Pending = { key: number; id?: string };
+/** `id` and `title` are of the entry that a restore takes out of the list. */
+type Pending = { key: number; id?: string; title?: string };
 
 type Trash = {
   /** The newest that the server sent. */
@@ -88,7 +98,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   });
   const [question, setQuestion] = useState<Question>();
   // Restores with an unknown outcome, until the list has been read after it.
-  const [doubtful, setDoubtful] = useState<{ id: string; since: number }[]>([]);
+  const [doubtful, setDoubtful] = useState<{ id: string; title: string; since: number }[]>([]);
   // Orders these against the readings of the list.
   const sequence = useRef(0);
   // How many restores were asked for, and which of them was the last by entry.
@@ -142,6 +152,21 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     pages.current = wanted;
     void reload();
   });
+
+  // Another tab may have brought the session back, which ended the reading.
+  const unread = doubtful.length > 0;
+  useEffect(() => {
+    if (!unread) return;
+    const again = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [unread, reload]);
 
   // Closing the tab would lose what is still on its way.
   const unsaved = store.pending.length > 0;
@@ -197,7 +222,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     ).then(({ outcome, snapshot, tasks: lists }) => {
       // A restore that may have happened keeps its entry from being deleted.
       if (pending.id && (isUnknown(outcome) || !snapshot) && outcome.status !== "signed_out") {
-        const doubt = { id: pending.id, since: ++sequence.current };
+        const doubt = { id: pending.id, title: pending.title!, since: ++sequence.current };
         setDoubtful((all) => [...all, doubt]);
       }
       // In one step, so that the list never shows the state in between.
@@ -276,25 +301,50 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       setDoubtful((all) => all.filter((doubt) => doubt.id !== id));
       explain(outcome);
     }
-    send({ key, id }, { type: "restore", kind, id, version }, explain, late);
+    send({ key, id, title }, { type: "restore", kind, id, version }, explain, late);
   }
 
   function ask(asked: Asked) {
     // The reading that lifts the block may have stopped, for example at a login.
     if (doubtful.length > 0) void reload();
     tasks.cover(true);
-    show({ ...asked, key: tasks.stamp(), pending: false });
+    // Just restored, so not part of what is asked, even if back in the list.
+    const unsettled = [...store.pending, ...doubtful].flatMap(({ id, title }) =>
+      id ? { id, title: title! } : [],
+    );
+    const all = store.snapshot?.all ?? [];
+    const covers: TrashRoot[] = asked.entry
+      ? [asked.entry]
+      : all.filter((root) => unsettled.every((other) => other.id !== root.id));
+    const hidden = asked.entry ? [] : unsettled;
+    show({ ...asked, key: tasks.stamp(), covers, restoring: hidden, pending: false });
   }
 
   const restoring = new Set(store.pending.flatMap((pending) => pending.id ?? []));
-  // The question with what the list shows of its entry now.
-  const entry =
-    question?.entry &&
-    (store.snapshot?.entries.find((other) => other.id === question.entry.id) ?? question.entry);
-  const asked: Question | undefined = question && (entry ? { ...question, entry } : question);
-  const blocked = entry
-    ? restoring.has(entry.id) || doubtful.some((doubt) => doubt.id === entry.id)
+  const blocked = question?.entry
+    ? restoring.has(question.entry.id) || doubtful.some((doubt) => doubt.id === question.entry.id)
     : restoring.size > 0 || doubtful.length > 0;
+
+  /** How what a click would delete now differs from what the question covers. */
+  function changeOf({ entry, covers, restoring: left }: Question): Change | undefined {
+    const all = store.snapshot?.all ?? [];
+    const now = entry ? all.filter((root) => root.id === entry.id) : all;
+    // Gone entirely: the server refuses to delete it.
+    if (entry && now.length === 0) return;
+    const shown = new Set(covers.map((root) => `${root.id}:${root.mark}`));
+    const same = now.length === shown.size && now.every((r) => shown.has(`${r.id}:${r.mark}`));
+    if (same) return;
+    const back = left.filter((other) => now.some((root) => root.id === other.id));
+    return { now, back: back.map((other) => other.title) };
+  }
+  const change = question && !question.pending && !blocked ? changeOf(question) : undefined;
+
+  function accept({ now, back }: Change) {
+    const asked = current.current;
+    if (!asked) return;
+    // What was rendered, not what the trash may hold by now.
+    show({ ...asked, covers: now, restoring: [], accepted: { now, back }, failure: undefined });
+  }
 
   function confirm(asked: Question) {
     const { entry, key } = asked;
@@ -302,8 +352,8 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     // Emptying the trash has no entry of its own.
     const id = entry?.id ?? "trash";
     const list = store.snapshot;
-    if (asked.pending || blocked || !list) return;
-    const ids = list.entries.map((other) => other.id);
+    if (asked.pending || blocked || changeOf(asked) || !list) return;
+    const ids = asked.covers.map((root) => root.id);
     // One for each attempt, so that a later one settles the earlier ones.
     const about = tasks.stamp();
     show({ ...asked, pending: true });
@@ -365,7 +415,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     send(
       { key },
       entry
-        ? { type: "delete", kind: entry.kind, id: entry.id, mark: entry.mark }
+        ? { type: "delete", kind: entry.kind, id: entry.id, mark: asked.covers[0]!.mark }
         : { type: "empty", mark: list.mark },
       answered,
       late,
@@ -388,9 +438,10 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       <Confirmation
-        question={onLogin ? undefined : asked}
-        total={store.snapshot?.total ?? { projects: 0, tasks: 0 }}
+        question={onLogin ? undefined : question}
+        change={change}
         blocked={blocked}
+        onAccept={accept}
         onClose={close}
         onConfirm={confirm}
       />
