@@ -651,6 +651,11 @@
       "finish": "Beendet.",
       "cancel": "Abgebrochen."
     },
+    "fullScreen": {
+      "open": "Vollbild",
+      "leave": "Vollbild verlassen",
+      "over": "Einheit beendet"
+    },
     "timeUp": {
       "focus": "Die Fokuszeit ist um.",
       "break": "Die Pause ist um.",

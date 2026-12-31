@@ -24,7 +24,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **Focus**
 
 - `M-FOCUS-01` Pomodoro timer with configurable focus, short break and long break lengths.
-- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task.
+- `M-FOCUS-02` Start, pause, resume, finish or cancel a session, optionally linked to a task. The running timer can fill the window, and the screen where the browser allows it.
 - `M-FOCUS-03` The timer survives a page reload and shows the same state on every device. Only one session can be active at a time.
 - `M-FOCUS-04` Record actual focus time per session and show the total on the task.
 

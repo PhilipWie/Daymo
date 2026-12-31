@@ -696,6 +696,221 @@ describe("the focus of the keyboard", () => {
   });
 });
 
+describe("the full screen", () => {
+  let element: Element | null;
+  const root = document.documentElement;
+  const request = vi.fn<() => Promise<void>>();
+  const exit = vi.fn(async () => {
+    element = null;
+  });
+  const enter = async () => {
+    element = root;
+  };
+
+  /** The browser has a full screen, which answers as `answer` does. */
+  function supported(answer: () => Promise<void> = enter) {
+    request.mockImplementation(answer);
+    Object.defineProperty(document, "fullscreenEnabled", { configurable: true, value: true });
+    Object.defineProperty(root, "requestFullscreen", { configurable: true, value: request });
+  }
+
+  beforeEach(() => {
+    element = null;
+    request.mockReset();
+    exit.mockClear();
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => element,
+    });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exit });
+  });
+  afterEach(() => {
+    for (const name of ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"]) {
+      Reflect.deleteProperty(document, name);
+    }
+    Reflect.deleteProperty(root, "requestFullscreen");
+    window.history.replaceState(null, "");
+  });
+
+  async function running() {
+    session = made();
+    day = [session];
+    return open();
+  }
+  const openFull = () => click(t.fullScreen.open);
+  const view = () => screen.queryByRole("dialog", { name: new RegExp(t.heading.focus) });
+  const inView = (name: string) => within(view()!).getByRole("button", { name });
+  const press = async (name: string) => {
+    fireEvent.click(inView(name));
+    await wait(200);
+  };
+  const escape = async () => {
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await wait(200);
+  };
+  const left = async () => {
+    expect(view()).toBeNull();
+    expect(sent).toEqual([]);
+    expect(session?.status).toBe("running");
+    expect(document.activeElement).toBe(button(t.fullScreen.open));
+  };
+
+  it("opens without the full screen of the browser, and leaves with the button", async () => {
+    await running();
+    await openFull();
+    expect(document.activeElement).toBe(inView(t.pause));
+    expect(within(view()!).getByRole("timer").textContent).toMatch(/^2[45]:/);
+
+    await press(t.fullScreen.leave);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("enters the full screen of the browser and ends it on leaving with Escape", async () => {
+    supported();
+    await running();
+    await openFull();
+    expect(request).toHaveBeenCalledOnce();
+    expect(view()).not.toBeNull();
+
+    await escape();
+    await left();
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("fills the window without an error when the browser refuses", async () => {
+    supported(() => Promise.reject(new TypeError("refused")));
+    await running();
+    await openFull();
+    expect(view()).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await press(t.fullScreen.leave);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("does not wait long for the browser, and is shown again when it answers late", async () => {
+    let answer = () => {};
+    supported(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            element = root;
+            resolve();
+          };
+        }),
+    );
+    const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    await running();
+    fireEvent.click(button(t.fullScreen.open));
+    await wait(100);
+    expect(shown).not.toHaveBeenCalled();
+    await wait(500);
+    expect(shown).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer());
+    expect(shown).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(inView(t.pause));
+    shown.mockRestore();
+  });
+
+  it("leaves a full screen of the browser that it did not enter", async () => {
+    supported();
+    element = root;
+    await running();
+    await openFull();
+    await press(t.fullScreen.leave);
+    expect(request).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("closes when the browser leaves its full screen by itself", async () => {
+    supported();
+    await running();
+    await openFull();
+    element = null;
+    fireEvent(document, new Event("fullscreenchange"));
+    await wait(200);
+    await left();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("closes on the back gesture", async () => {
+    await running();
+    await openFull();
+    await act(async () => {
+      window.history.replaceState(null, "");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    await wait(200);
+    await left();
+  });
+
+  it("ends the full screen of the browser when the page is left", async () => {
+    supported();
+    await running();
+    await openFull();
+    cleanup();
+    await wait();
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("sends the same requests as the page", async () => {
+    await running();
+    await openFull();
+    await press(t.pause);
+    expect(view()!.textContent).toContain(t.paused);
+    await press(t.resume);
+    await press(t.finish);
+    expect(sent).toMatchObject([
+      { type: "pause", id: "one", input: { expectedVersion: 1 } },
+      { type: "resume", id: "one", input: { expectedVersion: 2 } },
+      { type: "finish", id: "one", input: { expectedVersion: 3 } },
+    ]);
+  });
+
+  it("closes the question of cancel first, and closes after cancelling", async () => {
+    await running();
+    await openFull();
+    await press(t.cancel);
+    expect(document.activeElement).toBe(button(t.cancelKeep));
+    await escape();
+    expect(screen.queryByText(t.cancelTitle)).toBeNull();
+    expect(view()).not.toBeNull();
+
+    await press(t.cancel);
+    await click(t.cancelConfirm);
+    expect(sent).toMatchObject([{ type: "cancel", id: "one" }]);
+    expect(view()).toBeNull();
+    expect(document.activeElement).toBe(button(t.start));
+  });
+
+  it("stays when the time is up and offers the next session", async () => {
+    await running();
+    await openFull();
+    await wait(1_600_000);
+    const over = screen.getByRole("dialog", { name: t.fullScreen.over });
+    // The message that the time is up offers it too.
+    const next = over.querySelector<HTMLElement>("[data-primary]")!;
+    expect(next.textContent).toBe(t.timeUp.start.short_break);
+    expect(document.activeElement).toBe(next);
+
+    fireEvent.click(next);
+    await wait(200);
+    expect(sent).toMatchObject([{ type: "start", input: { kind: "short_break" } }]);
+    expect(screen.getByRole("dialog", { name: new RegExp(t.heading.short_break) })).toBeTruthy();
+  });
+
+  it("shows an error of an action inside", async () => {
+    await running();
+    await openFull();
+    offline = true;
+    await press(t.pause);
+    expect(within(view()!).getByText(t.notice.noAnswer, { selector: "p:not([role])" })).toBeTruthy();
+  });
+});
+
 describe("the settings", () => {
   it("sends only what was changed", async () => {
     await open("settings");

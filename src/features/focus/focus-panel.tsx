@@ -2,6 +2,7 @@
 
 // The green panel of the focus page: the timer of the active session, or what is
 // needed to start one.
+import { Maximize } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
@@ -17,7 +18,7 @@ import {
   type ListedSessionView,
 } from "@/lib/focus";
 
-import type { useFocus } from "./focus-provider";
+import type { StartChoice, useFocus } from "./focus-provider";
 import { clockText, lengthOf } from "./state";
 import { TaskPicker, type ChosenTask } from "./task-picker";
 
@@ -51,96 +52,159 @@ export function doneRounds(rounds: number, onBreak: boolean) {
 
 type Actions = ReturnType<typeof useFocus>;
 
+type SessionAction = "pause" | "resume" | "finish" | "cancel";
+
+/** Sends an action on the session that is shown. */
+export const sessionSender =
+  (session: ListedSessionView, act: Actions["act"], onAct: (outcome: Promise<unknown>) => void) =>
+  (type: SessionAction) => {
+    onAct(act({ type, id: session.id, version: session.version }));
+  };
+
+/** The kind of the session, whether it is paused, and its task. */
+export function SessionName({ session, id }: { session: ListedSessionView; id?: string }) {
+  const t = useTranslations("Focus");
+  return (
+    <div className="min-w-0">
+      <p id={id} className="text-on-accent-muted">
+        {t(`heading.${session.kind}`)}
+        {session.status === "paused" && ` · ${t("paused")}`}
+      </p>
+      {session.kind === "focus" && (
+        <p className="text-2xl leading-tight font-semibold break-words">
+          {session.taskInTrash ? t("taskInTrash") : (session.title ?? t("noTask"))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Pause or resume, finish and cancel. Cancel only asks, see `CancelQuestion`. */
+export function SessionButtons({
+  session,
+  send,
+  onCancel,
+}: {
+  session: ListedSessionView;
+  send: (type: SessionAction) => void;
+  onCancel: () => void;
+}) {
+  const t = useTranslations("Focus");
+  const paused = session.status === "paused";
+  return (
+    <>
+      <Button data-primary variant="onAccent" onClick={() => send(paused ? "resume" : "pause")}>
+        {t(paused ? "resume" : "pause")}
+      </Button>
+      <Button variant="ghostOnAccent" onClick={() => send("finish")}>
+        {t("finish")}
+      </Button>
+      <Button variant="ghostOnAccent" aria-haspopup="dialog" onClick={onCancel}>
+        {t("cancel")}
+      </Button>
+    </>
+  );
+}
+
+export function CancelQuestion({
+  onKeep,
+  onConfirm,
+}: {
+  onKeep: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslations("Focus");
+  const keep = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog open onClose={onKeep} title={t("cancelTitle")} initialFocus={keep}>
+      <p className="mb-4 text-text">{t("cancelText")}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button ref={keep} variant="secondary" onClick={onKeep}>
+          {t("cancelKeep")}
+        </Button>
+        <Button variant="danger" onClick={onConfirm}>
+          {t("cancelConfirm")}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
 type TimerProps = {
   session: ListedSessionView;
   state: FocusStateView;
   remaining: number;
   act: Actions["act"];
   onAct: (outcome: Promise<unknown>) => void;
+  onFullScreen: () => void;
 };
 
-export function Timer({ session, state, remaining, act, onAct }: TimerProps) {
+export function Timer({ session, state, remaining, act, onAct, onFullScreen }: TimerProps) {
   const t = useTranslations("Focus");
   const [asking, setAsking] = useState<string>();
-  const keep = useRef<HTMLButtonElement>(null);
-  const paused = session.status === "paused";
   const focus = session.kind === "focus";
   const done = doneRounds(state.rounds, !focus);
   const long = done === roundsPerLongBreak - 1;
   const minutes = state.lengths[long ? "longBreakMinutes" : "shortBreakMinutes"];
-  const send = (type: "pause" | "resume" | "finish" | "cancel") => {
-    onAct(act({ type, id: session.id, version: session.version }));
-  };
+  const send = sessionSender(session, act, onAct);
 
   return (
     <>
-    <section aria-label={t(`heading.${session.kind}`)} className={panelClass}>
-      <div className="min-w-0">
-        <p className="text-on-accent-muted">
-          {t(`heading.${session.kind}`)}
-          {paused && ` · ${t("paused")}`}
-        </p>
-        {focus && (
-          <p className="text-2xl leading-tight font-semibold break-words">
-            {session.taskInTrash ? t("taskInTrash") : (session.title ?? t("noTask"))}
-          </p>
-        )}
-      </div>
-      {/* Not a live region: a screen reader must not say every second. */}
-      <p role="timer" aria-live="off" className={timeClass}>
-        {clockText(remaining)}
-      </p>
-      <Rounds done={done} progress={focus ? 1 - remaining / session.plannedSeconds : 0} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-on-accent-muted">
-          {focus
-            ? t(long ? "roundThenLong" : "roundThenShort", { round: done + 1, count: minutes })
-            : t("roundsDone", { count: done })}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button data-primary variant="onAccent" onClick={() => send(paused ? "resume" : "pause")}>
-            {t(paused ? "resume" : "pause")}
-          </Button>
-          <Button variant="ghostOnAccent" onClick={() => send("finish")}>
-            {t("finish")}
-          </Button>
+      <section aria-label={t(`heading.${session.kind}`)} className={panelClass}>
+        <div className="flex items-start justify-between gap-3">
+          <SessionName session={session} />
           <Button
+            data-full-screen
             variant="ghostOnAccent"
-            aria-haspopup="dialog"
-            onClick={() => setAsking(session.id)}
+            aria-label={t("fullScreen.open")}
+            title={t("fullScreen.open")}
+            className="w-11 shrink-0 px-0!"
+            onClick={onFullScreen}
           >
-            {t("cancel")}
+            <Maximize aria-hidden="true" className="size-5" />
           </Button>
         </div>
-      </div>
-    </section>
+        {/* Not a live region: a screen reader must not say every second. */}
+        <p role="timer" aria-live="off" className={timeClass}>
+          {clockText(remaining)}
+        </p>
+        <Rounds done={done} progress={focus ? 1 - remaining / session.plannedSeconds : 0} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-on-accent-muted">
+            {focus
+              ? t(long ? "roundThenLong" : "roundThenShort", { round: done + 1, count: minutes })
+              : t("roundsDone", { count: done })}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <SessionButtons session={session} send={send} onCancel={() => setAsking(session.id)} />
+          </div>
+        </div>
+      </section>
       {/* Outside the panel, which has its own colour for the focus ring. */}
       {asking === session.id && (
-        <Dialog
-          open
-          onClose={() => setAsking(undefined)}
-          title={t("cancelTitle")}
-          initialFocus={keep}
-        >
-          <p className="mb-4 text-text">{t("cancelText")}</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button ref={keep} variant="secondary" onClick={() => setAsking(undefined)}>
-              {t("cancelKeep")}
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setAsking(undefined);
-                send("cancel");
-              }}
-            >
-              {t("cancelConfirm")}
-            </Button>
-          </div>
-        </Dialog>
+        <CancelQuestion
+          onKeep={() => setAsking(undefined)}
+          onConfirm={() => {
+            setAsking(undefined);
+            send("cancel");
+          }}
+        />
       )}
     </>
   );
+}
+
+/** What a start sends along for its task. Only a focus session has one. */
+export function taskOfStart(
+  kind: FocusKind,
+  task: ChosenTask | undefined,
+  /** It was proposed, not chosen. */
+  proposed: boolean,
+  onGone: () => void,
+): Pick<StartChoice, "taskId" | "title" | "onTaskGone"> {
+  if (kind !== "focus" || !task) return {};
+  // A proposed task goes with the answer, so the next press starts without one.
+  return { taskId: task.id, title: task.title, ...(proposed && { onTaskGone: onGone }) };
 }
 
 /** What was chosen. What is not follows the suggestion and the settings. */
@@ -181,15 +245,13 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
       input.current?.focus();
       return;
     }
-    const task = kind === "focus" ? chosen : undefined;
     const sent = start({
       kind,
       // Without input, the server takes the length of the settings.
       ...(draft.minutes !== undefined && { minutes }),
-      ...(task && { taskId: task.id, title: task.title }),
-      // A proposed task goes with the answer, so the next press starts without one.
-      ...(task &&
-        proposed && { onTaskGone: () => report(t("task.goneForm"), undefined, "focus") }),
+      ...taskOfStart(kind, chosen, proposed, () =>
+        report(t("task.goneForm"), undefined, "focus"),
+      ),
     });
     onAct(sent);
     if ((await sent) === "ok") onDraft({});

@@ -651,6 +651,11 @@
       "finish": "Finished.",
       "cancel": "Cancelled."
     },
+    "fullScreen": {
+      "open": "Full screen",
+      "leave": "Leave full screen",
+      "over": "Session over"
+    },
     "timeUp": {
       "focus": "The focus time is up.",
       "break": "The break is over.",
