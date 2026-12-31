@@ -117,7 +117,7 @@ describe("who may change", () => {
     expect(hints).toEqual({
       create_event: [false, false, false],
       update_event: [false, true, true],
-      schedule_task: [false, false, false],
+      schedule_task: [false, true, false],
       start_focus: [false, true, false],
       stop_focus: [false, true, false],
     });
@@ -365,10 +365,12 @@ describe("update_event", () => {
     expect(await count("events")).toBe(2);
     expect((await history()).map((entry) => entry.actor)).toEqual(["mcp", "mcp"]);
 
-    value(await events.updateEvent(ui, single.id, { title: "Newer" }, db));
+    const notes = `${"a".repeat(250)} The last words.`;
+    value(await events.updateEvent(ui, single.id, { title: "Newer", notes }, db));
     const message = await change({ id: single.id, scope: "single" });
     expect(message).toContain("nothing was changed");
     expect(message).toContain('"title":"Newer"');
+    expect(message).toContain("The last words.");
     expect(message).toContain("version 2.");
 
     const renamed = await ok("update_event", {

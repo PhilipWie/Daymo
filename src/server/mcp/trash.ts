@@ -13,7 +13,7 @@ import { restoreTask, trashTask, type CompletionResult } from "../services/tasks
 import { readTimeZone } from "../services/user-settings";
 
 import { userZone } from "./calendar";
-import { conflictError, unwrap } from "./results";
+import { conflictError, cutNotesAdvice, unwrap } from "./results";
 import { compactTask, taskOutput } from "./tasks";
 import { defineTool } from "./tool";
 
@@ -62,7 +62,10 @@ const input = z.strictObject({
   version: z
     .int()
     .min(1)
-    .describe("If given, nothing is written when the item was changed since.")
+    .describe(
+      "If given, nothing is written when the item was changed since. It covers the item " +
+        "itself, not its subtasks or the tasks of a project.",
+    )
     .optional(),
 });
 
@@ -115,8 +118,10 @@ async function apply(
 ) {
   const result = await services[type](author, id, { expectedVersion: version });
   if (result.status === "conflict") {
-    const current = await itemOf(author, type, result.current);
-    throw conflictError(Object.values(current)[0]!);
+    const current = Object.values(await itemOf(author, type, result.current))[0]!;
+    // get_task does not find what is in the trash.
+    const trashed = !!(result.current as { deletedAt: Date | null }).deletedAt;
+    throw conflictError(current, trashed ? "" : cutNotesAdvice(current));
   }
   return unwrap(result, { notFound: notFound[type] });
 }

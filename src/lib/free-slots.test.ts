@@ -105,6 +105,61 @@ describe("free slots", () => {
     expect(slots({ ...options, workStart: "02:00", workEnd: "03:00" })).toEqual([]);
   });
 
+  it("ends and starts working hours in a skipped hour at the change", () => {
+    const options = { days: ["2027-03-28"], timeZone: "Europe/Berlin", minMinutes: 1 };
+    expect(slots({ ...options, workStart: "01:00", workEnd: "02:30" })).toEqual([
+      ["2027-03-28T01:00:00+01:00", "2027-03-28T03:00:00+02:00", 60],
+    ]);
+    expect(slots({ ...options, workStart: "02:30", workEnd: "04:00" })).toEqual([
+      ["2027-03-28T03:00:00+02:00", "2027-03-28T04:00:00+02:00", 60],
+    ]);
+    expect(slots({ ...options, workStart: "02:15", workEnd: "02:45" })).toEqual([]);
+  });
+
+  // The free times before and after the entry: local start and end with offset, and minutes.
+  type Free = [string, string, number];
+
+  it.each<[string, string, [string, string], Free, Free]>([
+    // From 01:30 to 03:30 by the clock, which is one hour.
+    [
+      "over the skipped hour",
+      "2027-03-28",
+      ["2027-03-28T00:30:00Z", "2027-03-28T01:30:00Z"],
+      ["00:00+01:00", "01:30+01:00", 90],
+      ["03:30+02:00", "05:00+02:00", 90],
+    ],
+    // From 02:30 summer time to 02:30 winter time.
+    [
+      "over the repeated hour",
+      "2027-10-31",
+      ["2027-10-31T00:30:00Z", "2027-10-31T01:30:00Z"],
+      ["00:00+02:00", "02:30+02:00", 150],
+      ["02:30+01:00", "05:00+01:00", 150],
+    ],
+    [
+      "in the second of the repeated hours",
+      "2027-10-31",
+      ["2027-10-31T01:15:00Z", "2027-10-31T01:45:00Z"],
+      ["00:00+02:00", "02:15+01:00", 195],
+      ["02:45+01:00", "05:00+01:00", 135],
+    ],
+  ])("leaves out an entry %s", (_, day, [start, end], ...expected) => {
+    const found = slots({
+      days: [day],
+      timeZone: "Europe/Berlin",
+      workStart: "00:00",
+      workEnd: "05:00",
+      busy: [at(start, end)],
+    });
+    expect(found).toEqual(
+      expected.map(([from, to, minutes]) => [
+        `${day}T${from.slice(0, 5)}:00${from.slice(5)}`,
+        `${day}T${to.slice(0, 5)}:00${to.slice(5)}`,
+        minutes,
+      ]),
+    );
+  });
+
   it("works in a zone with an offset of 45 minutes, and one with a change of 30", () => {
     expect(slots({ timeZone: "Asia/Kathmandu" })).toEqual([
       ["2027-05-03T08:00:00+05:45", "2027-05-03T18:00:00+05:45", 600],

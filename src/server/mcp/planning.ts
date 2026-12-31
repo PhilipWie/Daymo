@@ -36,14 +36,15 @@ async function overlapping(author: McpAuthor, block: TimeBlock, zone: string) {
     today(block.endsAt, zone),
     zone,
   );
-  return entries.flatMap(({ entry: { id, title, allDay, start, end } }) =>
-    !allDay &&
-    id !== block.id &&
-    Date.parse(start) < block.endsAt.getTime() &&
-    Date.parse(end) > block.startsAt.getTime()
+  return entries.flatMap(({ entry }) => {
+    const { id, title, allDay, start, end } = entry();
+    return !allDay &&
+      id !== block.id &&
+      Date.parse(start) < block.endsAt.getTime() &&
+      Date.parse(end) > block.startsAt.getTime()
       ? [{ title, start, end }]
-      : [],
-  );
+      : [];
+  });
 }
 
 const input = z.strictObject({
@@ -109,6 +110,8 @@ const schedule = defineTool({
     note: z.string().optional(),
     timeZone: z.string().describe("The time zone of the user, of all times."),
   }),
+  // Moving overwrites the time of a block.
+  destructive: true,
   async run(author, args) {
     const refused = refusedForm(args);
     if (refused) throw new ToolError(refused);

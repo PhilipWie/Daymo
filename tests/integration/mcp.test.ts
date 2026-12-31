@@ -178,7 +178,7 @@ describe("tools over MCP", () => {
       const found = await call(client, "list_projects");
       expect(found.structuredContent).toEqual({
         projects: [
-          { id: project.id, name: "Garden", color: project.color, archived: false, openCount: 1 },
+          { id: project.id, name: "Garden", color: project.color, archived: false, openCount: 1, version: 1 },
         ],
         tags: [{ id: tag.id, name: "outside" }],
         total: 1,

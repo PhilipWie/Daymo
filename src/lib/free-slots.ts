@@ -4,12 +4,24 @@
 import { instantOf } from "./due-date";
 import type { PlainDate } from "./format";
 import { addDays, lastDate } from "./recurrence/dates";
+import { localTimeAt } from "./time-zone";
 
 export type Interval = { start: Date; end: Date };
 export type Slot = Interval & { minutes: number };
 
 // A slot of today starts on one of these.
 const STEP = 5 * 60_000;
+
+/**
+ * As `instantOf`, but a time that the day skips is the moment of the change, so
+ * that no slot reaches beyond the working hours.
+ */
+function boundAt(date: PlainDate, time: string, timeZone: string): number {
+  const wanted = `${date}T${time}`;
+  let instant = instantOf(date, time, timeZone).getTime();
+  while (localTimeAt(new Date(instant - 60_000), timeZone) > wanted) instant -= 60_000;
+  return instant;
+}
 
 /** `workEnd` may be `24:00`, the end of the day. */
 export function freeSlots({
@@ -38,8 +50,8 @@ export function freeSlots({
     .sort((a, b) => a.start - b.start);
   const at = (day: PlainDate, time: string) =>
     time === "24:00"
-      ? instantOf(addDays(day, 1) ?? lastDate, "00:00", timeZone).getTime()
-      : instantOf(day, time, timeZone).getTime();
+      ? boundAt(addDays(day, 1) ?? lastDate, "00:00", timeZone)
+      : boundAt(day, time, timeZone);
 
   return days.flatMap((day) => {
     const slots: Slot[] = [];

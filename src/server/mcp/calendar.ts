@@ -39,8 +39,6 @@ export const entrySchema = z.object({
   changed: z.boolean().optional().describe("Of a series: this occurrence differs from it."),
   taskId: z.string().optional().describe("Of a time block."),
   taskCompleted: z.boolean().optional().describe("Of a time block."),
-  notes: z.string().optional(),
-  notesTruncated: z.boolean().optional(),
 });
 
 export type Entry = z.input<typeof entrySchema>;
@@ -99,7 +97,10 @@ export const blockEntry = (
     taskCompleted: block.completed,
   }) satisfies Entry;
 
-/** Events and time blocks of these days, as the calendar shows them, in order of time. */
+/**
+ * Events and time blocks of these days, as the calendar shows them, in order of
+ * time. Each is written only when asked, as a range can hold thousands.
+ */
 export async function readEntries(
   author: Author,
   from: PlainDate,
@@ -113,12 +114,12 @@ export async function readEntries(
     ...events.map((event) => ({
       at: event.startsAt ?? instantOf(event.startDate!, "00:00", timeZone),
       notes: event.notes,
-      entry: eventEntry(event, timeZone),
+      entry: (): Entry => eventEntry(event, timeZone),
     })),
     ...blocks.map((block) => ({
       at: block.startsAt,
       notes: "",
-      entry: blockEntry(block, timeZone),
+      entry: (): Entry => blockEntry(block, timeZone),
     })),
   ];
   // Stable, so entries with the same start keep the order of their service.
@@ -145,7 +146,12 @@ const list = defineTool({
     ...pageInput(50, 200),
   }),
   output: z.object({
-    entries: z.array(entrySchema),
+    entries: z.array(
+      entrySchema.extend({
+        notes: z.string().optional(),
+        notesTruncated: z.boolean().optional(),
+      }),
+    ),
     ...pageOutput,
     timeZone: z.string().describe("The time zone of the user, of all days and times."),
   }),
@@ -154,7 +160,7 @@ const list = defineTool({
     const found = await readEntries(author, from, to, timeZone);
     const { items, total, nextOffset } = paginate(found, page);
     return {
-      entries: items.map(({ entry, notes }) => ({ ...entry, ...shortened(notes) })),
+      entries: items.map(({ entry, notes }) => ({ ...entry(), ...shortened(notes) })),
       ...pageInfo(total, nextOffset),
       timeZone,
     };

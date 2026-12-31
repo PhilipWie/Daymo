@@ -750,6 +750,8 @@ export type DueTask = Pick<Task, "id" | "title" | "priority" | "version" | "proj
   /** Null in the Inbox, as is the colour. */
   projectName: string | null;
   projectColor: string | null;
+  /** Only of a subtask. */
+  parent?: { id: string; title: string };
 };
 
 /**
@@ -765,10 +767,13 @@ export async function listDueTasks(
   const { data, failure } = parse(listDueTasksSchema, input);
   if (failure) return failure;
   return withoutQueryDetails(async () => {
+    const parent = alias(tasks, "parent");
     const rows = await db
       .select({
         id: tasks.id,
         title: tasks.title,
+        parentId: parent.id,
+        parentTitle: parent.title,
         dueDate: tasks.dueDate,
         dueTime: tasks.dueTime,
         projectId: tasks.projectId,
@@ -779,6 +784,7 @@ export async function listDueTasks(
       })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
+      .leftJoin(parent, and(eq(parent.id, tasks.parentId), notTrashed(parent as unknown as typeof tasks)))
       .where(
         and(
           eq(tasks.status, "open"),
@@ -794,8 +800,11 @@ export async function listDueTasks(
       // One more says that there are too many, without reading them all.
       .limit(maxListedEntries + 1);
     if (rows.length > maxListedEntries) return invalid("too_many_entries");
+    const found = rows.map(({ parentId, parentTitle, ...task }) =>
+      parentId ? { ...task, parent: { id: parentId, title: parentTitle! } } : task,
+    );
     // The range leaves out tasks without a date.
-    return ok(rows as DueTask[]);
+    return ok(found as DueTask[]);
   });
 }
 

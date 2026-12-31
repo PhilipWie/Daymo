@@ -27,6 +27,8 @@ const notFound =
   "Event not found. Call list_events for valid IDs. One in the trash must be restored first.";
 
 const eventSchema = entrySchema.extend({
+  notes: z.string().optional(),
+  notesTruncated: z.boolean().optional(),
   recurrenceRule: z.string().nullable().describe("An RFC 5545 rule, or null."),
   eventTimeZone: z
     .string()
@@ -43,7 +45,7 @@ function view(
   return {
     ...eventEntry(event, zone),
     ...(whole
-      ? event.notes && { notes: event.notes, notesTruncated: false }
+      ? { notes: event.notes, notesTruncated: false }
       : shortened(event.notes)),
     recurrenceRule: event.recurrenceRule,
     eventTimeZone: event.timezone,
@@ -251,6 +253,14 @@ function refusedScope(event: CalendarEvent, input: z.output<typeof updateInput>)
   }
 }
 
+/** With the whole notes, or an agent could overwrite what it has not seen. */
+const changedSince = (event: CalendarEvent, zone: string) =>
+  conflictError(
+    view(event, zone, true),
+    "If you change the notes, merge yours with the present ones. This is the event or the " +
+      "series: read a single occurrence again with get_event.",
+  );
+
 const changes = ["title", "notes", "start", "end", "timeZone", "startDate", "endDate"] as const;
 
 const update = defineTool({
@@ -287,7 +297,7 @@ const update = defineTool({
     const zone = await userZone(author);
     // The scope is checked against the event of this version, and only that one is written.
     const event = unwrap(await getEvent(author, id), { notFound }).value;
-    if (event.version !== version) throw conflictError(view(event, zone));
+    if (event.version !== version) throw changedSince(event, zone);
     const refused = refusedScope(event, input);
     if (refused) throw new ToolError(refused);
 
@@ -317,7 +327,7 @@ const update = defineTool({
         : cancel
           ? await cancelOccurrence(author, id, date, expected)
           : await updateOccurrence(author, id, date, { ...times, ...expected });
-    if (result.status === "conflict") throw conflictError(view(result.current, zone));
+    if (result.status === "conflict") throw changedSince(result.current, zone);
     const { value, changeId } = unwrap(result, { notFound });
     const one = scope === "occurrence" ? occurrenceOn(value, date, zone) : undefined;
     return {
