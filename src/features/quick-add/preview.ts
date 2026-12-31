@@ -3,14 +3,19 @@
 import {
   addTag,
   checkDraft,
-  cleanTagName,
   emptyDraft,
+  foldName,
   tagNamed,
   type Draft,
 } from "@/features/tasks/draft";
 import { repeatFrom } from "@/features/tasks/repeat";
 import type { ProjectView, TagView } from "@/features/tasks/types";
-import type { parseQuickAdd, QuickAddRemoval, QuickAddResult } from "@/lib/quick-add";
+import type {
+  parseQuickAdd,
+  QuickAddKind,
+  QuickAddRemoval,
+  QuickAddResult,
+} from "@/lib/quick-add";
 import { isKnownTimeZone } from "@/lib/due-date";
 import { defaultTimeZone } from "@/lib/time-zone";
 
@@ -42,8 +47,6 @@ type Context = {
   openProject: string | null;
 };
 
-const folded = (name: string) => cleanTagName(name).toUpperCase().toLowerCase();
-
 export function preview({ text, removed, at }: Typed, context: Context): Preview {
   const { parse, projects, tags, openProject } = context;
   const timeZone = isKnownTimeZone(context.timeZone) ? context.timeZone : defaultTimeZone;
@@ -51,7 +54,7 @@ export function preview({ text, removed, at }: Typed, context: Context): Preview
   let result = parse({ ...input, removed });
 
   const named = (name: string, archived: boolean) =>
-    projects.find((other) => other.archived === archived && folded(other.name) === folded(name));
+    projects.find((other) => other.archived === archived && foldName(other.name) === foldName(name));
   let project = result.project === null ? undefined : named(result.project, false);
   let unknownProject: Preview["unknownProject"];
   if (result.project !== null && !project) {
@@ -87,4 +90,59 @@ export function preview({ text, removed, at }: Typed, context: Context): Preview
   // "More details" keeps what does not fit, where it can be shortened.
   const title = result.titleOverflow ? `${result.title} ${result.titleOverflow}` : result.title;
   return { draft: { ...draft, title }, result, unknownProject, newTags, error };
+}
+
+export type Row = {
+  kind: QuickAddKind;
+  /**
+   * The date, time, rule or priority as it is stored, or the name of the project
+   * or tag. Empty for the Inbox.
+   */
+  value: string;
+  /** A tag that will be created. */
+  isNew?: boolean;
+  /** What removing the row removes. Empty if no words of the text stand for it. */
+  removals: QuickAddRemoval[];
+};
+
+/**
+ * One row for everything in the draft that the text decides, and always one for
+ * the project. A tag that was typed several times has one row for all of them.
+ */
+export function previewRows(
+  { draft, result, newTags }: Preview,
+  { projects, tags }: Pick<Context, "projects" | "tags">,
+): Row[] {
+  const rows: Row[] = [];
+  const add = (kind: QuickAddKind, value: string) => {
+    const removals = result.parts.filter((part) => part.kind === kind).map((part) => part.removal);
+    rows.push({ kind, value, removals });
+  };
+
+  if (draft.dueDate) add("date", draft.dueDate);
+  if (draft.dueTime) add("time", draft.dueTime);
+  if (result.recurrenceRule) add("repeat", result.recurrenceRule);
+  if (draft.priority !== "none") add("priority", draft.priority);
+  add("project", projects.find((other) => other.id === draft.projectId)?.name ?? "");
+
+  // By the same folding as `addTag`, so that no tag of the draft lacks its row.
+  const byName = new Map<string, Row>();
+  for (const part of result.parts) {
+    if (part.kind !== "tag") continue;
+    const key = foldName(part.value);
+    const row = byName.get(key);
+    if (row) {
+      row.removals.push(part.removal);
+      continue;
+    }
+    const known = tagNamed(part.value, tags);
+    const name = newTags.find((other) => foldName(other) === key) ?? part.value;
+    byName.set(key, {
+      kind: "tag",
+      value: known?.name ?? name,
+      isNew: !known,
+      removals: [part.removal],
+    });
+  }
+  return [...rows, ...byName.values()];
 }

@@ -9,6 +9,7 @@ import type { Quiet } from "@/features/tasks/use-task-editors";
 import type { QuickAddRemoval } from "@/lib/quick-add";
 import type { Failure } from "@/lib/request";
 
+import type { Parser } from "./load-parser";
 import type { Typed } from "./preview";
 
 export type Sent = {
@@ -71,18 +72,18 @@ export function useQuickAdd(core: Core, load: () => Promise<Failure | undefined>
     refresh();
   }
 
-  function type(text: string) {
+  function type(text: string, remaining?: Parser["remaining"]) {
     change((old) => ({
       text,
       at: Date.now(),
-      // With an empty field, nothing is removed anymore.
-      removed: text.trim() ? old.removed : [],
+      // A removal ends with its words, and an empty field has none.
+      removed: !text.trim() ? [] : (remaining?.(text, old.removed) ?? old.removed),
       confirming: false,
     }));
   }
 
-  const remove = (removal: QuickAddRemoval) =>
-    change((old) => ({ removed: [...old.removed, removal] }));
+  const remove = (removals: QuickAddRemoval[]) =>
+    change((old) => ({ removed: [...old.removed, ...removals] }));
 
   /** Sends the task and empties the field for the next one. */
   function submit(draft: Draft, create: Create) {

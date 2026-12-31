@@ -471,7 +471,7 @@
     "openWithKey": "Schnell erfassen (Taste {key})",
     "title": "Schnell erfassen",
     "field": "Neue Aufgabe in einem Satz",
-    "hint": "Zum Beispiel: {examples}",
+    "hint": "Zum Beispiel: {examples} · @ Projekt, # Tag",
     "examples": "Zahnarzt morgen 14 Uhr · Müll jeden Montag !hoch",
     "preview": "So wird gespeichert",
     "recognised": "Erkannt: {parts}",

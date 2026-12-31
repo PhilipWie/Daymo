@@ -471,7 +471,7 @@
     "openWithKey": "Quick add (key {key})",
     "title": "Quick add",
     "field": "New task in one sentence",
-    "hint": "For example: {examples}",
+    "hint": "For example: {examples} · @ project, # tag",
     "examples": "Dentist tomorrow 2pm · Bins every Monday !high",
     "preview": "This will be saved",
     "recognised": "Recognised: {parts}",

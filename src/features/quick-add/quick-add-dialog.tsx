@@ -8,15 +8,15 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextField } from "@/components/ui/text-field";
-import { tagLabel, type Draft } from "@/features/tasks/draft";
+import type { Draft } from "@/features/tasks/draft";
 import type { Meta } from "@/features/tasks/types";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
-import type { QuickAddKind, QuickAddRemoval } from "@/lib/quick-add";
+import type { QuickAddRemoval } from "@/lib/quick-add";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import { maxLength, maxTagsPerTask } from "@/lib/task-input";
 
 import { loadParser, type Parser } from "./load-parser";
-import { preview, type Preview } from "./preview";
+import { preview, previewRows, type Preview, type Row } from "./preview";
 import { setShortcut, shortcutKey, useShortcut } from "./shortcut";
 import { listPath, type QuickAdd } from "./use-quick-add";
 
@@ -29,8 +29,9 @@ type QuickAddDialogProps = {
   onClose: () => void;
   onDiscard: () => void;
   onKeep: () => void;
-  onType: (text: string) => void;
-  onRemove: (removal: QuickAddRemoval) => void;
+  /** `remaining` ends the removals whose words are gone. */
+  onType: (text: string, remaining?: Parser["remaining"]) => void;
+  onRemove: (removals: QuickAddRemoval[]) => void;
   onSubmit: (draft: Draft) => void;
   onDetails: (draft: Draft) => void;
   onRetry: () => void;
@@ -72,11 +73,11 @@ function useSettled(text: string, delay = 1_000) {
 }
 
 function useParser(attempt: number) {
-  const [state, setState] = useState<{ parse?: Parser; failed?: boolean }>({});
+  const [state, setState] = useState<Partial<Parser> & { failed?: boolean }>({});
   useEffect(() => {
     let current = true;
     loadParser().then(
-      (parse) => current && setState({ parse }),
+      (parser) => current && setState(parser),
       () => current && setState({ failed: true }),
     );
     return () => {
@@ -86,63 +87,49 @@ function useParser(attempt: number) {
   return state;
 }
 
-type Row = {
-  /** A part of the text, which can be removed. */
-  kind?: QuickAddKind;
-  label: string;
-  value: string;
-  note?: string;
-  removal?: QuickAddRemoval;
-};
-
-/** What was recognised, in words. */
-function useRows(found: Preview | undefined, meta: Meta | undefined): Row[] {
+/** The rows of the preview in words. */
+function useRows(found: Preview | undefined, meta: Meta | undefined) {
   const t = useTranslations("QuickAdd");
   const tasks = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
   const locale = useLocale();
   if (!found || !meta) return [];
-  const { draft, result, newTags } = found;
-  const part = (kind: QuickAddKind) => result.parts.find((other) => other.kind === kind)?.removal;
-  const rows: Row[] = [];
-  const add = (kind: QuickAddKind, label: string, value: string, note?: string) =>
-    rows.push({ kind, label, value, note, removal: part(kind) });
 
-  if (draft.dueDate) {
-    const options = { weekday: "short", day: "numeric", month: "long", year: "numeric" } as const;
-    add("date", tasks("field.dueDate"), formatPlainDate(draft.dueDate, { locale, options }));
+  function inWords({ kind, value, isNew }: Row): { label: string; value: string; note?: string } {
+    switch (kind) {
+      case "date": {
+        const options = {
+          weekday: "short",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        } as const;
+        return { label: tasks("field.dueDate"), value: formatPlainDate(value, { locale, options }) };
+      }
+      case "time":
+        return { label: tasks("field.dueTime"), value: formatPlainTime(value, { locale }) };
+      case "repeat": {
+        const rule = describeRule(value, found!.result.dueDate);
+        const text = rule ? recurrenceText(rule, words, locale) : value;
+        return { label: tasks("field.repeat"), value: text };
+      }
+      case "priority":
+        return {
+          label: tasks("field.priority"),
+          value: tasks(`priority.${found!.draft.priority}`),
+        };
+      case "project":
+        return { label: tasks("field.project"), value: value || tasks("inbox") };
+      case "tag":
+        return { label: t("tag"), value, note: isNew ? t("newTag") : undefined };
+    }
   }
-  if (draft.dueTime) {
-    add("time", tasks("field.dueTime"), formatPlainTime(draft.dueTime, { locale }));
-  }
-  if (result.recurrenceRule) {
-    const rule = describeRule(result.recurrenceRule, result.dueDate);
-    const text = rule ? recurrenceText(rule, words, locale) : result.recurrenceRule;
-    add("repeat", tasks("field.repeat"), text);
-  }
-  if (draft.priority !== "none") {
-    add("priority", tasks("field.priority"), tasks(`priority.${draft.priority}`));
-  }
-  const project = meta.projects.find((other) => other.id === draft.projectId);
-  add("project", tasks("field.project"), project?.name ?? tasks("inbox"));
-  for (const tagPart of result.parts) {
-    if (tagPart.kind !== "tag") continue;
-    const name = tagPart.value;
-    // A tag that was typed twice has one row.
-    const label = draft.tags
-      .map((key) => tagLabel(key, meta.tags) ?? "")
-      .find((other) => other.toLowerCase() === name.toLowerCase());
-    if (!label || rows.some((row) => row.kind === "tag" && row.value === label)) continue;
-    const isNew = newTags.some((other) => other.toLowerCase() === name.toLowerCase());
-    rows.push({
-      kind: "tag",
-      label: t("tag"),
-      value: label,
-      note: isNew ? t("newTag") : undefined,
-      removal: tagPart.removal,
-    });
-  }
-  return rows;
+
+  return previewRows(found, meta).map((row) => ({
+    ...inWords(row),
+    kind: row.kind,
+    removals: row.removals,
+  }));
 }
 
 function QuickAddForm(props: FormProps) {
@@ -215,7 +202,7 @@ function QuickAddForm(props: FormProps) {
         value={text}
         autoComplete="off"
         enterKeyHint="done"
-        onChange={(event) => props.onType(event.target.value)}
+        onChange={(event) => props.onType(event.target.value, parser.remaining)}
       />
 
       {typed && found && (
@@ -232,12 +219,12 @@ function QuickAddForm(props: FormProps) {
                 value={row.value}
                 note={row.note}
               >
-                {row.removal && (
+                {row.removals.length > 0 && (
                   <Button
                     variant="quiet"
                     aria-label={t("remove", { part: `${row.label} ${row.value}` })}
                     onClick={() => {
-                      props.onRemove(row.removal!);
+                      props.onRemove(row.removals);
                       // The button goes away.
                       field.current?.focus();
                     }}
