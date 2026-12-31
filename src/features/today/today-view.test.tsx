@@ -156,6 +156,9 @@ afterEach(async () => {
   cleanup();
   vi.useRealTimers();
   vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  loadSnapshot.mockResolvedValue({ status: "offline" });
+  loadCalendar.mockResolvedValue({ status: "offline" });
 });
 
 async function show(tasks: Snapshot, entries: CalendarSnapshot) {
