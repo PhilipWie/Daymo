@@ -352,6 +352,7 @@ describe("pages", () => {
     expect(await search({ offset: 9 })).toMatchObject({ items: [], total: 2, nextOffset: null });
     await database.clear();
     expect(await search()).toEqual({
+      dropped: { projects: 0, tags: 0 },
       items: [],
       total: 0,
       nextOffset: null,
@@ -385,5 +386,45 @@ describe("recheck", () => {
     expect(await recheckTasks("ui", { status: "x" }, [], db())).toMatchObject({
       fields: ["status"],
     });
+  });
+});
+
+describe("what a further page leaves out", () => {
+  it("continues with the others, wherever a change has moved them", async () => {
+    const made = [];
+    for (const day of [1, 2, 3, 4, 5]) {
+      made.push(await task(`day ${day}`, { dueDate: `2027-02-0${day}` }));
+    }
+    const first = await search({ limit: 2 });
+    const shown = first.items.map((item) => item.id);
+    // The first one now comes last. By offset, "day 3" would be skipped.
+    value(await tasks.updateTask("ui", made[0]!.id, { dueDate: "2027-03-01" }, db()));
+
+    const second = await search({ limit: 2, exclude: shown });
+    expect(second.items.map((item) => item.title)).toEqual(["day 3", "day 4"]);
+    expect(second).toMatchObject({ total: 5, nextOffset: 2 });
+    const rest = await search({ exclude: [...shown, ...second.items.map((item) => item.id)] });
+    expect(rest.items.map((item) => item.title)).toEqual(["day 5"]);
+    expect(rest).toMatchObject({ total: 5, nextOffset: null });
+    const none = await search({ exclude: made.map((one) => one.id) });
+    expect(none).toMatchObject({ items: [], total: 5, nextOffset: null });
+  });
+});
+
+describe("projects and tags that do not exist", () => {
+  it("are refused, or left out and counted on request", async () => {
+    const home = await project("home");
+    await task("at home", { projectId: home.id });
+    const gone = "0198a000-0000-7000-8000-000000000001";
+    const input = { projects: [home.id, gone], tags: [gone] };
+
+    expect(await searchTasks("ui", input, db(), now)).toMatchObject({
+      reason: "project_not_found",
+    });
+    const page = value(await searchTasks("ui", input, db(), now, { dropUnknown: true }));
+    expect(page.dropped).toEqual({ projects: 1, tags: 1 });
+    expect(page.items.map((item) => item.title)).toEqual(["at home"]);
+    const again = value(await recheckTasks("ui", input, [], db(), now, { dropUnknown: true }));
+    expect(again.dropped).toEqual({ projects: 1, tags: 1 });
   });
 });

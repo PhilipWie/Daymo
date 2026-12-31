@@ -13,6 +13,8 @@ export const searchLimits = {
   pageSize: 100,
   /** Tasks in one recheck. */
   recheck: 200,
+  /** Tasks that are left out, as they are on screen already. */
+  exclude: 10_000,
   defaultPageSize: 50,
   offset: 1_000_000,
 };
@@ -81,6 +83,11 @@ export const searchTasksSchema = z
     order: z.enum(sortOrders).optional(),
     limit: z.int().min(1).max(searchLimits.pageSize).default(searchLimits.defaultPageSize),
     offset: z.int().min(0).max(searchLimits.offset).default(0),
+    /**
+     * Matches to leave out. The page then continues with the others, whatever
+     * has moved in the meantime: `offset` counts only those.
+     */
+    exclude: z.array(itemIdSchema).max(searchLimits.exclude).default([]),
   })
   .refine(({ dueFrom, dueTo }) => !dueFrom || !dueTo || dueFrom <= dueTo, {
     path: ["dueTo"],
@@ -91,7 +98,10 @@ export const searchTasksSchema = z
 export const recheckIdsSchema = z.array(itemIdSchema).max(searchLimits.recheck);
 
 /** A search without the page. This is what the address holds. */
-export type TaskSearch = Omit<z.output<typeof searchTasksSchema>, "limit" | "offset">;
+export type TaskSearch = Omit<
+  z.output<typeof searchTasksSchema>,
+  "limit" | "offset" | "exclude"
+>;
 
 export const emptySearch: TaskSearch = {
   text: "",
@@ -129,8 +139,9 @@ function usableText(value: string): string {
 }
 
 /**
- * The search in an address. Never fails: unknown keys and values are dropped,
- * and of a range that ends before it starts, the end.
+ * The search in an address. Never fails: unknown keys and values are dropped. A
+ * range that ends before it starts is kept, so that the user can correct it, see
+ * `appliedSearch`.
  */
 export function parseSearchParams(params: SearchParams): TaskSearch {
   const all = (key: string): string[] => {
@@ -145,8 +156,7 @@ export function parseSearchParams(params: SearchParams): TaskSearch {
   const sort = first("sort", z.enum(searchSorts)) ?? "due";
   const due = first("due", z.enum(dueFilters));
   const dueFrom = first("from", dueDateSchema);
-  let dueTo = first("to", dueDateSchema);
-  if (dueFrom && dueTo && dueTo < dueFrom) dueTo = undefined;
+  const dueTo = first("to", dueDateSchema);
 
   return {
     text: usableText(all("q")[0] ?? ""),
@@ -192,6 +202,19 @@ export function toSearchParams(search: Partial<TaskSearch>): URLSearchParams {
     sort: valid.sort === "due" ? undefined : valid.sort,
     order: valid.order === defaultOrder[valid.sort] ? undefined : valid.order,
   });
+}
+
+/** Whether the date range ends before it starts. */
+export const isReversed = ({ dueFrom, dueTo }: Pick<TaskSearch, "dueFrom" | "dueTo">) =>
+  !!dueFrom && !!dueTo && dueTo < dueFrom;
+
+/** What to search for: of a reversed range, neither end. */
+export function appliedSearch(search: TaskSearch): TaskSearch {
+  if (!isReversed(search)) return search;
+  const rest = { ...search };
+  delete rest.dueFrom;
+  delete rest.dueTo;
+  return rest;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { affectedBy, append, applyRecheck, applyToRows, nextOffsetOf, toRow } from "./rows";
+import { affectedBy, append, applyRecheck, applyToRows, toRow } from "./rows";
 import type { RecheckReply, TaskHit } from "./types";
 
 const hit = (id: string, values: Partial<TaskHit> = {}): TaskHit => ({
@@ -59,7 +59,6 @@ describe("rows of the results", () => {
       ["child", true, false],
       ["other", false, true],
     ]);
-    expect(nextOffsetOf(after)).toBe(1);
   });
 
   it("adds a page without duplicates", () => {

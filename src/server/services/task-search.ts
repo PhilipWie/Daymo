@@ -9,6 +9,7 @@ import {
   recheckIdsSchema,
   searchTasksSchema,
   type TaskSearch,
+  withKnownIds,
 } from "../../lib/task-search";
 import type { TaskPriority, TaskStatus } from "../../lib/task-values";
 import { defaultTimeZone } from "../../lib/time-zone";
@@ -47,6 +48,19 @@ export type TaskSearchPage = {
   nextOffset: number | null;
   /** In which "today" and "overdue" are meant. */
   timeZone: string;
+  /** See `ReadOptions.dropUnknown`. */
+  dropped: Dropped;
+};
+
+/** How many projects and tags of a search do not exist. */
+export type Dropped = { projects: number; tags: number };
+
+export type ReadOptions = {
+  /**
+   * Leave out projects and tags that do not exist, and say how many, instead of
+   * refusing the search. For a search from an old address.
+   */
+  dropUnknown?: boolean;
 };
 
 const parents = alias(tasks, "parent");
@@ -136,27 +150,35 @@ function ordering({ sort, order }: TaskSearch): SQL[] {
   return [...keys, sort === "due" || sort === "priority" ? asc(tasks.id) : direction(tasks.id)];
 }
 
-/** The fields that name a project or tag which does not exist. */
-async function unknownIds(read: Reader, search: TaskSearch) {
+/** The search with the projects and tags that exist, or why it is refused. */
+async function resolve(read: Reader, search: TaskSearch, { dropUnknown }: ReadOptions) {
   const projectIds = search.projects.filter((id) => id !== inbox);
-  if (projectIds.length) {
-    const found = await read
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(isAnyOf(projects.id, projectIds), notTrashed(projects)));
-    if (found.length !== projectIds.length) {
-      return invalid("project_not_found", { fields: ["projects"] });
-    }
+  const foundProjects = projectIds.length
+    ? await read
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(isAnyOf(projects.id, projectIds), notTrashed(projects)))
+    : [];
+  const foundTags = search.tags.length
+    ? await read.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, search.tags))
+    : [];
+  const dropped = {
+    projects: projectIds.length - foundProjects.length,
+    tags: search.tags.length - foundTags.length,
+  };
+  if (!dropUnknown && dropped.projects) {
+    return { refused: invalid("project_not_found", { fields: ["projects"] }) };
   }
-  if (search.tags.length) {
-    const found = await read
-      .select({ id: tags.id })
-      .from(tags)
-      .where(isAnyOf(tags.id, search.tags));
-    if (found.length !== search.tags.length) {
-      return invalid("tag_not_found", { fields: ["tags"] });
-    }
+  if (!dropUnknown && dropped.tags) {
+    return { refused: invalid("tag_not_found", { fields: ["tags"] }) };
   }
+  return {
+    search: withKnownIds(search, {
+      projectIds: foundProjects.map((row) => row.id),
+      tagIds: foundTags.map((row) => row.id),
+    }),
+    dropped,
+  };
 }
 
 /** The hits with these IDs, in the order of the search. */
@@ -200,42 +222,50 @@ const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } 
  *
  * Pages are by offset. A task that is added, changed or removed before the next
  * page is fetched can move others between pages, so that one of them shows up
- * twice or not at all.
+ * twice or not at all. Passing the IDs that are there as `exclude`, without an
+ * offset, avoids that.
  */
 export async function searchTasks(
   _by: Author,
   input: unknown,
   db: Database = getDb(),
   now: Date = new Date(),
+  options: ReadOptions = {},
 ): Promise<ReadResult<TaskSearchPage>> {
   const { data, failure } = parse(searchTasksSchema, input);
   if (failure) return failure;
-  const { limit, offset, ...search } = data;
+  const { limit, offset, exclude, ...asked } = data;
 
   return withoutQueryDetails(() =>
     db.transaction(
       async (read) => {
-        const unknown = await unknownIds(read, search);
-        if (unknown) return unknown;
+        const { search, dropped, refused } = await resolve(read, asked, options);
+        if (refused) return refused;
 
         const { timeZone, range } = await clock(read, now);
         const where = conditions(search, range);
+        const rest = exclude.length
+          ? and(where, sql`not (${isAnyOf(tasks.id, exclude)})`)
+          : where;
 
-        // The text search reads the notes of every task, so it runs once: the
-        // same query finds the IDs of the page and counts all matches.
-        const matching = () =>
+        // The text search reads the notes of every task, so the same query finds
+        // the IDs of the page and counts them.
+        const matching = (condition: SQL | undefined) =>
           read
             .select({ id: tasks.id, total: sql`count(*) over ()`.mapWith(Number) })
             .from(tasks)
             .leftJoin(projects, eq(projects.id, tasks.projectId))
-            .where(where);
-        const page = await matching()
+            .where(condition);
+        const page = await matching(rest)
           .orderBy(...ordering(search))
           .limit(limit)
           .offset(offset);
         // A page after the last one has no row that could carry the number.
-        const [first] = page.length || !offset ? page : await matching().limit(1);
-        const total = first?.total ?? 0;
+        const [first] = page.length || !offset ? page : await matching(rest).limit(1);
+        const remaining = first?.total ?? 0;
+        // All matches, also those that are left out.
+        const [all] = exclude.length ? await matching(where).limit(1) : [{ total: remaining }];
+        const total = all?.total ?? 0;
 
         const items = await selectHits(
           read,
@@ -245,7 +275,8 @@ export async function searchTasks(
         );
 
         const end = offset + items.length;
-        return ok({ items, total, nextOffset: end < total ? end : null, timeZone });
+        const nextOffset = end < remaining ? end : null;
+        return ok({ items, total, nextOffset, timeZone, dropped });
       },
       snapshot,
     ),
@@ -260,6 +291,7 @@ export type TaskRecheck = {
   matching: string[];
   /** All matching tasks. */
   total: number;
+  dropped: Dropped;
 };
 
 /**
@@ -272,6 +304,7 @@ export async function recheckTasks(
   ids: unknown,
   db: Database = getDb(),
   now: Date = new Date(),
+  options: ReadOptions = {},
 ): Promise<ReadResult<TaskRecheck>> {
   const { data, failure } = parse(searchTasksSchema, input);
   if (failure) return failure;
@@ -280,11 +313,11 @@ export async function recheckTasks(
 
   return withoutQueryDetails(() =>
     db.transaction(async (read) => {
-      const unknown = await unknownIds(read, data);
-      if (unknown) return unknown;
+      const { search, dropped, refused } = await resolve(read, data, options);
+      if (refused) return refused;
 
       const { range } = await clock(read, now);
-      const where = conditions(data, range);
+      const where = conditions(search, range);
       const matching = await read
         .select({ id: tasks.id })
         .from(tasks)
@@ -296,9 +329,10 @@ export async function recheckTasks(
         .leftJoin(projects, eq(projects.id, tasks.projectId))
         .where(where);
       return ok({
-        items: await selectHits(read, range, data, asked.data),
+        items: await selectHits(read, range, search, asked.data),
         matching: matching.map((row) => row.id),
         total: counted!.total,
+        dropped,
       });
     }, snapshot),
   );

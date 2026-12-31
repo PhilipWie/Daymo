@@ -1,0 +1,63 @@
+// The route of the search view. A project can be removed by someone else at any
+// moment, also while a request is handled.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import * as tasks from "@/server/services/tasks";
+
+import { openServiceDatabase, value } from "./support/services";
+
+const gone = "0198a000-0000-7000-8000-000000000001";
+const state = vi.hoisted(() => ({ db: undefined as unknown }));
+
+vi.mock("@/server/auth/protected", () => ({
+  protectedRoute: (handler: (session: object, request: Request) => unknown) => (request: Request) =>
+    handler({}, request),
+}));
+vi.mock("@/server/db/client", () => ({ getDb: () => state.db }));
+// A separate read of the projects still has one that the search no longer finds.
+vi.mock("@/server/services/projects", async (original) => {
+  const projects = await original<typeof import("@/server/services/projects")>();
+  return {
+    ...projects,
+    listProjects: async (...args: Parameters<typeof projects.listProjects>) => {
+      const result = await projects.listProjects(...args);
+      return result.status === "ok"
+        ? { ...result, value: [...result.value, { id: gone }] }
+        : result;
+    },
+  };
+});
+
+let database: Awaited<ReturnType<typeof openServiceDatabase>>;
+
+beforeAll(async () => {
+  database = await openServiceDatabase();
+  state.db = database.db;
+});
+afterAll(async () => {
+  await database?.close();
+});
+
+async function ask(body: object) {
+  const { POST } = await import("@/app/api/tasks/search/route");
+  const headers = { origin: "http://app.test", host: "app.test" };
+  return POST(
+    new Request("http://app.test/api/tasks/search", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+describe("a project that is removed while the search is handled", () => {
+  it.each([
+    { type: "search", shown: [] },
+    { type: "recheck", ids: [] },
+  ])("is left out and counted, not a server error ($type)", async (body) => {
+    value(await tasks.createTask("ui", { title: "in the inbox" }, database.db));
+    const response = await ask({ ...body, query: `project=${gone}` });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ dropped: { projects: 1, tags: 0 } });
+  });
+});

@@ -18,10 +18,6 @@ export type Row = {
 
 export const toRow = (hit: TaskHit): Row => ({ hit, matches: true, gone: false, unsure: false });
 
-/** Where the next page starts: the rows that the search still finds come first there. */
-export const nextOffsetOf = (rows: Row[]) =>
-  rows.filter((row) => row.matches && !row.gone).length;
-
 /** A further page. What is on screen already keeps its place. */
 export function append(rows: Row[], items: TaskHit[]): Row[] {
   const fresh = new Map(items.map((hit) => [hit.id, hit]));

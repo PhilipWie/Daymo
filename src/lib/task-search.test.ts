@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  appliedSearch,
   emptySearch,
+  isReversed,
   inbox,
   parseSearchParams,
   searchTasksSchema,
@@ -72,11 +74,14 @@ describe("the search in the address", () => {
     });
   });
 
-  it("keeps the start of a range that ends before it", () => {
-    expect(parse("from=2027-02-01&to=2027-01-01")).toEqual({
-      ...emptySearch,
-      dueFrom: "2027-02-01",
-    });
+  it("keeps a range that ends before it starts, and applies neither end", () => {
+    const reversed = { ...emptySearch, dueFrom: "2027-02-01", dueTo: "2027-01-01" };
+    expect(parse("from=2027-02-01&to=2027-01-01")).toEqual(reversed);
+    expect(toSearchParams(reversed).toString()).toBe("from=2027-02-01&to=2027-01-01");
+    expect(isReversed(reversed)).toBe(true);
+    expect(appliedSearch(reversed)).toEqual(emptySearch);
+    const day = { ...reversed, dueTo: reversed.dueFrom };
+    expect(appliedSearch(day)).toEqual(day);
   });
 
   it("cuts a search text to what the service accepts", () => {
@@ -113,7 +118,7 @@ describe("searchTasksSchema", () => {
     searchTasksSchema.safeParse(input).error?.issues.map((issue) => issue.path.join("."));
 
   it("fills in the defaults", () => {
-    expect(searchTasksSchema.parse({})).toEqual({ ...emptySearch, limit: 50, offset: 0 });
+    expect(searchTasksSchema.parse({})).toEqual({ ...emptySearch, exclude: [], limit: 50, offset: 0 });
     expect(searchTasksSchema.parse({ sort: "created" }).order).toBe("desc");
   });
 

@@ -11,7 +11,7 @@ import type { Failure } from "@/lib/request";
 import { searchLimits } from "@/lib/task-search";
 
 import { ask } from "./api";
-import { affectedBy, append, applyRecheck, applyToRows, nextOffsetOf, toRow, type Row } from "./rows";
+import { affectedBy, append, applyRecheck, applyToRows, toRow, type Row } from "./rows";
 import type { Dropped } from "./types";
 
 export type Results = {
@@ -67,6 +67,17 @@ export function useResults(query: string) {
     // A newer search is on its way: ask again for what it shows.
     if (search !== searches.current) return false;
     receive(reply.snapshot);
+    // A project or tag of the search is gone since: the search is another one
+    // now, so run it, and say what it leaves out.
+    const { dropped } = reply;
+    if (
+      dropped.projects > current.dropped.projects ||
+      dropped.tags > current.dropped.tags
+    ) {
+      changed.current.clear();
+      setAttempt((number) => number + 1);
+      return true;
+    }
     // Not about what was changed again since the question.
     const answered = ids.filter((id) => (changed.current.get(id) ?? 0) < sent);
     for (const id of answered) changed.current.delete(id);
@@ -86,7 +97,7 @@ export function useResults(query: string) {
     run.current = async (wanted, text, cancel) => {
       const search = next(searches);
       const sent = stamp();
-      const reply = await ask({ type: "search", query: text, offset: 0 }, cancel);
+      const reply = await ask({ type: "search", query: text, shown: [] }, cancel);
       // Never the answer to an older search, however late it comes.
       if (search !== searches.current) return;
       if ("status" in reply) {
@@ -153,16 +164,17 @@ export function useResults(query: string) {
   // Changes that are still on their way show at once, as in the lists.
   const rows = results && pending.reduce((all, { change }) => applyToRows(all, change), results.rows);
 
-  async function loadMore() {
+  async function sendForMore(key: string) {
     const current = latest.current;
-    if (!current || loadingMore === current.key) return;
+    if (current?.key !== key) return setLoadingMore(undefined);
     const search = searches.current;
     const sent = stamp();
-    setLoadingMore(current.key);
+    // What is on screen is left out, so that nothing is skipped or comes twice,
+    // wherever a change has moved it.
     const reply = await ask({
       type: "search",
       query: current.query,
-      offset: nextOffsetOf(current.rows),
+      shown: current.rows.map((row) => row.hit.id),
     });
     setLoadingMore(undefined);
     if (search !== searches.current) return;
@@ -180,6 +192,28 @@ export function useResults(query: string) {
           more: reply.nextOffset !== null,
         },
     );
+  }
+
+  // The next page is asked for once no change of this page is on its way, so
+  // that it is what follows from them.
+  const more = useRef<typeof sendForMore>(null);
+  useEffect(() => {
+    more.current = sendForMore;
+  });
+  const waitingFor = useRef<string>(null);
+  const idle = pending.length === 0;
+  useEffect(() => {
+    const key = waitingFor.current;
+    if (!idle || key === null) return;
+    waitingFor.current = null;
+    void more.current!(key);
+  }, [idle, loadingMore]);
+
+  function loadMore() {
+    const current = latest.current;
+    if (!current || loadingMore === current.key) return;
+    waitingFor.current = current.key;
+    setLoadingMore(current.key);
   }
 
   /** Loads all of a task and opens it, unless the user has moved on meanwhile. */
