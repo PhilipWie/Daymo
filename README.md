@@ -41,15 +41,18 @@ docker compose up -d
 
 This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
-To update, get the new code and then run these three commands:
+To update, get the new code and then run these four commands:
 
 ```bash
 docker compose pull db
 docker compose build --pull
 docker compose up -d
+docker image prune --force --filter label=org.opencontainers.image.title=daymo
 ```
 
-The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all three from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version. Replaced images stay on the disk; `docker image prune` removes the untagged ones that no container uses.
+The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all of them from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version.
+
+The last command frees disk space: it removes the untagged images of Daymo that no container uses, and leaves other projects alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them. With the classic builder, which Docker uses without the Buildx plugin, it also removes the build stages, so the next build starts from the base image again. With BuildKit, the build stages are not images but build cache: `docker buildx du` shows it. `docker builder prune` clears it, but for every project on the machine. With Colima, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
 
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
@@ -103,7 +106,7 @@ The app is then at <http://127.0.0.1:3000>. It does not start without a valid `D
 
 `docker/compose.dev.yaml` only runs PostgreSQL for development and tests, on `127.0.0.1:5433`. If that port is taken, change `DEV_DB_PORT` and both database URLs in `.env`.
 
-`bash scripts/test-compose.sh` builds and checks the deployment stack as a separate throwaway project.
+`bash scripts/test-compose.sh` builds and checks the deployment stack as a separate throwaway project. Afterwards it removes its containers, volumes, networks and images, but keeps the base images and the BuildKit cache.
 
 `pnpm test` includes integration tests. They need the database to be running, and they create and drop their own temporary databases on the server in `TEST_DATABASE_URL`.
 
