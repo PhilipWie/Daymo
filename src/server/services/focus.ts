@@ -26,12 +26,12 @@ import { itemIdSchema } from "../../lib/task-input";
 import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import type { AuditAction } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
-import { auditLog, focusSessions, projects, tasks } from "../db/schema";
+import { focusSessions, projects, tasks } from "../db/schema";
 
 import type { Author } from "./actor";
 import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { idOfAnotherKind, loadItem, type Items, type Reader } from "./records";
+import { idOfAnotherKind, inHistory, loadItem, type Items, type Reader } from "./records";
 import {
   invalid,
   notFound,
@@ -144,6 +144,33 @@ const minutesSetting = {
   long_break: "longBreakMinutes",
 } as const satisfies Record<FocusKind, keyof FocusLengths>;
 
+/** Why a session of this kind cannot start on this task. */
+async function refusedStart(read: Reader, kind: FocusKind, taskId: string | undefined) {
+  if (!taskId) return null;
+  if (kind !== "focus") return invalid("break_with_task", { fields: ["taskId"] });
+  const task = await loadItem(read, "task", taskId);
+  if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
+  if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
+  return null;
+}
+
+/**
+ * Whether `startFocus` would take this input if nothing else were active. To ask
+ * before the active session is ended for a new one.
+ */
+export async function checkStart(
+  _by: Author,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<true>> {
+  const { data, failure } = parse(startFocusSchema, input);
+  if (failure) return failure;
+  return withoutQueryDetails(async () => {
+    const refused = await refusedStart(db, data.kind, data.taskId);
+    return refused ?? ok(true);
+  });
+}
+
 export async function startFocus(
   by: Author,
   input: unknown,
@@ -159,24 +186,15 @@ export async function startFocus(
       const existing = await loadItem(change.read, "focus_session", givenId);
       if (existing) return ok(existing);
       // It was removed: a late repetition must not bring it back.
-      const [removed] = await change.read
-        .select({ id: auditLog.id })
-        .from(auditLog)
-        .where(and(eq(auditLog.entityType, "focus_session"), eq(auditLog.entityId, givenId)))
-        .limit(1);
-      if (removed) return notFound;
+      if (await inHistory(change.read, "focus_session", givenId)) return notFound;
       if (await idOfAnotherKind(change.read, "focus_session", [givenId])) {
         return invalid("invalid_input", { fields: ["id"] });
       }
     }
     const [current] = await change.read.select().from(focusSessions).where(active).limit(1);
     if (current) return { status: "already_active", current };
-    if (taskId) {
-      if (kind !== "focus") return invalid("break_with_task", { fields: ["taskId"] });
-      const task = await loadItem(change.read, "task", taskId);
-      if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
-      if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
-    }
+    const refused = await refusedStart(change.read, kind, taskId);
+    if (refused) return refused;
     const length = minutes ?? (await readFocusLengths(by, change.read))[minutesSetting[kind]];
     const id = await change.insert("focus_session", {
       ...(givenId && { id: givenId }),
@@ -401,6 +419,20 @@ export async function getFocus(by: Author, db: Database = getDb()): Promise<Read
       { isolationLevel: "repeatable read", accessMode: "read only" },
     ),
   );
+}
+
+/** One session, running or over, as it is stored. */
+export async function getSession(
+  _by: Author,
+  id: string,
+  db: Database = getDb(),
+): Promise<ReadResult<FocusSession>> {
+  const item = parse(itemIdSchema, id);
+  if (item.failure) return item.failure;
+  return withoutQueryDetails(async () => {
+    const session = await loadItem(db, "focus_session", item.data);
+    return session ? ok(session) : notFound;
+  });
 }
 
 /** The sessions that started on this day of the user, by start. */
