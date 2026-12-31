@@ -1,0 +1,41 @@
+"use client";
+
+// The one place that sets computed positions. The policy of the app allows no
+// `style` attributes, so they are set on the element before it is painted.
+import { useLayoutEffect, useRef, type HTMLAttributes } from "react";
+
+export type Box = {
+  /** Minutes from the start of the day. */
+  top: number;
+  height?: number;
+  /** Parts of the width, from 0 to 1. */
+  left?: number;
+  width?: number;
+};
+
+type Props = HTMLAttributes<HTMLElement> & { as?: "li" | "div"; box: Box };
+
+export function Positioned({ as: Element = "div", box, className = "", ...props }: Props) {
+  const ref = useRef<HTMLElement>(null);
+  const { top, height, left, width } = box;
+
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    const hours = (minutes: number) => `calc(${minutes / 60} * var(--hour))`;
+    element.style.setProperty("top", hours(top));
+    if (height !== undefined) element.style.setProperty("height", hours(height));
+    if (left !== undefined) element.style.setProperty("left", `${left * 100}%`);
+    if (width !== undefined) element.style.setProperty("width", `${width * 100}%`);
+    element.dataset.placed = "";
+  }, [top, height, left, width]);
+
+  return (
+    <Element
+      // Both elements take the same attributes.
+      ref={ref as never}
+      // Not seen before it has its place, as the server's HTML has none.
+      className={`absolute not-data-placed:invisible ${className}`}
+      {...props}
+    />
+  );
+}

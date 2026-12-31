@@ -168,6 +168,8 @@
   --bottom-bar-height: 3.5rem;
   /* What the quick add button covers above the bar, see below. */
   --quick-add-space: 0px;
+  /* The height of an hour on the time axis of the calendar. */
+  --hour: 52px;
 }
 
 /* Only on phones, and only on pages that have the button. */

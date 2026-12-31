@@ -142,7 +142,10 @@ const featureNames = readdirSync(new URL("./src/features", import.meta.url), {
 const featureAreas = [["tasks", "quick-add", "search"]];
 
 /** The files that a feature offers to other areas. The others offer none. */
-const offered = { tasks: ["tasks-provider", "types", "paths"] };
+const offered = {
+  tasks: ["tasks-provider", "types", "paths"],
+  "quick-add": ["shortcut"],
+};
 
 const restrictImports = (patterns = []) => ({
   "no-restricted-imports": ["error", { paths: formatterImports, patterns }],
