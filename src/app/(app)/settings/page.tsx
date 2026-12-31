@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
@@ -12,7 +12,7 @@ import { Section } from "@/components/ui/card";
 import { LengthSettings } from "@/features/focus/length-settings";
 import { readFocusSnapshot } from "@/features/focus/snapshot";
 import { appName } from "@/lib/app";
-import { timeZoneNames } from "@/lib/time-zone";
+import { timeZoneOptions } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
 import { getUserTimeZone } from "@/server/services/user-settings";
 import { getUserTheme } from "@/theme/theme";
@@ -31,6 +31,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const timeZone = await getUserTimeZone(session);
   const focus = await readFocusSnapshot(session);
   const { logout } = await searchParams;
+  const zones = await getTranslations("TimeZone");
+  // Named here, so that the offsets are the same on server and browser.
+  const timeZones = timeZoneOptions(
+    timeZone,
+    new Date(),
+    (zone) => zones(`city.${zone}`),
+    await getLocale(),
+  );
 
   return (
     <>
@@ -39,7 +47,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <Section title={t("appearance")}>
           <ThemeSwitch current={await getUserTheme()} />
           <LanguageSwitch />
-          <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
+          <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>
         <LengthSettings initial={focus} />
         <RecordLinks />

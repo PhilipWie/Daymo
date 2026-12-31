@@ -1,43 +1,29 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useActionState, useId, useSyncExternalStore } from "react";
+import { useActionState, useId, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import { settingClass } from "@/components/ui/card";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useAnnouncement } from "@/components/ui/use-announcement";
-import { parseTimeZone } from "@/lib/time-zone";
+import { isImportantTimeZone, parseTimeZone, readableTimeZone } from "@/lib/time-zone";
 
 type State = { attempt: number; saved?: boolean };
 
 type TimeZoneSettingProps = {
   current: string;
-  /** All zones to choose from, in order. */
-  zones: string[];
+  /** The zones to choose from, in order, named on the server with their offsets. */
+  options: SelectOption[];
   /** A server action. */
   action: (state: State, formData: FormData) => Promise<State>;
 };
 
-// The first part of a zone name that has a translation.
-const regions = [
-  "Africa",
-  "America",
-  "Antarctica",
-  "Arctic",
-  "Asia",
-  "Atlantic",
-  "Australia",
-  "Europe",
-  "Indian",
-  "Pacific",
-] as const;
-
-const readable = (zone: string) => zone.replaceAll("_", " ");
 const never = () => () => {};
 const browserZone = () => parseTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-/** Chooses the time zone from a native list, grouped by region. Works without JavaScript. */
-export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps) {
+/** Chooses the time zone from a short list and saves it with a button. Needs JavaScript. */
+export function TimeZoneSetting({ current, options, action }: TimeZoneSettingProps) {
   const t = useTranslations("TimeZone");
   const id = useId();
   const [state, submit, pending] = useActionState(action, { attempt: 0 });
@@ -45,45 +31,29 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
   // Unknown on the server.
   const suggestion = useSyncExternalStore(never, browserZone, () => null);
 
-  const groups = [...regions, undefined].map((region) => ({
-    region,
-    zones: zones.filter((zone) => {
-      const first = regions.find((name) => zone.startsWith(`${name}/`));
-      return first === region;
-    }),
-  }));
+  const name = (zone: string) =>
+    isImportantTimeZone(zone) ? t(`city.${zone}`) : readableTimeZone(zone);
 
   return (
     <div>
       <form action={submit} className={settingClass}>
         <div className="min-w-0 flex-[1_1_10rem]">
-          <label htmlFor={id} className="font-medium">
+          <span id={`${id}-label`} className="font-medium">
             {t("label")}
-          </label>
+          </span>
           <p id={`${id}-hint`} className="text-sm text-muted">
             {t("hint")}
           </p>
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap gap-2">
-          <select
-            id={id}
-            // Anew after saving, because React resets the form to its first values.
+          {/* Anew after saving, so that it shows what is stored. */}
+          <ZoneChoice
             key={current}
-            name="timeZone"
-            defaultValue={current}
-            aria-describedby={`${id}-hint`}
-            className="min-h-11 max-w-full min-w-0 flex-1 rounded-control border border-input bg-surface px-3"
-          >
-            {groups.map(({ region, zones: inRegion }) => (
-              <optgroup key={region ?? "other"} label={t(`region.${region ?? "Other"}`)}>
-                {inRegion.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {readable(zone)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            current={current}
+            options={options}
+            labelledBy={`${id}-label`}
+            describedBy={`${id}-hint`}
+          />
           <Button type="submit" variant="secondary" pending={pending}>
             {t("save")}
           </Button>
@@ -97,9 +67,9 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
       {suggestion && suggestion !== current && (
         <form action={submit} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 pb-2.5">
           <input type="hidden" name="timeZone" value={suggestion} />
-          <p className="text-sm">{t("suggestion", { zone: readable(suggestion) })}</p>
+          <p className="text-sm">{t("suggestion", { zone: name(suggestion) })}</p>
           <Button type="submit" variant="quiet" className="px-2!" aria-disabled={pending}>
-            {t("useSuggestion", { zone: readable(suggestion) })}
+            {t("useSuggestion", { zone: name(suggestion) })}
           </Button>
         </form>
       )}
@@ -107,5 +77,27 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
         {announcement}
       </p>
     </div>
+  );
+}
+
+/** Holds what is chosen until it is saved. */
+function ZoneChoice({
+  current,
+  ...props
+}: {
+  current: string;
+  options: SelectOption[];
+  labelledBy: string;
+  describedBy: string;
+}) {
+  const [zone, setZone] = useState(current);
+  return (
+    <Select
+      name="timeZone"
+      value={zone}
+      onChange={setZone}
+      className="max-w-full flex-1 basis-56"
+      {...props}
+    />
   );
 }

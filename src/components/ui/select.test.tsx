@@ -15,12 +15,13 @@ const fruits = ["Apfel", "Birne", "Brombeere", "Éclair", "Erdbeere", "Kiwi"].ma
   label,
 }));
 const changed = vi.fn();
+const texts = { label: "Obst", more: "Mehr", wrong: "Falsch", title: "Titel" };
 
 function Fruit(props: { disabled?: boolean; error?: string; describedBy?: string }) {
   const [value, setValue] = useState("birne");
   return (
     <Select
-      label="Obst"
+      label={texts.label}
       name="fruit"
       value={value}
       options={fruits}
@@ -201,8 +202,8 @@ describe("Select", () => {
   it("names its error and its description", () => {
     renderWithMessages(
       <>
-        <p id="more">Mehr</p>
-        <Fruit error="Falsch" describedBy="more" />
+        <p id="more">{texts.more}</p>
+        <Fruit error={texts.wrong} describedBy="more" />
       </>,
     );
     expect(box().getAttribute("aria-invalid")).toBe("true");
@@ -233,7 +234,7 @@ describe("Select", () => {
     };
     const closed = vi.fn();
     renderWithMessages(
-      <Dialog open onClose={closed} title="Titel">
+      <Dialog open onClose={closed} title={texts.title}>
         <Fruit />
       </Dialog>,
     );
