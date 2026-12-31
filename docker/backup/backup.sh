@@ -18,6 +18,9 @@ export PGCONNECT_TIMEOUT=10
 look_every=300
 retry_after=900
 day=86400
+# Never fewer backups than this, however old, for example after a long pause or
+# with a wrong clock.
+keep=3
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >&2; }
 
@@ -89,15 +92,26 @@ failed() {
   return 1
 }
 
-# Removes backups older than the set number of days. Only after a new one, which
-# stays whatever its time says.
+# Removes backups older than the set number of days, but leaves the newest ones.
+# Only after a new one, which stays whatever its time says.
 remove_old() {
   oldest=$(stamp $(($(date -u +%s) - days * day)))
+  left=0
   for file in "$directory"/daymo-*.dump; do
+    if time_of "$file" >/dev/null; then left=$((left + 1)); fi
+  done
+  # In the order of their names, so the oldest comes first.
+  for file in "$directory"/daymo-*.dump; do
+    [ "$left" -gt "$keep" ] || break
     [ "$file" != "$1" ] || continue
     time=$(time_of "$file") || continue
     [ "$time" -lt "$oldest" ] || continue
-    if rm -f "$file"; then log "Removed old backup ${file##*/}"; else log "Could not remove ${file##*/}"; fi
+    if rm -f "$file"; then
+      left=$((left - 1))
+      log "Removed old backup ${file##*/}"
+    else
+      log "Could not remove ${file##*/}"
+    fi
   done
 }
 

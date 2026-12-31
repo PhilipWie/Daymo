@@ -89,7 +89,7 @@ The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `d
 
 ### Backups
 
-The `backup` service writes a copy of the database to `./backups` when it starts, unless the last one is less than a day old, and then every day. `DAYMO_BACKUP_DIR` in `.env` names another directory. The files are called `daymo-YYYYMMDDTHHMMSSZ.dump`, with the time in UTC, and are removed after 14 days, or as many as `DAYMO_BACKUP_DAYS` says, but never the newest one. For a backup at once:
+The `backup` service writes a copy of the database to `./backups` when it starts, unless the last one is less than a day old, and then every day. `DAYMO_BACKUP_DIR` in `.env` names another directory. The files are called `daymo-YYYYMMDDTHHMMSSZ.dump`, with the time in UTC, and are removed after 14 days, or as many as `DAYMO_BACKUP_DAYS` says, but the newest three always stay. For a backup at once:
 
 ```bash
 docker compose exec backup sh /scripts/backup.sh now

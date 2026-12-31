@@ -406,8 +406,11 @@ check "backups while old ones are kept" "$old_backup"$'\n'"$made" backups
 rm "$work/backups/$made"
 echo invented >"$work/backups/notes-20200101.dump"
 echo invented >"$work/backups/$left_over"
+# With the new one these are four, and the newest three stay, however old.
+for day in 02 03; do echo invented >"$work/backups/daymo-202001${day}T000000Z.dump"; done
 made=$(backup now 2>/dev/null) || fail "a backup at once failed"
-check "backups after the removal of old ones" "$made"$'\n'"notes-20200101.dump" backups
+check "backups after the removal of old ones" \
+  "$(printf '%s\n' daymo-20200102T000000Z.dump daymo-20200103T000000Z.dump "$made" notes-20200101.dump)" backups
 backup healthy || fail "not healthy with a fresh backup"
 rm "$work/backups/notes-20200101.dump"
 restore_backups
