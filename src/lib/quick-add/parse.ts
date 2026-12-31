@@ -24,8 +24,9 @@
 //   in 2027, but "1.2.10" and "10.11.12" stay: a two-digit year never names a
 //   day that is over.
 // - After "bis", "vor" and "spätestens", "15.10" without "um" or "Uhr" is
-//   15 October, and after "ab" only with a repetition. "15.30" there is a time,
-//   unless an amount follows. After "by" or "from", neither is read.
+//   15 October, and after "ab" only with a repetition. "15.00", "15.15", "15.30"
+//   and "15.45" there are times, unless an amount follows. Other numbers, such
+//   as "2.50", are not read. After "by" or "from", neither is read.
 // - A weekday directly before its date belongs to it: "Montag, 4. Januar". If the
 //   two name different days, the weekday stays in the title.
 // - A weekday by its place in the month, as in "jeden ersten Montag", cannot be

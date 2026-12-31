@@ -250,6 +250,7 @@ export const examples: [string, Expected][] = [
   // After a German word, a time with a dot that cannot be a date.
   ["Abgabe bis 15.30", { title: "Abgabe", dueDate: "2026-12-30", dueTime: "15:30" }],
   ["Party Samstag ab 20.30", { title: "Party", dueDate: "2027-01-02", dueTime: "20:30" }],
+  ["Abgabe bis 15.00", { title: "Abgabe", dueDate: "2026-12-30", dueTime: "15:00" }],
   ["Warten bis 15.30", { title: "Warten", dueDate: "2026-12-30", dueTime: "15:30" }],
 
   // "nachts" today, once it is over, is the coming night.
@@ -364,4 +365,8 @@ export const lookalikes = [
   "every month on the first Monday",
   "Sparen bis 2.50 Euro",
   "Sprint 10.11.12 aufräumen",
+  "Eintritt ab 2.50 erhöhen",
+  "Preis bis 2.50 senken",
+  "Abgabe vor 2.50",
+  "Abgabe spätestens 2.50",
 ];

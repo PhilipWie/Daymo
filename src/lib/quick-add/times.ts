@@ -83,10 +83,12 @@ function englishDayAt(tokens: Token[], index: number): boolean {
 
 /**
  * Whether "14.30" without "Uhr" is a time: always after "um" or "at", and after
- * "bis", "ab" and the like only if no date can be meant, because there is no
- * month 30.
+ * "bis", "ab" and the like only on the quarters of an hour. There is no month 00,
+ * 15, 30 or 45, and "2.50" is more likely a price.
  */
 export type Dots = "time" | "unlessDate" | "none";
+
+const quarters = new Set([0, 15, 30, 45]);
 
 /** Whether what surrounds "9 am" says that "am" is not the German word. */
 function morningAt(tokens: Token[], index: number): boolean {
@@ -145,7 +147,7 @@ function clockTime(
   if (following === "uhr") return timeMatch(tokens, index, index + 2, hour, { offset: minute });
   const dotted =
     separator === "." &&
-    (dots === "time" || (dots === "unlessDate" && minute > 12 && !amountWords.has(following)));
+    (dots === "time" || (dots === "unlessDate" && quarters.has(minute) && !amountWords.has(following)));
   if (separator === ":" || dotted) {
     return timeMatch(tokens, index, index + 1, hour, { offset: minute });
   }
