@@ -63,36 +63,40 @@ async function enter(page: Page) {
   await expect(input(page)).toHaveValue("");
 }
 
-test("a sentence becomes a task, shown before it is saved", async ({ page }) => {
-  await start(page);
-  await type(page, "Zahnarzt morgen 14 Uhr");
+test(
+  "a sentence becomes a task, shown before it is saved",
+  { tag: "@phone" },
+  async ({ page }) => {
+    await start(page);
+    await type(page, "Zahnarzt morgen 14 Uhr");
 
-  expect(await shown(page)).toEqual({
-    Titel: "Zahnarzt",
-    "Fällig am": "Sa., 11. Mai 2030",
-    Uhrzeit: "14:00",
-    Projekt: "Eingang",
-  });
-  expect(await tasks()).toEqual([]);
-  await expect(page.getByRole("status").filter({ hasText: "Erkannt:" })).toHaveText(
-    "Erkannt: Fällig am Sa., 11. Mai 2030, Uhrzeit 14:00, Projekt Eingang",
-  );
-  await enter(page);
+    expect(await shown(page)).toEqual({
+      Titel: "Zahnarzt",
+      "Fällig am": "Sa., 11. Mai 2030",
+      Uhrzeit: "14:00",
+      Projekt: "Eingang",
+    });
+    expect(await tasks()).toEqual([]);
+    await expect(page.getByRole("status").filter({ hasText: "Erkannt:" })).toHaveText(
+      "Erkannt: Fällig am Sa., 11. Mai 2030, Uhrzeit 14:00, Projekt Eingang",
+    );
+    await enter(page);
 
-  await expect(input(page)).toBeFocused();
-  await expect(quickAdd(page)).toContainText("„Zahnarzt“ angelegt.");
-  expect(await tasks()).toMatchObject([
-    { title: "Zahnarzt", date: "2030-05-11", time: "14:00:00", project: null },
-  ]);
-  // Ready for the next one.
-  await type(page, "Milch");
-  await enter(page);
-  await expect.poll(async () => (await tasks()).length).toBe(2);
+    await expect(input(page)).toBeFocused();
+    await expect(quickAdd(page)).toContainText("„Zahnarzt“ angelegt.");
+    expect(await tasks()).toMatchObject([
+      { title: "Zahnarzt", date: "2030-05-11", time: "14:00:00", project: null },
+    ]);
+    // Ready for the next one.
+    await type(page, "Milch");
+    await enter(page);
+    await expect.poll(async () => (await tasks()).length).toBe(2);
 
-  await quickAdd(page).getByRole("link", { name: "Liste ansehen" }).click();
-  await expect(quickAdd(page)).toBeHidden();
-  await expect(page.getByRole("main")).toContainText("Zahnarzt");
-});
+    await quickAdd(page).getByRole("link", { name: "Liste ansehen" }).click();
+    await expect(quickAdd(page)).toBeHidden();
+    await expect(page.getByRole("main")).toContainText("Zahnarzt");
+  },
+);
 
 test("repetition, priority, project and tags are saved", async ({ page }) => {
   await addProject("Haus");
