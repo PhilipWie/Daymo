@@ -140,6 +140,7 @@ Compose services:
 
 ## Design
 
+- The visual design is in [design/](design/README.md). Read its README and the matching page before changing the UI. New screens, also those of milestones 3 and 4, are built in it.
 - Calm, clear and fast. Content comes first, with few borders and one accent colour.
 - Quick add is reachable from every screen.
 - Common actions respond immediately through optimistic updates, and roll back visibly on failure.

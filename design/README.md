@@ -1,0 +1,92 @@
+# Daymo design reference
+
+This folder is the visual specification for Daymo. The HTML pages show the target look. They are not app code.
+
+## Files
+
+| File | Content |
+|---|---|
+| `tokens.css` | Colours for light and dark, fonts, shadows, calendar scale |
+| `components.css` | Every component as a plain CSS class |
+| `today.html` | Today: day ribbon, tasks due, focus timer |
+| `tasks.html` | Tasks: quick add, groups, day panel |
+| `calendar.html` | Calendar: day, week and month views |
+| `focus.html` | Focus: large timer, sessions, lengths |
+| `trash.html`, `history.html`, `settings.html` | Supporting pages |
+| `mobile.html` | Phone shell with all four main views |
+| `screenshots/` | How each page should look |
+| `demo.js` | Makes the reference pages clickable. Do not port. |
+
+Add `?theme=dark` to any page to see dark mode.
+
+## Priorities when sources disagree
+
+1. `CLAUDE.md` decides requirements, architecture and workflow.
+2. The HTML and CSS decide structure, spacing and colour.
+3. The screenshots show the intended result.
+
+Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring and the borders of fields.
+
+## How to port it
+
+- Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the sidebar.
+- Turn each group of classes into one React component. Suggested: `AppShell`, `Sidebar`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
+- Load Bricolage Grotesque and Instrument Sans with `next/font` so they are served by the app. The Google Fonts link in these pages is only for the reference.
+- All text goes through the message files, in German and English. The German text here is the default copy.
+- Names, tasks, times and counts are invented sample data. Use the real services instead.
+- Keep existing behaviour and tests. This is a change to the interface, not to the service layer or the data model.
+
+## Rules
+
+**Layout**
+- One sidebar holds main navigation, projects, tags, trash, history and settings. There is no second menu inside a page.
+- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. Trash, history and settings must stay reachable there; no screen for that is drawn yet, so propose one.
+- Wide content such as the week view scrolls inside its own card, never the whole page.
+
+**Colour**
+- Green is the only accent. It marks primary actions, the active page, today and the running focus session.
+- Orange, blue and the other project colours carry meaning only: they identify a project, on checkboxes, labels and calendar blocks.
+- Each project colour has three values: solid for checkboxes, ink for text, soft for block backgrounds. New project colours need all three in both themes.
+- Never rely on colour alone. The project name or the title is always visible as text.
+
+**Type**
+- Bricolage Grotesque for page titles, section titles, dates and the timer. Instrument Sans for everything else.
+- Sentence case. Minimum 13 px, and 16 px for task titles.
+- Timers and times use tabular figures.
+
+**Controls**
+- Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
+- Keep the visible focus ring from `components.css`.
+- Icon-only buttons need an accessible name.
+
+## Behaviour by screen
+
+**Tasks** (`M-TASK-*`)
+- Quick add shows what it recognised while the user types. The recognised row is hidden when the field is empty.
+- Groups: today including overdue, upcoming, no date. Empty groups are hidden.
+- The play button starts a focus session for that task. The task in focus has a highlighted row.
+- The day panel shows time blocks and events. A task can be dragged into a free slot.
+
+**Today** (`M-TODAY-*`)
+- The ribbon shows the whole day with a marker for the current time.
+- "Auf morgen" moves the due date by one day and can be undone.
+
+**Calendar** (`M-CAL-*`)
+- Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
+- Blocks of one hour or less show the title on one line. Blocks under one hour hide the time and keep it in the accessible name.
+- The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
+- Overlapping blocks are not drawn here. Place them side by side in equal widths.
+- "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative.
+- Month cells show up to three entries. With more than three, show two and a "weitere" link to the day.
+
+**Focus** (`M-FOCUS-*`)
+- The remaining time comes from the server timestamps, never from the counter in `demo.js`.
+- With no active session, show the length and a task picker with a start button in the same green panel.
+
+**History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
+- Each history row names who made the change: the user or the MCP token by name.
+- Revoking a token asks for confirmation first.
+
+## Still to design
+
+Task details and editing, the event form, search results, login, the new-token dialog, and empty, loading and error states. Build them from the existing components. Agents take no screenshots; the owner compares the app with `screenshots/` in the browser.
