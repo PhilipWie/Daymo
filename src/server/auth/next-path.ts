@@ -29,7 +29,9 @@ export function safeNextPath(value: unknown): string {
 
   const url = new URL(value, BASE);
   // Checked after parsing too: `/.//host` becomes `//host`.
-  if (url.origin !== BASE || !isLocal(url.pathname) || url.pathname === "/login") return "/";
+  if (url.origin !== BASE || !isLocal(url.pathname)) return "/";
+  // Neither is a place to be after a login.
+  if (url.pathname === "/login" || url.pathname === "/logout") return "/";
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

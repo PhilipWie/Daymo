@@ -2,6 +2,10 @@
 // `protection.test.ts`. Add a path here only if it must work without a login.
 export const publicPaths: readonly string[] = [
   "/login",
+  // Without a session too, so that the logout with an expired or missing one leads
+  // to the login, not to an error or to `/login?next=/logout`. It checks the
+  // origin itself.
+  "/logout",
   "/api/health",
   // For installing the app and for the offline page. Browsers fetch these without
   // a session, and they contain nothing about the user.
