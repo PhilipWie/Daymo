@@ -26,4 +26,16 @@ describe("NavLink", () => {
 
     expect(screen.getByRole("link", { name }).getAttribute("aria-current")).toBe(current);
   });
+
+  it("marks a section on a page that belongs to it", () => {
+    path.current = "/trash";
+
+    renderWithMessages(
+      <NavLink href="/tasks" also={["/trash"]}>
+        {name}
+      </NavLink>,
+    );
+
+    expect(screen.getByRole("link", { name }).getAttribute("aria-current")).toBe("true");
+  });
 });
