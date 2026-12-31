@@ -26,7 +26,7 @@ afterAll(async () => {
   await database?.drop();
 });
 beforeEach(async () => {
-  await db.$client.query("truncate audit_log, task_tags, tags, tasks, projects");
+  await db.$client.query("truncate time_blocks, audit_log, task_tags, tags, tasks, projects");
 });
 
 /** Runs `run` while another connection holds what `lock` takes. */

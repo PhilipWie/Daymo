@@ -37,6 +37,21 @@ function shortenByKey(value: Keyed): Shown {
 
 const referenceOf = (kind: ItemKind, field: string) => kindOf(kind).references?.[field];
 
+/**
+ * The field that names an item of this kind, and its value in a state of it. For
+ * a kind without a name of its own it refers to the item that it is named after.
+ */
+export function titleValue(kind: ItemKind, state: object | null | undefined) {
+  const field = kindOf(kind).titleField;
+  const value = (state as Record<string, unknown> | null | undefined)?.[field] ?? null;
+  return [kind, field, value] as [ItemKind, string, unknown];
+}
+
+/** The title from what `shower` shows for `titleValue`. */
+export function titleText({ value }: Shown): string | null {
+  return value && typeof value === "object" ? (value as Ref).name : (value as string | null);
+}
+
 /** Looks up the names once, for all values that will be shown. */
 export async function shower(
   read: Reader,

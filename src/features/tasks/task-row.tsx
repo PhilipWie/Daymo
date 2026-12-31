@@ -5,6 +5,7 @@ import {
   CircleAlert,
   Flag,
   ListPlus,
+  CalendarPlus,
   Repeat,
   Tag,
 } from "lucide-react";
@@ -12,6 +13,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 
 import { Pill } from "@/components/ui/pill";
+import { PlannedTime } from "@/features/planning/planned-time";
+import { usePlanning } from "@/features/planning/planning-provider";
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
@@ -70,6 +73,8 @@ export function TaskRow({
   const words = useTranslations("Recurrence");
   const locale = useLocale();
   const detailsId = useId();
+  const planning = useTranslations("Planning");
+  const { planTask } = usePlanning();
   const done = task.status === "completed";
   const overdue = !done && isOverdue(task, now, timeZone);
   const date = task.dueDate && formatPlainDate(task.dueDate, { locale });
@@ -79,7 +84,9 @@ export function TaskRow({
   const progress = progressOf(task);
   const rule = task.recurrenceRule;
   const parts = rule ? describeRule(rule, task.recurrenceStart) : null;
-  const hasDetails = task.priority !== "none" || date || rule || names.length > 0 || !!context;
+  const { planned } = task;
+  const hasDetails =
+    task.priority !== "none" || date || planned || rule || names.length > 0 || !!context;
 
   return (
     <li
@@ -103,6 +110,11 @@ export function TaskRow({
                       label: t("addSubtask"),
                       icon: <ListPlus aria-hidden="true" className="size-5" />,
                       run: () => onExpand(task, true, true),
+                    },
+                    {
+                      label: planning("plan"),
+                      icon: <CalendarPlus aria-hidden="true" className="size-5" />,
+                      run: () => planTask(task, timeZone),
                     },
                   ]
             }
@@ -160,6 +172,7 @@ export function TaskRow({
                     </time>
                   </span>
                 )}
+                {planned && <PlannedTime planned={planned} timeZone={timeZone} now={now} />}
                 {rule && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <Repeat aria-hidden="true" className="size-4 shrink-0" />

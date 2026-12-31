@@ -1,11 +1,14 @@
 // The calendar as it is on screen: what the page was rendered with, or what was
 // read again since, whichever is newer, with the pending changes.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
+import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 
+import { withBlocks, type TaskMark } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
 import { view } from "./state";
 import type { CalendarSnapshot } from "./types";
@@ -42,8 +45,36 @@ export function useCalendar(
   useEffect(() => void reload(), [reload, from, to]);
 
   // After a change of a task, and after an undo, which brings no calendar.
-  const { watch } = useTasks();
-  useEffect(() => watch(() => void reload()), [watch, reload]);
+  const { watch, pending: taskChanges } = useTasks();
+  // Completed, reopened or trashed, until a newer calendar is read: else a block
+  // would go back for a moment.
+  const [settled, setSettled] = useState<(TaskMark & { readAt: number })[]>([]);
+  useEffect(
+    () =>
+      watch((change, outcome) => {
+        const type = change?.type;
+        if (outcome?.status === "ok" && (type === "complete" || type === "reopen" || type === "trash")) {
+          const mark = { id: (change as { id: string }).id, type, readAt: readAt.current };
+          setSettled((all) => [...all.filter((other) => other.id !== mark.id), mark]);
+        }
+        void reload();
+      }),
+    [watch, reload],
+  );
+
+  // A change of a block brings the calendar with its answer.
+  usePlanningParticipant({
+    ask: () => ({ range: { from, to } }),
+    take: ({ calendar }) => {
+      if (calendar) receive(calendar);
+      return calendar?.from === from && calendar.to === to;
+    },
+    reload: () => void reload(),
+  });
+  const planning = usePlanning();
+
+  // A block that ends changes what is not planned yet.
+  useReloadAt(snapshot.changesAt, reload);
   useParticipant({
     ask: () => ({}),
     take: () => {
@@ -74,5 +105,13 @@ export function useCalendar(
     void reload();
   }, [today, reload]);
 
-  return snapshot;
+  const marks: TaskMark[] = [
+    ...settled.filter((mark) => mark.readAt === snapshot.readAt),
+    ...taskChanges.flatMap(({ change }) =>
+      change.type === "complete" || change.type === "reopen" || change.type === "trash"
+        ? { type: change.type, id: change.id }
+        : [],
+    ),
+  ];
+  return withBlocks(snapshot, planning.pending.map(({ change }) => change), marks);
 }

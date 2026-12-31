@@ -16,11 +16,11 @@ const inYears = (value: string) => {
 };
 const day = dueDateSchema.refine(inYears, "Year out of range");
 /** A local date and time without offset, `YYYY-MM-DDTHH:MM`. */
-const localTime = z
+export const localTime = z
   .string()
   .regex(/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d$/)
   .refine((value) => day.safeParse(value.slice(0, 10)).success, "Invalid date");
-const zone = z.string().transform((value, context) => {
+export const zone = z.string().transform((value, context) => {
   const known = parseTimeZone(value);
   if (known) return known;
   context.addIssue({ code: "custom", message: "Unknown time zone" });

@@ -391,6 +391,33 @@ export const eventExceptions = pgTable(
   ],
 );
 
+// Time that is planned for a task. It has no content of its own, and it goes
+// when the task is deleted for good. `change.ts` removes it before that, so that
+// the history learns of it.
+export const timeBlocks = pgTable(
+  "time_blocks",
+  {
+    id: id(),
+    taskId: uuid()
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    startsAt: timestamptz().notNull(),
+    endsAt: timestamptz().notNull(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("time_blocks_ends_at_check", sql`${table.endsAt} > ${table.startsAt}`),
+    check(
+      "time_blocks_length_check",
+      sql`${table.endsAt} - ${table.startsAt} <= interval '24 hours'`,
+    ),
+    // For reading a range, the end first as for events.
+    index("time_blocks_range_index").on(table.endsAt, table.startsAt),
+    index("time_blocks_task_index").on(table.taskId, table.endsAt),
+  ],
+);
+
 // One row for each changed item. Content of items is only in `before` and
 // `after`. Rows are never updated, with one exception: deleting an item for good
 // sets both to null in all its rows. A row without content is exactly one where

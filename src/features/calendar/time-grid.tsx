@@ -7,10 +7,13 @@ import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, type FocusEvent } from "react";
 
+import { softClasses } from "@/components/ui/color-dot";
 import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
+import { colorName } from "@/lib/project-colors";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
+import { BlockCheck } from "./block-check";
 import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { TimeAxis, useFreePlace } from "./free-place";
@@ -42,25 +45,80 @@ export function aboveRows(items: AgendaItem[], bars: Bar[]) {
   return { shown, more: placed.length - shown.length };
 }
 
+/**
+ * The check box of a block, by the columns that share its day. Next to it, at
+ * least 24 px have to stay for the button that opens the block, or a tap meant
+ * for that would complete the task. On a phone a day has 228 px or more, and a
+ * day of a week about 107.
+ */
+function checkFor(single: boolean, columns: number) {
+  if (columns <= (single ? 2 : 1)) return { wide: true, className: "" };
+  if (columns <= (single ? 4 : 2)) return { wide: false, className: "" };
+  if (single && columns <= 7) return { wide: false, className: "max-md:hidden" };
+  // Completing stays possible through the form and the dialog of the task.
+  return null;
+}
+
 function PieceButton({
   piece,
   item,
+  single,
   onOpen,
 }: {
   piece: Piece;
   item: AgendaItem;
+  /** In the view of one day. */
+  single: boolean;
   onOpen: OpenEvent;
 }) {
   const repeats = useTranslations("Calendar")("repeats");
+  const planning = useTranslations("Planning");
   const { event, start, end, column, columns } = piece;
   const length = end - start;
   const line = length <= 60;
+  const { block } = event;
+  const box = { top: start, height: length, left: column / columns, width: 1 / columns };
+
+  if (block) {
+    const color = softClasses[colorName(block.projectColor ?? "")];
+    const check = checkFor(single, columns);
+    return (
+      <Positioned as="li" box={box} className="px-px md:py-px">
+        <div
+          className={`flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
+        >
+          {check && (
+            <BlockCheck
+              block={block}
+              wide={check.wide}
+              className={`h-11 max-h-full ${check.className}`}
+            />
+          )}
+          <button
+            type="button"
+            data-event={eventKey(event)}
+            data-event-id={event.id}
+            aria-disabled={event.pending || undefined}
+            onClick={() => {
+              if (!event.pending) onOpen(event);
+            }}
+            className={`flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
+          >
+            <span
+              className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
+            >
+              <span className="sr-only">{planning("plannedTask")}: </span>
+              {event.title}
+              {block.completed && <span className="sr-only">, {planning("done")}</span>}
+            </span>{" "}
+            <span className={length < 60 ? "sr-only" : undefined}>{item.time}</span>
+          </button>
+        </div>
+      </Positioned>
+    );
+  }
   return (
-    <Positioned
-      as="li"
-      box={{ top: start, height: length, left: column / columns, width: 1 / columns }}
-      className="px-px md:py-px"
-    >
+    <Positioned as="li" box={box} className="px-px md:py-px">
       <button
         type="button"
         data-event={eventKey(event)}
@@ -312,7 +370,13 @@ export function TimeGrid({
                       const piece = item.kind === "timed" ? pieces.get(eventKey(item.event)) : undefined;
                       return (
                         piece && (
-                          <PieceButton key={eventKey(piece.event)} piece={piece} item={item} onOpen={onOpen} />
+                          <PieceButton
+                            key={eventKey(piece.event)}
+                            piece={piece}
+                            item={item}
+                            single={single}
+                            onOpen={onOpen}
+                          />
                         )
                       );
                     })}

@@ -55,7 +55,7 @@ A lint rule keeps imports pointing one way: `src/components`, `src/lib` and `src
 | Repeating tasks | `src/features/tasks` | `occurrences.ts`, rules in `src/lib/recurrence` |
 | Quick add | `src/features/quick-add` | none of its own, parser in `src/lib/quick-add` |
 | Search | `src/features/search` | `task-search.ts` |
-| Calendar | `src/features/calendar` | `events.ts` with `series.ts` for repeating events, due tasks in `tasks.ts` |
+| Calendar | `src/features/calendar` | `events.ts` with `series.ts` for repeating events, due tasks in `tasks.ts`, time blocks in `time-blocks.ts` |
 | Trash | `src/features/trash` | `trash.ts` |
 | History and undo | `src/features/history` | `history.ts`, `undo.ts` |
 | Messages, undo and sending changes | `src/components/changes`, shared by the features | none of its own |
@@ -65,10 +65,12 @@ The calendar in the browser gets the occurrences of a range with their date, and
 
 Focus timer, Today view and MCP follow in later milestones.
 
+Planning a task is a feature of its own, `src/features/planning`: the form of a time block and its changes on their way, for the task dialog, the task rows and the calendar. It is mounted around the tasks and the calendar and knows neither. They join it, as they join undoing: each says what its answer should bring, and takes its part. The calendar shows a block as a timed event of its own kind, so that it has one layout for both.
+
 ## Decisions that shape the code
 
-- **One place for writes:** only `services/change.ts` writes tasks, projects, tags and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.
-- **One description per kind of item:** `services/kinds` says for tasks, projects and tags how to read, name, restore and delete them. The history, undo and the trash work from these descriptions, so a new kind is described there and not added to each of them. Only for the trash is there more to do: counting, restoring and the route of the trash are added separately, and the compiler asks for the count.
+- **One place for writes:** only `services/change.ts` writes tasks, projects, tags, events, time blocks and the audit log. It records the state before and after each change, which the history and undo are built on. A lint rule and tests enforce this.
+- **One description per kind of item:** `services/kinds` says for tasks, projects, tags, events and time blocks how to read, name, restore and delete them. A time block has no name and no trash: it is named after its task and deleted for good with it. The history, undo and the trash work from these descriptions, so a new kind is described there and not added to each of them. Only for the trash is there more to do: counting, restoring and the route of the trash are added separately, and the compiler asks for the count.
 - **One change at a time:** changes run one after the other. Edits carry the version they are based on, so that they do not silently overwrite an edit from another device.
 - **Trash first:** deleting tasks and projects only marks them. Only the user can delete them for good.
 - **Dates and times:** due dates are plain dates, points in time are exact instants, shown in the time zone of the user.

@@ -117,7 +117,7 @@ export function returningTags(item: ChangedItem): string[] {
   return ((item.before.tagIds ?? []) as string[]).filter((id) => !after.includes(id));
 }
 
-export type Obstacle = "deleted_for_good" | "tag_deleted";
+export type Obstacle = "deleted_for_good" | "tag_deleted" | "block_removed";
 
 /**
  * Why a change can never be undone, as far as the items and tags show it.
@@ -134,6 +134,7 @@ export function obstacleOf(
   for (const item of items) {
     if (returningTags(item).some((id) => !tagIds.has(id) && !back.has(id))) return "tag_deleted";
     if (item.after && !current.has(item.id)) {
+      if (item.kind === "time_block") return "block_removed";
       return item.kind === "tag" ? "tag_deleted" : "deleted_for_good";
     }
   }

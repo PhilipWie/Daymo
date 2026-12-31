@@ -30,12 +30,14 @@ import {
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
+import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useUnsaved } from "@/lib/changes/unsaved";
+import { useReloadAt } from "@/lib/changes/use-reload-at";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
@@ -110,16 +112,29 @@ export function useTasks(): Tasks {
  * with the pending changes. `list` is the one on screen.
  */
 export function useTaskState(rendered: Snapshot, list?: ListKey): State {
-  const { store, pending, receive, show } = useTasks();
+  const { store, pending, receive, show, reload } = useTasks();
   useEffect(() => receive(rendered), [rendered, receive]);
   useEffect(() => {
     if (list) show(list);
   }, [list, show]);
-  return view(
+  const state = view(
     store,
     rendered,
     pending.map(({ change }) => change),
   );
+  // Only the server knows which block of a task comes after the one that ends.
+  useReloadAt(list && nextShownEnd(state.lists[list]), () => reload());
+  return state;
+}
+
+/** When the first block ends that an open task shows and that has a later one. */
+function nextShownEnd(list: State["lists"][ListKey] | undefined) {
+  return list?.open
+    .flatMap((task) => [task, ...task.subtasks])
+    .flatMap(({ status, planned }) =>
+      status === "open" && planned && planned.more > 0 ? planned.endsAt : [],
+    )
+    .sort()[0];
 }
 
 /**
@@ -323,6 +338,24 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       subtasks.unsaved ||
       quickAdds.unsaved,
   );
+
+  // Planning a task changes its planned time, and can open it from its block.
+  usePlanningParticipant({
+    // Also the list of the task in the dialog, which may not be the one on screen.
+    ask: () => {
+      const base = tasks.editor?.base;
+      return { lists: listsFor(base ? [listKey(base.projectId)] : []) };
+    },
+    take: ({ tasks }) => {
+      if (tasks) receive(tasks);
+      return !!tasks;
+    },
+    reload: () => void reload(),
+    openTask: (task, snapshot) => {
+      receive(snapshot);
+      tasks.openTask(task);
+    },
+  });
 
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(

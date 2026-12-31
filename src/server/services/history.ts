@@ -10,7 +10,7 @@ import { auditLog } from "../db/schema";
 
 import type { Actor } from "./actor";
 import type { Author } from "./change";
-import { shower } from "./history-values";
+import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
@@ -247,9 +247,6 @@ function shownFields({ kind, before, after }: ChangedItem): string[] {
   );
 }
 
-const titleOf = ({ kind, before, after }: ChangedItem) =>
-  ((after ?? before)?.[kindOf(kind).titleField] ?? null) as string | null;
-
 export async function listHistory(
   _by: Author,
   input: unknown = {},
@@ -300,12 +297,13 @@ export async function listHistory(
         const { current, tagIds } = await statesOf(tx, changed);
         const show = await shower(
           tx,
-          changed.flatMap((row) =>
-            shownFields(row).flatMap((field): Parameters<typeof shower>[1] => [
+          changed.flatMap((row) => [
+            titleValue(row.kind, row.after ?? row.before),
+            ...shownFields(row).flatMap((field): Parameters<typeof shower>[1] => [
               [row.kind, field, row.before?.[field]],
               [row.kind, field, row.after?.[field]],
             ]),
-          ),
+          ]),
         );
 
         const undoState = (items: (Row & ChangedItem)[]): UndoState => {
@@ -326,12 +324,11 @@ export async function listHistory(
         };
 
         const toItem = (row: Row & ChangedItem): HistoryItem => {
-          const title = titleOf(row);
           return {
             kind: row.kind,
             id: row.id,
             action: row.action,
-            title: title === null ? null : (show(row.kind, "title", title).value as string),
+            title: titleText(show(...titleValue(row.kind, row.after ?? row.before))),
             purged: isPurged(row),
             subtask: !!(row.after ?? row.before)?.parentId,
             occurrence: !!(row.after ?? row.before)?.previousId,

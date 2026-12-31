@@ -3,6 +3,7 @@
 // The calendar page: the header, and the day, week or month.
 import { useLocale, useTranslations } from "next-intl";
 
+import { usePlanning } from "@/features/planning/planning-provider";
 import { today as todayIn } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";
@@ -15,6 +16,7 @@ import { useCalendarContext } from "./calendar-provider";
 import { MonthView } from "./month-view";
 import { newEventAt, openingHour } from "./opening";
 import { TimeGrid } from "./time-grid";
+import { Unplanned } from "./unplanned";
 import type { CalendarSnapshot, EventView, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
 import { useFollowToday } from "./use-follow-today";
@@ -47,7 +49,12 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   useShortcuts(steps, current);
   const { events: editing } = useCalendarContext();
 
-  const open = (event: EventView) => editing.openEvent(event, snapshot.series[event.id]);
+  const planning = usePlanning();
+  const open = (event: EventView) => {
+    const { block } = event;
+    if (block) return planning.openBlock(block, timeZone, true);
+    editing.openEvent(event, snapshot.series[event.id]);
+  };
 
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
@@ -83,6 +90,15 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     );
   }
 
+  /** Below the grid. A day other than today is where its tasks are planned. */
+  const unplanned = (day?: PlainDate) =>
+    snapshot.unplanned && (
+      <Unplanned
+        {...snapshot.unplanned}
+        onPlan={(task) => planning.planTask(task, timeZone, day === current ? {} : { day })}
+      />
+    );
+
   const gridHeight = "h-[calc(100dvh-15rem)] min-h-96";
   const phoneHeight = "h-[calc(100dvh-23rem)] min-h-80 md:h-[calc(100dvh-15rem)]";
 
@@ -114,6 +130,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         <>
           {hint("week")}
           {grid("week", gridHeight)}
+          {unplanned()}
         </>
       ) : (
         <>
@@ -131,6 +148,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
               {grid("week", gridHeight)}
             </div>
           )}
+          {unplanned(view || !followsToday ? date : undefined)}
         </>
       )}
     </div>

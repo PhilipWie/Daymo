@@ -8,7 +8,7 @@ import { getDb, type Database } from "../db/client";
 import { auditLog } from "../db/schema";
 
 import { runChange, type Author, type Change } from "./change";
-import { shower } from "./history-values";
+import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf, type ItemKind } from "./kinds";
 import {
@@ -184,17 +184,18 @@ async function describeConflicts(
   const listed = found.slice(0, MAX_CONFLICTS);
   const show = await shower(
     read,
-    listed.flatMap(({ row, fields }) =>
-      fields.flatMap(({ field, written, current }): Parameters<typeof shower>[1] => [
+    listed.flatMap(({ row, current: now, fields }) => [
+      titleValue(row.kind, now),
+      ...fields.flatMap(({ field, written, current }): Parameters<typeof shower>[1] => [
         [row.kind, field, written],
         [row.kind, field, current],
       ]),
-    ),
+    ]),
   );
   const conflicts = listed.map(({ row, current, fields }): ItemConflict => ({
     kind: row.kind,
     id: row.id,
-    title: show(row.kind, "title", current[kindOf(row.kind).titleField]).value as string,
+    title: titleText(show(...titleValue(row.kind, current)))!,
     fields: fields.map(({ field, written, current }) => {
       const from = show(row.kind, field, written);
       const to = show(row.kind, field, current);

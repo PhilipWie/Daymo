@@ -1,10 +1,10 @@
 // The only module that writes to projects, tasks, tags, task_tags, events,
-// event_exceptions and audit_log.
+// event_exceptions, time_blocks and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
 
-import { and, eq, sql, SQL } from "drizzle-orm";
+import { and, eq, or, sql, SQL } from "drizzle-orm";
 import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
@@ -252,8 +252,35 @@ function recorder(tx: Transaction, now: SQL) {
     },
 
     async purge(ids) {
+      // What is part of these items goes with them.
+      const all = { ...ids };
+      const former = new Map<AuditedEntity, string[]>();
+      for (const entity of kindNames()) {
+        const { owner, table } = kindOf(entity);
+        if (!owner) continue;
+        const owners = ids[owner.kind];
+        if (!owners?.length) continue;
+        const parts = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(isAnyOf(owner.column, owners));
+        all[entity] = [...new Set([...(all[entity] ?? []), ...parts.map((part) => part.id as string)])];
+        // Also those that were removed earlier: only the history knows them.
+        const named = (state: typeof auditLog.before | typeof auditLog.after) =>
+          sql`${state} ->> ${owner.field} = any(${sql.param(owners)}::text[])`;
+        const known = await tx
+          .selectDistinct({ id: auditLog.entityId })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.entityType, entity),
+              or(named(auditLog.before), named(auditLog.after)),
+            ),
+          );
+        former.set(entity, known.map((row) => row.id));
+      }
       const going = kindNames().flatMap((entity) =>
-        ids[entity]?.length ? [{ entity, ids: ids[entity] }] : [],
+        all[entity]?.length ? [{ entity, ids: all[entity] }] : [],
       );
       // In the order of the registry: what refers goes first.
       for (const { entity, ids } of going) {
@@ -264,12 +291,15 @@ function recorder(tx: Transaction, now: SQL) {
         // In one statement, so that parents and subtasks can go together.
         await tx.delete(table).where(isAnyOf(table.id, ids));
       }
-      for (const { entity, ids } of going) {
-        // The text must not stay in the database, so only the facts remain.
-        await tx
+      // The text must not stay in the database, so only the facts remain.
+      const forget = (entity: AuditedEntity, ids: string[]) =>
+        tx
           .update(auditLog)
           .set({ before: null, after: null })
           .where(and(eq(auditLog.entityType, entity), isAnyOf(auditLog.entityId, ids)));
+      for (const [entity, ids] of former) await forget(entity, ids);
+      for (const { entity, ids } of going) {
+        await forget(entity, ids);
         // Its own row has no content either: there is no state before or after.
         for (const id of ids) tracked.set(id, { entity, id, action: "delete", before: null });
       }

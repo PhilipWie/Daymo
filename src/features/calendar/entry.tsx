@@ -1,7 +1,7 @@
 "use client";
 
 // One event or due task, as a button that opens it or as a link.
-import { ListTodo, Repeat } from "lucide-react";
+import { CalendarRange, ListTodo, Repeat } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
@@ -29,6 +29,7 @@ const variants = {
 
 export function Entry({ item, onOpen, variant, className = "" }: Props) {
   const t = useTranslations("Calendar");
+  const planning = useTranslations("Planning");
   const row = variant === "row";
   const base = `flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 ${variants[variant]} ${className}`;
   const title = item.kind === "task" ? item.task.title : item.event.title;
@@ -55,6 +56,26 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
         {text}
         {projectName && <span className="sr-only">, {projectName}</span>}
       </Link>
+    );
+  }
+  const { block } = item.event;
+  if (block) {
+    return (
+      <button
+        type="button"
+        data-event={eventKey(item.event)}
+        data-event-id={item.event.id}
+        aria-disabled={item.event.pending || undefined}
+        onClick={() => {
+          if (!item.event.pending) onOpen(item.event);
+        }}
+        className={`${base} ${softClasses[colorName(block.projectColor ?? "")]} ${block.completed ? "line-through" : ""} aria-disabled:cursor-default aria-disabled:opacity-60`}
+      >
+        <CalendarRange aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="sr-only">{planning("plannedTask")}: </span>
+        {text}
+        {block.completed && <span className="sr-only">, {planning("done")}</span>}
+      </button>
     );
   }
   const colors = item.kind === "bar" ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";

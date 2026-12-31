@@ -1,10 +1,12 @@
 // The calendar as the browser gets it. Points in time are ISO 8601 strings.
+import type { BlockView } from "@/features/planning/types";
 import type { PlainDate } from "@/lib/format";
 import type { RuleProblem } from "@/lib/recurrence/rule";
 import type { ChangedVersion } from "@/server/services/history";
 import type { CalendarEvent } from "@/server/services/records";
 import type { InvalidReason } from "@/server/services/results";
 import type { DueTask } from "@/server/services/tasks";
+import type { UnplannedTask } from "@/server/services/time-blocks";
 
 export type CalendarView = "day" | "week" | "month";
 
@@ -21,6 +23,8 @@ type EventBase = {
   changed: boolean;
   /** Only of a series itself, never of its occurrences. */
   recurrenceRule?: string;
+  /** A time block of a task, which the calendar shows like a timed event. */
+  block?: BlockView;
 };
 
 export type TimedEventView = EventBase & {
@@ -62,6 +66,11 @@ export type CalendarSnapshot = {
   /** There are too many events in these days to show any. */
   tooMany?: true;
   tasks: DueTaskView[];
+  blocks?: BlockView[];
+  /** The open tasks without a block in the future, and how many there are. */
+  unplanned?: { tasks: UnplannedTask[]; total: number };
+  /** When the next block ends, which changes what is not planned. */
+  changesAt?: string;
 };
 
 export function toEventView(event: Omit<CalendarEvent, "exceptions">): EventView {
