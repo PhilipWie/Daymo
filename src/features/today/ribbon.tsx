@@ -1,20 +1,27 @@
 "use client";
 
 // The day as a band from left to right: events and time blocks in their lanes,
-// and a marker for now. What has whole days stands above it.
+// and a marker for now. What has whole days stands above it. A click on a free
+// place of the band, or the button above it, makes a new entry.
+import { Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { softClasses } from "@/components/ui/color-dot";
 import { Spinner } from "@/components/ui/spinner";
 import { agendaDays } from "@/features/calendar/agenda";
+import type { useCalendarContext } from "@/features/calendar/calendar-provider";
 import { Entry, itemKey, type OpenEvent } from "@/features/calendar/entry";
+import { isFree, useFreePlace } from "@/features/calendar/free-place";
 import { layoutDay } from "@/features/calendar/layout";
 import { Positioned } from "@/features/calendar/positioned";
 import { eventKey, type EventView } from "@/features/calendar/types";
 import { formatPlainTime, formatTime, type PlainDate } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
 import { localTimeAt } from "@/lib/time-zone";
+
+import { halfHourAt } from "./model";
 
 /** The hours that are always there, in minutes of the day. */
 const FROM = 8 * 60;
@@ -32,9 +39,11 @@ type Props = {
   /** The entries of this day have not arrived yet. */
   loading: boolean;
   onOpen: OpenEvent;
+  /** Opens the dialog of a new entry. */
+  onNew: ReturnType<typeof useCalendarContext>["events"]["openNew"];
 };
 
-export function Ribbon({ events, day, timeZone, now, loading, onOpen }: Props) {
+export function Ribbon({ events, day, timeZone, now, loading, onOpen, onNew }: Props) {
   const t = useTranslations("Today");
   const common = useTranslations("Common");
   const calendar = useTranslations("Calendar");
@@ -43,6 +52,8 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  const free = useFreePlace();
+  const [hint, setHint] = useState<number>();
 
   const items = agendaDays(events, [], [day], { locale, timeZone })[0]!.items;
   const above = items.filter((item) => item.kind !== "timed");
@@ -72,27 +83,47 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen }: Props) {
     scroller.current!.scrollLeft = (at / length) * element.offsetWidth - 32;
   }, [hours, lanes, minute, from, length]);
 
+  /** The half hour under the pointer. */
+  function halfHour({ clientX, currentTarget }: MouseEvent<HTMLElement>) {
+    const { left, width } = currentTarget.getBoundingClientRect();
+    return halfHourAt(clientX - left, width, from, to);
+  }
+
   return (
     <section aria-label={t("ribbon")} className="rounded-panel bg-surface p-4 shadow-card">
-      {above.length > 0 && (
-        <ul aria-label={calendar("allDayList")} className="mb-3 flex flex-wrap gap-1">
-          {above.map((item) => (
-            <li key={itemKey(item)} className="max-w-full min-w-0">
-              <Entry item={item} onOpen={onOpen} variant="chip" />
-            </li>
-          ))}
-        </ul>
-      )}
-      {pieces.length === 0 &&
-        above.length === 0 &&
-        (loading ? (
-          <p className="mb-3 flex items-center gap-2 text-muted">
-            <Spinner />
-            {common("loading")}
-          </p>
-        ) : (
-          <p className="mb-3 text-muted">{t("noEntries")}</p>
-        ))}
+      <div className="mb-3 flex items-start gap-3">
+        <div className="min-w-0 flex-1 self-center">
+          {above.length > 0 && (
+            <ul aria-label={calendar("allDayList")} className="flex flex-wrap gap-1">
+              {above.map((item) => (
+                <li key={itemKey(item)} className="max-w-full min-w-0">
+                  <Entry item={item} onOpen={onOpen} variant="chip" />
+                </li>
+              ))}
+            </ul>
+          )}
+          {pieces.length === 0 &&
+            above.length === 0 &&
+            (loading ? (
+              <p className="flex items-center gap-2 text-muted">
+                <Spinner />
+                {common("loading")}
+              </p>
+            ) : (
+              <p className="text-muted">{t("noEntries")}</p>
+            ))}
+        </div>
+        {/* Only the plus on phones, where the entries need the room. */}
+        <Button
+          variant="soft"
+          data-new-event
+          onClick={() => onNew("now")}
+          className="shrink-0 max-md:w-11 max-md:px-0!"
+        >
+          <Plus aria-hidden="true" className="size-5" />
+          <span className="max-md:sr-only">{calendar("newEntry")}</span>
+        </Button>
+      </div>
       <div
         ref={scroller}
         role="group"
@@ -100,10 +131,33 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen }: Props) {
         // It scrolls, so it has to be reachable with the keyboard.
         tabIndex={0}
         data-ribbon
+        // A click after scrolling it is none, see `useFreePlace`.
+        data-scrolls
         className="overflow-x-auto rounded-control"
       >
-        <div ref={track} className="relative min-h-36">
-          <div aria-hidden="true" className="absolute inset-0">
+        <div
+          ref={track}
+          className="relative min-h-36"
+          {...free((event) => onNew({ day, minute: halfHour(event) }))}
+          onPointerMove={(event) =>
+            setHint(
+              event.pointerType === "mouse" && !event.buttons && isFree(event.target)
+                ? halfHour(event)
+                : undefined,
+            )
+          }
+          onPointerLeave={() => setHint(undefined)}
+        >
+          {hint !== undefined && (
+            <Positioned
+              unit="parts"
+              box={{ top: 0, height: 1, left: (hint - from) / length, width: 30 / length }}
+              aria-hidden="true"
+              data-hint
+              className="pointer-events-none rounded-item bg-surface-hover"
+            />
+          )}
+          <div aria-hidden="true" data-hours className="absolute inset-0">
             {Array.from({ length: hours }, (_, index) => {
               const hour = from / 60 + index;
               return (

@@ -5,12 +5,18 @@ import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
 
 import { Button } from "./button";
+import { DOUBLE_CLICK } from "./double-click";
 import { addOpenDialog } from "./open-dialogs";
 
 type DialogProps = {
   open: boolean;
   /** Called when the dialog wants to close, also on Escape. Set `open` to false then. */
   onClose: () => void;
+  /**
+   * Called by the close button instead of `onClose`, to close without a question.
+   * Right after the dialog opened, the button calls `onClose` all the same.
+   */
+  onDismiss?: () => void;
   title: ReactNode;
   children: ReactNode;
   /** What gets the focus on opening. Without it, the close button does. */
@@ -42,6 +48,7 @@ function restoreFocus(places: (Element | null)[]) {
 export function Dialog({
   open,
   onClose,
+  onDismiss,
   title,
   children,
   initialFocus,
@@ -52,6 +59,7 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const wanted = useRef(false);
+  const openedAt = useRef(0);
   const focusInitial = useEffectEvent(() => initialFocus?.current?.focus());
   const placesFor = useEffectEvent((opener: Element | null) => returnFocus?.(opener) ?? []);
 
@@ -61,6 +69,7 @@ export function Dialog({
 
     const opener = document.activeElement;
     wanted.current = true;
+    openedAt.current = Date.now();
     dialog.showModal();
     focusInitial();
     const remove = addOpenDialog(dialog);
@@ -72,6 +81,13 @@ export function Dialog({
       restoreFocus([...placesFor(opener), opener]);
     };
   }, [open]);
+
+  // The second press of a double one is meant for the dialog that was there before,
+  // when the next one that waited has taken its place.
+  function dismiss() {
+    if (onDismiss && Date.now() - openedAt.current > DOUBLE_CLICK) onDismiss();
+    else onClose();
+  }
 
   return (
     <dialog
@@ -110,7 +126,18 @@ export function Dialog({
         <h2 id={titleId} className="min-w-0 font-display text-xl font-semibold break-words">
           {title}
         </h2>
-        <Button variant="icon" aria-label={t("close")} onClick={onClose}>
+        <Button
+          variant="icon"
+          aria-label={t("close")}
+          // A field that loses the focus may change the form, which moves the button
+          // away before the click.
+          onMouseDown={onDismiss && ((event) => event.preventDefault())}
+          // A held Enter presses again and again.
+          onKeyDown={(event) => {
+            if (event.repeat && event.key === "Enter") event.preventDefault();
+          }}
+          onClick={dismiss}
+        >
           <X aria-hidden="true" className="size-5" />
         </Button>
       </div>

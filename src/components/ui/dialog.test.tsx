@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen } from "@testing-library/react";
 import { StrictMode, useRef, useState } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { renderWithMessages } from "@/test/render";
 
 import { Dialog } from "./dialog";
+import { DOUBLE_CLICK } from "./double-click";
 
 const openLabel = "Öffnen";
 const heading = "Termin löschen";
@@ -23,6 +24,10 @@ beforeAll(() => {
     this.open = false;
     setTimeout(() => this.dispatchEvent(new Event("close")));
   };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function Sample({ onClose }: { onClose: () => void }) {
@@ -60,6 +65,11 @@ async function openDialog(onClose = vi.fn()) {
   fireEvent.click(opener);
   await tick();
   return { opener, onClose };
+}
+
+/** Lets the time pass in which the X of a dialog still asks. */
+function settle() {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + DOUBLE_CLICK + 1 });
 }
 
 describe("Dialog", () => {
@@ -159,5 +169,58 @@ describe("Dialog", () => {
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("closes by its button with `onDismiss`, while Escape stays on `onClose`", () => {
+    const onClose = vi.fn();
+    const onDismiss = vi.fn();
+    renderWithMessages(
+      <Dialog open title={heading} onClose={onClose} onDismiss={onDismiss}>
+        <p>{body}</p>
+      </Dialog>,
+    );
+    const button = screen.getByRole("button", { name: "Schließen" });
+    // The focus stays where it was, so that nothing moves before the click.
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    settle();
+    fireEvent.click(button);
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("asks all the same by its button right after it opened", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const onClose = vi.fn();
+    const onDismiss = vi.fn();
+    renderWithMessages(
+      <Dialog open title={heading} onClose={onClose} onDismiss={onDismiss}>
+        <p>{body}</p>
+      </Dialog>,
+    );
+    const button = screen.getByRole("button", { name: "Schließen" });
+    vi.setSystemTime(Date.now() + DOUBLE_CLICK);
+    fireEvent.click(button);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + 1);
+    fireEvent.click(button);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("takes no press from a held Enter on its button", () => {
+    renderWithMessages(
+      <Dialog open title={heading} onClose={vi.fn()}>
+        <p>{body}</p>
+      </Dialog>,
+    );
+    const button = screen.getByRole("button", { name: "Schließen" });
+    // A prevented key press makes no click.
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
   });
 });

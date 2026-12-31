@@ -58,7 +58,7 @@ import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type 
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
-import { useTaskEditors } from "./use-task-editors";
+import { useTaskEditors, type Editor } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
 export type Watcher = (change: Change, outcome: Outcome) => void;
@@ -564,6 +564,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useHoldErrors(open);
   const isFront = (rank: number | undefined) => turn && !onLogin && rank === front?.rank;
 
+  /** Closes the dialog of a task and drops what was typed, also to add subtasks. */
+  function discard(editor: Editor) {
+    tasks.remove(editor);
+    // What could not be added stays: it reports a failed save.
+    if (editor.base) subtasks.clearText(editor.base.id);
+  }
+
   const value: Tasks = {
     store,
     pending,
@@ -617,7 +624,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onChange={tasks.put}
         onSubmit={tasks.save}
         onTrash={tasks.trash}
-        onDiscard={tasks.remove}
+        onDiscard={discard}
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog

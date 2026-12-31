@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
 
@@ -24,11 +25,20 @@ beforeAll(() => {
     this.open = false;
   };
 });
+/** Lets the time pass in which the X of a dialog still asks. */
+function settle() {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + DOUBLE_CLICK + 1 });
+}
 beforeEach(() => {
   page.path = "/calendar";
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+});
 
 const snapshot: CalendarSnapshot = {
   readAt: 1,
@@ -231,6 +241,50 @@ describe("the dialog of an event", () => {
     expect(field("Titel").value).toBe("Meins");
     await press("Abbrechen");
     await press("Verwerfen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes with the X at once, without saving, and Escape still asks", async () => {
+    start(demo);
+    type("Titel", "Meins");
+    // A half filled field has no value.
+    type("Ende, Uhrzeit", "");
+    fireEvent.keyDown(dialog(), { key: "Escape" });
+    expect(screen.getByText("Deine Eingaben verwerfen?")).not.toBeNull();
+    settle();
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).not.toHaveBeenCalled();
+    // Nothing is left that a reload would lose.
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    act(() => calendar.events.openEvent(demo));
+    expect([field("Titel").value, field("Ende, Uhrzeit").value]).toEqual(["Demo", "11:00"]);
+  });
+
+  it("closes with the X over a conflict", async () => {
+    answer({ status: "conflict", current: { ...demo, title: "Fremd", version: 2 } });
+    start(demo);
+    type("Titel", "Meins");
+    await press("Speichern");
+    settle();
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes with the X while it saves, and still reports the failure", async () => {
+    const finish = hold();
+    start(demo);
+    type("Titel", "Meins");
+    await press("Speichern");
+    settle();
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await finish({ status: "server_error" });
+    expect(within(dialog()).getByRole("alert").textContent).toContain("„Demo“");
+    expect(field("Titel").value).toBe("Meins");
+    settle();
+    await press("Schließen");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
