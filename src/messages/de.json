@@ -130,6 +130,7 @@
       "completed": "Aufgabe „{title}“ erledigt",
       "reopened": "Aufgabe „{title}“ wieder geöffnet",
       "subtaskAdded": "Unteraufgabe „{title}“ hinzugefügt",
+      "trashed": "Unteraufgabe „{title}“ in den Papierkorb gelegt",
       "archived": "Projekt „{title}“ archiviert",
       "unarchived": "Projekt „{title}“ zurückgeholt"
     },

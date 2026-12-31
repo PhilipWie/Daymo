@@ -27,6 +27,8 @@ export type InvalidReason =
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"
+  /** The ID for a new subtask names a task already, or is there twice. */
+  | "subtask_id_taken"
   /** Only what is in the trash can be deleted for good. */
   | "not_in_trash"
   /** It went into the trash with another item and is deleted with that one. */

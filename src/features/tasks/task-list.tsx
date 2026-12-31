@@ -87,6 +87,20 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
     toggle(task);
   }
 
+  /** Reopening a subtask takes its completed task back to the open ones. */
+  function toggleSubtask(task: TaskView, subtask: TaskView) {
+    if (task.status === "completed" && subtask.status === "completed") {
+      focusMove.current = {
+        gone: row("completed", task.id),
+        then: `${row("open", task.id)} [data-subtask="${subtask.id}"] [role="checkbox"]`,
+        afterDialog: false,
+      };
+      // It stays open over there.
+      setExpanded((all) => ({ ...all, [task.id]: true }));
+    }
+    toggle(subtask);
+  }
+
   function openRow(task: TaskView) {
     // In case it goes to the trash in the dialog.
     moveFocus(task, "[data-title]", "[data-add]", true);
@@ -108,18 +122,20 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
           timeZone={timeZone}
           tags={state.meta.tags}
           order={section === "open" ? order : undefined}
+          // What could not be added is not hidden.
           expanded={
-            expanded[task.id] ??
-            ((task.subtasks.length > 0 && task.subtasks.length <= SHOWN_SUBTASKS) ||
-              !!subtasks.adds[task.id]?.text ||
-              !!subtasks.adds[task.id]?.failed.length)
+            !!subtasks.adds[task.id]?.failed.length ||
+            (expanded[task.id] ??
+              ((task.subtasks.length > 0 && task.subtasks.length <= SHOWN_SUBTASKS) ||
+                !!subtasks.adds[task.id]?.text))
           }
           onExpand={(_task, value, focus) => {
-            setExpanded((all) => ({ ...all, [task.id]: value }));
+            setExpanded((all) => (all[task.id] === value ? all : { ...all, [task.id]: value }));
             if (focus) focusAdd.current = task.id;
           }}
           onMove={reorder}
           onToggle={toggleRow}
+          onToggleSubtask={toggleSubtask}
           onOpen={openRow}
           announce={announce}
         />

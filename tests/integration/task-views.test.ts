@@ -214,6 +214,93 @@ describe("the reads of the task views", () => {
   });
 });
 
+describe("IDs of subtasks that cannot be used", () => {
+  it.each([
+    ["names a task", false],
+    ["names a task in the trash", true],
+  ])("are refused if one %s, and nothing is written", async (_how, trashed) => {
+    const taken = await task();
+    if (trashed) value(await tasks.trashTask("ui", taken.id, {}, db()));
+    const audit = await count("audit_log");
+
+    const result = await create({
+      tagNames: ["New"],
+      subtasks: [{ title: "Fine" }, { id: taken.id, title: "Taken" }],
+    });
+
+    expect(result).toEqual({ status: "invalid", reason: "subtask_id_taken" });
+    expect(await count("tasks")).toBe(1);
+    expect(await count("tags")).toBe(0);
+    expect(await count("audit_log")).toBe(audit);
+  });
+
+  it.each([
+    ["is there twice", [firstId, firstId.toUpperCase()]],
+    ["is the one of the task", [secondId]],
+  ])("are refused if one %s, and nothing is written", async (_how, ids) => {
+    const result = await create({
+      id: secondId,
+      tagNames: ["New"],
+      subtasks: ids.map((id) => ({ id, title: "Twice" })),
+    });
+
+    expect(result).toEqual({ status: "invalid", reason: "subtask_id_taken" });
+    expect(await count("tasks")).toBe(0);
+    expect(await count("tags")).toBe(0);
+    expect(await count("audit_log")).toBe(0);
+  });
+});
+
+describe("a refused change", () => {
+  /** 30 tags that exist and 21 new names: each list is short enough alone. */
+  async function tooMany() {
+    const tagIds: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      tagIds.push(value(await tags.createTag("ui", { name: `Old ${i}` }, db())).id);
+    }
+    return { tagIds, tagNames: Array.from({ length: 21 }, (_, i) => `New ${i}`) };
+  }
+
+  it("creates no task with more than 50 tags from IDs and names together", async () => {
+    const input = await tooMany();
+    const audit = await count("audit_log");
+
+    const result = await create(input);
+
+    expect(result).toMatchObject({ status: "invalid", reason: "invalid_input" });
+    expect(await count("tasks")).toBe(0);
+    expect(await count("tags")).toBe(30);
+    expect(await count("audit_log")).toBe(audit);
+  });
+
+  it("gives no task more than 50 tags from IDs and names together", async () => {
+    const created = await task();
+    const input = await tooMany();
+    const audit = await count("audit_log");
+
+    const result = await update(created.id, { title: "New", ...input });
+
+    expect(result).toMatchObject({ status: "invalid", reason: "invalid_input" });
+    expect(value(await tasks.getTask("ui", created.id, db())).title).toBe("Task");
+    expect(await count("tags")).toBe(30);
+    expect(await count("audit_log")).toBe(audit);
+  });
+
+  it("leaves the title unchanged when the project does not exist", async () => {
+    const created = await task();
+    const audit = await count("audit_log");
+
+    const result = await update(created.id, { title: "New", projectId: unknownId });
+
+    expect(result).toMatchObject({ status: "invalid", reason: "project_not_found" });
+    expect(value(await tasks.getTask("ui", created.id, db()))).toMatchObject({
+      title: "Task",
+      version: created.version,
+    });
+    expect(await count("audit_log")).toBe(audit);
+  });
+});
+
 describe("creating a project with an ID of the caller", () => {
   it("creates it once", async () => {
     const input = { id: firstId, name: "Once" };

@@ -130,6 +130,7 @@
       "completed": "Task “{title}” completed",
       "reopened": "Task “{title}” reopened",
       "subtaskAdded": "Subtask “{title}” added",
+      "trashed": "Subtask “{title}” moved to the trash",
       "archived": "Project “{title}” archived",
       "unarchived": "Project “{title}” brought back"
     },
