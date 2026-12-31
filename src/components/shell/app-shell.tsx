@@ -19,8 +19,7 @@ type AppShellProps = {
   /**
    * Place for quick add (M-TASK-04), reachable from every screen: above the navigation in the
    * sidebar, and floating above the bottom bar on phones. Nothing is rendered without it.
-   * Once used on phones, add its height to the bottom padding of `main` and to the scroll
-   * padding in `globals.css`.
+   * `--quick-add-space` in `globals.css` keeps the room that it covers on phones free.
    */
   quickAdd?: ReactNode;
 };
@@ -40,7 +39,12 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:h-dvh md:w-[calc(15rem+env(safe-area-inset-left))] md:shrink-0 md:overflow-y-auto md:border-t-0 md:border-r md:pt-[calc(1.5rem+env(safe-area-inset-top))] md:pr-3 md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pl-[calc(0.75rem+env(safe-area-inset-left))]">
         <p className="mb-6 hidden px-3 text-lg font-semibold md:block">{appName}</p>
         {quickAdd && (
-          <div className="absolute right-4 bottom-full mb-4 md:static">{quickAdd}</div>
+          <div
+            data-quick-add
+            className="absolute right-[calc(1rem+env(safe-area-inset-right))] bottom-full mb-3 md:static md:mb-4"
+          >
+            {quickAdd}
+          </div>
         )}
         <nav aria-label={t("navigation")}>
           <ul className="flex md:flex-col md:gap-1">
@@ -58,7 +62,7 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
       <main
         id="content"
         tabIndex={-1}
-        className="min-w-0 flex-1 pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.5rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
+        className="min-w-0 flex-1 pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.5rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
       >
         {/* A view with a column of its own marks itself with `data-wide`. */}
         <div className="mx-auto max-w-2xl has-data-wide:max-w-4xl">{children}</div>

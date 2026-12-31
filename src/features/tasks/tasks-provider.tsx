@@ -17,6 +17,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
+import { useQuickAdd } from "@/features/quick-add/use-quick-add";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
@@ -24,6 +26,7 @@ import { useReload } from "@/lib/changes/use-reload";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
+import type { Draft } from "./draft";
 import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
 import { emptyStore, findTask, merge, view, type Change, type Store } from "./state";
@@ -48,7 +51,9 @@ type Tasks = {
   toggle: (task: TaskView) => void;
   openTask: (task: TaskView) => void;
   /** A new task in this project, or in the Inbox. */
-  openNew: (projectId?: string | null, input?: { title: string }) => void;
+  openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
+  /** `projectId` is the project that is open, if one is. */
+  openQuickAdd: (projectId: string | null) => void;
   /** Moves a task or subtask behind `after`, or to the first place with `null`. */
   reorder: (task: TaskView, after: string | null) => void;
   /** Moves a task to the trash, without the dialog. */
@@ -327,9 +332,15 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const subtasks = useSubtaskAdds(core);
   const tasks = useTaskEditors(core, subtasks);
   const names = useNameEditor(core);
+  const quick = useQuickAdd(core, async () => {
+    const loaded = await loadSnapshot([], SEND_TIMEOUT);
+    if ("status" in loaded) return loaded;
+    receive(loaded);
+  });
 
   // Closing the tab would lose input and changes that are still on their way.
-  const unsaved = pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved;
+  const unsaved =
+    pending.length > 0 || tasks.unsaved || names.unsaved || subtasks.unsaved || quick.unsaved;
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -458,10 +469,18 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const { editor } = tasks;
   const nameEditor = names.editor;
-  const open = !!editor || !!nameEditor;
+  const { quickAdd } = quick;
   // One dialog at a time. The others wait, whatever they are about.
-  const nameFirst = !!nameEditor && (!editor || nameEditor.rank < editor.rank);
-  useBackCloses(open && !onLogin, nameFirst ? names.close : tasks.close);
+  const front = [
+    { rank: editor?.rank, close: tasks.close },
+    { rank: nameEditor?.rank, close: names.close },
+    { rank: quickAdd?.rank, close: quick.close },
+  ]
+    .filter((dialog) => dialog.rank !== undefined)
+    .sort((a, b) => a.rank! - b.rank!)[0];
+  const open = !!front;
+  useBackCloses(open && !onLogin, () => front?.close());
+  const isFront = (rank: number | undefined) => !onLogin && rank === front?.rank;
 
   const shown = open || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
@@ -494,6 +513,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       quiet();
       tasks.openNew(projectId, input);
     },
+    openQuickAdd: (projectId) => {
+      quiet();
+      quick.open(projectId);
+    },
     reorder,
     trash,
     subtasks,
@@ -521,7 +544,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       <TaskDialog
-        editor={onLogin || nameFirst ? undefined : editor}
+        editor={isFront(editor?.rank) ? editor : undefined}
         task={tasks.current}
         meta={state.meta}
         onClose={tasks.close}
@@ -532,7 +555,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onSaveAsNew={tasks.saveAsNew}
       />
       <NameDialog
-        editor={onLogin || !nameFirst ? undefined : nameEditor}
+        editor={isFront(nameEditor?.rank) ? nameEditor : undefined}
         meta={state.meta}
         onClose={names.close}
         onChange={names.put}
@@ -540,6 +563,24 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onRemove={names.trash}
         onDiscard={names.remove}
         onSaveAsNew={names.saveAsNew}
+      />
+      <QuickAddDialog
+        quickAdd={isFront(quickAdd?.rank) ? quickAdd : undefined}
+        // Not before the server has sent them: the time zone decides what "today" is.
+        meta={store.meta ? state.meta : undefined}
+        failures={tasks.failures}
+        onClose={quick.close}
+        onDiscard={quick.discard}
+        onKeep={quick.keep}
+        onType={quick.type}
+        onRemove={quick.remove}
+        onSubmit={(draft) => quick.submit(draft, tasks.create)}
+        onDetails={(draft) => {
+          quick.discard();
+          tasks.openNew(draft.projectId || null, draft);
+        }}
+        onRetry={quick.refresh}
+        onShowFailure={tasks.showFailed}
       />
       <p role="status" className="sr-only">
         {announcement}

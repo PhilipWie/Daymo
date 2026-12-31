@@ -97,10 +97,10 @@ const newTag = "new:";
 export const newTagKey = (name: string) => `${newTag}${name}`;
 export const cleanTagName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
 // Close to the case folding of the database, which has the last word.
-const folded = (name: string) => cleanTagName(name).toUpperCase().toLowerCase();
+export const foldName = (name: string) => cleanTagName(name).toUpperCase().toLowerCase();
 
 export const tagNamed = (name: string, known: TagView[]) =>
-  known.find((tag) => folded(tag.name) === folded(name));
+  known.find((tag) => foldName(tag.name) === foldName(name));
 
 /** What to show for an entry of `Draft.tags`, or nothing for a deleted tag. */
 export const tagLabel = (key: string, known: TagView[]) =>
@@ -112,7 +112,7 @@ export function addTag(tags: string[], name: string, known: TagView[]): string[]
   if (!clean) return tags;
   const key = tagNamed(clean, known)?.id ?? newTagKey(clean);
   const has = tags.some(
-    (other) => other === key || folded(tagLabel(other, known) ?? "") === folded(clean),
+    (other) => other === key || foldName(tagLabel(other, known) ?? "") === foldName(clean),
   );
   return has ? tags : [...tags, key].sort();
 }
