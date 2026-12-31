@@ -57,8 +57,12 @@ export function SideLists({ meta }: { meta: Meta }) {
   const inArchive = archived.some((project) => entry === projectPath(project.id));
 
   // With many projects, the current one may be out of sight.
+  // A frame later, because the sheet around it is only shown after this effect.
   useEffect(() => {
-    root.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    const frame = requestAnimationFrame(() =>
+      root.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   return (
