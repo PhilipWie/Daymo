@@ -9,7 +9,7 @@ import { getUserTimeZone } from "@/server/services/user-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Tasks");
-  return { title: t("title") };
+  return { title: t("inbox") };
 }
 
 export default async function InboxPage() {
