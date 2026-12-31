@@ -114,6 +114,8 @@ export type ListedSessionView = FocusSessionView & {
   title: string | null;
   projectColor: string | null;
   taskInTrash: boolean;
+  /** Missing for a start that the server has not answered yet. */
+  taskParentId?: string | null;
 };
 
 export type FocusStateView = {
@@ -123,6 +125,8 @@ export type FocusStateView = {
   lengths: FocusLengths;
   rounds: number;
   suggested: FocusKind;
+  /** The task of the last focus session of today, if it is still open. */
+  lastTask?: { id: string; title: string } | null;
 };
 
 export type FocusResult =

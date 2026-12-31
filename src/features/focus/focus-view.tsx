@@ -18,12 +18,21 @@ import { useRemaining } from "./use-remaining";
 
 export function FocusView({ initial }: { initial: FocusSnapshot }) {
   const t = useTranslations("Focus");
-  const { snapshot = initial, offset, start, act } = useFocus(initial);
+  const { snapshot = initial, offset, start, act, declined, decline } = useFocus(initial);
   const { state, day = [], timeZone } = snapshot;
   const { session } = state;
   const remaining = useRemaining(session, offset, state.now);
   // Kept here, so that a start that fails leaves the choice as it was.
   const [draft, setDraft] = useState<Draft>({});
+  const last = state.lastTask;
+  const proposal = last && last.id === declined ? { ...state, lastTask: null } : state;
+  function onDraft(next: Draft) {
+    const removed = next.task === null && draft.task !== null;
+    if (removed && last && (draft.task === undefined || draft.task?.id === last.id)) {
+      decline(last.id);
+    }
+    setDraft(next);
+  }
 
   // After a start or an end the buttons are others. The focus goes to the main
   // one, if this page moved there and the focus was not taken elsewhere.
@@ -66,7 +75,13 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
             onAct={onAct}
           />
         ) : (
-          <StartForm state={state} draft={draft} onDraft={setDraft} start={start} onAct={onAct} />
+          <StartForm
+            state={proposal}
+            draft={draft}
+            onDraft={onDraft}
+            start={start}
+            onAct={onAct}
+          />
         )}
       </div>
       <div className="grid gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-6">

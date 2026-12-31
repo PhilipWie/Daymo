@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { useChanges, useParticipant } from "@/components/changes/changes-provider";
+import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useReload } from "@/lib/changes/use-reload";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { today } from "@/lib/due-date";
@@ -29,9 +30,11 @@ import {
 } from "@/lib/focus";
 
 import { loadFocus, sendFocus, type FocusRead } from "./api";
+import { FocusQuestion } from "./focus-question";
 import {
   applyAction,
   clockText,
+  DOUBLE_CLICK,
   estimateOffset,
   lengthOf,
   newest,
@@ -40,13 +43,12 @@ import {
   type FocusAction,
   type FocusSnapshot,
 } from "./state";
+import { TaskFocusContext, type FocusTask, type Leave, type TaskFocus } from "./task-focus";
 import { useRemaining } from "./use-remaining";
 
 const READ_EVERY = 30_000;
 /** Focus and visibility come together, one read is enough for both. */
 const SAME_MOMENT = 500;
-/** A second press within this time is not meant as another action. */
-const DOUBLE_CLICK = 500;
 /** While the server does not see the end yet that the browser sees. */
 const END_PAUSES = [2_000, 5_000, 15_000];
 
@@ -57,6 +59,8 @@ export type StartChoice = {
   taskId?: string;
   title?: string;
   minutes?: number;
+  silent?: boolean;
+  onTaskGone?: () => void;
 };
 
 type Held = { snapshot: FocusSnapshot; offset: number; measured: boolean };
@@ -80,6 +84,9 @@ type Focus = {
   receive: (snapshot: FocusSnapshot) => void;
   start: (choice: StartChoice) => Promise<FocusOutcome>;
   act: (action: Exclude<FocusAction, { type: "start" }>, title?: string) => Promise<FocusOutcome>;
+  /** A proposed task that the user removed. It is not proposed again. */
+  declined?: string;
+  decline: (taskId: string) => void;
 };
 
 const Context = createContext<Focus | null>(null);
@@ -95,7 +102,8 @@ export function useFocus(given?: FocusSnapshot) {
   const base = newest(held?.snapshot, given);
   const snapshot =
     base && pending.reduce((shown, { action, at }) => applyAction(shown, action, at), base);
-  return { snapshot, offset: held?.offset, start: focus.start, act: focus.act };
+  const { start, act, declined, decline } = focus;
+  return { snapshot, offset: held?.offset, start, act, declined, decline };
 }
 
 /** Puts the time in front of the title, and keeps it there when the title changes. */
@@ -146,10 +154,18 @@ function reasonOf(reason: string) {
 export function FocusProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Focus");
   const onLogin = usePathname() === "/login";
-  const { report, settle, stamp, announce, inform, retract, undoable, watchUndo } = useChanges();
+  const { report, settle, stamp, announce, inform, retract, undoable, watchUndo, hush } =
+    useChanges();
   const [held, setHeld] = useState<Held>();
   const [pending, setPending] = useState<Pending[]>([]);
   const [signedOut, setSignedOut] = useState(false);
+  /** The task to start, while the user is asked what to do with what runs. */
+  const [question, setQuestion] = useState<{ task: FocusTask; about: string; leave?: Leave }>();
+  useBackCloses(!!question && !onLogin, () => setQuestion(undefined));
+  /** Until a session with a task is started. */
+  const [declined, setDeclined] = useState<string>();
+  /** Counts what may have changed the total of a task. */
+  const [changes, setChanges] = useState(0);
 
   // What answers need when they arrive, which may be long after their request.
   const latest = useRef(held);
@@ -369,11 +385,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     switch (result.status) {
       case "ok":
         settle("focus", stamp());
+        if (["finish", "cancel", "remove"].includes(action.type)) setChanges((count) => count + 1);
         if (action.type === "remove") {
           undoable(t("removed"), result.changeId, title ?? t("noTask"));
         } else if (action.type === "lengths") inform(t("lengths.saved"));
         else if (action.type === "start") {
-          announce(t(action.kind === "focus" ? "said.startFocus" : "said.startBreak"));
+          if (action.taskId) setDeclined(undefined);
+          const said = action.kind === "focus" ? "said.startFocus" : "said.startBreak";
+          if (!action.silent) announce(t(said));
         } else announce(t(`said.${action.type}`));
         return { outcome: "ok", item: result.item ?? undefined };
       case "conflict":
@@ -383,6 +402,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         report(t("notice.alreadyActive"), stamp(), "focus");
         break;
       case "invalid":
+        if (action.type === "start" && action.onTaskGone && reasonOf(result.reason) === "task") {
+          action.onTaskGone();
+          break;
+        }
         report(t(`notice.${reasonOf(result.reason)}`), stamp(), "focus");
         break;
       default:
@@ -403,14 +426,101 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return (await answer).outcome;
   }
 
+  /** The next round, with the task of the last one if that is still open. */
+  async function startRound(kind: FocusKind) {
+    const last = latest.current!.snapshot.state.lastTask;
+    const task = kind === "focus" && last?.id !== declined ? last : null;
+    await start({
+      kind,
+      ...(task && {
+        taskId: task.id,
+        title: task.title,
+        onTaskGone: () =>
+          inform(
+            t("task.gone"),
+            undefined,
+            { text: t("task.startWithout"), run: () => void newestStart.current({ kind }) },
+            true,
+          ),
+      }),
+    });
+  }
+
+  /** The state as it is shown, with the changes on their way. */
+  const shown =
+    held && pending.reduce((all, { action, at }) => applyAction(all, action, at), held.snapshot);
+
+  async function startOn(task: FocusTask, leave?: Leave, onTaskGone?: () => void) {
+    const outcome = await start({
+      kind: "focus",
+      taskId: task.id,
+      title: task.title,
+      silent: true,
+      onTaskGone,
+    });
+    if (outcome !== "ok") return;
+    const link = { href: "/focus", text: t("task.toTimer"), here: true, leave };
+    inform(t("task.started", { title: task.title }), link);
+  }
+
+  /** Never replaces what is active without asking. */
+  function focusOn(task: FocusTask, leave?: Leave) {
+    const active = shown?.state.session;
+    if (!active) return void startOn(task, leave);
+    hush();
+    setQuestion({ task, about: active.id, leave });
+    void reload();
+  }
+
+  /** The answer "finish it and start": the start is only sent if finishing worked. */
+  function replace(
+    { task, leave }: { task: FocusTask; leave?: Leave },
+    active: ListedSessionView,
+  ) {
+    // Something else is on its way, which the two could not both follow.
+    if (lanes.has("session")) return void refuse();
+    setQuestion(undefined);
+    void send({ type: "finish", id: active.id, version: active.version });
+    // It is only sent if finishing worked, so the message can say that it did.
+    void startOn(task, leave, () => report(t("task.replacedGone"), stamp(), "focus"));
+  }
+
+  /** Ends the session with this ID, if it is still the active one. */
+  function finishIt(id: string) {
+    const active = latest.current?.snapshot.state.session;
+    if (active?.id !== id) return announce(t("notice.over"));
+    void send({ type: "finish", id, version: active.version });
+  }
+
+  /** For the message about a completed task: its session can be finished there. */
+  function offerFinish(completed: string) {
+    const state = latest.current?.snapshot.state;
+    // It may not be offered for the next round anymore.
+    if (state?.lastTask?.id === completed) void reload();
+    const active = state?.session;
+    if (!active || (active.taskId !== completed && active.taskParentId !== completed)) return;
+    return { text: t("task.finish"), run: () => newestFinish.current(active.id) };
+  }
+
   const newestStart = useRef(start);
+  const newestRound = useRef(startRound);
+  const newestFinish = useRef(finishIt);
   useEffect(() => {
     newestStart.current = start;
+    newestRound.current = startRound;
+    newestFinish.current = finishIt;
     newestRead.current = read;
   });
 
   useParticipant({ ask: () => ({}), take: () => true, reload: () => reload() });
-  useEffect(() => watchUndo(() => void reload()), [watchUndo, reload]);
+  useEffect(
+    () =>
+      watchUndo(() => {
+        setChanges((count) => count + 1);
+        void reload();
+      }),
+    [watchUndo, reload],
+  );
   useUnsaved(pending.length > 0);
 
   // The sessions, lengths and clock may be old.
@@ -450,7 +560,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       undefined,
       {
         text: t(`timeUp.start.${next}`),
-        run: () => void newestStart.current({ kind: next }),
+        run: () => void newestRound.current(next),
       },
       true,
     );
@@ -573,12 +683,43 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, [end, onLogin, signedOut]);
 
-  const value: Focus = { held, pending, receive, start, act: send };
+  const value: Focus = {
+    held,
+    pending,
+    receive,
+    start,
+    act: send,
+    declined,
+    decline: setDeclined,
+  };
+  const taskFocus: TaskFocus | null = shown
+    ? {
+        session: shown.state.session,
+        confirmed: held!.snapshot.state.session,
+        changes,
+        busy: !!question || pending.some(({ action }) => "id" in action && action.type !== "remove"),
+        focusOn,
+        offerFinish,
+      }
+    : null;
 
   return (
     <Context value={value}>
-      {children}
+      <TaskFocusContext value={taskFocus}>{children}</TaskFocusContext>
       <TabTitle held={held} pending={pending} />
+      {question && shown && !onLogin && (
+        <FocusQuestion
+          task={question.task}
+          about={question.about}
+          session={shown.state.session}
+          onClose={() => setQuestion(undefined)}
+          onStart={() => {
+            setQuestion(undefined);
+            void startOn(question.task, question.leave);
+          }}
+          onReplace={(active) => replace(question, active)}
+        />
+      )}
     </Context>
   );
 }

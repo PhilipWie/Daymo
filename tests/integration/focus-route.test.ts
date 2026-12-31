@@ -126,3 +126,77 @@ describe("/api/focus", () => {
     expect((await reply(body)).result).toMatchObject({ status: "invalid", fields: ["surplus"] });
   });
 });
+
+describe("the total of a task", () => {
+  async function task(title: string, parentId: string | null = null) {
+    const id = randomUUID();
+    await database.pool.query(
+      "insert into tasks (id, title, parent_id, position) values ($1, $2, $3, 1)",
+      [id, title, parentId],
+    );
+    return id;
+  }
+  const focused = (taskId: string, seconds: number) =>
+    database.pool.query(
+      `insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
+       values ($1, 'focus', 'completed', 3600, now() - interval '2 hours',
+         now() - interval '2 hours' + $2 * interval '1 second')`,
+      [taskId, seconds],
+    );
+  const total = async (id: string) => (await (await get(`?total=${id}`)).json()).total;
+
+  it("counts finished sessions, those of subtasks for the parent too", async () => {
+    const parent = await task("Demo");
+    const sub = await task("Demo step", parent);
+    await focused(parent, 600);
+    await focused(sub, 300);
+    const running = { type: "start", input: { id: randomUUID(), kind: "focus", taskId: parent } };
+    await post(running);
+    const body = await (await get(`?total=${parent}`)).json();
+    expect(body).toMatchObject({ total: 900, state: { session: { taskId: parent } } });
+    expect(await total(sub)).toBe(300);
+    expect((await (await get()).json()).total).toBeUndefined();
+  });
+
+  it("is zero for an unknown task and for one in the trash", async () => {
+    const id = await task("Demo");
+    await focused(id, 600);
+    expect(await total(randomUUID())).toBe(0);
+    await database.pool.query("update tasks set deleted_at = now() where id = $1", [id]);
+    expect(await total(id)).toBe(0);
+  });
+
+  it("takes one task ID and a session", async () => {
+    const id = await task("Demo");
+    for (const query of ["total=", "total=demo", `total=${id}&total=${id}`, `total=${id},${id}`]) {
+      expect((await get(`?${query}`)).status).toBe(400);
+    }
+    app.loggedIn = false;
+    expect((await get(`?total=${id}`)).status).toBe(401);
+  });
+});
+
+describe("the task of the last focus session of today", () => {
+  it("is named while it is open", async () => {
+    const id = randomUUID();
+    await database.pool.query("insert into tasks (id, title, position) values ($1, 'Demo', 1)", [
+      id,
+    ]);
+    const session = randomUUID();
+    await post({ type: "start", input: { id: session, kind: "focus", taskId: id } });
+    await post({ type: "finish", id: session, input: { expectedVersion: 1 } });
+    const last = async () => (await (await get()).json()).state.lastTask;
+    expect(await last()).toEqual({ id, title: "Demo" });
+
+    await database.pool.query(
+      "update tasks set status = 'completed', completed_at = now() where id = $1",
+      [id],
+    );
+    expect(await last()).toBeNull();
+    await database.pool.query(
+      "update tasks set status = 'open', completed_at = null, deleted_at = now() where id = $1",
+      [id],
+    );
+    expect(await last()).toBeNull();
+  });
+});

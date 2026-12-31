@@ -40,6 +40,8 @@ export type PlanBlock = {
   startsAt: string;
   endsAt: string;
   version: number;
+  /** Of its task, as far as the opener knows. */
+  completed?: boolean;
 };
 
 export type BlockTimes = Omit<PlanBlock, "title">;

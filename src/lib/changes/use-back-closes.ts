@@ -34,6 +34,19 @@ function listen(listener: Listener) {
   return () => void listeners.delete(listener);
 }
 
+/** What each dialog does when a click on a link is cancelled after all. */
+const cancelled = new Set<(event: Event) => void>();
+
+/**
+ * Cancels a click on a link, instead of `preventDefault`: the page stays. The
+ * link of Next.js prevents the default too when it leads on, so that alone does
+ * not tell the two apart.
+ */
+export function stayOnPage(event: { nativeEvent: Event; preventDefault: () => void }) {
+  event.preventDefault();
+  for (const forget of cancelled) forget(event.nativeEvent);
+}
+
 /**
  * While `open`, the back button and the back gesture call `back` instead of
  * leaving the page. For that, an entry is added to the history, which Next.js
@@ -62,6 +75,11 @@ export function useBackCloses(open: boolean, back: () => void) {
   const target = useRef<string>(null);
 
   useEffect(() => {
+    /** The last click that changed the target, and the one before it. */
+    let noted: { event: Event; before: string | null } | undefined;
+    function forget(event: Event) {
+      if (noted?.event === event) target.current = noted.before;
+    }
     function clicked(event: MouseEvent) {
       const { button, metaKey, ctrlKey, shiftKey, altKey } = event;
       if (button !== 0 || metaKey || ctrlKey || shiftKey || altKey) return;
@@ -69,11 +87,16 @@ export function useBackCloses(open: boolean, back: () => void) {
       if (!(link instanceof HTMLAnchorElement) || link.target || link.download) return;
       const url = new URL(link.href);
       if (url.origin !== location.origin) return;
+      noted = { event, before: target.current };
       target.current = url.pathname === location.pathname ? null : url.pathname;
     }
     // Before the link handles the click itself.
     document.addEventListener("click", clicked, true);
-    return () => document.removeEventListener("click", clicked, true);
+    cancelled.add(forget);
+    return () => {
+      document.removeEventListener("click", clicked, true);
+      cancelled.delete(forget);
+    };
   }, []);
 
   useEffect(() => {

@@ -5,6 +5,7 @@
 import { useTranslations } from "next-intl";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -143,7 +144,12 @@ export function Timer({ session, state, remaining, act, onAct }: TimerProps) {
 }
 
 /** What was chosen. What is not follows the suggestion and the settings. */
-export type Draft = { kind?: FocusKind; minutes?: string; task?: ChosenTask };
+export type Draft = {
+  kind?: FocusKind;
+  minutes?: string;
+  /** Null once it was removed, else the one of the last session is proposed. */
+  task?: ChosenTask | null;
+};
 
 type StartProps = {
   state: FocusStateView;
@@ -156,6 +162,9 @@ type StartProps = {
 
 export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
   const t = useTranslations("Focus");
+  const { report } = useChanges();
+  const proposed = draft.task === undefined;
+  const chosen = (proposed ? state.lastTask : draft.task) ?? undefined;
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const kind = draft.kind ?? state.suggested;
@@ -172,12 +181,15 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
       input.current?.focus();
       return;
     }
-    const task = kind === "focus" ? draft.task : undefined;
+    const task = kind === "focus" ? chosen : undefined;
     const sent = start({
       kind,
       // Without input, the server takes the length of the settings.
       ...(draft.minutes !== undefined && { minutes }),
       ...(task && { taskId: task.id, title: task.title }),
+      // A proposed task goes with the answer, so the next press starts without one.
+      ...(task &&
+        proposed && { onTaskGone: () => report(t("task.goneForm"), undefined, "focus") }),
     });
     onAct(sent);
     if ((await sent) === "ok") onDraft({});
@@ -238,7 +250,10 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
         )}
       </div>
       {kind === "focus" && (
-        <TaskPicker task={draft.task} onChange={(task) => onDraft({ ...draft, task })} />
+        <TaskPicker
+          task={chosen}
+          onChange={(task) => onDraft({ ...draft, task: task ?? null })}
+        />
       )}
       <Button data-primary type="submit" variant="onAccent" className="self-start">
         {t("start")}
