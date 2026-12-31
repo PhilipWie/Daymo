@@ -35,7 +35,7 @@ import { readTimeZone } from "../services/user-settings";
 import { userZone } from "./calendar";
 import { createOnce, idempotencyKey } from "./idempotency";
 import { pageInfo, pageInput, pageOutput } from "./pages";
-import { conflictError, unwrap } from "./results";
+import { conflictError, cutNotesAdvice, unwrap } from "./results";
 import { defineTool } from "./tool";
 
 const NOTES_LENGTH = 200;
@@ -92,8 +92,8 @@ async function compactHits(author: McpAuthor, hits: TaskHit[]) {
   }));
 }
 
-/** The same form for a task that a service returned, with its notes cut or whole. */
-export async function compactTask(author: McpAuthor, task: Task, notesLength = NOTES_LENGTH) {
+/** The same form for a task that a service returned after a change. */
+export async function compactTask(author: McpAuthor, task: Task) {
   const found = task.parentId ? await getTask(author, task.parentId) : undefined;
   // By characters, as the search cuts them.
   const notes = [...task.notes];
@@ -103,11 +103,37 @@ export async function compactTask(author: McpAuthor, task: Task, notesLength = N
     overdue:
       task.status === "open" && isOverdue(task, new Date(), await readTimeZone(author)),
     notes: {
-      text: notes.slice(0, notesLength).join(""),
-      truncated: notes.length > notesLength,
+      text: notes.slice(0, NOTES_LENGTH).join(""),
+      truncated: notes.length > NOTES_LENGTH,
     },
   };
   return (await compactHits(author, [hit]))[0]!;
+}
+
+const fullTaskOutput = taskOutput.extend({
+  estimateMinutes: z.int().nullable(),
+  recurrenceRule: z.string().nullable().describe("An RFC 5545 rule, or null."),
+  completedAt: z.string().optional().describe("ISO 8601 with offset."),
+});
+
+/** A task with all that can be overwritten: nothing cut. */
+async function fullTask(author: McpAuthor, task: Task) {
+  return {
+    ...(await compactTask(author, task)),
+    notes: task.notes,
+    notesTruncated: false,
+    estimateMinutes: task.estimateMinutes,
+    recurrenceRule: task.recurrenceRule,
+    ...(task.completedAt && {
+      completedAt: isoWithOffset(task.completedAt, await userZone(author)),
+    }),
+  };
+}
+
+/** The conflict of a change that does not overwrite notes. */
+async function taskConflict(author: McpAuthor, task: Task) {
+  const current = await compactTask(author, task);
+  return conflictError(current, cutNotesAdvice(current));
 }
 
 const search = defineTool({
@@ -200,7 +226,8 @@ const fields = {
     .string()
     .max(200)
     .describe(
-      "Makes the task repeat, counted from its due date: an RFC 5545 rule without 'RRULE:'. " +
+      "Makes the task repeat: an RFC 5545 rule without 'RRULE:'. The series counts from the " +
+        "due date that the task has when the rule is set or changed. " +
         "Examples: FREQ=WEEKLY;BYDAY=MO,TH and FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1;COUNT=4.",
     ),
 };
@@ -217,11 +244,7 @@ const get = defineTool({
   ].join(" "),
   input: z.strictObject({ id: taskId }),
   output: z.object({
-    task: taskOutput.extend({
-      estimateMinutes: z.int().nullable(),
-      recurrenceRule: z.string().nullable().describe("An RFC 5545 rule, or null."),
-      completedAt: z.string().optional().describe("ISO 8601 with offset."),
-    }),
+    task: fullTaskOutput,
     subtasks: z.array(
       z.object({
         id: z.string(),
@@ -236,14 +259,7 @@ const get = defineTool({
     const task = unwrap(await getTask(author, id), { notFound }).value;
     const below = unwrap(await listTasks(author, { parentId: task.id })).value;
     return {
-      task: {
-        ...(await compactTask(author, task, Infinity)),
-        estimateMinutes: task.estimateMinutes,
-        recurrenceRule: task.recurrenceRule,
-        ...(task.completedAt && {
-          completedAt: isoWithOffset(task.completedAt, await userZone(author)),
-        }),
-      },
+      task: await fullTask(author, task),
       subtasks: below,
       timeZone: await readTimeZone(author),
     };
@@ -315,6 +331,8 @@ const update = defineTool({
     "written and the answer shows its present state.",
     "`notes` replaces the whole text: read the task with get_task before you replace them.",
     "`tagIds` and `tagNames` together replace all tags of the task.",
+    "Of a repeating task, a new `dueDate` alone moves only this occurrence, and the next ones",
+    "follow the old rhythm. With `restartSeries` the series counts from the new date.",
     "This cannot complete or reopen a task: see complete_task.",
   ].join(" "),
   input: z.strictObject({
@@ -338,6 +356,10 @@ const update = defineTool({
     tagNames: fields.tagNames.optional(),
     estimateMinutes: fields.estimateMinutes.nullable().optional(),
     recurrenceRule: fields.recurrenceRule.nullable().optional(),
+    restartSeries: z
+      .boolean()
+      .describe("true: the series of a repeating task counts from its due date again.")
+      .optional(),
   }),
   output: z.object({ task: taskOutput, changed: z.boolean(), timeZone }),
   destructive: true,
@@ -346,7 +368,10 @@ const update = defineTool({
   async run(author, { id, version: expectedVersion, ...changes }) {
     const result = await updateTask(author, id, { ...changes, expectedVersion });
     if (result.status === "conflict") {
-      throw conflictError(await compactTask(author, result.current));
+      throw conflictError(
+        await fullTask(author, result.current),
+        "If you change the notes, merge yours with the ones shown here.",
+      );
     }
     const { value, changeId } = unwrap(result, { notFound });
     return {
@@ -382,7 +407,7 @@ const complete = defineTool({
   async run(author, { id, version: expectedVersion }) {
     const result = await completeTask(author, id, { expectedVersion });
     if (result.status === "conflict") {
-      throw conflictError(await compactTask(author, result.current));
+      throw await taskConflict(author, result.current);
     }
     const done = unwrap(result, { notFound });
     const note = [

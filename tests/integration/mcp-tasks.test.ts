@@ -388,6 +388,77 @@ describe("update_task", () => {
   });
 });
 
+describe("notes that the agent has not seen", () => {
+  const notes = "🌱".repeat(250);
+
+  it("are whole in the conflict of update_task, with what else it could overwrite", async () => {
+    const task = value(await tasks.createTask(ui, { title: "Plan", notes }, db));
+    const client = await connect();
+    value(await tasks.updateTask(ui, task.id, { notes: `${notes}\nAppended.` }, db));
+
+    const message = await refused(client, "update_task", {
+      id: task.id,
+      version: task.version,
+      notes: "Mine",
+    });
+
+    expect(message).toContain("Appended.");
+    expect(message).toContain('"estimateMinutes":null');
+    expect(message).toContain('"recurrenceRule":null');
+    expect(message).toContain("merge yours");
+    expect(value(await tasks.getTask(ui, task.id, db)).notes).toBe(`${notes}\nAppended.`);
+  });
+
+  it("are announced by the other conflicts, if get_task can read them", async () => {
+    const task = value(await tasks.createTask(ui, { title: "Plan", notes }, db));
+    value(await tasks.updateTask(ui, task.id, { title: "Newer" }, db));
+    const client = await connect();
+    const old = { id: task.id, version: task.version };
+
+    expect(await refused(client, "complete_task", old)).toContain("get_task");
+    expect(await refused(client, "move_to_trash", { type: "task", ...old })).toContain(
+      "get_task",
+    );
+    value(await tasks.trashTask(ui, task.id, {}, db));
+    expect(await refused(client, "restore_from_trash", { type: "task", ...old })).not.toContain(
+      "get_task",
+    );
+  });
+
+  it("are an empty text in get_task if there are none", async () => {
+    const task = value(await tasks.createTask(ui, { title: "Bare" }, db));
+
+    const found = await ok(await connect(), "get_task", { id: task.id });
+
+    expect(found.task).toMatchObject({ notes: "", notesTruncated: false });
+  });
+});
+
+describe("a repeating task that is moved", () => {
+  it.each([
+    [undefined, "2030-01-14"],
+    [true, "2030-01-16"],
+  ])("with restartSeries %s is next due on %s", async (restartSeries, next) => {
+    const client = await connect();
+    // A Monday, moved to the Wednesday.
+    const { task } = await ok(client, "create_task", {
+      title: "Weekly",
+      dueDate: "2030-01-07",
+      recurrenceRule: "FREQ=WEEKLY",
+    });
+    const moved = await ok(client, "update_task", {
+      id: task.id,
+      version: task.version,
+      dueDate: "2030-01-09",
+      restartSeries,
+    });
+
+    const done = await ok(client, "complete_task", { id: task.id, version: moved.task.version });
+
+    expect(done.nextOccurrence).toMatchObject({ dueDate: next });
+  });
+});
+
 describe("complete_task", () => {
   it("names the next occurrence, and does nothing the second time", async () => {
     const client = await connect();
@@ -485,6 +556,19 @@ describe("the history", () => {
     expect((await entries({ actor: "ui", userId: randomUUID() }))[0]!.tokenName).toBeNull();
     await mcp.pool.query("delete from api_tokens where id = $1", [writeToken.id]);
     expect((await entries())[0]).toMatchObject({ actor: "mcp", tokenName: null });
+  });
+
+  it("names the token of the change that an undo takes back", async () => {
+    await ok(await connect(), "create_task", { title: "A" });
+    expect((await undoChange(ui, (await entries())[0]!.changeId, db)).status).toBe("ok");
+
+    expect((await entries())[0]).toMatchObject({
+      actor: "ui",
+      tokenName: null,
+      undoOf: { actor: "mcp", tokenName: "Helper" },
+    });
+    const stranger = await entries({ actor: "ui", userId: randomUUID() });
+    expect(stranger[0]!.undoOf!.tokenName).toBeNull();
   });
 
   it("lets the user undo what an agent did", async () => {

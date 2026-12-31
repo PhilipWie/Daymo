@@ -16,7 +16,8 @@ export const idempotencyKey = z
   .max(200)
   .describe(
     "Any text that names this one request. Repeating the call with the same key returns " +
-      "what the first one created, also if it was changed since, and ignores the other arguments.",
+      "what the first one created, also if it was changed since. The other arguments must " +
+      "still be valid, but are not applied.",
   )
   .optional();
 

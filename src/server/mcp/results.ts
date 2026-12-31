@@ -68,11 +68,17 @@ type Refusal =
   | { status: "conflict"; current: unknown };
 
 /** For a change based on an old version: what is there now, so the agent can decide. */
-export const conflictError = (current: { version: number }) =>
+export const conflictError = (current: { version: number }, advice = "") =>
   new ToolError(
     `It was changed in the meantime, so nothing was changed. Its present state: ${JSON.stringify(current)} ` +
-      `Check that your change still fits, then call again with version ${current.version}.`,
+      `${advice && `${advice} `}Check that your change still fits, then call again with version ${current.version}.`,
   );
+
+/** For a present state that shows only the beginning of the notes. */
+export const cutNotesAdvice = (current: object) =>
+  "notesTruncated" in current && current.notesTruncated
+    ? "Its notes are cut here: get_task gives all of them."
+    : "";
 
 /** The successful result of a service, or a `ToolError` that says why there is none. */
 export function unwrap<Result extends { status: "ok" } | Refusal>(

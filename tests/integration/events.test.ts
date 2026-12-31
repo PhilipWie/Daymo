@@ -59,6 +59,18 @@ describe("events", () => {
     expect(await range("2026-06-01")).toHaveLength(1);
   });
 
+  it("does not bring back an event that was deleted for good", async () => {
+    const id = "01900000-0000-7000-8000-000000000002";
+    await make({ id, ...hours });
+    await done(events.trashEvent(ui, id, {}, db()));
+    await emptyTrash();
+
+    const again = await events.createEvent(ui, { id, title: "Event", ...hours }, db());
+
+    expect(again).toEqual({ status: "not_found" });
+    expect(await query("select 1 from events")).toEqual([]);
+  });
+
   it("refuses an ID that an item of another kind has, also in the trash", async () => {
     const chore = await task();
     const project = value(await projects.createProject(ui, { name: "Project" }, db()));
