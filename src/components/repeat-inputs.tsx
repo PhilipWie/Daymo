@@ -96,7 +96,7 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
             <div
               role="group"
               aria-labelledby={`${id}-days`}
-              aria-describedby={`${id}-days-hint`}
+              aria-describedby={`${id}-days-hint${errors.weekdays ? ` ${id}-weekdays-error` : ""}`}
               className="flex flex-col gap-1"
             >
               <span id={`${id}-days`} className="font-medium">
@@ -113,6 +113,8 @@ export function RepeatInputs({ repeat, errors, readOnly, onChange, children }: P
                       name="weekdays"
                       checked={repeat.weekdays.includes(day)}
                       aria-disabled={readOnly || undefined}
+                      aria-invalid={errors.weekdays ? true : undefined}
+                      aria-describedby={errors.weekdays ? `${id}-weekdays-error` : undefined}
                       onChange={(event) =>
                         set({
                           weekdays: event.target.checked

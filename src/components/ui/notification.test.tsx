@@ -37,6 +37,26 @@ describe("Notification", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("keeps what gets the focus out from under it", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly measure: () => void) {}
+        observe = () => this.measure();
+        disconnect = () => {};
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80);
+    const space = () => document.documentElement.style.getPropertyValue("--message-space");
+    const { unmount } = renderWithMessages(<Notification message={saved} onDismiss={vi.fn()} />);
+
+    expect(space()).toBe("96px");
+    unmount();
+    expect(space()).toBe("");
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it("can be dismissed", () => {
     const onDismiss = vi.fn();
     renderWithMessages(<Notification message={saved} onDismiss={onDismiss} />);

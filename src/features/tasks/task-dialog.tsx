@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/ui/color-dot";
@@ -169,7 +170,8 @@ function TaskForm(props: TaskFormProps) {
   /** Says whether there is nothing to show. */
   function show(found: Editor["errors"]) {
     if (Object.keys(found).length === 0) return true;
-    onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
+    // At once, so that the field has its error when it gets the focus.
+    flushSync(() => onChange({ ...editor, errors: found, confirming: false, conflict: undefined }));
     const first = Object.keys(found)[0]!;
     // A list is found by `data-field`, as its `name` is on a hidden input.
     form.current?.querySelector<HTMLElement>(`[data-field="${first}"], [name="${first}"]`)?.focus();

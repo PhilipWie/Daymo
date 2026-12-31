@@ -328,6 +328,10 @@ export function SearchFilters({
                 {problem}
               </p>
             )}
+            {/* A reversed range is already said with the number of matches. */}
+            <p role="status" className="sr-only">
+              {!reversed && problem}
+            </p>
           </fieldset>
         </div>
     </div>

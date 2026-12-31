@@ -140,6 +140,8 @@
   --bottom-bar-height: 3.5rem;
   /* What the quick add button covers above the bar, see below. */
   --quick-add-space: 0px;
+  /* What a message covers, set by `notification.tsx`. */
+  --message-space: 0px;
   /* The height of an hour on the time axis of the calendar. */
   /* Half an hour, the shortest piece, is a target of 44px on a phone. */
   --hour: 88px;
@@ -432,13 +434,14 @@
   html {
     /* Keeps focused elements above the bottom bar. */
     scroll-padding-bottom: calc(
-      var(--bottom-bar-height) + var(--quick-add-space) + env(safe-area-inset-bottom) + 1rem
+      var(--bottom-bar-height) + var(--quick-add-space) + var(--message-space) +
+        env(safe-area-inset-bottom) + 1rem
     );
   }
 
   @variant md {
     html {
-      scroll-padding-bottom: 1rem;
+      scroll-padding-bottom: calc(var(--message-space) + 1rem);
     }
   }
 

@@ -31,4 +31,23 @@ describe("TimeZoneSetting", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zeitzone speichern" }));
     expect(action).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps the focus when the button of the suggestion goes away", () => {
+    renderWithMessages(
+      <TimeZoneSetting
+        // Not the zone of the machine that runs the test, so that it is suggested.
+        current={
+          Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo"
+            ? "Europe/Berlin"
+            : "Asia/Tokyo"
+        }
+        options={options}
+        action={vi.fn(async () => ({ attempt: 1, saved: true }))}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /verwenden|übernehmen/ }));
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Zeitzone speichern" }));
+  });
 });

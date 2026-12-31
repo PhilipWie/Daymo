@@ -12,20 +12,6 @@ test.afterAll(clearData);
 test("nothing scrolls sideways at 320 px", { tag: "@phone" }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
 
-  for (const path of dataPaths) {
-    await openWithData(page, path);
-
-    const overflow = await page.evaluate(() => {
-      const root = document.documentElement;
-      // Also catches labels that are cut off or run into each other.
-      const cramped = [...document.querySelectorAll("nav a, button")].filter(
-        (element) => !element.closest("[data-axis]") && element.scrollWidth > element.clientWidth,
-      );
-      return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
-    });
-    expect(overflow, path).toEqual({ page: 0, cramped: 0 });
-  }
-
   // A list opens over the dialog, inside the window, and Escape closes only it.
   await openWithData(page, "/tasks/inbox");
   // Without hydration the buttons do nothing yet.
@@ -54,6 +40,20 @@ test("nothing scrolls sideways at 320 px", { tag: "@phone" }, async ({ page }) =
     await field.click();
     await list.getByRole("option", { name: option }).click();
     await expect(field).toContainText(option!);
+  }
+
+  for (const path of dataPaths) {
+    await openWithData(page, path);
+
+    const overflow = await page.evaluate(() => {
+      const root = document.documentElement;
+      // Also catches labels that are cut off or run into each other.
+      const cramped = [...document.querySelectorAll("nav a, button")].filter(
+        (element) => !element.closest("[data-axis]") && element.scrollWidth > element.clientWidth,
+      );
+      return { page: root.scrollWidth - root.clientWidth, cramped: cramped.length };
+    });
+    expect(overflow, path).toEqual({ page: 0, cramped: 0 });
   }
 });
 
