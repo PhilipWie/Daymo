@@ -52,7 +52,7 @@ const notice = (page: Page, text: string | RegExp) =>
 const details = (page: Page, text: string) =>
   entry(page, text).getByRole("button", { name: `Details: ${text}`, exact: true });
 
-test("an edit shows its old and new values and can be undone and redone", async ({ page }) => {
+test("an edit shows its old and new values and can be undone and redone", { tag: "@phone" }, async ({ page }) => {
   await withHistory(page, async () => {
     const { id } = await change(page, "create", { title: "Blumen gießen" });
     await change(page, "update", { priority: "high", dueDate: "2031-05-02" }, id);

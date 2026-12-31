@@ -62,6 +62,13 @@ type Subtasks = {
   submit: (parent: TaskView) => void;
 };
 
+/** Who is told about a task that is created without a dialog. */
+export type Quiet = {
+  saved: () => void;
+  /** It was not saved, so the dialog with the input waits now. */
+  failed: () => void;
+};
+
 export function useTaskEditors(core: Core, subtasks: Subtasks) {
   const t = useTranslations("Tasks");
   // The first one is shown. Others wait, for example after a failed save.
@@ -106,6 +113,28 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   }
 
   const openTask = (task: TaskView) => show(editorFor(task, toDraft(task)));
+
+  /**
+   * Creates a task without showing its dialog. If that does not work, the dialog
+   * appears with the input, like after a failed save from the dialog itself.
+   * Returns the ID of the task.
+   */
+  function create(draft: Draft, quiet: Quiet): string {
+    const editor = editorFor(null, draft);
+    save({ ...editor, initial: emptyDraft }, undefined, quiet);
+    return editor.newId;
+  }
+
+  /** New tasks whose save failed. What `failures` counts, `showFailed` shows. */
+  const failedNew = editors.filter((other) => !other.base && other.failure && !other.saving);
+
+  /** Shows the first of them before everything else. */
+  function showFailed() {
+    const failed = failedNew[0];
+    if (!failed) return;
+    const rank = -core.nextKey();
+    setEditors((all) => [{ ...failed, rank }, ...all.filter((other) => other.key !== failed.key)]);
+  }
 
   function openNew(projectId: string | null = null, input: Partial<Draft> = {}) {
     const draft = { ...emptyDraft, projectId: projectId ?? "" };
@@ -226,7 +255,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   }
 
   /** `repeat` is set when the page sends it again, not the user. */
-  function save(given: Editor, repeat?: { tags: TagView[] }) {
+  function save(given: Editor, repeat?: { tags: TagView[] }, quiet?: Quiet) {
     const tags = repeat?.tags ?? core.state().meta.tags;
     const { base, newId } = given;
     let draft = settle(given.draft, tags, () => crypto.randomUUID());
@@ -296,16 +325,27 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       lists = [listKey(base.projectId), listKey(draft.projectId || null)];
     }
 
-    put(sent);
+    // Without a dialog, the input is only in this closure until there is an answer.
+    if (!quiet) put(sent);
     core.send({
       change,
       request,
       lists,
-      done: (outcome, snapshot) => finish(editor, "save", outcome, snapshot?.meta.tags),
+      done: (outcome, snapshot) => {
+        if (quiet) {
+          if (outcome.status === "ok" && outcome.changed) return quiet.saved();
+          quiet.failed();
+        }
+        finish(editor, "save", outcome, snapshot?.meta.tags);
+      },
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
         if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
         const waiting = latest.current.find((other) => other.key === editor.key);
+        if (quiet && waiting && !waiting.saving && !isChanged(editor.draft, waiting.draft)) {
+          remove(editor);
+          return quiet.saved();
+        }
         if (waiting && !waiting.saving) {
           // With newer input it stays, but what it said about the save is over.
           if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
@@ -375,6 +415,10 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openTask,
     openNew,
+    create,
+    showFailed,
+    /** How many failed saves of new tasks wait for their dialog. */
+    failures: failedNew.length,
     close,
     put,
     remove,

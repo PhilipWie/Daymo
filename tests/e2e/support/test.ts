@@ -6,7 +6,7 @@ import { test as base, expect, type BrowserContext } from "@playwright/test";
 export * from "@playwright/test";
 
 export const test = base.extend<{
-  /** The violations so far. A test that provokes one takes it out. */
+  /** The violations so far. */
   violations: string[];
   /** For a context that `browser` did not create. */
   watch: (context: BrowserContext) => void;
@@ -27,9 +27,6 @@ export const test = base.extend<{
   },
 });
 
-/** Marks a response that a test made up, so it is not the app's. */
-export const madeUpHeader = "x-made-up-by-the-test";
-
 // The policy with a nonce, or the one of the offline page with its hashes.
 const pagePolicies = [
   /(^|; )script-src 'self' 'nonce-[^']+' 'strict-dynamic'(;|$)/,
@@ -46,8 +43,7 @@ function watchContext(context: BrowserContext, violations: string[]) {
     const headers = response.headers();
     if (
       response.request().resourceType() !== "document" ||
-      !headers["content-type"]?.startsWith("text/html") ||
-      headers[madeUpHeader]
+      !headers["content-type"]?.startsWith("text/html")
     ) {
       return;
     }

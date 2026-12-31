@@ -595,5 +595,32 @@
       "signedOut": "“{title}” was not redone: your session has ended. Sign in in a new tab and try again here."
     },
     "detailsLabel": "Details: {text}"
+  },
+  "QuickAdd": {
+    "open": "Quick add",
+    "openWithKey": "Quick add (key {key})",
+    "title": "Quick add",
+    "field": "New task in one sentence",
+    "hint": "For example: {examples} · @ project, # tag",
+    "examples": "Dentist tomorrow 2pm · Bins every Monday !high",
+    "preview": "This will be saved",
+    "recognised": "Recognised: {parts}",
+    "tag": "Tag",
+    "newTag": "new",
+    "remove": "Remove: {part}",
+    "goesTo": "Goes to: {name}",
+    "unknownProject": "There is no project “{name}”. None is created, and the text stays in the title.",
+    "archivedProject": "The project “{name}” is archived. The text stays in the title.",
+    "add": "Add",
+    "details": "More details",
+    "shortcut": "Open with the key {key}",
+    "sending": "Saving “{title}” …",
+    "created": "“{title}” added.",
+    "showList": "Show list",
+    "stillLoading": "The preview is still loading. Your text stays.",
+    "unavailable": "The preview cannot be loaded. Your text stays.",
+    "signedOut": "Your session has ended. Your text stays.",
+    "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
+    "showFailure": "Show"
   }
 }
