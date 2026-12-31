@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layoutDay } from "./layout";
+import { capColumns, layoutDay } from "./layout";
 import { allDay, timed } from "./test-events";
 
 const zone = "Europe/Berlin";
@@ -77,5 +77,29 @@ describe("layoutDay", () => {
     // The same instants in a zone without clock changes.
     expect(layoutDay(autumn, "2027-10-31", "UTC")).toMatchObject([{ start: 50, end: 80 }]);
     expect(layoutDay(autumn, "2027-10-31", "Asia/Tokyo")).toMatchObject([{ start: 590, end: 620 }]);
+  });
+});
+
+describe("capColumns", () => {
+  const overlapping = (ids: string[]) => ids.map((id) => at(id, "09:00", "10:00"));
+
+  it("leaves three columns as they are", () => {
+    const pieces = layoutDay(overlapping(["a", "b", "c"]), day, zone);
+    expect(capColumns(pieces)).toEqual({ shown: pieces, rest: [] });
+  });
+
+  it("shows two of a larger group and counts the others, per group", () => {
+    const events = [
+      ...overlapping(["a", "b", "c"]),
+      at("d", "09:30", "11:00"),
+      at("e", "12:00", "13:00"),
+    ];
+    const { shown, rest } = capColumns(layoutDay(events, day, zone));
+    expect(boxes(shown)).toEqual([
+      ["a", 540, 600, 0, 3],
+      ["b", 540, 600, 1, 3],
+      ["e", 720, 780, 0, 1],
+    ]);
+    expect(rest).toEqual([{ start: 540, end: 660, column: 2, columns: 3, count: 2 }]);
   });
 });

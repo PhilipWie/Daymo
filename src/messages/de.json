@@ -377,7 +377,6 @@
     "dayEmpty": "An diesem Tag steht nichts an.",
     "zone": "Zeitzone des Termins: {zone}",
     "notes": "Notizen",
-    "loading": "Kalender wird geladen",
     "field": {
       "start": "Beginn",
       "startTime": "Beginn, Uhrzeit",
@@ -415,7 +414,9 @@
       "invalidDate": "Gib ein gültiges Datum ein.",
       "invalidTime": "Gib eine gültige Uhrzeit ein.",
       "rejected": "Diese Eingabe wurde abgelehnt."
-    }
+    },
+    "due": "Fällig",
+    "stepping": "Wird geladen …"
   },
   "Focus": {
     "title": "Fokus",

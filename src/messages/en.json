@@ -377,7 +377,6 @@
     "dayEmpty": "Nothing on this day.",
     "zone": "Time zone of the event: {zone}",
     "notes": "Notes",
-    "loading": "Loading the calendar",
     "field": {
       "start": "Start",
       "startTime": "Start time",
@@ -415,7 +414,9 @@
       "invalidDate": "Enter a valid date.",
       "invalidTime": "Enter a valid time.",
       "rejected": "This input was not accepted."
-    }
+    },
+    "due": "Due",
+    "stepping": "Loading …"
   },
   "Focus": {
     "title": "Focus",

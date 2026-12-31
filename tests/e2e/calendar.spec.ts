@@ -16,6 +16,11 @@ test.beforeAll(async () => {
        '2031-03-12 09:00+01', '2031-03-12 10:30+01', 'Europe/Berlin')`,
   );
   await query(
+    `insert into events (calendar_id, title, all_day, starts_at, ends_at, timezone)
+     values ((select id from calendars limit 1), 'Anruf', false,
+       '2031-03-12 11:00+01', '2031-03-12 11:30+01', 'Europe/Berlin')`,
+  );
+  await query(
     "insert into tasks (title, due_date, position) values ('Müll rausbringen', '2031-03-12', 1)",
   );
 });
@@ -61,6 +66,13 @@ test("fits 320 px, with the day first and the month as numbers and a list", asyn
   await open(page, "/calendar?date=2031-03-12");
   await expect(page.getByRole("button", { name: /Zahnreinigung/ })).toBeVisible();
   await expect(page.getByRole("region")).toHaveCount(1);
+  expect((await measure(page)).overflow).toBe(0);
+  expect(await violations(page)).toEqual([]);
+  const short = await page.getByRole("button", { name: /Anruf/ }).boundingBox();
+  expect(short!.height).toBeGreaterThanOrEqual(44);
+
+  await open(page, week);
+  await expect(page.getByRole("button", { name: /Zahnreinigung/ })).toBeVisible();
   expect((await measure(page)).overflow).toBe(0);
   expect(await violations(page)).toEqual([]);
 

@@ -169,7 +169,14 @@
   /* What the quick add button covers above the bar, see below. */
   --quick-add-space: 0px;
   /* The height of an hour on the time axis of the calendar. */
-  --hour: 52px;
+  /* Half an hour, the shortest piece, is a target of 44px on a phone. */
+  --hour: 88px;
+}
+
+@media (width >= 48rem) {
+  :root {
+    --hour: 52px;
+  }
 }
 
 /* Only on phones, and only on pages that have the button. */

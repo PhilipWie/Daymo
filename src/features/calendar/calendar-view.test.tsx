@@ -7,7 +7,10 @@ import { renderWithMessages } from "@/test/render";
 import { loadCalendar } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
+import { agendaDays } from "./agenda";
+import { layoutBars } from "./rows";
 import { allDay, dueTask, timed } from "./test-events";
+import { aboveRows } from "./time-grid";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -50,12 +53,21 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
   ...more,
 });
 
-const show = (view: View | null, data = snapshot(), date = "2026-12-31") =>
-  renderWithMessages(
-    <CalendarProvider>
-      <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
-    </CalendarProvider>,
-  );
+const page = (view: View | null, data = snapshot(), date = "2026-12-31", followsToday = false) => (
+  <CalendarProvider>
+    <CalendarView snapshot={data} address={{ view, date }} followsToday={followsToday} now={now} />
+  </CalendarProvider>
+);
+const show = (...args: Parameters<typeof page>) => renderWithMessages(page(...args));
+
+function withDialogs() {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
 
 const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
 /** The texts of the lists of one day, in the order in which they are read. */
@@ -63,6 +75,8 @@ const listed = (day: string) =>
   within(screen.getByRole("region", { name: day }))
     .queryAllByRole("listitem")
     .map((item) => item.textContent);
+
+const todayName = "Donnerstag, 31. Dezember, Heute";
 
 const data = snapshot({
   events: [
@@ -92,7 +106,7 @@ describe("CalendarView", () => {
 
   it("gives a screen reader the items of each day in order", () => {
     show("week", data);
-    expect(listed("Donnerstag, 31. Dezember")).toEqual([
+    expect(listed(todayName)).toEqual([
       "Silvester",
       "Aufgabe: Müll",
       "Früh 09:00 – 10:30",
@@ -116,7 +130,7 @@ describe("CalendarView", () => {
       tasks: ["A", "B", "C", "D"].map((id) => dueTask(id, "2026-12-31")),
     });
     show("week", many);
-    expect(listed("Donnerstag, 31. Dezember")).toEqual([
+    expect(listed(todayName)).toEqual([
       "Aufgabe: A",
       "Aufgabe: B",
       "+22 weitere Einträge am Donnerstag, 31. Dezember",
@@ -127,12 +141,7 @@ describe("CalendarView", () => {
   });
 
   it("opens an event to read it", () => {
-    HTMLDialogElement.prototype.showModal = function () {
-      this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function () {
-      this.open = false;
-    };
+    withDialogs();
     show("day", data);
     fireEvent.click(screen.getByRole("button", { name: /Früh/ }));
     expect(screen.getByRole("dialog").textContent).toContain("31.12.2026, 09:00 – 10:30");
@@ -145,7 +154,7 @@ describe("CalendarView", () => {
     );
     await act(async () => watchers.forEach((listener) => listener()));
     expect(loadCalendar).toHaveBeenLastCalledWith("2026-12-28", "2027-01-03", expect.any(Number));
-    expect(listed("Donnerstag, 31. Dezember")).toEqual(["Aufgabe: Neu"]);
+    expect(listed(todayName)).toEqual(["Aufgabe: Neu"]);
   });
 
   it("moves with the keys, but not while something is typed", () => {
@@ -160,5 +169,129 @@ describe("CalendarView", () => {
     fireEvent.keyDown(input, { key: "d" });
     expect(router.push).toHaveBeenCalledTimes(3);
     input.remove();
+  });
+
+  it("reads the page again at midnight if the address has no date", async () => {
+    show("week", snapshot(), "2026-12-31", true);
+    expect(router.refresh).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(10 * 60 * 60_000 + 5_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads an older page again when it appears, and only once", () => {
+    const view = show("week", snapshot(), "2026-12-30", true);
+    view.rerender(page("week", snapshot(), "2026-12-29", true));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a date in the address as it is", () => {
+    show("week", snapshot(), "2026-12-30");
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("steps on from the date asked for last", () => {
+    const view = show("week");
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-14");
+    expect(screen.getByRole("status").textContent).toBe("Wird geladen …");
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=week&date=2027-01-14");
+
+    // The first one arrives, then the second.
+    view.rerender(page("week", snapshot(), "2027-01-07"));
+    expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-21");
+    view.rerender(page("week", snapshot(), "2027-01-14"));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("forgets a step after back and after a navigation that never arrives", () => {
+    show("week");
+    const next = "/calendar?view=week&date=2027-01-07";
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+    expect(href("Nächste Woche")).toBe(next);
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(href("Nächste Woche")).toBe(next);
+  });
+
+  const four = ["A", "B", "C", "D"].map((id) =>
+    timed(id, "2026-12-31T09:00", "2026-12-31T10:00"),
+  );
+
+  it("shows two of four overlapping events in a week, and all of them in a day", () => {
+    withDialogs();
+    const view = show("week", snapshot({ events: four }));
+    expect(listed(todayName)).toEqual([
+      "A 09:00 – 10:00",
+      "B 09:00 – 10:00",
+      "+22 weitere Einträge am Donnerstag, 31. Dezember",
+    ]);
+    expect(href("2 weitere Einträge am Donnerstag, 31. Dezember")).toBe(
+      "/calendar?view=day&date=2026-12-31",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("31.12.2026, 09:00 – 10:00");
+    view.unmount();
+
+    show("day", snapshot({ events: four }));
+    expect(listed(todayName)).toHaveLength(4);
+  });
+
+  it("does not open an event again that was gone and is back", async () => {
+    withDialogs();
+    const view = show("day", snapshot({ events: four }));
+    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
+    view.rerender(page("day", snapshot({ readAt: now + 1 })));
+    view.rerender(page("day", snapshot({ readAt: now + 2, events: four })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reads again when the window gets the focus after a while", async () => {
+    show("week");
+    await act(async () => {});
+    vi.mocked(loadCalendar).mockClear();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(loadCalendar).not.toHaveBeenCalled();
+    vi.setSystemTime(now + 61_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(loadCalendar).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show a late answer for days that are no longer shown", async () => {
+    let answer!: (value: CalendarSnapshot) => void;
+    vi.mocked(loadCalendar).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const view = show("week");
+    const later = snapshot({ from: "2027-01-04", to: "2027-01-10" });
+    view.rerender(page("week", later, "2027-01-07"));
+    await act(async () =>
+      answer(snapshot({ readAt: now + 1, tasks: [dueTask("Alt", "2027-01-07")] })),
+    );
+    expect(screen.queryByText("Alt")).toBeNull();
+    expect(listed("Donnerstag, 7. Januar")).toEqual([]);
+  });
+});
+
+describe("aboveRows", () => {
+  const rowsOfLastDay = (ids: string[]) => {
+    // Each bar starts a day later than the one before, so each has its own row.
+    const events = ids.map((id, index) =>
+      allDay(id, `2027-03-0${index + 1}`, index === ids.length - 1 ? "2027-03-05" : "2027-03-04"),
+    );
+    const days = ["2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05"];
+    const settings = { locale: "de" as const, timeZone: "Europe/Berlin" };
+    const [{ items }] = agendaDays(events, [], ["2027-03-05"], settings) as [
+      ReturnType<typeof agendaDays>[number],
+    ];
+    const { shown, more } = aboveRows(items, layoutBars(events, days, settings.timeZone));
+    return { rows: shown.map(({ row }) => row), more };
+  };
+
+  it("shows a bar in the third row", () => {
+    expect(rowsOfLastDay(["a", "b", "c"])).toEqual({ rows: [2], more: 0 });
+  });
+
+  it("counts a bar in the fourth row, also if it is the only one of its day", () => {
+    expect(rowsOfLastDay(["a", "b", "c", "d"])).toEqual({ rows: [], more: 1 });
   });
 });
