@@ -43,6 +43,16 @@ export function elapsedSeconds(session: FocusClock, now: Instant): number {
 export const remainingSeconds = (session: FocusClock, now: Instant) =>
   session.plannedSeconds - elapsedSeconds(session, now);
 
+/** The time of the finished focus sessions among these, without pauses. */
+export const focusSeconds = (sessions: (FocusClock & { kind: FocusKind })[]): number =>
+  sessions.reduce(
+    (sum, session) =>
+      session.kind === "focus" && session.status === "completed"
+        ? sum + elapsedSeconds(session, session.endedAt!)
+        : sum,
+    0,
+  );
+
 /** When a running session ends by itself. Null for any other one. */
 export function plannedEnd(session: FocusClock): Date | null {
   if (session.status !== "running") return null;

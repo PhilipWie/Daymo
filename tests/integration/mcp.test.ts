@@ -1,41 +1,32 @@
 // The MCP endpoint with a real client over HTTP and a real database (M-MCP-01,
 // M-MCP-02, M-MCP-03).
 import { randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { Readable } from "node:stream";
 import { inspect } from "node:util";
 
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { drizzle } from "drizzle-orm/node-postgres";
+import type { Client } from "@modelcontextprotocol/client";
 import { NextRequest } from "next/server";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { proxy } from "@/proxy";
 import type { Database } from "@/server/db/client";
-import { migrateDatabase } from "@/server/db/migrate";
-import * as schema from "@/server/db/schema";
 import { createMcpEndpoint, handleMcpRequest } from "@/server/mcp/endpoint";
 import { defineTool } from "@/server/mcp/tool";
 import { tools } from "@/server/mcp/tools";
 import type { Author } from "@/server/services/actor";
-import { createApiToken, MAX_TOKEN_FAILURES, revokeApiToken } from "@/server/services/api-tokens";
-import { login, type Session } from "@/server/services/auth";
-import { createInitialUser } from "@/server/services/initial-user";
+import { MAX_TOKEN_FAILURES, revokeApiToken } from "@/server/services/api-tokens";
+import type { Session } from "@/server/services/auth";
 import * as projects from "@/server/services/projects";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
 
-import { createTestDatabase } from "./support/database";
+import { openMcp, type Version } from "./support/mcp";
 import { value } from "./support/services";
 
 // The endpoint takes the database of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
-
-const password = randomBytes(18).toString("base64url");
 
 /** A writing tool, as none exists yet, and one that fails in an unforeseen way. */
 let written = 0;
@@ -66,80 +57,27 @@ const testTools = [
   }),
 ];
 
-let database: Awaited<ReturnType<typeof createTestDatabase>>;
+let mcp: Awaited<ReturnType<typeof openMcp>>;
 let pool: Pool;
 let db: Database;
 let session: Session;
 let ui: Author;
-let sessionToken: string;
-let server: Server;
 let url: URL;
-/** How the local server handles a request. */
-let handle = handleMcpRequest;
 let logged: unknown[][];
 let readToken: { token: string; id: string };
 let writeToken: { token: string; id: string };
-const clients: Client[] = [];
 
-/** Passes requests to the route handler, as Next.js does. */
-function serve() {
-  return createServer((incoming, outgoing) => {
-    const headers = new Headers();
-    for (let at = 0; at < incoming.rawHeaders.length; at += 2) {
-      headers.append(incoming.rawHeaders[at]!, incoming.rawHeaders[at + 1]!);
-    }
-    const bodyless = incoming.method === "GET" || incoming.method === "HEAD";
-    const request = new Request(new URL(incoming.url!, url), {
-      method: incoming.method,
-      headers,
-      ...(!bodyless && { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" }),
-    });
-    void handle(request).then(async (response) => {
-      // A refused request leaves its body unread, which would block the connection.
-      outgoing.writeHead(response.status, {
-        ...Object.fromEntries(response.headers),
-        Connection: "close",
-      });
-      outgoing.end(Buffer.from(await response.arrayBuffer()));
-    });
-  });
-}
-
-async function createToken(scope: "read" | "read_write") {
-  const made = await createApiToken(session, { name: scope, scope }, db);
-  if (made.status !== "ok") throw new Error(made.status);
-  const { rows } = await pool.query("select id from api_tokens order by id desc limit 1");
-  return { token: made.token, id: rows[0].id as string };
-}
+const createToken = (scope: "read" | "read_write") => mcp.createToken(scope);
+const connect = (token = readToken.token, version?: Version) => mcp.connect(token, version);
 
 beforeAll(async () => {
-  database = await createTestDatabase();
-  await migrateDatabase(database.url);
-  pool = new Pool({ connectionString: database.url });
-  pool.on("error", () => {});
-  db = drizzle(pool, { schema, casing: "snake_case" });
+  mcp = await openMcp();
+  ({ pool, db, session, ui, url } = mcp);
   app.database = db;
-  await createInitialUser("system", database.url, {
-    DAYMO_USERNAME: "demo",
-    DAYMO_INITIAL_PASSWORD: password,
-  });
-  const entered = await login("ui", { username: "demo", password }, db);
-  if (entered.status !== "ok") throw new Error(entered.status);
-  sessionToken = entered.token;
-  const { rows } = await pool.query("select id from users");
-  const userId = rows[0].id as string;
-  session = { actor: "ui", userId, sessionId: randomUUID(), username: "demo", locale: "de" };
-  ui = { actor: "ui", userId };
-
-  server = serve();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`);
 });
 
 afterAll(async () => {
-  server?.close();
-  await pool?.end();
-  await database?.drop();
+  await mcp?.close();
 });
 
 beforeEach(async () => {
@@ -147,7 +85,7 @@ beforeEach(async () => {
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args) => void logged.push(args));
   }
-  handle = handleMcpRequest;
+  mcp.handle = handleMcpRequest;
   written = 0;
   await pool.query("truncate audit_log, task_tags, tags, tasks, projects, api_tokens cascade");
   readToken = await createToken("read");
@@ -155,27 +93,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await Promise.all(clients.splice(0).map((client) => client.close()));
+  await mcp.disconnect();
   vi.restoreAllMocks();
 });
-
-type Version = "2026-07-28" | "2025-11-25" | "2025-06-18" | "2025-03-26";
-
-async function connect(token = readToken.token, version: Version = "2026-07-28") {
-  const client = new Client(
-    { name: "test", version: "1.0.0" },
-    version === "2026-07-28"
-      ? { versionNegotiation: { mode: { pin: version } } }
-      : { supportedProtocolVersions: [version] },
-  );
-  await client.connect(
-    new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  );
-  clients.push(client);
-  return client;
-}
 
 const call = (client: Client, name: string, args: Record<string, unknown> = {}) =>
   client.callTool({ name, arguments: args });
@@ -239,6 +159,10 @@ describe("tools over MCP", () => {
         "list_projects",
         "search_tasks",
         "get_task",
+        "list_events",
+        "find_free_slots",
+        "get_day_overview",
+        "get_focus_status",
       ]);
       for (const tool of listed) {
         expect(tool.annotations).toEqual({
@@ -343,7 +267,7 @@ describe("tools over MCP", () => {
   });
 
   it("acts for the user and with the token that it got", async () => {
-    handle = createMcpEndpoint([...tools, ...testTools]);
+    mcp.handle = createMcpEndpoint([...tools, ...testTools]);
     const client = await connect(writeToken.token);
 
     expect((await call(client, "test_write")).structuredContent).toEqual({
@@ -356,7 +280,7 @@ describe("tools over MCP", () => {
   it.each<Version>(["2026-07-28", "2025-03-26"])(
     "keeps writing tools from a token that may only read (%s)",
     async (version) => {
-      handle = createMcpEndpoint([...tools, ...testTools]);
+      mcp.handle = createMcpEndpoint([...tools, ...testTools]);
       const client = await connect(readToken.token, version);
 
       const names = (await client.listTools()).tools.map((tool) => tool.name);
@@ -369,7 +293,7 @@ describe("tools over MCP", () => {
 
   it("reveals nothing about an unforeseen error, and logs one line for it", async () => {
     await seed();
-    handle = createMcpEndpoint([...tools, ...testTools]);
+    mcp.handle = createMcpEndpoint([...tools, ...testTools]);
     const client = await connect();
     const general = "Something went wrong in Daymo. Try again later.";
 
@@ -448,7 +372,7 @@ describe("the door of /mcp", () => {
 
   it("does not open for a session of the UI", async () => {
     await unauthorized(
-      await post({ Authorization: "", Cookie: `daymo_session=${sessionToken}` }),
+      await post({ Authorization: "", Cookie: `daymo_session=${mcp.sessionToken}` }),
     );
   });
 

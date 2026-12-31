@@ -17,6 +17,7 @@ import {
   maxTagsPerTask,
 } from "../../lib/task-input";
 import { taskPriorities, taskStatuses } from "../../lib/task-values";
+import { isoWithOffset } from "../../lib/time-zone";
 import type { McpAuthor } from "../services/actor";
 import { listProjects } from "../services/projects";
 import { listTags } from "../services/tags";
@@ -31,6 +32,7 @@ import {
 } from "../services/tasks";
 import { readTimeZone } from "../services/user-settings";
 
+import { userZone } from "./calendar";
 import { createOnce, idempotencyKey } from "./idempotency";
 import { pageInfo, pageInput, pageOutput } from "./pages";
 import { conflictError, unwrap } from "./results";
@@ -238,7 +240,9 @@ const get = defineTool({
         ...(await compactTask(author, task, Infinity)),
         estimateMinutes: task.estimateMinutes,
         recurrenceRule: task.recurrenceRule,
-        completedAt: task.completedAt?.toISOString(),
+        ...(task.completedAt && {
+          completedAt: isoWithOffset(task.completedAt, await userZone(author)),
+        }),
       },
       subtasks: below,
       timeZone: await readTimeZone(author),

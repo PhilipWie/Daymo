@@ -35,6 +35,7 @@ const modules = {
 };
 // Reads the audited tables. Its functions get read access only.
 const readers = [
+  "free-slots",
   "history-values",
   "item-states",
   "queries",

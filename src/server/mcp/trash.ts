@@ -2,6 +2,7 @@
 // the app.
 import { z } from "zod";
 
+import { isoWithOffset } from "../../lib/time-zone";
 import type { McpAuthor } from "../services/actor";
 import { restoreEvent, trashEvent } from "../services/events";
 import { changedVersions } from "../services/history";
@@ -11,6 +12,7 @@ import type { WriteResult } from "../services/results";
 import { restoreTask, trashTask, type CompletionResult } from "../services/tasks";
 import { readTimeZone } from "../services/user-settings";
 
+import { userZone } from "./calendar";
 import { conflictError, unwrap } from "./results";
 import { compactTask, taskOutput } from "./tasks";
 import { defineTool } from "./tool";
@@ -41,12 +43,12 @@ const compactProject = ({ id, name, color, archivedAt, version }: Project) => ({
   version,
 });
 
-const compactEvent = (event: CalendarEvent) => ({
+const compactEvent = (event: CalendarEvent, timeZone: string) => ({
   id: event.id,
   title: event.title,
   allDay: event.allDay,
-  start: event.allDay ? event.startDate! : event.startsAt!.toISOString(),
-  end: event.allDay ? event.endDate! : event.endsAt!.toISOString(),
+  start: event.allDay ? event.startDate! : isoWithOffset(event.startsAt!, timeZone),
+  end: event.allDay ? event.endDate! : isoWithOffset(event.endsAt!, timeZone),
   repeats: !!event.recurrenceRule,
   version: event.version,
 });
@@ -104,7 +106,7 @@ const itemOf = async (author: McpAuthor, type: Type, item: unknown) =>
     ? { task: await compactTask(author, item as Task) }
     : type === "project"
       ? { project: compactProject(item as Project) }
-      : { event: compactEvent(item as CalendarEvent) };
+      : { event: compactEvent(item as CalendarEvent, await userZone(author)) };
 
 async function apply(
   services: Services,

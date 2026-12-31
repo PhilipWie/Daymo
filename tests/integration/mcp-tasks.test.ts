@@ -1,130 +1,54 @@
 // The MCP tools that change tasks and use the trash, with a real client over HTTP
 // and a real database (M-MCP-01, M-MCP-03, M-SAFE-01).
-import { randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
 
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "@/server/db/client";
-import { migrateDatabase } from "@/server/db/migrate";
-import * as schema from "@/server/db/schema";
-import { handleMcpRequest } from "@/server/mcp/endpoint";
 import type { Author } from "@/server/services/actor";
-import { createApiToken, revokeApiToken } from "@/server/services/api-tokens";
+import { revokeApiToken } from "@/server/services/api-tokens";
 import type { Session } from "@/server/services/auth";
 import * as events from "@/server/services/events";
 import { listHistory } from "@/server/services/history";
-import { createInitialUser } from "@/server/services/initial-user";
 import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
 import { undoChange } from "@/server/services/undo";
 
-import { createTestDatabase } from "./support/database";
+import { openMcp } from "./support/mcp";
 import { value } from "./support/services";
 
 // The endpoint takes the database of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 
-let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let pool: Pool;
+let mcp: Awaited<ReturnType<typeof openMcp>>;
 let db: Database;
 let session: Session;
 let ui: Author;
-let server: Server;
-let url: URL;
 let readToken: { token: string; id: string };
 let writeToken: { token: string; id: string };
-const clients: Client[] = [];
-
-/** Passes requests to the route handler, as Next.js does. */
-function serve() {
-  return createServer((incoming, outgoing) => {
-    const headers = new Headers();
-    for (let at = 0; at < incoming.rawHeaders.length; at += 2) {
-      headers.append(incoming.rawHeaders[at]!, incoming.rawHeaders[at + 1]!);
-    }
-    const bodyless = incoming.method === "GET" || incoming.method === "HEAD";
-    const request = new Request(new URL(incoming.url!, url), {
-      method: incoming.method,
-      headers,
-      ...(!bodyless && { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" }),
-    });
-    void handleMcpRequest(request).then(async (response) => {
-      outgoing.writeHead(response.status, {
-        ...Object.fromEntries(response.headers),
-        Connection: "close",
-      });
-      outgoing.end(Buffer.from(await response.arrayBuffer()));
-    });
-  });
-}
-
-async function createToken(name: string, scope: "read" | "read_write") {
-  const made = await createApiToken(session, { name, scope }, db);
-  if (made.status !== "ok") throw new Error(made.status);
-  const { rows } = await pool.query("select id from api_tokens where name = $1", [name]);
-  return { token: made.token, id: rows[0].id as string };
-}
 
 beforeAll(async () => {
-  database = await createTestDatabase();
-  await migrateDatabase(database.url);
-  pool = new Pool({ connectionString: database.url });
-  pool.on("error", () => {});
-  db = drizzle(pool, { schema, casing: "snake_case" });
+  mcp = await openMcp();
+  ({ db, session, ui } = mcp);
   app.database = db;
-  await createInitialUser("system", database.url, {
-    DAYMO_USERNAME: "demo",
-    DAYMO_INITIAL_PASSWORD: randomBytes(18).toString("base64url"),
-  });
-  const { rows } = await pool.query("select id from users");
-  const userId = rows[0].id as string;
-  session = { actor: "ui", userId, sessionId: randomUUID(), username: "demo", locale: "de" };
-  ui = { actor: "ui", userId };
-
-  server = serve();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`);
 });
 
-afterAll(async () => {
-  server?.close();
-  await pool?.end();
-  await database?.drop();
-});
+afterAll(() => mcp?.close());
 
 beforeEach(async () => {
-  await pool.query(
+  await mcp.pool.query(
     "truncate audit_log, time_blocks, task_tags, tags, tasks, projects, events, event_exceptions, api_tokens cascade",
   );
-  readToken = await createToken("reader", "read");
-  writeToken = await createToken("Helper", "read_write");
+  readToken = await mcp.createToken("read", "reader");
+  writeToken = await mcp.createToken("read_write", "Helper");
 });
 
-afterEach(async () => {
-  await Promise.all(clients.splice(0).map((client) => client.close()));
-});
+afterEach(() => mcp.disconnect());
 
-async function connect(token = writeToken.token) {
-  const client = new Client(
-    { name: "test", version: "1.0.0" },
-    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
-  );
-  await client.connect(
-    new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  );
-  clients.push(client);
-  return client;
-}
+const connect = (token = writeToken.token) => mcp.connect(token);
 
 type Result = Awaited<ReturnType<Client["callTool"]>>;
 type Item = { id: string; version: number; [key: string]: unknown };
@@ -152,7 +76,7 @@ async function refused(client: Client, name: string, args: Record<string, unknow
 }
 
 const count = async (table: "tasks" | "projects" | "events") =>
-  (await pool.query(`select count(*)::int as count from ${table}`)).rows[0].count as number;
+  (await mcp.pool.query(`select count(*)::int as count from ${table}`)).rows[0].count as number;
 
 const changing = [
   "create_task",
@@ -282,7 +206,7 @@ describe("create_task", () => {
     const again = await ok(client, "create_task", { ...args, title: "Other" });
     expect(again).toMatchObject({ created: false, task: { title: "Renamed" } });
 
-    const other = await createToken("Second", "read_write");
+    const other = await mcp.createToken("read_write", "Second");
     const second = await ok(await connect(other.token), "create_task", args);
     expect(second.created).toBe(true);
     expect(second.task.id).not.toBe(answers[0]!.task.id);
@@ -311,7 +235,7 @@ describe("create_task", () => {
     const client = await connect();
     const args = { title: "Once", idempotencyKey: "request-1" };
     const { id } = (await ok(client, "create_task", args)).task;
-    await pool.query("truncate audit_log, task_tags, tasks cascade");
+    await mcp.pool.query("truncate audit_log, task_tags, tasks cascade");
     value(await projects.createProject(ui, { id, name: "Taken" }, db));
 
     expect(await refused(client, "create_task", args)).toContain("Send another one");
@@ -541,7 +465,7 @@ describe("the trash", () => {
     expect([await count("tasks"), await count("projects"), await count("events")]).toEqual([
       2, 1, 1,
     ]);
-    const { rows } = await pool.query(
+    const { rows } = await mcp.pool.query(
       "select 1 from audit_log where before is null and after is null",
     );
     expect(rows).toEqual([]);
@@ -559,7 +483,7 @@ describe("the history", () => {
     await revokeApiToken(session, writeToken.id, db);
     expect((await entries())[0]).toMatchObject(named);
     expect((await entries({ actor: "ui", userId: randomUUID() }))[0]!.tokenName).toBeNull();
-    await pool.query("delete from api_tokens where id = $1", [writeToken.id]);
+    await mcp.pool.query("delete from api_tokens where id = $1", [writeToken.id]);
     expect((await entries())[0]).toMatchObject({ actor: "mcp", tokenName: null });
   });
 
