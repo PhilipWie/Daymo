@@ -1,7 +1,7 @@
 // Tasks: subtasks, projects, tags and repeating tasks.
 import { and, asc, isNotNull, or, sql } from "drizzle-orm";
 
-import { tasks, taskTags } from "../../db/schema";
+import { tasks, taskTags, timeBlocks } from "../../db/schema";
 
 import type { Change } from "../change";
 import { positionIn, positionNear } from "../position";
@@ -173,6 +173,24 @@ async function check(read: Reader, plan: Plan) {
     }
   }
   await checkOccurrences(read, plan);
+  await checkPlanned(read, plan);
+}
+
+/**
+ * A task that was planned since it was created is not taken away, with its time
+ * blocks. Blocks that the same undo removes do not count.
+ */
+async function checkPlanned(read: Reader, plan: Plan) {
+  const going = [...plan.task.updates.values()]
+    .filter((item) => item.whole && live(item.current) && !live(after(item)))
+    .map((item) => item.id);
+  if (going.length === 0) return;
+  const blocks = await read
+    .select({ id: timeBlocks.id })
+    .from(timeBlocks)
+    .where(isAnyOf(timeBlocks.taskId, going));
+  const removed = new Set(plan.time_block.removed);
+  if (blocks.some(({ id }) => !removed.has(id))) refuse("task_planned");
 }
 
 /** A task has one next occurrence, so a link must be free before it goes back. */

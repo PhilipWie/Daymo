@@ -154,7 +154,7 @@
       "seriesEnded": "“{title}” was the last one: the series has ended.",
       "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
       "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
-      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed.",
+      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed or planned.",
       "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
       "completed": "“{title}” is completed.",
       "saved": "“{title}” was saved."
@@ -509,7 +509,7 @@
     "due": "Due",
     "stepping": "Loading …",
     "repeats": "Repeats",
-    "tooMany": "There are too many events in these days to show. Choose a shorter view, or end series that you no longer need.",
+    "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
     "scope": {
       "legend": "What do you want to change?",
       "one": "Only this event",
@@ -531,6 +531,7 @@
       "not_recurring": "“{title}” was not saved: the event no longer repeats.",
       "not_an_occurrence": "“{title}” was not saved: the series no longer has an event on this day.",
       "too_many_exceptions": "“{title}” was not saved: the series already has too many changed or cancelled events. Change the whole series.",
+      "too_much_changed_text": "“{title}” was not saved: the changed dates of this series would hold more than 200,000 characters of title and notes. Shorten them or change the whole series.",
       "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
       "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
       "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
@@ -906,6 +907,7 @@
       "deleted_for_good": "What was deleted for good cannot be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
       "block_removed": "The time block was removed. Undo the removal first.",
+      "task_planned": "A task that this would move to the trash is planned in the calendar by now. Remove its time blocks first.",
       "task_in_trash": "The task is in the trash. Restore it there and try again.",
       "block_times_do_not_fit": "The start or the end has changed since, so the time block would not fit. Change it yourself.",
       "tag_name_taken": "Another tag has this name by now. Rename it and try again.",
@@ -929,6 +931,7 @@
       "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
       "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
       "event_too_many_exceptions": "The series would have too many changed dates.",
+      "event_too_much_text": "The changed dates of the series would hold more than 200,000 characters of title and notes.",
       "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself.",
       "session_not_undoable": "Only removing a focus session or break can be undone.",
       "session_removed": "The focus session has been removed since."

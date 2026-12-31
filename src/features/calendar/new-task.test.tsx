@@ -399,6 +399,61 @@ describe("an attempt without an answer", () => {
   });
 });
 
+describe("a late answer to a second attempt", () => {
+  it("keeps the changed input when the server has the first one", async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    await press("Speichern");
+    await timeOut();
+    type("title", "Steuer 2");
+    await press("Speichern");
+    await timeOut();
+
+    await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
+    await answered();
+    expect(field("title")!.value).toBe("Steuer 2");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
+  });
+});
+
+describe("a late answer to an attempt with former IDs", () => {
+  it.each([
+    ["new", true],
+    ["known", false],
+  ])("leaves the newer attempt as it is (%s)", async (_, changed) => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    await press("Speichern");
+    await timeOut();
+    // The server has the first one, so the form takes new IDs.
+    type("title", "Steuer 2");
+    await press("Speichern");
+    await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
+    await answered();
+    await press("Speichern");
+    await timeOut();
+    type("title", "Steuer 3");
+
+    await act(async () => answers[0]!({ outcome: { ...ok.outcome, changed } }));
+    await answered();
+    await press("Speichern");
+    expect(sentBlock(3).input.task.id).toBe(sentBlock(2).input.task.id);
+    // Nothing stays open, which would hold back what comes after.
+    await act(async () => answers.forEach((done) => done({ outcome: { status: "offline" } })));
+    await answered();
+  });
+});
+
 describe("a refused task", () => {
   async function refused(outcome: object) {
     sendBlock.mockResolvedValue({ outcome });

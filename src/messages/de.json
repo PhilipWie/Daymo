@@ -154,7 +154,7 @@
       "seriesEnded": "„{title}“ war die letzte Wiederholung: Die Serie ist beendet.",
       "noNext": "Keine neue Wiederholung für „{title}“: Du hast die nächste früher gelöscht.",
       "nextTaken": "Die nächste Wiederholung von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert wurde.",
+      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert oder eingeplant wurde.",
       "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
       "saved": "„{title}“ wurde gespeichert."
@@ -509,7 +509,7 @@
     "due": "Fällig",
     "stepping": "Wird geladen …",
     "repeats": "Wiederholt sich",
-    "tooMany": "In diesem Zeitraum liegen zu viele Termine, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
+    "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
     "scope": {
       "legend": "Was möchtest du ändern?",
       "one": "Nur dieser Termin",
@@ -531,6 +531,7 @@
       "not_recurring": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich nicht mehr.",
       "not_an_occurrence": "„{title}“ wurde nicht gespeichert: An diesem Tag gibt es keinen Termin der Serie mehr.",
       "too_many_exceptions": "„{title}“ wurde nicht gespeichert: Die Serie hat schon zu viele geänderte oder abgesagte Termine. Ändere die ganze Serie.",
+      "too_much_changed_text": "„{title}“ wurde nicht gespeichert: Die geänderten Termine dieser Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen. Kürze sie oder ändere die ganze Serie.",
       "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
       "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
       "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie."
@@ -906,6 +907,7 @@
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
       "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
       "block_removed": "Der Zeitblock wurde entfernt. Mache zuerst das Entfernen rückgängig.",
+      "task_planned": "Eine Aufgabe, die dadurch in den Papierkorb käme, ist inzwischen im Kalender eingeplant. Entferne zuerst ihre Zeitblöcke.",
       "task_in_trash": "Die Aufgabe ist im Papierkorb. Stelle sie dort wieder her und versuche es erneut.",
       "block_times_do_not_fit": "Beginn oder Ende wurden inzwischen geändert, der Zeitblock würde nicht mehr passen. Ändere ihn selbst.",
       "tag_name_taken": "Ein anderes Tag hat inzwischen diesen Namen. Benenne es um und versuche es erneut.",
@@ -929,6 +931,7 @@
       "event_end_before_start": "Beginn oder Ende wurden inzwischen geändert, sodass das Ende vor dem Beginn läge. Ändere den Termin selbst.",
       "event_exception_without_occurrence": "Die Serie wurde seitdem geändert, ein geänderter Termin würde nicht mehr dazugehören. Ändere den Termin selbst.",
       "event_too_many_exceptions": "Die Serie hätte zu viele geänderte Termine.",
+      "event_too_much_text": "Die geänderten Termine der Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen.",
       "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst.",
       "session_not_undoable": "Nur das Entfernen eines Fokus oder einer Pause lässt sich rückgängig machen.",
       "session_removed": "Der Fokus wurde inzwischen entfernt."

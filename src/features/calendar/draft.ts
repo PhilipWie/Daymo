@@ -262,7 +262,9 @@ export function viewOf(
     };
   }
   const present = kept as Extract<EventView, { allDay: false }> | null;
-  const timezone = input.timeZone ?? present?.timezone ?? userZone;
+  const stored = input.timeZone ?? present?.timezone ?? userZone;
+  // A zone that this browser does not know cannot be calculated in.
+  const timezone = isKnownTimeZone(stored) ? stored : userZone;
   const before = present && {
     startsAt: new Date(present.startsAt),
     endsAt: new Date(present.endsAt),
