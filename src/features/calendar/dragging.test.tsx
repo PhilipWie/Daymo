@@ -441,6 +441,14 @@ describe("the series of a changed occurrence", () => {
     form("2026-12-24", "09:00", "2026-12-24", "10:00");
   });
 
+  it("opens the form if a clock change had shifted the dragged one", async () => {
+    // Not changed by the user, but not at the time of the series.
+    show("week", withCourse(occurrence(moved).event));
+    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
+    await wholeSeries();
+    form("2026-12-23", "12:00", "2026-12-23", "13:00");
+  });
+
   it("opens with its own values if too little would be left", async () => {
     const long = timed("Kurs", "2026-12-30T14:00", "2026-12-30T18:00");
     show("week", withCourse(occurrence(long, true).event));
@@ -550,6 +558,7 @@ describe("the question after the drop", () => {
     const message = /„Termin“ wurde vielleicht nicht gespeichert/;
     expect(screen.getByText(message)).toBeDefined();
     await drag(entry("Kurs@2026-12-30"), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
+    expect(screen.queryByText(message)).toBeNull();
     await act(async () =>
       void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ganze Serie" })),
     );

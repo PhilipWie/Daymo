@@ -178,7 +178,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const planned = useTranslations("Planning");
   const locale = useLocale() as Locale;
   const planning = usePlanning();
-  const { stamp } = useChanges();
+  const { stamp, quiet } = useChanges();
   const { events: editing } = useCalendarContext();
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [question, setQuestion] = useState<DropQuestion | null>(null);
@@ -256,6 +256,8 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     if (!date) return editing.move(event, draft, null, text, refocus);
 
     const series = snapshot.series[event.id]!;
+    // An older message must not cover the question.
+    quiet();
     setQuestion({
       rank: -stamp(),
       title,
@@ -267,14 +269,25 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
       series: () => {
         const from = draftOf(series, timeZone);
         const changed = carried(before, draft, from, type === "resize");
-        const problems = changed && checkDraft(changed, series, timeZone);
-        if (!changed || Object.keys(problems!).length > 0) {
-          return editing.openChanged(series, from, event);
-        }
+        if (!changed) return editing.openChanged(series, from, event);
+        // A clock change on the day of the occurrence shifts what it shows.
+        const beside =
+          !changed.allDay &&
+          (type === "resize"
+            ? changed.endTime !== draft.endTime
+            : changed.startTime !== draft.startTime);
+        const invalid = Object.keys(checkDraft(changed, series, timeZone)).length > 0;
         // The user checks it first: an occurrence with its own values may not
         // stand for the series, and another day can change what the rule means.
-        // Also if nothing is left to save, which must not pass unsaid.
-        if (event.changed || changed.startDate !== from.startDate || !isChanged(from, changed)) {
+        // Also if nothing is left to save, which must not pass unsaid, and if it
+        // is not valid, which the form explains.
+        if (
+          event.changed ||
+          invalid ||
+          beside ||
+          changed.startDate !== from.startDate ||
+          !isChanged(from, changed)
+        ) {
           return editing.openChanged(series, changed, event);
         }
         const said = t(type === "resize" ? "notice.seriesResized" : "notice.seriesMoved", { title });
