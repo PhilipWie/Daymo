@@ -126,23 +126,26 @@ function replaceTask(state: State, before?: TaskView, after?: TaskView): State {
   if (before) count(before, -1);
   if (after) count(after, 1);
 
+  const id = (before ?? after)!.id;
   for (const key of new Set([from, to, all])) {
     const list = key === undefined ? undefined : lists[key];
     if (!list) continue;
     const next = { ...list };
     for (const section of ["open", "completed"] as const) {
-      const status = section === "open" ? "open" : "completed";
-      const had = (key === all ? inAll(before) : key === from) && before?.status === status;
-      const has = (key === all ? inAll(after) : key === to) && after?.status === status;
-      if (had && has) {
-        next[section] = next[section].map((task) => (task.id === before!.id ? after! : task));
-      } else if (had) {
-        next[section] = next[section].filter((task) => task.id !== before!.id);
-      } else if (has) {
+      const other = section === "open" ? "completed" : "open";
+      const had = (key === all ? inAll(before) : key === from) && before?.status === section;
+      const has = (key === all ? inAll(after) : key === to) && after?.status === section;
+      // Lists read at different times can disagree with `before`.
+      const contained = list[section].some((task) => task.id === id);
+      if (has && contained) {
+        next[section] = next[section].map((task) => (task.id === id ? after! : task));
+      } else if (has && (!had || list[other].some((task) => task.id === id))) {
         next[section] =
           section === "open" ? [...next.open, after!].sort(byPosition) : [after!, ...next.completed];
+      } else if (!has && contained) {
+        next[section] = next[section].filter((task) => task.id !== id);
       }
-      if (section === "completed") next.completedTotal += Number(has) - Number(had);
+      if (section === "completed") next.completedTotal += Number(has) - Number(had || contained);
     }
     lists[key!] = next;
   }

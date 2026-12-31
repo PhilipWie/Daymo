@@ -104,6 +104,24 @@ describe("the list of all tasks", () => {
     expect(ids(moved, "all")).toEqual(["a", "g", "h"]);
   });
 
+  it("holds a task once, also when two copies disagree", () => {
+    const done = { ...inboxTask, status: "completed" as const };
+    const differing: State = {
+      ...state,
+      // Read later: completed elsewhere meanwhile.
+      lists: { all: { open: [], completed: [done], completedTotal: 1 }, inbox: list(inboxTask) },
+    };
+
+    const reopened = applyChange(differing, { type: "reopen", id: "a" });
+
+    for (const key of ["all", "inbox"]) {
+      expect(ids(reopened, key)).toEqual(["a"]);
+      expect(listOf(reopened, key).completed).toEqual([]);
+    }
+    const trashed = applyChange(differing, { type: "trash", id: "a" });
+    expect([ids(trashed, "inbox"), ids(trashed, "all")]).toEqual([[], []]);
+  });
+
   it("gives the newer copy of a task that two lists hold", () => {
     const meta = { ...state.meta, readAt: 1 };
     const store: Store = {
