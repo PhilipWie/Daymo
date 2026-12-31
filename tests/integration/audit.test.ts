@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // Every written row must have its audit row. Triggers that only exist here record
 // what each service function really writes.
 import { readdirSync, readFileSync } from "node:fs";
@@ -219,6 +220,19 @@ const scenarios: Record<string, Scenario[]> = {
       const one = await task();
       const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
       return [[the("new", "time_block", "create")], () => blocks.createBlock("ui", input, db())];
+    },
+  ],
+  "time-blocks.createTaskWithBlock": [
+    async () => {
+      const taskId = randomUUID();
+      const input = {
+        task: { id: taskId, title: "Plan" },
+        block: { id: randomUUID(), start: "2027-03-01T09:00", minutes: 60 },
+      };
+      return [
+        [the("new", "task", "create"), the("new", "time_block", "create")],
+        () => blocks.createTaskWithBlock("ui", input, db()),
+      ];
     },
   ],
   "time-blocks.updateBlock": [
@@ -711,8 +725,10 @@ describe("audit log", () => {
         .filter(([, member]) => typeof member === "function")
         .map(([name]) => `${module}.${name}`),
     );
+    // Not an action of its own: it works within the change of its caller.
+    const steps = ["tasks.insertTask"];
 
-    expect(Object.keys(scenarios).sort()).toEqual(functions.sort());
+    expect([...Object.keys(scenarios), ...steps].sort()).toEqual(functions.sort());
   });
 
   it("knows every service module and table", async () => {

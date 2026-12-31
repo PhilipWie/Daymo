@@ -52,13 +52,26 @@ export function toBlockTimes(block: TimeBlock): BlockTimes {
 
 /** A change that the server has not answered yet. */
 export type BlockChange =
-  | { type: "create" | "update"; id: string; taskId: string; title: string; startsAt: string; endsAt: string }
+  | {
+      type: "create" | "update";
+      id: string;
+      taskId: string;
+      title: string;
+      startsAt: string;
+      endsAt: string;
+      /** The task, if it is created with the block, so that the lists show it. */
+      created?: { task: TaskView; projectName: string | null; projectColor: string | null };
+    }
   | { type: "remove"; id: string };
 
 /** What a create or an update says, as the service takes it. */
 export type BlockInput = { start?: string; minutes?: number; timeZone?: string };
 
+/** A task that is created with its first block. */
+export type NewTaskInput = { id: string; title: string; notes: string; projectId: string | null };
+
 export type BlockRequest =
+  | { type: "createWithTask"; input: { task: NewTaskInput; block: BlockInput & { id: string } } }
   | { type: "create"; input: BlockInput & { id: string; taskId: string } }
   | { type: "update"; id: string; input: BlockInput & { expectedVersion: number } }
   | { type: "remove"; id: string; input: { expectedVersion: number } };

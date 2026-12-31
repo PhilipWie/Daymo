@@ -2,7 +2,7 @@
 // that the server has not answered yet. Pure functions.
 import type { BlockChange, BlockView } from "@/features/planning/types";
 
-import type { CalendarSnapshot, EventView } from "./types";
+import type { CalendarSnapshot, DueTaskView, EventView } from "./types";
 
 /** What is pending or settled for a task: completed, open again, or gone. */
 export type TaskMark = { id: string; type: "complete" | "reopen" | "trash" };
@@ -14,6 +14,7 @@ function withChange(blocks: BlockView[], change: BlockChange, snapshot: Calendar
   const { id, taskId, title, startsAt, endsAt } = change;
   const values = { id, taskId, title, startsAt, endsAt };
   const task = snapshot.unplanned?.tasks.find((found) => found.id === change.taskId);
+  const made = change.created;
   const block: BlockView = {
     completed: false,
     priority: "none",
@@ -21,9 +22,9 @@ function withChange(blocks: BlockView[], change: BlockChange, snapshot: Calendar
     taskVersion: task?.version ?? 1,
     parentId: null,
     recurrenceRule: null,
-    projectId: task?.projectId ?? null,
-    projectName: task?.projectName ?? null,
-    projectColor: task?.projectColor ?? null,
+    projectId: made?.task.projectId ?? task?.projectId ?? null,
+    projectName: made?.projectName ?? task?.projectName ?? null,
+    projectColor: made?.projectColor ?? task?.projectColor ?? null,
     ...present,
     ...values,
     pending: true,
@@ -86,4 +87,15 @@ export function withBlocks(
       },
     }),
   };
+}
+
+/** The snapshot with tasks that are new and due in its days. */
+export function withDue(snapshot: CalendarSnapshot, made: DueTaskView[]): CalendarSnapshot {
+  const added = made.filter(
+    ({ id, dueDate }) =>
+      dueDate >= snapshot.from &&
+      dueDate <= snapshot.to &&
+      !snapshot.tasks.some((task) => task.id === id),
+  );
+  return added.length ? { ...snapshot, tasks: [...snapshot.tasks, ...added] } : snapshot;
 }

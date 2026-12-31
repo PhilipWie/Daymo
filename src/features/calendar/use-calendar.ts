@@ -5,13 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { useParticipant } from "@/components/changes/changes-provider";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import type { TaskView } from "@/features/tasks/types";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 
-import { withBlocks, type TaskMark } from "./blocks";
+import { withBlocks, withDue, type TaskMark } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
 import { view } from "./state";
-import type { CalendarSnapshot } from "./types";
+import type { CalendarSnapshot, DueTaskView } from "./types";
 
 /** A window that gets the focus again after this long reads again. */
 const STALE_AFTER = 60_000;
@@ -45,10 +46,12 @@ export function useCalendar(
   useEffect(() => void reload(), [reload, from, to]);
 
   // After a change of a task, and after an undo, which brings no calendar.
-  const { watch, pending: taskChanges } = useTasks();
+  const { watch, pending: taskChanges, meta } = useTasks();
   // Completed, reopened or trashed, until a newer calendar is read: else a block
   // would go back for a moment.
   const [settled, setSettled] = useState<(TaskMark & { readAt: number })[]>([]);
+  // Created with a due date, likewise.
+  const [made, setMade] = useState<{ task: TaskView; readAt: number }[]>([]);
   useEffect(
     () =>
       watch((change, outcome) => {
@@ -56,6 +59,10 @@ export function useCalendar(
         if (outcome?.status === "ok" && (type === "complete" || type === "reopen" || type === "trash")) {
           const mark = { id: (change as { id: string }).id, type, readAt: readAt.current };
           setSettled((all) => [...all.filter((other) => other.id !== mark.id), mark]);
+        }
+        if (outcome?.status === "ok" && change?.type === "create" && change.task.dueDate) {
+          const created = { task: change.task, readAt: readAt.current };
+          setMade((all) => [...all, created]);
         }
         void reload();
       }),
@@ -113,5 +120,16 @@ export function useCalendar(
         : [],
     ),
   ];
-  return withBlocks(snapshot, planning.pending.map(({ change }) => change), marks);
+  const created: DueTaskView[] = [
+    ...made.filter((entry) => entry.readAt === snapshot.readAt).map(({ task }) => task),
+    ...taskChanges.flatMap(({ change }) => (change.type === "create" ? change.task : [])),
+  ].flatMap(({ id, title, priority, version, projectId, dueDate }) => {
+    if (!dueDate) return [];
+    const project = meta?.projects.find((other) => other.id === projectId);
+    const shown = { projectName: project?.name ?? null, projectColor: project?.color ?? null };
+    const task = { id, title, priority, version, projectId, dueDate, dueTime: null };
+    return { ...task, ...shown, pending: true };
+  });
+  const blocks = planning.pending.map(({ change }) => change);
+  return withBlocks(withDue(snapshot, created), blocks, marks);
 }

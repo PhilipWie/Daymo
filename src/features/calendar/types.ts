@@ -51,7 +51,10 @@ export type EventView = TimedEventView | AllDayEventView;
 export const eventKey = ({ id, occurrenceDate }: Pick<EventView, "id" | "occurrenceDate">) =>
   occurrenceDate ? `${id}@${occurrenceDate}` : id;
 
-export type DueTaskView = DueTask;
+export type DueTaskView = DueTask & {
+  /** The server has not read it into a calendar yet. */
+  pending?: boolean;
+};
 
 /** The days from `from` to `to`, both included, in the zone of the user. */
 export type CalendarSnapshot = {

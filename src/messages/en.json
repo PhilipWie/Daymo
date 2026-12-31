@@ -457,7 +457,8 @@
       "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
       "saveAsNew": "Save as a new event",
       "reset": "Reset to the series",
-      "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another."
+      "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
+      "newTask": "New task"
     },
     "conflict": {
       "title": "This event was changed elsewhere",
@@ -485,7 +486,8 @@
       "moved": "“{title}” moved to {when}",
       "resized": "Length of “{title}” changed: {when}",
       "seriesMoved": "Series “{title}” moved",
-      "seriesResized": "Length of series “{title}” changed"
+      "seriesResized": "Length of series “{title}” changed",
+      "plannedTask": "“{title}” planned as a task"
     },
     "error": {
       "titleMissing": "Enter a title.",
@@ -494,7 +496,9 @@
       "invalidTime": "Enter a valid time.",
       "rejected": "This input was not accepted.",
       "ruleEndsBeforeStart": "The repetition ends before the start.",
-      "seriesTooLong": "An event of a series may end at most 31 days after it starts."
+      "seriesTooLong": "An event of a series may end at most 31 days after it starts.",
+      "invalidLength": "Enter a length from 1 to 1440 minutes.",
+      "projectGone": "This project no longer exists. Choose another one."
     },
     "due": "Due",
     "stepping": "Loading …",
@@ -528,6 +532,18 @@
     "drag": {
       "title": "Change a repeating event",
       "text": "New time for “{title}”: {when}"
+    },
+    "newEntry": "New entry",
+    "entry": {
+      "legend": "Kind of entry",
+      "event": "Event",
+      "task": "Task",
+      "noTime": "Without a time",
+      "dueDay": "Due on",
+      "projectsLoading": "Loading projects …",
+      "projectsFailed": "The projects could not be loaded.",
+      "retry": "Try again",
+      "alreadySent": "The task may already have been saved by an earlier attempt, without your later changes, or removed since. Check your tasks. Saving again creates a new one."
     }
   },
   "Focus": {

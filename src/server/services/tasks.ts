@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import type { z } from "zod";
 
 import { listDueTasksSchema } from "../../lib/event-input";
 import {
@@ -117,6 +118,77 @@ const withNext = (result: WriteResult<Task>, next: NextOccurrence | null): Compl
   result.status === "ok" && next ? { ...result, nextOccurrence: next } : result;
 
 /**
+ * The checks and writes of `createTask` within a change that other writes can be
+ * part of. `onNext` hears what a new subtask took back of its parent.
+ */
+export async function insertTask(
+  change: Change,
+  data: z.output<typeof createTaskSchema>,
+  onNext: (next: NextOccurrence | null) => void = () => {},
+) {
+  const { id: givenId, tagIds, tagNames, subtasks, parentId, ...values } = data;
+  if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
+  const repeats = recurrence(values, { dueDate: values.dueDate, parentId });
+  if ("status" in repeats) return repeats;
+
+  if (givenId) {
+    const existing = await loadItem(change.read, "task", givenId);
+    if (existing) return existing.deletedAt ? notFound : ok(existing);
+  }
+  const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
+  if (await idOfAnotherKind(change.read, "task", newIds)) {
+    return invalid("invalid_input", { fields: ["id"] });
+  }
+  let projectId = values.projectId ?? null;
+  if (parentId) {
+    const parent = await parentFor(change.read, parentId);
+    if (parent.status === "invalid") return parent;
+    const parentProject = parent.projectId;
+    if (values.projectId !== undefined && values.projectId !== parentProject) {
+      return invalid("project_differs_from_parent");
+    }
+    projectId = parentProject;
+  } else if (projectId && !(await liveProject(change.read, projectId))) {
+    return invalid("project_not_found");
+  }
+  if (parentId && subtasks.length > 0) return invalid("parent_is_subtask");
+  const subtaskIds = subtasks.flatMap((subtask) => subtask.id?.toLowerCase() ?? []);
+  if (new Set([...subtaskIds, givenId?.toLowerCase()]).size !== subtaskIds.length + 1) {
+    return invalid("subtask_id_taken");
+  }
+  for (const id of subtaskIds) {
+    if (await loadItem(change.read, "task", id)) return invalid("subtask_id_taken");
+  }
+  const allTags = await change.resolveTags(tagIds, tagNames);
+  if (!allTags) return invalid("tag_not_found");
+  if (allTags.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
+
+  const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
+  const given = givenId ? { id: givenId } : {};
+  const id = await change.insert("task", {
+    ...values,
+    ...repeats.values,
+    ...given,
+    projectId,
+    parentId,
+    position,
+  });
+  await change.setTaskTags("create", id, allTags);
+  let order = 0;
+  for (const subtask of subtasks) {
+    await change.insert("task", {
+      ...(subtask.id ? { id: subtask.id } : {}),
+      title: subtask.title,
+      projectId,
+      parentId: id,
+      position: String(++order),
+    });
+  }
+  onNext(await reopenParent(change, id));
+  return ok((await loadItem(change.read, "task", id))!);
+}
+
+/**
  * With the `id` of a task that exists, this returns that task as it is and
  * writes nothing: it is the same request again. If that task is in the trash, it
  * is not found, like for every other action on it. Creating never restores.
@@ -128,70 +200,12 @@ export async function createTask(
 ): Promise<CompletionResult> {
   const { data, failure } = parse(createTaskSchema, input);
   if (failure) return failure;
-  const { id: givenId, tagIds, tagNames, subtasks, parentId, ...values } = data;
-  if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
-  const repeats = recurrence(values, { dueDate: values.dueDate, parentId });
-  if ("status" in repeats) return repeats;
 
   // A new subtask reopens its completed parent.
   let next: NextOccurrence | null = null;
-  const result = await runChange(by, db, async (change) => {
-    if (givenId) {
-      const existing = await loadItem(change.read, "task", givenId);
-      if (existing) return existing.deletedAt ? notFound : ok(existing);
-    }
-    const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
-    if (await idOfAnotherKind(change.read, "task", newIds)) {
-      return invalid("invalid_input", { fields: ["id"] });
-    }
-    let projectId = values.projectId ?? null;
-    if (parentId) {
-      const parent = await parentFor(change.read, parentId);
-      if (parent.status === "invalid") return parent;
-      const parentProject = parent.projectId;
-      if (values.projectId !== undefined && values.projectId !== parentProject) {
-        return invalid("project_differs_from_parent");
-      }
-      projectId = parentProject;
-    } else if (projectId && !(await liveProject(change.read, projectId))) {
-      return invalid("project_not_found");
-    }
-    if (parentId && subtasks.length > 0) return invalid("parent_is_subtask");
-    const subtaskIds = subtasks.flatMap((subtask) => subtask.id?.toLowerCase() ?? []);
-    if (new Set([...subtaskIds, givenId?.toLowerCase()]).size !== subtaskIds.length + 1) {
-      return invalid("subtask_id_taken");
-    }
-    for (const id of subtaskIds) {
-      if (await loadItem(change.read, "task", id)) return invalid("subtask_id_taken");
-    }
-    const allTags = await change.resolveTags(tagIds, tagNames);
-    if (!allTags) return invalid("tag_not_found");
-    if (allTags.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
-
-    const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
-    const given = givenId ? { id: givenId } : {};
-    const id = await change.insert("task", {
-      ...values,
-      ...repeats.values,
-      ...given,
-      projectId,
-      parentId,
-      position,
-    });
-    await change.setTaskTags("create", id, allTags);
-    let order = 0;
-    for (const subtask of subtasks) {
-      await change.insert("task", {
-        ...(subtask.id ? { id: subtask.id } : {}),
-        title: subtask.title,
-        projectId,
-        parentId: id,
-        position: String(++order),
-      });
-    }
-    next = await reopenParent(change, id);
-    return ok((await loadItem(change.read, "task", id))!);
-  });
+  const result = await runChange(by, db, (change) =>
+    insertTask(change, data, (found) => (next = found)),
+  );
   if (result.status === "ok" && !result.changeId && result.value.parentId) {
     // The same request again. Only what the first one took back is said again.
     const known = await knownNext(db, result.value.parentId);

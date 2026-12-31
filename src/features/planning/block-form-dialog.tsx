@@ -2,26 +2,23 @@
 
 // Plans a task, and moves or removes a time block. The input and what happens to
 // it are in `use-block-editor.ts`.
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, type FormEvent } from "react";
 
 import { useHoldErrors } from "@/components/changes/changes-provider";
+import { LengthInputs } from "@/components/length-inputs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
 import { TextField } from "@/components/ui/text-field";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
-import { today } from "@/lib/due-date";
-import { formatPlainDate, formatTime } from "@/lib/format";
 
 import { blockTimes, type BlockDraft } from "./draft";
 import { usePlannedText } from "./planned-time";
 import type { BlockEditor, useBlockEditor } from "./use-block-editor";
 
 type Editors = ReturnType<typeof useBlockEditor>;
-
-const quickMinutes = [15, 30, 45, 60, 90];
 
 type Props = {
   editors: Editors;
@@ -101,7 +98,6 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
   const t = useTranslations("Planning");
   const tasks = useTranslations("Tasks");
   const cancel = useTranslations("Projects");
-  const locale = useLocale();
   const conflictId = useId();
   const form = useRef<HTMLFormElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
@@ -128,9 +124,6 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
   }
 
   const times = blockTimes(draft, timeZone, gone ? null : base);
-  const settings = { locale, timeZone };
-  const end = times && new Date(times.endsAt);
-  const sameDay = end && today(end, timeZone) === today(new Date(times.startsAt), timeZone);
   const field = (name: keyof BlockDraft) => ({
     name,
     value: draft[name],
@@ -185,39 +178,14 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
           onChange={(event) => set({ time: event.target.value })}
         />
       </div>
-      <div className="flex flex-col gap-2">
-        <TextField
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={1440}
-          {...field("minutes")}
-          label={t("minutes")}
-          onChange={(event) => set({ minutes: event.target.value })}
-        />
-        <div role="group" aria-label={t("quick")} className="flex flex-wrap gap-2">
-          {quickMinutes.map((minutes) => (
-            <Button
-              key={minutes}
-              variant={Number(draft.minutes) === minutes ? "primary" : "secondary"}
-              aria-pressed={Number(draft.minutes) === minutes}
-              aria-disabled={saving}
-              onClick={() => set({ minutes: String(minutes) })}
-            >
-              {t("quickOption", { count: minutes })}
-            </Button>
-          ))}
-        </div>
-        <p role="status" className="text-sm text-muted">
-          {end &&
-            (sameDay
-              ? t("ends", { time: formatTime(end, settings) })
-              : t("endsOn", {
-                  date: formatPlainDate(today(end, timeZone), { locale }),
-                  time: formatTime(end, settings),
-                }))}
-        </p>
-      </div>
+      <LengthInputs
+        value={draft.minutes}
+        error={errors.minutes}
+        readOnly={saving}
+        times={times}
+        timeZone={timeZone}
+        onChange={(minutes) => set({ minutes })}
+      />
       {editor.offersTask && (
         <Button
           variant="quiet"

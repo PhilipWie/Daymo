@@ -28,7 +28,9 @@ import { ruleOf } from "@/lib/recurrence/repeat";
 import { parseRule } from "@/lib/recurrence/rule";
 import { maxLength } from "@/lib/task-input";
 
+import { NotesField } from "./notes-field";
 import { draftOf, setAllDay, setStart, type EventDraft, type FieldName } from "./draft";
+import { TaskEntryForm } from "./task-entry-form";
 import { isUnsaved, type EventEditor, type useEventEditor } from "./use-event-editor";
 
 type Events = ReturnType<typeof useEventEditor>;
@@ -48,7 +50,9 @@ export function EventFormDialog({ events, hidden }: Props) {
   useHoldErrors(!!events.editor);
   useBackCloses(!!editor, events.close);
 
-  /** After saving or deleting: to the event if it is there, else to "New event". */
+  const asTask = !!editor?.task?.selected;
+
+  /** After saving or deleting: to the event if it is there, else to "New entry". */
   function returnFocus(opener: Element | null) {
     const done = events.done();
     if (!editor || done?.key !== editor.key) return [];
@@ -66,12 +70,48 @@ export function EventFormDialog({ events, hidden }: Props) {
       key={editor?.key}
       open={!!editor}
       onClose={events.close}
-      title={t(editor?.base ? "form.edit" : "form.new")}
+      title={t(editor?.base ? "form.edit" : asTask ? "form.newTask" : "form.new")}
       initialFocus={editor && !editor.base ? titleField : undefined}
       returnFocus={returnFocus}
     >
-      {editor && <EventForm editor={editor} events={events} titleField={titleField} />}
+      {editor && (
+        <div className="flex flex-col gap-4">
+          {!editor.base && <KindChoice editor={editor} events={events} />}
+          {asTask ? (
+            <TaskEntryForm editor={editor} events={events} titleField={titleField} />
+          ) : (
+            <EventForm editor={editor} events={events} titleField={titleField} />
+          )}
+        </div>
+      )}
     </Dialog>
+  );
+}
+
+/** Whether the new entry is an event or a task. */
+function KindChoice({ editor, events }: { editor: EventEditor; events: Events }) {
+  const t = useTranslations("Calendar");
+  return (
+    <fieldset>
+      <legend className="sr-only">{t("entry.legend")}</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-control bg-control p-1">
+        {(["event", "task"] as const).map((kind) => (
+          <label key={kind} className="cursor-pointer">
+            <input
+              type="radio"
+              name="kind"
+              checked={(kind === "task") === !!editor.task?.selected}
+              aria-disabled={editor.saving || undefined}
+              onChange={() => events.setKind(editor, kind === "task")}
+              className="peer sr-only"
+            />
+            <span className="flex min-h-11 items-center justify-center rounded-control font-medium peer-checked:bg-surface peer-checked:text-text-strong peer-focus-visible:outline-3 peer-focus-visible:outline-(--focus-ring)">
+              {t(`entry.${kind}`)}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -85,7 +125,6 @@ function EventForm({ editor, events, titleField }: FormProps) {
   const t = useTranslations("Calendar");
   const tasks = useTranslations("Tasks");
   const cancel = useTranslations("Projects");
-  const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
@@ -129,7 +168,6 @@ function EventForm({ editor, events, titleField }: FormProps) {
     readOnly: saving,
     value: draft[name],
   });
-  const notesError = errors.notes && `${id}-notes-error`;
 
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -237,28 +275,12 @@ function EventForm({ editor, events, titleField }: FormProps) {
         </p>
       )}
       {hasRule && <EventRepeat draft={draft} errors={errors} saving={saving} onChange={set} />}
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-notes`} className="font-medium">
-          {t("notes")}
-        </label>
-        <textarea
-          id={`${id}-notes`}
-          name="notes"
-          rows={4}
-          maxLength={maxLength.notes}
-          value={draft.notes}
-          readOnly={saving}
-          aria-invalid={errors.notes ? true : undefined}
-          aria-describedby={notesError || undefined}
-          onChange={(event) => set({ notes: event.target.value })}
-          className="w-full rounded-control border border-input bg-surface px-3 py-2 aria-invalid:border-danger-ink"
-        />
-        {errors.notes && (
-          <p id={notesError || undefined} className="text-sm text-danger-ink">
-            {errors.notes}
-          </p>
-        )}
-      </div>
+      <NotesField
+        value={draft.notes}
+        error={errors.notes}
+        readOnly={saving}
+        onChange={(notes) => set({ notes })}
+      />
 
       {gone && (
         <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">
