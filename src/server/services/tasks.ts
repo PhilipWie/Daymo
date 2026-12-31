@@ -16,6 +16,7 @@ import { tasks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
 import {
+  knownEnd,
   knownNext,
   repeatTask,
   separateTies,
@@ -100,6 +101,8 @@ function recurrence(
 export type CompletionResult = WriteResult<Task> & {
   /** What happened to the next occurrence of a repeating task, if anything. */
   nextOccurrence?: NextOccurrence;
+  /** The completed task repeats, and its series has no further date. */
+  seriesEnded?: true;
 };
 
 const withNext = (result: WriteResult<Task>, next: NextOccurrence | null): CompletionResult =>
@@ -225,6 +228,7 @@ export async function completeTask(
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
+  let ended = false;
   const target = {
     entity: "task" as const,
     id: item.data,
@@ -240,11 +244,18 @@ export async function completeTask(
       status: "completed",
       completedAt: change.now,
     });
-    next = await repeatTask(change, task);
+    const repeated = await repeatTask(change, task);
+    if (repeated === "ended") ended = true;
+    else next = repeated;
   });
   // The same request again: what is known about the next occurrence by now.
-  if (result.status === "ok" && !result.changeId) next = await knownNext(db, result.value.id);
-  return withNext(result, next);
+  if (result.status === "ok" && !result.changeId) {
+    next = await knownNext(db, result.value.id);
+    ended = await knownEnd(db, result.value);
+  }
+  return result.status === "ok" && ended
+    ? { ...result, seriesEnded: true }
+    : withNext(result, next);
 }
 
 /** Reopening a subtask also reopens its parent, but not the other way round. */

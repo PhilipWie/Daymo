@@ -21,6 +21,7 @@ export type NextOccurrence = {
    * reopening moved it to the trash. `kept`: it exists and was left as it is.
    */
   outcome: "created" | "restored" | "trashed" | "kept";
+  dueDate: string | null;
 };
 
 async function nextOf(read: Reader, id: string): Promise<Task | undefined> {
@@ -116,9 +117,24 @@ export function knownNext(read: Reader, previousId: string): Promise<NextOccurre
   return withoutQueryDetails(async () => {
     const next = await nextOf(read, previousId);
     if (!next) return null;
-    if (!next.deletedAt) return { id: next.id, outcome: "kept" };
-    const back = await takenBack(read, previousId, next.id);
-    return back ? { id: next.id, outcome: "trashed" } : null;
+    const { id, dueDate } = next;
+    if (!next.deletedAt) return { id, outcome: "kept", dueDate };
+    const back = await takenBack(read, previousId, id);
+    return back ? { id, outcome: "trashed", dueDate } : null;
+  });
+}
+
+/**
+ * For a repeated completion: whether the series has no further date, so that
+ * none was ever created, and not one that the user deleted.
+ */
+export function knownEnd(read: Reader, task: Task): Promise<boolean> {
+  return withoutQueryDetails(async () => {
+    const { recurrenceRule: rule, recurrenceStart: start, dueDate } = task;
+    if (!rule || !start || !dueDate) return false;
+    if ((await nextOf(read, task.id)) || (await formerNext(read, task.id))) return false;
+    const day = today(new Date(), await userZone(read));
+    return !nextDueDate({ rule, start, dueDate, today: day });
   });
 }
 
@@ -129,9 +145,12 @@ export function knownNext(read: Reader, previousId: string): Promise<NextOccurre
  * deleted. If the one that reopening took back was deleted for good, a new one
  * is created.
  */
-export async function repeatTask(change: Change, task: Task): Promise<NextOccurrence | null> {
+export async function repeatTask(
+  change: Change,
+  task: Task,
+): Promise<NextOccurrence | "ended" | null> {
   const next = await nextOf(change.read, task.id);
-  if (next && !next.deletedAt) return { id: next.id, outcome: "kept" };
+  if (next && !next.deletedAt) return { id: next.id, outcome: "kept", dueDate: next.dueDate };
   const formerId = next?.id ?? (await formerNext(change.read, task.id));
   // The user deleted it.
   if (formerId && !(await takenBack(change.read, task.id, formerId))) return null;
@@ -144,7 +163,7 @@ export async function repeatTask(change: Change, task: Task): Promise<NextOccurr
     dueDate,
     today: today(new Date(), await userZone(change.read)),
   });
-  if (!due) return null;
+  if (!due) return "ended";
 
   const values = {
     title: task.title,
@@ -174,7 +193,7 @@ export async function repeatTask(change: Change, task: Task): Promise<NextOccurr
   }
   await change.setTaskTags(action, id, task.tagIds);
   await copySubtasks(change, task, id, daysBetween(dueDate, due));
-  return { id, outcome: next ? "restored" : "created" };
+  return { id, outcome: next ? "restored" : "created", dueDate: due };
 }
 
 /** Open copies of the subtasks. The copies from last time are used again. */
@@ -296,7 +315,8 @@ async function isUnchanged(read: Reader, previousId: string, next: Task): Promis
 export async function withdrawNext(change: Change, task: Task): Promise<NextOccurrence | null> {
   const next = await nextOf(change.read, task.id);
   if (!next || next.deletedAt) return null;
-  if (!(await isUnchanged(change.read, task.id, next))) return { id: next.id, outcome: "kept" };
+  const { id, dueDate } = next;
+  if (!(await isUnchanged(change.read, task.id, next))) return { id, outcome: "kept", dueDate };
 
   const subtasks = await subtasksOf(change.read, next.id, notTrashed(tasks));
   await change.update("trash", "task", [next.id], {
@@ -309,7 +329,7 @@ export async function withdrawNext(change: Change, task: Task): Promise<NextOccu
     subtasks.map((subtask) => subtask.id),
     { deletedAt: change.now, trashedWith: next.id },
   );
-  return { id: next.id, outcome: "trashed" };
+  return { id, outcome: "trashed", dueDate };
 }
 
 /**

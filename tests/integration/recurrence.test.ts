@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as projects from "@/server/services/projects";
+import { previewDates } from "@/server/services/recurrence-preview";
 import * as tags from "@/server/services/tags";
 import { runChange } from "@/server/services/change";
 import * as tasks from "@/server/services/tasks";
@@ -656,5 +657,59 @@ describe("after a completion was undone", () => {
     await trash(next.id);
 
     expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
+  });
+});
+
+describe("what the views need to know", () => {
+  it("says when the next occurrence is due, also on a repeated request", async () => {
+    const first = await weekly();
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await complete(first.id)).toMatchObject({
+        nextOccurrence: { dueDate: "2027-03-08" },
+      });
+    }
+    expect(await reopen(first.id)).toMatchObject({
+      nextOccurrence: { outcome: "trashed", dueDate: "2027-03-08" },
+    });
+  });
+
+  it("says that the series has ended, also on a repeated request", async () => {
+    const only = await weekly({ recurrenceRule: "FREQ=WEEKLY;COUNT=1" });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await complete(only.id);
+      expect(result).toMatchObject({ status: "ok", seriesEnded: true });
+      expect(result).not.toHaveProperty("nextOccurrence");
+    }
+  });
+
+  it("does not call a deleted next occurrence the end", async () => {
+    const first = await weekly();
+    const next = await repeat(first.id);
+    await trash(next.id);
+
+    expect(await complete(first.id)).not.toHaveProperty("seriesEnded");
+    await reopen(first.id);
+    const again = await complete(first.id);
+    expect(again).not.toHaveProperty("seriesEnded");
+    expect(again).not.toHaveProperty("nextOccurrence");
+  });
+
+  it.each([
+    ["FREQ=MONTHLY;BYMONTHDAY=31", ["2027-03-31", "2027-05-31", "2027-07-31"]],
+    ["FREQ=WEEKLY;COUNT=2", ["2027-03-08"]],
+    ["FREQ=DAILY;UNTIL=20270301", []],
+  ])("previews the dates of %s", async (rule, dates) => {
+    const series = { rule, start: "2027-03-01", dueDate: "2027-03-01" };
+
+    expect(await previewDates(series, db())).toEqual(dates);
+  });
+
+  it("previews no date before today in the time zone of the user", async () => {
+    await setTimeZone("Pacific/Kiritimati");
+    const series = { rule: "FREQ=DAILY", start: "2027-02-01", dueDate: "2027-02-01" };
+
+    expect((await previewDates(series, db()))[0]).toBe("2027-03-02");
   });
 });

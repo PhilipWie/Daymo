@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import type { Locale } from "../../lib/locale";
-import { parseTimeZone } from "../../lib/time-zone";
+import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { users } from "../db/schema";
 
@@ -26,6 +26,14 @@ export function getUserTimeZone(session: Session, db: Database = getDb()): Promi
       .from(users)
       .where(eq(users.id, session.userId));
     return user!.timeZone;
+  });
+}
+
+/** The same without a session: there is one user. */
+export function readTimeZone(db: Database = getDb()): Promise<string> {
+  return withoutQueryDetails(async () => {
+    const [user] = await db.select({ timeZone: users.timezone }).from(users).limit(1);
+    return user?.timeZone ?? defaultTimeZone;
   });
 }
 

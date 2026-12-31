@@ -31,6 +31,7 @@ const others = [
   "login-log",
   "position",
   "query-error",
+  "recurrence-preview",
   "results",
   "trash-content",
   "user-settings",
