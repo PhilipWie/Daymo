@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleAlert, X } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -9,13 +10,18 @@ import { Button } from "./button";
 import { subscribeToDialogs, topLayer } from "./open-dialogs";
 import { useAnnouncement } from "./use-announcement";
 
+const linkClass = "inline-flex min-h-11 items-center font-semibold underline";
+
 /** A new `id` is a new message, even with the same text. */
 export type NotificationMessage = {
   id: string | number;
   /** Line breaks are kept. */
   text: string;
-  /** Opens in a new tab, so that the page stays as it is. */
-  link?: { href: string; text: string };
+  /**
+   * Opens in a new tab, so that the page stays as it is. With `here`, it leads
+   * to another page of the app and closes the message.
+   */
+  link?: { href: string; text: string; here?: boolean };
 };
 
 type NotificationProps = {
@@ -26,6 +32,22 @@ type NotificationProps = {
   /** Milliseconds until it disappears. Errors stay until dismissed, unless this is set. */
   duration?: number;
 };
+
+/**
+ * Adds room below the page for as long as the message is shown, so that
+ * everything it covers can be scrolled out from under it.
+ */
+function makeRoom(box: HTMLDivElement | null) {
+  if (!box || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() => {
+    document.body.style.paddingBottom = box.offsetHeight ? `${box.offsetHeight + 16}px` : "";
+  });
+  observer.observe(box);
+  return () => {
+    observer.disconnect();
+    document.body.style.paddingBottom = "";
+  };
+}
 
 /** Shown at the edge of the page, or inside the open dialog. It never takes the focus. */
 export function Notification({
@@ -81,6 +103,7 @@ export function Notification({
       </p>
       {message && (
         <div
+          ref={makeRoom}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onFocus={(event) => {
@@ -104,16 +127,16 @@ export function Notification({
           )}
           <div className="min-w-0 flex-1 py-2 break-words">
             <p className="whitespace-pre-line">{message.text}</p>
-            {message.link && (
-              <a
-                href={message.link.href}
-                target="_blank"
-                rel="noopener"
-                className="inline-flex min-h-11 items-center font-semibold underline"
-              >
-                {message.link.text}
-              </a>
-            )}
+            {message.link &&
+              (message.link.here ? (
+                <Link href={message.link.href} onClick={onDismiss} className={linkClass}>
+                  {message.link.text}
+                </Link>
+              ) : (
+                <a href={message.link.href} target="_blank" rel="noopener" className={linkClass}>
+                  {message.link.text}
+                </a>
+              ))}
           </div>
           <Button
             variant="quiet"

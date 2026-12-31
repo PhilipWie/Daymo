@@ -3,7 +3,7 @@
 import { Folder, ListTodo, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
@@ -17,21 +17,22 @@ import type { TrashEntryView, TrashSnapshot } from "./types";
 type FocusMove = { gone: string; then: string };
 
 const card = (id: string) => `[data-entry="${id}"]`;
-// The link back to the tasks, which is outside of this list.
-const afterAll = "[data-back]";
+// The heading of the page, which is outside of this list.
+const afterAll = "[data-after-entries]";
 
 export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
   const t = useTranslations("Trash");
-  const { snapshot, restoring, refresh, restore, ask } = useTrash();
+  const { snapshot, restoring, receive, refresh, restore, ask } = useTrash();
+  // Confirmations are about what this list shows.
+  useEffect(() => receive(rendered), [receive, rendered]);
   // A change of the tasks, such as moving one to the trash, changes this list.
-  const tasksReadAt = useTasks().snapshot?.readAt;
+  const tasksReadAt = useTasks().store.meta?.readAt;
   const { pages } = rendered;
   // Also on arriving: going back shows a page as it was rendered before.
   useEffect(() => refresh(pages), [refresh, pages, tasksReadAt]);
 
   const newest =
     snapshot && snapshot.pages === pages && snapshot.readAt > rendered.readAt ? snapshot : rendered;
-  const { total, mark } = newest;
   const entries = newest.entries.filter((entry) => !restoring.has(entry.id));
   const more = newest.hasMore ? `/trash?pages=${pages + 1}` : null;
 
@@ -81,7 +82,7 @@ export function TrashList({ snapshot: rendered }: { snapshot: TrashSnapshot }) {
             className="mt-4 text-danger!"
             onClick={() => {
               focusMove.current = { gone: "[data-entry]", then: afterAll };
-              ask({ total, mark });
+              ask({});
             }}
           >
             <Trash2 aria-hidden="true" className="size-5" />
@@ -131,6 +132,18 @@ type EntryProps = {
 function Entry({ entry, onRestore, onDelete }: EntryProps) {
   const t = useTranslations("Trash");
   const titleId = useId();
+  const warningId = useId();
+  // Asking before a restore that may leave two open copies of a repeating task.
+  const [asking, setAsking] = useState(false);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asking) keepButton.current?.focus();
+    // The answer goes away, and had the focus.
+    else if (asked.current) restoreButton.current?.focus();
+    asked.current = asking;
+  }, [asking]);
   const { kind, title, parentTitle, projectName } = entry;
   const Icon = kind === "project" ? Folder : ListTodo;
   const from =
@@ -154,28 +167,47 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
             {t(`kind.${kind}`)}
             {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
           </p>
+          {entry.withdrawn && <p className="text-sm text-muted">{t("withdrawn")}</p>}
+          {entry.alsoDeleted > 0 && (
+            <p className="text-sm text-muted">{t("alsoDeleted", { count: entry.alsoDeleted })}</p>
+          )}
           <p className="text-sm break-words text-muted">
             <time dateTime={entry.deletedAt}>{t("deleted", { date: entry.deletedLabel })}</time>
             {from && <> · {from}</>}
           </p>
-          <div className="mt-2 flex flex-wrap gap-x-1 gap-y-2">
-            <Button
-              variant="secondary"
-              aria-label={t("restoreLabel", { title })}
-              onClick={() => onRestore(entry)}
-            >
-              <RotateCcw aria-hidden="true" className="size-4" />
-              {t("restore")}
-            </Button>
-            <Button
-              variant="quiet"
-              className="px-2! text-danger!"
-              aria-label={t("deleteLabel", { title })}
-              onClick={() => onDelete(entry)}
-            >
-              {t("delete")}
-            </Button>
-          </div>
+          {asking ? (
+            <div role="group" aria-labelledby={warningId} className="mt-2 flex flex-col gap-2">
+              <p id={warningId} role="alert" className="font-medium">
+                {t("twoCopies")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button ref={keepButton} variant="secondary" onClick={() => setAsking(false)}>
+                  {t("keepInTrash")}
+                </Button>
+                <Button onClick={() => onRestore(entry)}>{t("restoreAnyway")}</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-x-1 gap-y-2">
+              <Button
+                ref={restoreButton}
+                variant="secondary"
+                aria-label={t("restoreLabel", { title })}
+                onClick={() => (entry.withdrawn ? setAsking(true) : onRestore(entry))}
+              >
+                <RotateCcw aria-hidden="true" className="size-4" />
+                {t("restore")}
+              </Button>
+              <Button
+                variant="quiet"
+                className="px-2! text-danger!"
+                aria-label={t("deleteLabel", { title })}
+                onClick={() => onDelete(entry)}
+              >
+                {t("delete")}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </li>

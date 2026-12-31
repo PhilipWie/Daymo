@@ -2,46 +2,31 @@
 
 import { CircleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextField } from "@/components/ui/text-field";
+import { today } from "@/lib/due-date";
 import { formatPlainDate, formatPlainTime } from "@/lib/format";
-import { maxLength } from "@/lib/task-input";
+import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
+import { maxLength, maxTagsPerTask } from "@/lib/task-input";
 import { taskPriorities, type TaskPriority } from "@/lib/task-values";
 
-import { checkDraft, isChanged, toDraft, emptyDraft, type Draft, type DraftErrors } from "./draft";
-import type { TaskView } from "./types";
-
-export type Editor = {
-  key: number;
-  /** The ID that a new task gets, so that sending it again creates no second one. */
-  newId: string;
-  /** The task as the user last saw it, or `null` for a new one. */
-  base: TaskView | null;
-  draft: Draft;
-  errors: DraftErrors;
-  saving: boolean;
-  /** Asking whether to discard the input. */
-  confirming: boolean;
-  /** What was sent without getting an answer, and may have been saved. */
-  lost: Draft[];
-  /** The task was moved to the trash elsewhere. */
-  gone?: boolean;
-  /** Why the last attempt to save failed. */
-  failure?: string;
-  /** It failed because the session has ended. */
-  signedOut?: boolean;
-  /** The task was changed elsewhere, and this is what the user wanted to do. */
-  conflict?: { current: TaskView; intent: "save" | "trash" };
-};
-
-export const isUnsaved = (editor: Editor) =>
-  isChanged(editor.base ? toDraft(editor.base) : emptyDraft, editor.draft);
+import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./draft";
+import { NewSubtasks } from "./new-subtasks";
+import { noRepeat, type Repeat } from "./repeat";
+import { RepeatField } from "./repeat-field";
+import { progressOf, Subtasks } from "./subtasks";
+import { TagField } from "./tag-field";
+import type { Meta, TaskView } from "./types";
+import type { Editor } from "./use-task-editors";
 
 type TaskDialogProps = {
   editor: Editor | undefined;
+  /** The task of the editor as the lists have it now. */
+  task: TaskView | undefined;
+  meta: Meta;
   onClose: () => void;
   onChange: (editor: Editor) => void;
   onSubmit: (editor: Editor) => void;
@@ -63,7 +48,11 @@ export function TaskDialog({ editor, onClose, ...actions }: TaskDialogProps) {
       key={editor?.key}
       open={!!editor}
       onClose={onClose}
-      title={editor?.base ? t("editTask") : t("newTask")}
+      title={
+        editor?.base
+          ? t(editor.base.parentId ? "editSubtask" : "editTask")
+          : t("newTask")
+      }
       initialFocus={editor && !editor.base ? titleField : undefined}
     >
       {editor && <TaskForm editor={editor} titleField={titleField} {...actions} />}
@@ -77,10 +66,12 @@ type TaskFormProps = Omit<TaskDialogProps, "editor" | "onClose"> & {
 };
 
 function TaskForm(props: TaskFormProps) {
-  const { editor, titleField, onChange, onSubmit, onTrash, onDiscard, onSaveAsNew } = props;
+  const { editor, task, meta, titleField, onChange, onSubmit, onTrash, onDiscard, onSaveAsNew } =
+    props;
   const t = useTranslations("Tasks");
   const notesId = useId();
   const priorityId = useId();
+  const projectFieldId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
@@ -88,6 +79,10 @@ function TaskForm(props: TaskFormProps) {
   const form = useRef<HTMLFormElement>(null);
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
 
+  // The repetition that went with an emptied date, for when a date returns.
+  const removed = useRef<Repeat>(null);
+  // The date that was filled in because a repetition needs one.
+  const [proposed, setProposed] = useState("");
   const asked = useRef(false);
   // Whether the date had a value when its field got the focus, or since.
   const hadDate = useRef(false);
@@ -115,12 +110,49 @@ function TaskForm(props: TaskFormProps) {
     if (!saving) onChange({ ...editor, draft: { ...draft, ...values }, errors: {} });
   }
 
+  /** A repetition needs a date, so it proposes today. */
+  function setRepeat(repeat: Repeat) {
+    removed.current = null;
+    if (repeat.mode === "never" || draft.dueDate) return set({ repeat });
+    const date = today(new Date(), meta.timeZone);
+    setProposed(date);
+    set({ repeat, dueDate: date });
+  }
+
+  /** Also takes what needs the date. */
+  function removeDate(values: Partial<Draft>) {
+    if (draft.repeat.mode !== "never") removed.current = draft.repeat;
+    set({ ...values, dueTime: "", repeat: noRepeat, restart: false });
+  }
+
+  function setDate(dueDate: string) {
+    const repeat = dueDate && draft.repeat.mode === "never" ? removed.current : null;
+    if (repeat) removed.current = null;
+    set({ dueDate, ...(repeat && { repeat }) });
+  }
+
   /** Checks the input, for every way of saving it. Shows what is wrong. */
   function isValid() {
-    const found = checkDraft(draft);
+    const found: Editor["errors"] = Object.fromEntries(
+      Object.entries(checkDraft(draft, meta.tags, editor.base ? toDraft(editor.base) : undefined)).map(([field, error]) => [
+        field,
+        t(`error.${error}`, {
+          max:
+            field === "notes"
+              ? maxLength.notes
+              : field !== "tags"
+                ? maxLength.title
+                : error === "tooManyTags"
+                  ? maxTagsPerTask
+                  : maxLength.tagName,
+        }),
+      ]),
+    );
+    const until = form.current?.querySelector<HTMLInputElement>('[name="until"]');
+    if (until?.validity.badInput) found.until = t("error.invalidDate");
     // A half filled date field has no value, which would remove the date.
-    if (dateField.current?.validity.badInput) found.dueDate = "invalidDate";
-    if (timeField.current?.validity.badInput) found.dueTime = "invalidTime";
+    if (dateField.current?.validity.badInput) found.dueDate = t("error.invalidDate");
+    if (timeField.current?.validity.badInput) found.dueTime = t("error.invalidTime");
     if (Object.keys(found).length === 0) return true;
     onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
@@ -136,11 +168,11 @@ function TaskForm(props: TaskFormProps) {
     onSubmit(editor);
   }
 
-  const message = (field: keyof Draft) => {
-    const error = errors[field];
-    if (!error) return undefined;
-    return t(`error.${error}`, { max: field === "notes" ? maxLength.notes : maxLength.title });
-  };
+  const message = (field: FieldName) => errors[field];
+  const parentId = editor.base?.parentId;
+  const options = meta.projects.filter(
+    (project) => !project.archived || project.id === draft.projectId,
+  );
 
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -148,6 +180,7 @@ function TaskForm(props: TaskFormProps) {
         <Conflict
           ref={conflictBox}
           conflict={conflict}
+          meta={meta}
           saving={saving}
           onTakeOver={() =>
             onChange({
@@ -164,6 +197,7 @@ function TaskForm(props: TaskFormProps) {
           }}
         />
       )}
+      {parentId && <p className="text-sm text-muted">{t("subtaskOf")}</p>}
       <TextField
         ref={titleField}
         name="title"
@@ -195,6 +229,31 @@ function TaskForm(props: TaskFormProps) {
           </p>
         )}
       </div>
+      {!parentId && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={projectFieldId} className="font-medium">
+            {t("field.project")}
+          </label>
+          <select
+            id={projectFieldId}
+            name="projectId"
+            value={draft.projectId}
+            aria-disabled={saving || undefined}
+            onChange={(event) => set({ projectId: event.target.value })}
+            className={`${inputClass} min-h-11`}
+          >
+            <option value="">{t("inbox")}</option>
+            {options.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+            {draft.projectId && !options.some((project) => project.id === draft.projectId) && (
+              <option value={draft.projectId}>{t("unknownProject")}</option>
+            )}
+          </select>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <label htmlFor={priorityId} className="font-medium">
           {t("field.priority")}
@@ -226,7 +285,7 @@ function TaskForm(props: TaskFormProps) {
           max="9999-12-31"
           onChange={(event) => {
             if (event.target.value) hadDate.current = true;
-            set({ dueDate: event.target.value });
+            setDate(event.target.value);
           }}
           // Not while typing, when the date is empty for a moment.
           // Also fires when the cursor moves to another part of the date.
@@ -238,7 +297,7 @@ function TaskForm(props: TaskFormProps) {
             // Only if the user emptied it: a time may be entered first.
             const emptied = hadDate.current && !value && !validity.badInput;
             hadDate.current = false;
-            if (emptied && draft.dueTime) set({ dueTime: "" });
+            if (emptied) removeDate({});
           }}
         />
         <TextField
@@ -258,13 +317,54 @@ function TaskForm(props: TaskFormProps) {
           className="self-start px-2!"
           aria-disabled={saving}
           onClick={() => {
-            set({ dueDate: "", dueTime: "" });
+            removeDate({ dueDate: "" });
             // The button goes away.
             dateField.current?.focus();
           }}
         >
           {t("removeDate")}
         </Button>
+      )}
+
+      {parentId ? (
+        <p className="text-sm text-muted">{t("repeat.notForSubtasks")}</p>
+      ) : (
+        <RepeatField
+          draft={draft}
+          base={editor.base}
+          errors={errors}
+          readOnly={saving}
+          proposed={!!proposed && proposed === draft.dueDate}
+          onChange={setRepeat}
+          onRestart={(restart) => set({ restart })}
+        />
+      )}
+
+      <TagField
+        tags={draft.tags}
+        text={draft.tagText}
+        known={meta.tags}
+        error={message("tags")}
+        readOnly={saving}
+        onChange={(tags, tagText) => set({ tags, tagText })}
+      />
+
+      {!editor.base && (
+        <NewSubtasks draft={draft} error={message("subtasks")} readOnly={saving} onChange={set} />
+      )}
+      {task && !parentId && !gone && (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-medium">
+            {t("subtasks")}
+            {task.subtasks.length > 0 && (
+              <span className="ml-2 text-sm font-normal text-muted">
+                {t("progress", progressOf(task))}
+              </span>
+            )}
+          </h3>
+          <p className="text-sm text-muted">{t("subtasksAtOnce")}</p>
+          <Subtasks task={task} />
+        </section>
       )}
 
       {gone && (
@@ -337,14 +437,16 @@ function TaskForm(props: TaskFormProps) {
 type ConflictProps = {
   ref: React.Ref<HTMLDivElement>;
   conflict: NonNullable<Editor["conflict"]>;
+  meta: Meta;
   saving: boolean;
   onTakeOver: () => void;
   onOverwrite: () => void;
 };
 
 /** Says that the task was changed elsewhere, shows how, and asks what to do. */
-function Conflict({ ref, conflict, saving, onTakeOver, onOverwrite }: ConflictProps) {
+function Conflict({ ref, conflict, meta, saving, onTakeOver, onOverwrite }: ConflictProps) {
   const t = useTranslations("Tasks");
+  const words = useTranslations("Recurrence");
   const locale = useLocale();
   const id = useId();
   const { current, intent } = conflict;
@@ -355,11 +457,23 @@ function Conflict({ ref, conflict, saving, onTakeOver, onOverwrite }: ConflictPr
       ? t("dueAt", { date, time: formatPlainTime(current.dueTime, { locale }) })
       : t("dueOn", { date });
   const notesLabel = t("field.notes");
+  const project = current.projectId
+    ? (meta.projects.find((other) => other.id === current.projectId)?.name ?? t("unknownProject"))
+    : t("inbox");
+  const tags = current.tags.flatMap((key) => tagLabel(key, meta.tags) ?? []).join(", ");
+  const rule =
+    current.recurrenceRule && describeRule(current.recurrenceRule, current.recurrenceStart);
+  const repeats = rule
+    ? recurrenceText(rule, words, locale)
+    : (current.recurrenceRule ?? t("repeat.never"));
   const rows = [
     [t("field.title"), current.title],
+    [t("field.project"), project],
+    [t("field.tags"), tags || t("conflict.noTags")],
     [notesLabel, current.notes || t("conflict.noNotes")],
     [t("field.priority"), t(`priority.${current.priority}`)],
     [t("field.dueDate"), due],
+    [t("field.repeat"), repeats],
     [t("conflict.status"), t(`status.${current.status}`)],
   ];
 

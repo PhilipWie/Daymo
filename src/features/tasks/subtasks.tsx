@@ -1,0 +1,137 @@
+"use client";
+
+import { CircleAlert, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useId } from "react";
+
+import { Button } from "@/components/ui/button";
+import { maxLength } from "@/lib/task-input";
+
+import { CheckButton } from "./check-button";
+import { OrderMenu } from "./order-menu";
+import { useTasks } from "./tasks-provider";
+import type { TaskView } from "./types";
+
+export const sortItemClass =
+  "relative data-dragging:z-10 data-dragging:bg-surface data-[drop=after]:after:absolute data-[drop=after]:after:inset-x-0 data-[drop=after]:after:bottom-0 data-[drop=after]:after:border-b-2 data-[drop=after]:after:border-accent data-[drop=before]:before:absolute data-[drop=before]:before:inset-x-0 data-[drop=before]:before:top-0 data-[drop=before]:before:border-t-2 data-[drop=before]:before:border-accent";
+
+/** The subtasks of a task in their order, and the field to add more. */
+export function Subtasks({ task }: { task: TaskView }) {
+  const t = useTranslations("Tasks");
+  const { toggle, openTask, reorder, trash, announce, subtasks } = useTasks();
+  const id = useId();
+  const add = subtasks.adds[task.id];
+  const ids = task.subtasks.map((subtask) => subtask.id);
+
+  return (
+    <div>
+      {task.subtasks.length > 0 && (
+        <ul data-sort-list aria-label={t("subtaskList", { title: task.title })}>
+          {task.subtasks.map((subtask) => (
+            <li
+              key={subtask.id}
+              data-sort-id={subtask.id}
+              data-subtask={subtask.id}
+              className={`flex items-start gap-1 ${sortItemClass}`}
+            >
+              <OrderMenu
+                id={subtask.id}
+                title={subtask.title}
+                ids={ids}
+                announce={announce}
+                onMove={(after) => reorder(subtask, after)}
+                actions={[
+                  {
+                    label: t("trash"),
+                    icon: <Trash2 aria-hidden="true" className="size-5" />,
+                    danger: true,
+                    run: () => trash(subtask),
+                  },
+                ]}
+              />
+              <CheckButton task={subtask} onToggle={toggle} />
+              <button
+                type="button"
+                data-title
+                aria-disabled={subtask.pending || undefined}
+                onClick={() => {
+                  if (!subtask.pending) openTask(subtask);
+                }}
+                className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-md px-2 py-2 text-left break-words hover:bg-accent-soft aria-disabled:cursor-default ${subtask.status === "completed" ? "text-muted line-through" : ""}`}
+              >
+                {subtask.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {add && add.failed.length > 0 && (
+        <ul aria-label={t("failedSubtasks")} className="flex flex-col gap-2 py-2">
+          {add.failed.map((failed) => (
+            <li key={failed.id} className="rounded-md border border-danger bg-surface p-3">
+              <p role="alert" className="flex gap-2">
+                <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
+                <span className="min-w-0 break-words">{failed.reason}</span>
+              </p>
+              <p className="my-2 font-medium break-words">{failed.title}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => subtasks.add(task, failed)}>
+                  {t("retry")}
+                </Button>
+                <Button variant="quiet" onClick={() => subtasks.discard(task.id, failed.id)}>
+                  {t("discard")}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!task.pending && (
+        <div className="flex gap-2 py-1">
+          <input
+            id={id}
+            data-add-subtask={task.id}
+            aria-label={t("newSubtaskOf", { title: task.title })}
+            placeholder={t("newSubtask")}
+            autoComplete="off"
+            enterKeyHint="enter"
+            value={add?.text ?? ""}
+            aria-invalid={add?.tooLong || undefined}
+            aria-describedby={add?.tooLong ? `${id}-error` : undefined}
+            onChange={(event) => subtasks.setText(task, event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              // Also not to the dialog around it.
+              event.preventDefault();
+              subtasks.submit(task);
+            }}
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-control bg-background px-3 aria-invalid:border-danger"
+          />
+          <Button
+            variant="secondary"
+            aria-label={t("addSubtaskTo", { title: task.title })}
+            onClick={() => {
+              subtasks.submit(task);
+              document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
+            }}
+          >
+            {t("addShort")}
+          </Button>
+        </div>
+      )}
+      {add?.tooLong && (
+        <p id={`${id}-error`} className="text-sm text-danger">
+          {t("error.subtaskTooLong", { max: maxLength.title })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "2 of 5", for the toggle and the dialog. */
+export const progressOf = (task: TaskView) => ({
+  done: task.subtasks.filter((subtask) => subtask.status === "completed").length,
+  total: task.subtasks.length,
+});

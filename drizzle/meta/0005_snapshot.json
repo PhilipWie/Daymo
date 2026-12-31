@@ -1,5 +1,5 @@
 {
-  "id": "7131a615-a558-4362-8e6c-1724a3b47a7d",
+  "id": "5e051b30-acb1-4862-b235-8d0563ba6c3a",
   "prevId": "8fa2559d-57dc-4780-80ac-2708402080e5",
   "version": "7",
   "dialect": "postgresql",
@@ -68,12 +68,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "undo_of": {
-          "name": "undo_of",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "before": {
           "name": "before",
           "type": "jsonb",
@@ -106,22 +100,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_log_undo_of_index": {
-          "name": "audit_log_undo_of_index",
-          "columns": [
-            {
-              "expression": "undo_of",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"audit_log\".\"undo_of\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -674,6 +652,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "recurrence_rule": {
+          "name": "recurrence_rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recurrence_start": {
+          "name": "recurrence_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_id": {
+          "name": "previous_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -815,6 +811,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "tasks_previous_fk": {
+          "name": "tasks_previous_fk",
+          "tableFrom": "tasks",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "previous_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -826,10 +835,33 @@
             "id",
             "is_subtask"
           ]
+        },
+        "tasks_previous_id_unique": {
+          "name": "tasks_previous_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "previous_id"
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
+        "tasks_previous_id_check": {
+          "name": "tasks_previous_id_check",
+          "value": "\"tasks\".\"previous_id\" <> \"tasks\".\"id\""
+        },
+        "tasks_recurrence_start_check": {
+          "name": "tasks_recurrence_start_check",
+          "value": "(\"tasks\".\"recurrence_rule\" is null) = (\"tasks\".\"recurrence_start\" is null)"
+        },
+        "tasks_recurrence_due_date_check": {
+          "name": "tasks_recurrence_due_date_check",
+          "value": "\"tasks\".\"recurrence_rule\" is null or \"tasks\".\"due_date\" is not null"
+        },
+        "tasks_recurrence_top_level_check": {
+          "name": "tasks_recurrence_top_level_check",
+          "value": "\"tasks\".\"recurrence_rule\" is null or \"tasks\".\"parent_id\" is null"
+        },
         "tasks_title_check": {
           "name": "tasks_title_check",
           "value": "length(btrim(\"tasks\".\"title\")) > 0"

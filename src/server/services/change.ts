@@ -12,7 +12,7 @@ import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
 import { withoutQueryDetails } from "./query-error";
-import { isAnyOf, loadItem, loadItems, type Items, type Reader } from "./records";
+import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 
 /** Who makes a change. MCP also names the token that it used. */
@@ -39,6 +39,11 @@ export type Change = {
     values: PgUpdateSetSource<Table<E>>,
   ): Promise<void>;
   setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
+  /**
+   * The IDs for a set of tags, given by ID and by name. Missing names become new
+   * tags. Null if an ID does not exist.
+   */
+  resolveTags(tagIds: string[], names: string[]): Promise<string[] | null>;
   /** Removes the tag from all tasks, also from those in the trash, and deletes it. */
   deleteTag(tagId: string): Promise<void>;
   /**
@@ -143,6 +148,19 @@ function recorder(tx: Transaction, now: SQL) {
       }
       // A task that this action created keeps its first version.
       if (tracked.get(taskId)!.before) await touch([taskId]);
+    },
+
+    async resolveTags(tagIds, names) {
+      const found = tagIds.length
+        ? await tx.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
+        : [];
+      if (found.length !== tagIds.length) return null;
+      const ids = new Set(tagIds);
+      // One after the other: two spellings of one new name make one tag.
+      for (const name of names) {
+        ids.add((await tagNamed(tx, name)) ?? (await change.insert("tag", { name })));
+      }
+      return [...ids].sort();
     },
 
     async deleteTag(tagId) {

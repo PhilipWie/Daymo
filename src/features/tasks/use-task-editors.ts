@@ -1,0 +1,352 @@
+// The task dialogs with their input. See `tasks-provider.tsx`.
+import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState } from "react";
+
+import type { Outcome, TaskRequest } from "./api";
+import { isUnknown, type Core } from "./core";
+import {
+  changedValues,
+  createInput,
+  emptyDraft,
+  isChanged,
+  isOwnChange,
+  rebase,
+  resolveTags,
+  sentDraft,
+  settle,
+  toDraft,
+  type Draft,
+  type FieldName,
+} from "./draft";
+import { fieldOfProblem } from "./repeat";
+import { findTask, type Change } from "./state";
+import { listKey, type TaskView } from "./types";
+
+export type Editor = {
+  key: number;
+  /** The ID that a new task gets, so that sending it again creates no second one. */
+  newId: string;
+  /** The task as the user last saw it, or `null` for a new one. */
+  base: TaskView | null;
+  /** What a new task started with. */
+  initial: Draft;
+  draft: Draft;
+  errors: Partial<Record<FieldName, string>>;
+  saving: boolean;
+  /** Asking whether to discard the input. */
+  confirming: boolean;
+  /** What was sent without getting an answer, and may have been saved. */
+  lost: Draft[];
+  /** The task was moved to the trash elsewhere. */
+  gone?: boolean;
+  /** Why the last attempt to save failed. */
+  failure?: string;
+  /** It failed because the session has ended. */
+  signedOut?: boolean;
+  /** The task was changed elsewhere, and this is what the user wanted to do. */
+  conflict?: { current: TaskView; intent: "save" | "trash" };
+};
+
+export const isUnsaved = (editor: Editor) =>
+  isChanged(editor.base ? toDraft(editor.base) : editor.initial, editor.draft);
+
+type Subtasks = {
+  /** Creates a subtask. A repeated ID creates no second one. */
+  add: (parent: TaskView, subtask: { id: string; title: string }) => void;
+  /** Adds what is typed into the field of this task. */
+  submit: (parent: TaskView) => void;
+};
+
+export function useTaskEditors(core: Core, subtasks: Subtasks) {
+  const t = useTranslations("Tasks");
+  // The first one is shown. Others wait, for example after a failed save.
+  const [editors, setEditors] = useState<Editor[]>([]);
+  // For answers that arrive late, when the dialogs may have changed.
+  const latest = useRef(editors);
+  useEffect(() => {
+    latest.current = editors;
+  }, [editors]);
+
+  /** Updates the editor, or shows it again if it was closed while saving. */
+  function put(next: Editor) {
+    if (!latest.current.some((other) => other.key === next.key)) core.hush();
+    setEditors((all) =>
+      all.some((other) => other.key === next.key)
+        ? all.map((other) => (other.key === next.key ? next : other))
+        : [...all, next],
+    );
+  }
+  const remove = ({ key }: Editor) => setEditors((all) => all.filter((other) => other.key !== key));
+
+  function editorFor(base: TaskView | null, draft: Draft): Editor {
+    return {
+      key: core.nextKey(),
+      newId: crypto.randomUUID(),
+      base,
+      initial: draft,
+      draft,
+      errors: {},
+      saving: false,
+      confirming: false,
+      lost: [],
+    };
+  }
+
+  /** Before any that still wait, which are kept. */
+  function show(editor: Editor) {
+    setEditors((all) => [editor, ...all]);
+  }
+
+  const openTask = (task: TaskView) => show(editorFor(task, toDraft(task)));
+
+  function openNew(projectId: string | null = null, input: Partial<Draft> = {}) {
+    const draft = { ...emptyDraft, projectId: projectId ?? "" };
+    show({ ...editorFor(null, draft), draft: { ...draft, ...input } });
+  }
+
+  function succeeded(editor: Editor, intent: "save" | "trash") {
+    remove(editor);
+    const title = editor.draft.title.trim();
+    if (intent === "trash") {
+      return core.inform(t("notice.trashed", { title: editor.base!.title }));
+    }
+    core.announce(t(editor.base ? "announce.saved" : "announce.added", { title }));
+  }
+
+  /** What an answer means for the editor. `editor` is as it was when it was sent. */
+  function finish(editor: Editor, intent: "save" | "trash", outcome: Outcome) {
+    const { base, lost } = editor;
+    const kept = { ...editor, saving: false, confirming: false, failure: undefined };
+    const title = base?.title ?? editor.draft.title.trim();
+
+    switch (outcome.status) {
+      case "ok": {
+        // A new task that the server already had, from an attempt without answer.
+        if (!base && !outcome.changed && intent === "save") {
+          return resend(kept, outcome.item as TaskView, intent);
+        }
+        return succeeded(editor, intent);
+      }
+      case "conflict":
+        return resend(kept, outcome.current as TaskView, intent);
+      case "not_found": {
+        // Nothing left to lose: the user wanted it gone, or had not typed anything.
+        if (intent === "trash" || !isUnsaved(editor)) {
+          remove(editor);
+          return core.report(outcome, title);
+        }
+        return put({ ...kept, conflict: undefined, gone: true });
+      }
+      default: {
+        const unknown = isUnknown(outcome) && intent === "save";
+        const known = core.state().meta.tags;
+        const reason = outcome.status === "invalid" ? outcome.reason : undefined;
+        let { draft } = editor;
+        let failure = core.explain(outcome, title);
+        // What no longer exists leaves the draft, and everything else stays.
+        if (reason === "project_not_found") {
+          draft = { ...draft, projectId: "" };
+          failure = t("notice.projectGone", { title });
+        }
+        if (reason === "tag_not_found") {
+          draft = {
+            ...draft,
+            tags: draft.tags.filter((key) =>
+              key.startsWith("new:") ? true : known.some((tag) => tag.id === key),
+            ),
+          };
+          failure = t("notice.tagGone", { title });
+        }
+        const errors: Editor["errors"] = {};
+        if (outcome.status === "invalid") {
+          const { problem } = outcome;
+          if (problem) errors[fieldOfProblem(problem)] = t(`error.rule.${problem}`);
+          if (reason === "recurrence_without_date") {
+            errors.dueDate = t("error.repeatWithoutDate");
+          }
+          if (reason === "recurrence_ends_before_start") {
+            errors.until = t("error.endsBeforeStart");
+          }
+          if (reason === "recurrence_on_subtask" || reason === "recurring_task_to_subtask") {
+            errors.repeat = t(`error.${reason}`);
+          }
+        }
+        return put({
+          ...kept,
+          errors,
+          draft,
+          lost: unknown ? [...lost, sentDraft(editor.draft)] : lost,
+          failure,
+          signedOut: outcome.status === "signed_out",
+        });
+      }
+    }
+  }
+
+  /**
+   * The task is not as the dialog expected. If only this page's own lost
+   * attempts changed it, carry on, else ask the user.
+   */
+  function resend(editor: Editor, current: TaskView, intent: "save" | "trash") {
+    const { base, lost } = editor;
+    const known = core.state().meta.tags;
+    const from = base && toDraft(base);
+    const now = toDraft(current);
+    const next = { ...editor, base: current, lost: [] };
+    // The draft is what the user wants, all of it.
+    if (isOwnChange(from, lost, now, known)) {
+      return intent === "trash" ? trash(next) : save(next);
+    }
+    // What the user changed, on top of what the task has now.
+    const mine = { ...editor.draft, tags: resolveTags(editor.draft.tags, known) };
+    const draft = rebase(from ?? lost[0] ?? mine, mine, now);
+    put({ ...next, draft, conflict: { current, intent } });
+  }
+
+  function save(given: Editor) {
+    const { meta } = core.state();
+    const { base, newId } = given;
+    let draft = settle(given.draft, meta.tags, () => crypto.randomUUID());
+    if (base) {
+      // Subtasks of a saved task are changes of their own, also what an attempt
+      // to create it did not bring along.
+      for (const subtask of draft.subtasks) subtasks.add(base, subtask);
+      if (!base.parentId) subtasks.submit(base);
+      draft = { ...draft, subtasks: [] };
+    }
+    const editor = { ...given, draft };
+    const sent: Editor = { ...editor, saving: true, confirming: false, failure: undefined };
+    let change: Change;
+    let request: () => TaskRequest;
+    let lists: string[];
+
+    if (!base) {
+      const input = { ...createInput(draft, meta.tags), id: newId };
+      const { title, notes, priority, dueDate, dueTime, projectId } = input;
+      const view: TaskView = {
+        id: newId,
+        title: title.trim(),
+        notes,
+        priority,
+        dueDate,
+        dueTime,
+        recurrenceRule: input.recurrenceRule,
+        recurrenceStart: input.recurrenceRule && dueDate,
+        projectId,
+        parentId: null,
+        tags: resolveTags(draft.tags, meta.tags),
+        status: "open",
+        position: Number.MAX_SAFE_INTEGER,
+        version: 1,
+        pending: true,
+        subtasks: [],
+      };
+      view.subtasks = draft.subtasks.map((subtask, index) => ({
+        ...view,
+        ...subtask,
+        notes: "",
+        priority: "none",
+        dueDate: null,
+        dueTime: null,
+        recurrenceRule: null,
+        recurrenceStart: null,
+        tags: [],
+        parentId: newId,
+        position: index + 1,
+        subtasks: [],
+      }));
+      change = { type: "create", task: view };
+      request = () => ({ type: "create", input });
+      lists = [listKey(projectId)];
+    } else {
+      const values = changedValues(toDraft(base), draft, editor.lost, meta.tags);
+      if (Object.keys(values.input).length === 0) return succeeded(editor, "save");
+      change = { type: "update", id: base.id, values: values.view };
+      request = () => ({
+        type: "update",
+        id: base.id,
+        input: { ...values.input, expectedVersion: core.latestVersion(base.id, base.version) },
+      });
+      lists = [listKey(base.projectId), listKey(draft.projectId || null)];
+    }
+
+    put(sent);
+    core.send({
+      change,
+      request,
+      lists,
+      done: (outcome) => finish(editor, "save", outcome),
+      // The dialog waits with the input. Close it if nothing was typed since.
+      late: (outcome) => {
+        if (outcome.status !== "ok" || (!base && !outcome.changed)) return;
+        const waiting = latest.current.find((other) => other.key === editor.key);
+        if (waiting && !waiting.saving) {
+          // With newer input it stays, but what it said about the save is over.
+          if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
+          else remove(editor);
+        }
+        core.announce(t("announce.saved", { title: (outcome.item as TaskView).title }));
+      },
+    });
+  }
+
+  function trash(editor: Editor) {
+    const base = editor.base!;
+    put({ ...editor, saving: true, confirming: false, failure: undefined });
+    core.send({
+      change: { type: "trash", id: base.id },
+      request: () => ({
+        type: "trash",
+        id: base.id,
+        input: { expectedVersion: core.latestVersion(base.id, base.version) },
+      }),
+      lists: [listKey(base.projectId)],
+      done: (outcome) => finish(editor, "trash", outcome),
+      late: (outcome) => {
+        if (outcome.status !== "ok") return;
+        const waiting = latest.current.find((other) => other.key === editor.key);
+        // Another attempt is on its way, which gets its own answer.
+        if (waiting?.saving) return;
+        // What the user typed since would be lost with the dialog.
+        if (waiting && isChanged(editor.draft, waiting.draft)) {
+          return put({ ...waiting, gone: true, failure: undefined, conflict: undefined });
+        }
+        succeeded(editor, "trash");
+      },
+    });
+  }
+
+  /** As a normal task: its parent, if it had one, may be gone too. */
+  function saveAsNew(gone: Editor) {
+    const { projects } = core.state().meta;
+    const known = projects.some((project) => project.id === gone.draft.projectId);
+    const draft = known ? gone.draft : { ...gone.draft, projectId: "" };
+    save({ ...gone, draft, base: null, newId: crypto.randomUUID(), gone: false, lost: [] });
+  }
+
+  const editor = editors[0];
+
+  /** Closes the dialog, unless that would lose input. Then it asks. */
+  function close() {
+    if (!editor) return;
+    // While saving, the input is kept until the server has it.
+    if (editor.saving || !isUnsaved(editor)) return remove(editor);
+    // Never discards: a second Escape goes back to the form.
+    put({ ...editor, confirming: !editor.confirming });
+  }
+
+  return {
+    editor,
+    /** The task of the editor as the lists have it now, for its subtasks. */
+    current: editor?.base ? findTask(core.state().lists, editor.base.id)?.task : undefined,
+    unsaved: editors.some((other) => other.saving || isUnsaved(other)),
+    openTask,
+    openNew,
+    close,
+    put,
+    remove,
+    save,
+    trash,
+    saveAsNew,
+  };
+}

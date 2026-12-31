@@ -1,3 +1,5 @@
+import { getTableColumns, sql } from "drizzle-orm";
+
 import {
   assignTagsSchema,
   createTagSchema,
@@ -101,5 +103,28 @@ export async function assignTags(
 export async function listTags(_by: Author, db: Database = getDb()): Promise<ReadResult<Tag[]>> {
   return withoutQueryDetails(async () =>
     ok(await db.select().from(tags).orderBy(tagNameKey(tags.name))),
+  );
+}
+
+export type TagWithCount = Tag & {
+  /** Tasks outside the trash that have this tag. */
+  taskCount: number;
+};
+
+export async function listTagsWithCounts(
+  _by: Author,
+  db: Database = getDb(),
+): Promise<ReadResult<TagWithCount[]>> {
+  // Spelled out, because Drizzle drops the table names of columns in such a field.
+  const taskCount = sql<number>`(
+    select count(*)::int from task_tags tt join tasks t on t.id = tt.task_id
+    where tt.tag_id = tags.id and t.deleted_at is null)`;
+  return withoutQueryDetails(async () =>
+    ok(
+      await db
+        .select({ ...getTableColumns(tags), taskCount })
+        .from(tags)
+        .orderBy(tagNameKey(tags.name)),
+    ),
   );
 }

@@ -1,4 +1,6 @@
-// Reads the audit log, one entry for each change. Undoing is done by `undo.ts`.
+// Reads the audit log: the history, one entry for each change, and the versions
+// that a change left behind. Writing it is the job of `change.ts`, undoing that
+// of `undo.ts`.
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { listHistorySchema } from "../../lib/task-input";
@@ -310,4 +312,31 @@ export async function listHistory(
       { isolationLevel: "repeatable read", accessMode: "read only" },
     ),
   );
+}
+
+/** An item that a change wrote, with its version before and after. */
+export type ChangedVersion = { id: string; from: number; to: number };
+
+/**
+ * What one action did to versions, also of items that it changed along the way,
+ * such as a parent that a subtask reopened.
+ */
+export async function changedVersions(
+  _by: Author,
+  changeId: string,
+  db: Database = getDb(),
+): Promise<ReadResult<ChangedVersion[]>> {
+  return withoutQueryDetails(async () => {
+    const rows = await db
+      .select({ id: auditLog.entityId, before: auditLog.before, after: auditLog.after })
+      .from(auditLog)
+      .where(eq(auditLog.changeId, changeId));
+    return ok(
+      rows.flatMap(({ id, before, after }) => {
+        const from = before?.version;
+        const to = after?.version;
+        return typeof from === "number" && typeof to === "number" ? [{ id, from, to }] : [];
+      }),
+    );
+  });
 }

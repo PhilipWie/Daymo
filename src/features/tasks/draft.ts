@@ -1,16 +1,30 @@
 // What the dialog holds while the user types.
-import { createTaskSchema } from "@/lib/task-input";
+import { parseRule, type RuleProblem } from "@/lib/recurrence/rule";
+import { createTaskSchema, maxTagsPerTask } from "@/lib/task-input";
 import type { TaskPriority } from "@/lib/task-values";
 
-import type { TaskView } from "./types";
+import { fieldOfProblem, noRepeat, repeatFrom, ruleOf, type Repeat } from "./repeat";
+import type { TagView, TaskView } from "./types";
 
-/** The values of the form fields. No date or time is an empty string. */
+/** The values of the form fields. No date, time or project is an empty string. */
 export type Draft = {
   title: string;
   notes: string;
   priority: TaskPriority;
   dueDate: string;
   dueTime: string;
+  repeat: Repeat;
+  /** Count the series from the new due date again, see `restartable`. */
+  restart: boolean;
+  projectId: string;
+  /** IDs, and `new:` with a name for a tag that does not exist yet. Sorted. */
+  tags: string[];
+  /** Typed into the tag field, not chosen yet. */
+  tagText: string;
+  /** Of a new task. Those of a saved one are changed one by one. */
+  subtasks: { id: string; title: string }[];
+  /** Typed into the field for subtasks of a new task, not added yet. */
+  subtaskText: string;
 };
 
 export const emptyDraft: Draft = {
@@ -19,32 +33,135 @@ export const emptyDraft: Draft = {
   priority: "none",
   dueDate: "",
   dueTime: "",
+  repeat: noRepeat,
+  restart: false,
+  projectId: "",
+  tags: [],
+  tagText: "",
+  subtasks: [],
+  subtaskText: "",
 };
 
 export const toDraft = (task: TaskView): Draft => ({
+  ...emptyDraft,
   title: task.title,
   notes: task.notes,
   priority: task.priority,
   dueDate: task.dueDate ?? "",
   dueTime: task.dueTime ?? "",
+  repeat: repeatFrom(task.recurrenceRule),
+  projectId: task.projectId ?? "",
+  tags: [...task.tags].sort(),
 });
 
+/** The fields that a saved task has. */
+const taskFields = [
+  "title",
+  "notes",
+  "priority",
+  "dueDate",
+  "dueTime",
+  "repeat",
+  "projectId",
+  "tags",
+] as const;
+type TaskField = (typeof taskFields)[number];
 const fields = Object.keys(emptyDraft) as (keyof Draft)[];
 
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** What counts of a field: the repetition is its rule, not the hidden fields. */
+const valueOf = (draft: Draft, field: keyof Draft) =>
+  field === "repeat" ? ruleOf(draft.repeat) : draft[field];
+
+/**
+ * Whether the draft corrects the due date of a repeating task and keeps its
+ * rule, so that the user can choose whether the series moves with it.
+ */
+export function restartable(from: Draft, draft: Draft): boolean {
+  const rule = ruleOf(from.repeat);
+  return (
+    !!rule &&
+    draft.repeat.mode !== "other" &&
+    ruleOf(draft.repeat) === rule &&
+    !!from.dueDate &&
+    !!draft.dueDate &&
+    draft.dueDate !== from.dueDate
+  );
+}
+
 export const isChanged = (from: Draft, draft: Draft) =>
-  fields.some((field) => from[field] !== draft[field]);
+  fields.some((field) => !same(valueOf(from, field), valueOf(draft, field)));
+
+const newTag = "new:";
+export const newTagKey = (name: string) => `${newTag}${name}`;
+export const cleanTagName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
+// Close to the case folding of the database, which has the last word.
+const folded = (name: string) => cleanTagName(name).toUpperCase().toLowerCase();
+
+export const tagNamed = (name: string, known: TagView[]) =>
+  known.find((tag) => folded(tag.name) === folded(name));
+
+/** What to show for an entry of `Draft.tags`, or nothing for a deleted tag. */
+export const tagLabel = (key: string, known: TagView[]) =>
+  key.startsWith(newTag) ? key.slice(newTag.length) : known.find((tag) => tag.id === key)?.name;
+
+/** Adds the tag with this name, the existing one if there is one. */
+export function addTag(tags: string[], name: string, known: TagView[]): string[] {
+  const clean = cleanTagName(name);
+  if (!clean) return tags;
+  const key = tagNamed(clean, known)?.id ?? newTagKey(clean);
+  const has = tags.some(
+    (other) => other === key || folded(tagLabel(other, known) ?? "") === folded(clean),
+  );
+  return has ? tags : [...tags, key].sort();
+}
+
+/** New tags that exist meanwhile, such as after a save, get their ID. */
+export function resolveTags(tags: string[], known: TagView[]): string[] {
+  const keys = tags.map((key) =>
+    key.startsWith(newTag) ? (tagNamed(key.slice(newTag.length), known)?.id ?? key) : key,
+  );
+  return [...new Set(keys)].sort();
+}
+
+/** The tags as the service takes them, without deleted ones. */
+export function tagInput(tags: string[], known: TagView[]) {
+  const keys = resolveTags(tags, known);
+  return {
+    tagIds: keys.filter(
+      (key) => !key.startsWith(newTag) && known.some((tag) => tag.id === key),
+    ),
+    tagNames: keys.filter((key) => key.startsWith(newTag)).map((key) => key.slice(newTag.length)),
+  };
+}
+
+/** Takes what was typed but not chosen or added along, before saving. */
+export function settle(draft: Draft, known: TagView[], id: () => string): Draft {
+  const title = draft.subtaskText.trim();
+  return {
+    ...draft,
+    tags: addTag(draft.tags, draft.tagText, known),
+    tagText: "",
+    subtasks: title ? [...draft.subtasks, { id: id(), title }] : draft.subtasks,
+    subtaskText: "",
+  };
+}
 
 /**
  * After a change elsewhere: what the user changed stays, everything else shows
  * what the task has now. This is what saving on top will result in.
  */
 export function rebase(from: Draft, draft: Draft, current: Draft): Draft {
-  const result = { ...current };
-  for (const field of fields) {
-    if (draft[field] !== from[field]) Object.assign(result, { [field]: draft[field] });
+  const { tagText, subtasks, subtaskText, restart } = draft;
+  const result = { ...current, tagText, subtasks, subtaskText, restart };
+  for (const field of taskFields) {
+    if (!same(valueOf(draft, field), valueOf(from, field))) {
+      Object.assign(result, { [field]: draft[field] });
+    }
   }
-  // A time needs a date.
-  if (!result.dueDate) result.dueTime = "";
+  // A time and a repetition need a date.
+  if (!result.dueDate) Object.assign(result, { dueTime: "", repeat: noRepeat });
   return result;
 }
 
@@ -55,43 +172,90 @@ export type DraftError =
   | "invalidText"
   | "invalidDate"
   | "invalidTime"
-  | "timeWithoutDate";
-export type DraftErrors = Partial<Record<keyof Draft, DraftError>>;
+  | "timeWithoutDate"
+  | "repeatWithoutDate"
+  | "endsBeforeStart"
+  | `rule.${RuleProblem}`
+  | "tagTooLong"
+  | "tooManyTags"
+  | "subtaskTooLong"
+  | "tooManySubtasks";
+/** A field of the form. The repetition has several. */
+export type FieldName = keyof Draft | "every" | "weekdays" | "monthDay" | "until" | "count";
+export type DraftErrors = Partial<Record<FieldName, DraftError>>;
 
 /** The values for the service. */
 function values(draft: Draft) {
-  return { ...draft, dueDate: draft.dueDate || null, dueTime: draft.dueTime || null };
+  const { title, notes, priority, dueDate, dueTime, projectId } = draft;
+  return {
+    title,
+    notes,
+    priority,
+    dueDate: dueDate || null,
+    dueTime: dueTime || null,
+    // Without a date there is nothing to repeat.
+    recurrenceRule: dueDate ? ruleOf(draft.repeat) : null,
+    projectId: projectId || null,
+  };
 }
 
-/** Checks with the schema that the service uses. */
-export function checkDraft(draft: Draft): DraftErrors {
+/** The input to create the task, with its tags and subtasks. */
+export const createInput = (draft: Draft, known: TagView[]) => ({
+  ...values(draft),
+  // A rule that the form cannot show was never accepted as input.
+  ...(draft.repeat.mode === "other" && { recurrenceRule: null }),
+  ...tagInput(draft.tags, known),
+  subtasks: draft.subtasks,
+});
+
+/** Checks with the schema that the service uses. `from` is the saved task. */
+export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): DraftErrors {
   const errors: DraftErrors = {};
-  const result = createTaskSchema.safeParse(values(draft));
+  const input = createInput(draft, known);
+  const result = createTaskSchema.safeParse(input);
   for (const issue of result.error?.issues ?? []) {
-    const field = issue.path[0] as keyof Draft;
+    const field = issue.path[0];
+    const tooBig = issue.code === "too_big";
     if (field === "title") {
-      errors.title =
-        issue.code === "too_big"
-          ? "titleTooLong"
-          : issue.code === "too_small"
-            ? "titleRequired"
-            : "invalidText";
+      errors.title = tooBig
+        ? "titleTooLong"
+        : issue.code === "too_small"
+          ? "titleRequired"
+          : "invalidText";
     }
-    if (field === "notes") errors.notes = issue.code === "too_big" ? "notesTooLong" : "invalidText";
+    if (field === "notes") errors.notes = tooBig ? "notesTooLong" : "invalidText";
     if (field === "dueDate") errors.dueDate = "invalidDate";
     if (field === "dueTime") errors.dueTime = "invalidTime";
+    if (field === "tagNames") {
+      errors.tags = issue.path.length === 1 ? "tooManyTags" : tooBig ? "tagTooLong" : "invalidText";
+    }
+    if (field === "subtasks") {
+      errors.subtasks =
+        issue.path.length === 1 ? "tooManySubtasks" : tooBig ? "subtaskTooLong" : "invalidText";
+    }
   }
+  if (input.tagIds.length + input.tagNames.length > maxTagsPerTask) errors.tags = "tooManyTags";
   if (draft.dueTime && !draft.dueDate) errors.dueTime = "timeWithoutDate";
+  const rule = draft.repeat.mode === "other" ? null : ruleOf(draft.repeat);
+  if (rule) {
+    const parsed = parseRule(rule);
+    if ("problem" in parsed) errors[fieldOfProblem(parsed.problem)] = `rule.${parsed.problem}`;
+    if (!draft.dueDate) errors.dueDate = "repeatWithoutDate";
+    // As the service: only a new or changed rule, or one that starts again.
+    const begins =
+      !from || ruleOf(from.repeat) !== rule || (draft.restart && restartable(from, draft));
+    const until = "rule" in parsed ? parsed.rule.until : null;
+    if (begins && until && draft.dueDate && until < draft.dueDate) errors.until = "endsBeforeStart";
+  }
   return errors;
 }
-
-export const createInput = (draft: Draft) => values(draft);
 
 /** The draft as the server stores it, to compare it with what comes back. */
 export const sentDraft = (draft: Draft): Draft => ({
   ...draft,
   title: draft.title.trim(),
   dueTime: draft.dueDate ? draft.dueTime : "",
+  repeat: draft.dueDate ? draft.repeat : noRepeat,
 });
 
 /**
@@ -99,12 +263,20 @@ export const sentDraft = (draft: Draft): Draft => ({
  * without getting an answer: each field has the old value or one that was sent.
  * A new task has no old values.
  */
-export function isOwnChange(from: Draft | null, sent: Draft[], current: Draft): boolean {
+export function isOwnChange(
+  from: Draft | null,
+  sent: Draft[],
+  current: Draft,
+  known: TagView[] = [],
+): boolean {
+  const value = (draft: Draft, field: TaskField) =>
+    field === "tags" ? resolveTags(draft.tags, known) : valueOf(draft, field);
   return (
     sent.length > 0 &&
-    fields.every(
+    taskFields.every(
       (field) =>
-        current[field] === from?.[field] || sent.some((draft) => draft[field] === current[field]),
+        (from && same(value(current, field), value(from, field))) ||
+        sent.some((draft) => same(value(draft, field), value(current, field))),
     )
   );
 }
@@ -114,12 +286,34 @@ export function isOwnChange(from: Draft | null, sent: Draft[], current: Draft): 
  * list. A field that was sent with another value and got no answer counts too:
  * the server may have it, even if the user has changed it back since.
  */
-export function changedValues(from: Draft, draft: Draft, lost: Draft[] = []) {
-  const all = values(draft);
-  const changed = fields.filter((field) =>
-    [draft, ...lost].some((other) => other[field] !== from[field]),
+export function changedValues(from: Draft, draft: Draft, lost: Draft[] = [], known: TagView[] = []) {
+  const changed = taskFields.filter((field) =>
+    [draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field))),
   );
-  return Object.fromEntries(changed.map((field) => [field, all[field]])) as Partial<
-    ReturnType<typeof values>
-  >;
+  const all = values(draft);
+  const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> & {
+    restartSeries?: boolean;
+  } = {};
+  const view: Partial<TaskView> = {};
+  for (const field of changed) {
+    if (field === "tags") {
+      Object.assign(input, tagInput(draft.tags, known));
+      view.tags = resolveTags(draft.tags, known);
+    } else if (field === "repeat") {
+      const rule = all.recurrenceRule;
+      // A rule that the form cannot show stays, unless the date goes.
+      if (draft.repeat.mode === "other" && rule) continue;
+      input.recurrenceRule = rule;
+      view.recurrenceRule = rule;
+      view.recurrenceStart = rule && draft.dueDate;
+    } else {
+      Object.assign(input, { [field]: all[field] });
+      Object.assign(view, { [field]: all[field] });
+    }
+  }
+  if (draft.restart && restartable(from, draft)) {
+    input.restartSeries = true;
+    view.recurrenceStart = draft.dueDate;
+  }
+  return { input, view };
 }

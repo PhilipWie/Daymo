@@ -5,14 +5,25 @@ import {
   itemIdSchema,
   listTasksByStatusSchema,
   listTasksSchema,
+  maxTagsPerTask,
   moveTaskSchema,
   updateTaskSchema,
   versionSchema,
 } from "../../lib/task-input";
+import { parseRule } from "../../lib/recurrence/rule";
 import { getDb, type Database } from "../db/client";
-import { tags, tasks } from "../db/schema";
+import { tasks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
+import {
+  knownNext,
+  knownNoNext,
+  repeatTask,
+  separateTies,
+  withdrawNext,
+  type NextOccurrence,
+  type NoNext,
+} from "./occurrences";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
@@ -50,12 +61,57 @@ async function parentFor(read: Reader, id: string): Promise<Task | Invalid> {
   return parent.parentId ? invalid("parent_is_subtask") : parent;
 }
 
+// Reopening a repeating task also takes back the next occurrence.
+async function reopen(change: Change, id: string): Promise<NextOccurrence | null> {
+  const task = (await loadItem(change.read, "task", id))!;
+  if (task.status === "open") return null;
+  await change.update("reopen", "task", [id], { status: "open", completedAt: null });
+  return withdrawNext(change, task);
+}
+
 // A completed task has no open subtasks, so an open one reopens its parent.
 async function reopenParent(change: Change, id: string) {
   const task = (await loadItem(change.read, "task", id))!;
-  if (!task.parentId || task.status !== "open") return;
-  await change.update("reopen", "task", [task.parentId], { status: "open", completedAt: null });
+  if (!task.parentId || task.status !== "open") return null;
+  return reopen(change, task.parentId);
 }
+
+/** Why the task cannot have this rule, and the date that the rule counts from. */
+function recurrence(
+  values: { recurrenceRule?: string | null },
+  task: { dueDate: string | null; parentId: string | null },
+  current?: Task,
+  restart = false,
+) {
+  let rule = values.recurrenceRule;
+  // Removing the date also removes the rule.
+  if (rule === undefined && !task.dueDate) rule = null;
+  // Nothing to change: the rule and its start stay, unless the series restarts.
+  if (rule === undefined || (rule !== null && rule === current?.recurrenceRule && task.dueDate)) {
+    if (!restart || !current?.recurrenceRule || !task.dueDate) return { values: {} };
+    rule = current.recurrenceRule;
+  }
+  if (rule === null) return { values: { recurrenceRule: null, recurrenceStart: null } };
+  if (!task.dueDate) return invalid("recurrence_without_date");
+  if (task.parentId) return invalid("recurrence_on_subtask");
+  const parsed = parseRule(rule);
+  if ("rule" in parsed && parsed.rule.until && parsed.rule.until < task.dueDate) {
+    return invalid("recurrence_ends_before_start");
+  }
+  return { values: { recurrenceRule: rule, recurrenceStart: task.dueDate } };
+}
+
+export type CompletionResult = WriteResult<Task> & {
+  /** What happened to the next occurrence of a repeating task, if anything. */
+  nextOccurrence?: NextOccurrence;
+  /** The completed task repeats, and its series has no further date. */
+  seriesEnded?: true;
+  /** The completed task has a rule that cannot be calculated. */
+  ruleUnsupported?: true;
+};
+
+const withNext = (result: WriteResult<Task>, next: NextOccurrence | null): CompletionResult =>
+  result.status === "ok" && next ? { ...result, nextOccurrence: next } : result;
 
 /**
  * With the `id` of a task that exists, this returns that task as it is and
@@ -66,13 +122,17 @@ export async function createTask(
   by: Author,
   input: unknown,
   db: Database = getDb(),
-): Promise<WriteResult<Task>> {
+): Promise<CompletionResult> {
   const { data, failure } = parse(createTaskSchema, input);
   if (failure) return failure;
-  const { id: givenId, tagIds, parentId, ...values } = data;
+  const { id: givenId, tagIds, tagNames, subtasks, parentId, ...values } = data;
   if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
+  const repeats = recurrence(values, { dueDate: values.dueDate, parentId });
+  if ("status" in repeats) return repeats;
 
-  return runChange(by, db, async (change) => {
+  // A new subtask reopens its completed parent.
+  let next: NextOccurrence | null = null;
+  const result = await runChange(by, db, async (change) => {
     if (givenId) {
       const existing = await loadItem(change.read, "task", givenId);
       if (existing) return existing.deletedAt ? notFound : ok(existing);
@@ -89,24 +149,41 @@ export async function createTask(
     } else if (projectId && !(await liveProject(change.read, projectId))) {
       return invalid("project_not_found");
     }
-    const found = tagIds.length
-      ? await change.read.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
-      : [];
-    if (found.length !== tagIds.length) return invalid("tag_not_found");
+    if (parentId && subtasks.length > 0) return invalid("parent_is_subtask");
+    const allTags = await change.resolveTags(tagIds, tagNames);
+    if (!allTags) return invalid("tag_not_found");
+    if (allTags.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
 
     const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
     const given = givenId ? { id: givenId } : {};
     const id = await change.insert("task", {
       ...values,
+      ...repeats.values,
       ...given,
       projectId,
       parentId,
       position,
     });
-    await change.setTaskTags("create", id, tagIds);
-    await reopenParent(change, id);
+    await change.setTaskTags("create", id, allTags);
+    let order = 0;
+    for (const subtask of subtasks) {
+      await change.insert("task", {
+        ...(subtask.id ? { id: subtask.id } : {}),
+        title: subtask.title,
+        projectId,
+        parentId: id,
+        position: String(++order),
+      });
+    }
+    next = await reopenParent(change, id);
     return ok((await loadItem(change.read, "task", id))!);
   });
+  if (result.status === "ok" && !result.changeId && result.value.parentId) {
+    // The same request again. Only what the first one took back is said again.
+    const known = await knownNext(db, result.value.parentId);
+    if (known?.outcome === "trashed") next = known;
+  }
+  return withNext(result, next);
 }
 
 export async function updateTask(
@@ -119,39 +196,59 @@ export async function updateTask(
   const { data, failure } = parse(updateTaskSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const { expectedVersion, ...values } = data;
+  const { expectedVersion, projectId, tagIds, tagNames, restartSeries, ...values } = data;
 
   const target = { entity: "task" as const, id: item.data, expectedVersion };
 
   return changeItem(by, db, target, async (change, task) => {
+    const moves = projectId !== undefined && projectId !== task.projectId;
+    if (moves && task.parentId) return invalid("project_differs_from_parent");
+    if (moves && projectId && !(await liveProject(change.read, projectId))) {
+      return invalid("project_not_found");
+    }
     const dueDate = values.dueDate === undefined ? task.dueDate : values.dueDate;
     let dueTime = values.dueTime;
     if (dueTime === undefined) dueTime = dueDate ? task.dueTime : null;
     if (dueTime && !dueDate) return invalid("due_time_without_date");
-    await change.update("update", "task", [task.id], { ...values, dueTime });
+    let allTags: string[] | undefined;
+    if (tagIds || tagNames) {
+      const found = await change.resolveTags(tagIds ?? [], tagNames ?? []);
+      if (!found) return invalid("tag_not_found");
+      if (found.length > maxTagsPerTask) return invalid("invalid_input", { fields: ["tagNames"] });
+      allTags = found;
+    }
+    const repeats = recurrence(values, { dueDate, parentId: task.parentId }, task, restartSeries);
+    if ("status" in repeats) return repeats;
+    await change.update("update", "task", [task.id], { ...values, ...repeats.values, dueTime });
+    if (moves) await move(change, task, { projectId });
+    if (allTags) await change.setTaskTags("update", task.id, allTags);
   });
 }
 
-/** Also completes the open subtasks. */
+/**
+ * Also completes the open subtasks, and creates the next occurrence. On a task
+ * that is already completed it writes nothing, and only tells about the next one.
+ */
 export async function completeTask(
   by: Author,
   id: string,
   input: unknown = {},
   db: Database = getDb(),
-): Promise<WriteResult<Task>> {
+): Promise<CompletionResult> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
 
+  let next: NextOccurrence | null = null;
+  let none: NoNext | null = null;
   const target = {
     entity: "task" as const,
     id: item.data,
     ...data,
     done: (task: Task) => task.status === "completed",
   };
-
-  return changeItem(by, db, target, async (change, task) => {
+  const result = await changeItem(by, db, target, async (change, task) => {
     const open = await ids(
       change.read,
       and(eq(tasks.parentId, task.id), eq(tasks.status, "open"), notTrashed(tasks)),
@@ -160,7 +257,19 @@ export async function completeTask(
       status: "completed",
       completedAt: change.now,
     });
+    const repeated = await repeatTask(change, task);
+    if (typeof repeated === "string") none = repeated;
+    else next = repeated;
   });
+  // The same request again: what is known about the next occurrence by now.
+  if (result.status === "ok" && !result.changeId) {
+    next = await knownNext(db, result.value.id);
+    none = await knownNoNext(db, result.value);
+  }
+  if (result.status !== "ok" || !none) return withNext(result, next);
+  return none === "ended"
+    ? { ...result, seriesEnded: true }
+    : { ...result, ruleUnsupported: true };
 }
 
 /** Reopening a subtask also reopens its parent, but not the other way round. */
@@ -169,23 +278,93 @@ export async function reopenTask(
   id: string,
   input: unknown = {},
   db: Database = getDb(),
-): Promise<WriteResult<Task>> {
+): Promise<CompletionResult> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
 
+  let next: NextOccurrence | null = null;
   const target = {
     entity: "task" as const,
     id: item.data,
     ...data,
     done: (task: Task) => task.status === "open",
   };
-
-  return changeItem(by, db, target, async (change, task) => {
-    await change.update("reopen", "task", [task.id], { status: "open", completedAt: null });
-    await reopenParent(change, task.id);
+  const result = await changeItem(by, db, target, async (change, task) => {
+    next = await reopen(change, task.id);
+    next ??= await reopenParent(change, task.id);
   });
+  if (result.status === "ok" && !result.changeId) {
+    // Reopening a subtask concerns the next occurrence of its parent.
+    next = await knownNext(db, result.value.parentId ?? result.value.id);
+  }
+  return withNext(result, next);
+}
+
+type Placement = { parentId?: string | null; projectId?: string | null; after?: string | null };
+
+/** The one way to change the order, the project or the parent of a task. */
+async function move(
+  change: Change,
+  task: Task,
+  data: Placement,
+  /** Told what reopening a completed parent did to its next occurrence. */
+  reopened?: (next: NextOccurrence | null) => void,
+): Promise<Invalid | undefined> {
+  const { after } = data;
+  const { read } = change;
+  let parentId = data.parentId;
+  if (parentId === undefined) parentId = data.projectId === undefined ? task.parentId : null;
+  let projectId = data.projectId === undefined ? task.projectId : data.projectId;
+
+  if (parentId) {
+    if (parentId === task.id) return invalid("parent_is_itself");
+    const parent = await parentFor(read, parentId);
+    if (parent.status === "invalid") return parent;
+    const parentProject = parent.projectId;
+    if (data.projectId !== undefined && data.projectId !== parentProject) {
+      return invalid("project_differs_from_parent");
+    }
+    projectId = parentProject;
+    if (task.recurrenceRule) return invalid("recurring_task_to_subtask");
+  } else if (projectId && !(await liveProject(read, projectId))) {
+    return invalid("project_not_found");
+  }
+
+  const target = list(parentId, projectId);
+  const stays = parentId === task.parentId && projectId === task.projectId;
+  let position = task.position;
+  if (after === task.id) return invalid("sibling_not_found");
+  if (after) await separateTies(change, target, after, task.id);
+  const keep =
+    stays &&
+    (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
+  if (!keep) {
+    const computed = await positionIn(read, tasks, target, { id: task.id, after });
+    if (computed === null) return invalid("sibling_not_found");
+    position = computed;
+  }
+
+  if (parentId && !task.parentId) {
+    const subtasks = await loadItems(
+      read,
+      "task",
+      await ids(read, eq(tasks.parentId, task.id)),
+    );
+    if (subtasks.some((subtask) => !subtask.deletedAt)) return invalid("has_subtasks");
+    // Subtasks in the trash would be a second level. They become normal tasks.
+    for (const subtask of subtasks) {
+      const end = await positionIn(read, tasks, list(null, subtask.projectId), {});
+      await change.update("move", "task", [subtask.id], { parentId: null, position: end! });
+    }
+  }
+  await change.update("move", "task", [task.id], { parentId, projectId, position });
+  // All subtasks follow their parent, also those in the trash.
+  await change.update("move", "task", await ids(read, eq(tasks.parentId, task.id)), {
+    projectId,
+  });
+  reopened?.(await reopenParent(change, task.id));
 }
 
 /** Changes the order, the project or the parent. See `moveTaskSchema`. */
@@ -194,62 +373,20 @@ export async function moveTask(
   id: string,
   input: unknown,
   db: Database = getDb(),
-): Promise<WriteResult<Task>> {
+): Promise<CompletionResult> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(moveTaskSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const { after, expectedVersion } = data;
+  const { expectedVersion, ...placement } = data;
 
   const target = { entity: "task" as const, id: item.data, expectedVersion };
 
-  return changeItem(by, db, target, async (change, task) => {
-    const { read } = change;
-    let parentId = data.parentId;
-    if (parentId === undefined) parentId = data.projectId === undefined ? task.parentId : null;
-    let projectId = data.projectId === undefined ? task.projectId : data.projectId;
-
-    if (parentId) {
-      if (parentId === task.id) return invalid("parent_is_itself");
-      const parent = await parentFor(read, parentId);
-      if (parent.status === "invalid") return parent;
-      const parentProject = parent.projectId;
-      if (data.projectId !== undefined && data.projectId !== parentProject) {
-        return invalid("project_differs_from_parent");
-      }
-      projectId = parentProject;
-    } else if (projectId && !(await liveProject(read, projectId))) {
-      return invalid("project_not_found");
-    }
-
-    const target = list(parentId, projectId);
-    const stays = parentId === task.parentId && projectId === task.projectId;
-    let position = task.position;
-    if (after === task.id) return invalid("sibling_not_found");
-    const keep =
-      stays && (after === undefined || (await isPlacedAfter(read, tasks, target, task.id, after)));
-    if (!keep) {
-      const computed = await positionIn(read, tasks, target, { id: task.id, after });
-      if (computed === null) return invalid("sibling_not_found");
-      position = computed;
-    }
-
-    if (parentId && !task.parentId) {
-      const subtasks = await loadItems(read, "task", await ids(read, eq(tasks.parentId, task.id)));
-      if (subtasks.some((subtask) => !subtask.deletedAt)) return invalid("has_subtasks");
-      // Subtasks in the trash would be a second level. They become normal tasks.
-      for (const subtask of subtasks) {
-        const end = await positionIn(read, tasks, list(null, subtask.projectId), {});
-        await change.update("move", "task", [subtask.id], { parentId: null, position: end! });
-      }
-    }
-    await change.update("move", "task", [task.id], { parentId, projectId, position });
-    // All subtasks follow their parent, also those in the trash.
-    await change.update("move", "task", await ids(read, eq(tasks.parentId, task.id)), {
-      projectId,
-    });
-    await reopenParent(change, task.id);
-  });
+  let next: NextOccurrence | null = null;
+  const result = await changeItem(by, db, target, (change, task) =>
+    move(change, task, placement, (reopened) => (next = reopened)),
+  );
+  return withNext(result, next);
 }
 
 /** Also takes the subtasks into the trash. */
@@ -290,7 +427,7 @@ export async function restoreTask(
   id: string,
   input: unknown = {},
   db: Database = getDb(),
-): Promise<WriteResult<Task>> {
+): Promise<CompletionResult> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
@@ -303,7 +440,8 @@ export async function restoreTask(
     done: (task: Task) => !task.deletedAt,
   };
 
-  return changeItem(by, db, target, async (change, task) => {
+  let next: NextOccurrence | null = null;
+  const result = await changeItem(by, db, target, async (change, task) => {
     const { read } = change;
     const parent = task.parentId ? await loadItem(read, "task", task.parentId) : undefined;
     const parentId = parent && !parent.deletedAt ? parent.id : null;
@@ -337,8 +475,9 @@ export async function restoreTask(
     await change.update("move", "task", await ids(read, eq(tasks.parentId, task.id)), {
       projectId,
     });
-    await reopenParent(change, task.id);
+    next = await reopenParent(change, task.id);
   });
+  return withNext(result, next);
 }
 
 export async function getTask(
@@ -376,6 +515,8 @@ export type TasksByStatus = {
   completed: Task[];
   /** All completed tasks, also those that the limit leaves out. */
   completedTotal: number;
+  /** The subtasks of all tasks above, in their stored order. */
+  subtasks: Task[];
 };
 
 /** The top level of a project or of the Inbox, open and completed apart. */
@@ -395,18 +536,34 @@ export async function listTasksByStatus(
     db.transaction(
       async (tx) => {
         const [total] = await tx.select({ value: count() }).from(tasks).where(completed);
+        const openTasks = await selectTasks(tx, open, asc(tasks.position), asc(tasks.id));
+        const done = await selectTasks(
+          tx,
+          completed,
+          desc(tasks.completedAt),
+          desc(tasks.id),
+        ).limit(data.completedLimit);
+        const parents = [...openTasks, ...done].map((task) => task.id);
+        const ofThem = and(isAnyOf(tasks.parentId, parents), notTrashed(tasks));
         return ok({
-          open: await selectTasks(tx, open, asc(tasks.position), asc(tasks.id)),
-          completed: await selectTasks(
-            tx,
-            completed,
-            desc(tasks.completedAt),
-            desc(tasks.id),
-          ).limit(data.completedLimit),
+          open: openTasks,
+          completed: done,
           completedTotal: total!.value,
+          subtasks: parents.length
+            ? await selectTasks(tx, ofThem, asc(tasks.position), asc(tasks.id))
+            : [],
         });
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     ),
   );
+}
+
+/** The open tasks of the Inbox, as its list shows them. */
+export async function countInbox(_by: Author, db: Database = getDb()): Promise<ReadResult<number>> {
+  return withoutQueryDetails(async () => {
+    const where = and(list(null, null), eq(tasks.status, "open"), notTrashed(tasks));
+    const [row] = await db.select({ value: count() }).from(tasks).where(where);
+    return ok(row!.value);
+  });
 }
