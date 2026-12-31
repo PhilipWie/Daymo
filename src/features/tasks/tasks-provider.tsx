@@ -30,7 +30,7 @@ import {
   useHoldErrors,
   useParticipant,
 } from "@/components/changes/changes-provider";
-import { usePlanningParticipant } from "@/features/planning/planning-provider";
+import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
@@ -53,7 +53,7 @@ import {
   type Store,
 } from "./state";
 import { TaskDialog } from "./task-dialog";
-import { all, listKey, type ListKey, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
+import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
@@ -66,6 +66,12 @@ type Tasks = {
   store: Store;
   /** Changes that the server has not answered yet. */
   pending: Pending[];
+  /** These, and the tasks that are being created with a time block. */
+  coming: Change[];
+  /** Projects and tags, once the server has sent them. */
+  meta: Meta | undefined;
+  /** Reads them. Returns why it could not. */
+  loadMeta: () => Promise<{ status: string } | undefined>;
   /** For a page that was rendered with a snapshot. */
   receive: (snapshot: Snapshot) => void;
   /** Says which list is on screen, so that answers bring it. */
@@ -112,16 +118,12 @@ export function useTasks(): Tasks {
  * with the pending changes. `list` is the one on screen.
  */
 export function useTaskState(rendered: Snapshot, list?: ListKey): State {
-  const { store, pending, receive, show, reload } = useTasks();
+  const { store, coming, receive, show, reload } = useTasks();
   useEffect(() => receive(rendered), [rendered, receive]);
   useEffect(() => {
     if (list) show(list);
   }, [list, show]);
-  const state = view(
-    store,
-    rendered,
-    pending.map(({ change }) => change),
-  );
+  const state = view(store, rendered, coming);
   // Only the server knows which block of a task comes after the one that ends.
   useReloadAt(list && nextShownEnd(state.lists[list]), () => reload());
   return state;
@@ -194,11 +196,16 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // When each next occurrence appeared.
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
-  const state = view(
-    store,
-    null,
-    pending.map(({ change }) => change),
-  );
+  const planning = usePlanning();
+  const coming: Change[] = [
+    ...planning.pending.flatMap(({ change }) =>
+      change.type === "create" && change.created
+        ? { type: "create" as const, task: change.created.task }
+        : [],
+    ),
+    ...pending.map(({ change }) => change),
+  ];
+  const state = view(store, null, coming);
   const latest = useRef(state);
   useEffect(() => {
     latest.current = state;
@@ -317,13 +324,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => watch((change, outcome) => follow(change, outcome)), [watch]);
   const names = useNameEditor(core);
+  async function loadMeta() {
+    const loaded = await loadSnapshot([], SEND_TIMEOUT);
+    if ("status" in loaded) return loaded;
+    receive(loaded);
+  }
   const quickAdds = useQuickAdds(
     core,
-    async () => {
-      const loaded = await loadSnapshot([], SEND_TIMEOUT);
-      if ("status" in loaded) return loaded;
-      receive(loaded);
-    },
+    loadMeta,
     // Not before the server has sent them: the time zone decides what "today" is.
     store.meta ? state.meta : undefined,
     tasks,
@@ -342,9 +350,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // Planning a task changes its planned time, and can open it from its block.
   usePlanningParticipant({
     // Also the list of the task in the dialog, which may not be the one on screen.
-    ask: () => {
+    ask: (change) => {
       const base = tasks.editor?.base;
-      return { lists: listsFor(base ? [listKey(base.projectId)] : []) };
+      const made = change.type === "create" ? change.created?.task : undefined;
+      const also = [base, made].flatMap((task) => (task ? listKey(task.projectId) : []));
+      return { lists: listsFor(also) };
     },
     take: ({ tasks }) => {
       if (tasks) receive(tasks);
@@ -514,6 +524,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const value: Tasks = {
     store,
     pending,
+    coming,
+    meta: store.meta ? state.meta : undefined,
+    loadMeta,
     receive,
     show,
     send,

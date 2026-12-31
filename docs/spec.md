@@ -18,7 +18,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 - `M-CAL-01` Day, week and month views. The hours of day and week can be zoomed in fixed steps, and each device remembers its size.
 - `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
-- `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch.
+- `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch. A new entry in the calendar is an event or a task: a task gets its time block in the same step, or without a time the day as its due date.
 - `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
 
 **Focus**

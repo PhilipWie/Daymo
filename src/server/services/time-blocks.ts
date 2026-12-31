@@ -9,7 +9,7 @@ import { instantOf } from "../../lib/due-date";
 import { timedInstants } from "../../lib/event-time";
 import type { PlainDate } from "../../lib/format";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
-import { itemIdSchema, versionSchema } from "../../lib/task-input";
+import { createTaskSchema, itemIdSchema, versionSchema } from "../../lib/task-input";
 import type { TaskPriority } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
 import { auditLog, projects, tasks, timeBlocks } from "../db/schema";
@@ -27,6 +27,7 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
+import { insertTask } from "./tasks";
 import { readTimeZone } from "./user-settings";
 
 export type TimeBlock = Items["time_block"];
@@ -130,6 +131,44 @@ async function liveBlock(read: Reader, id: string) {
   return task && !task.deletedAt ? block : null;
 }
 
+/** The checks and writes of `createBlock` within a change. */
+async function insertBlock(
+  by: Author,
+  change: Change,
+  data: z.output<typeof createBlockSchema>,
+): Promise<Outcome<TimeBlock>> {
+  const { id: givenId, taskId } = data;
+  // The same request again, as for tasks. See `createTask`.
+  if (givenId) {
+    const existing = await loadItem(change.read, "time_block", givenId);
+    if (existing) {
+      const block = await liveBlock(change.read, givenId);
+      return block ? ok(block) : notFound;
+    }
+    // It was removed: a late repetition must not bring it back.
+    const [removed] = await change.read
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(and(eq(auditLog.entityType, "time_block"), eq(auditLog.entityId, givenId)))
+      .limit(1);
+    if (removed) return notFound;
+    if (await idOfAnotherKind(change.read, "time_block", [givenId])) {
+      return invalid("invalid_input", { fields: ["id"] });
+    }
+  }
+  const task = await loadItem(change.read, "task", taskId);
+  if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
+  if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
+  const found = await timesOf(by, change.read, data, null);
+  if (found.failure) return found.failure;
+  const id = await change.insert("time_block", {
+    ...(givenId && { id: givenId }),
+    taskId,
+    ...found.times!,
+  });
+  return ok((await loadItem(change.read, "time_block", id))!);
+}
+
 /** Plans time for an open task. */
 export async function createBlock(
   by: Author,
@@ -138,38 +177,47 @@ export async function createBlock(
 ): Promise<WriteResult<TimeBlock>> {
   const { data, failure } = parse(createBlockSchema, input);
   if (failure) return failure;
-  const { id: givenId, taskId } = data;
+  return runChange<TimeBlock>(by, db, (change) => insertBlock(by, change, data));
+}
+
+/** A task at the top level with the ID that the caller chose. */
+const newTaskSchema = createTaskSchema
+  .omit({ parentId: true, subtasks: true })
+  .required({ id: true });
+
+/**
+ * Creates a task and its first block in one change, both or neither, and returns
+ * the block. Both IDs come from the caller: the same request again creates
+ * nothing, and brings back nothing that was removed since.
+ */
+export async function createTaskWithBlock(
+  by: Author,
+  input: { task: unknown; block: object },
+  db: Database = getDb(),
+): Promise<WriteResult<TimeBlock>> {
+  const task = parse(newTaskSchema, input.task);
+  if (task.failure) return task.failure;
+  const taskId = task.data.id;
+  const block = parse(createBlockSchema, { ...input.block, taskId });
+  if (block.failure) return block.failure;
+  const blockId = block.data.id;
+  if (!blockId) return invalid("invalid_input", { fields: ["id"] });
 
   return runChange<TimeBlock>(by, db, async (change) => {
-    // The same request again, as for tasks. See `createTask`.
-    if (givenId) {
-      const existing = await loadItem(change.read, "time_block", givenId);
-      if (existing) {
-        const block = await liveBlock(change.read, givenId);
-        return block ? ok(block) : notFound;
-      }
-      // It was removed: a late repetition must not bring it back.
-      const [removed] = await change.read
-        .select({ id: auditLog.id })
-        .from(auditLog)
-        .where(and(eq(auditLog.entityType, "time_block"), eq(auditLog.entityId, givenId)))
-        .limit(1);
-      if (removed) return notFound;
-      if (await idOfAnotherKind(change.read, "time_block", [givenId])) {
-        return invalid("invalid_input", { fields: ["id"] });
-      }
+    const existed = await loadItem(change.read, "task", taskId);
+    const made = await insertTask(change, { ...task.data, parentId: null, subtasks: [] });
+    if (made.status !== "ok") return made;
+    // The same request again. A block that is gone stays gone.
+    if (existed) {
+      const found = await liveBlock(change.read, blockId);
+      return found?.taskId === taskId ? ok(found) : notFound;
     }
-    const task = await loadItem(change.read, "task", taskId);
-    if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
-    if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
-    const found = await timesOf(by, change.read, data, null);
-    if (found.failure) return found.failure;
-    const id = await change.insert("time_block", {
-      ...(givenId && { id: givenId }),
-      taskId,
-      ...found.times!,
-    });
-    return ok((await loadItem(change.read, "time_block", id))!);
+    const planned = await insertBlock(by, change, block.data);
+    // The ID of a block of another task.
+    if (planned.status === "ok" && planned.value.taskId !== taskId) {
+      return invalid("invalid_input", { fields: ["id"] });
+    }
+    return planned;
   });
 }
 

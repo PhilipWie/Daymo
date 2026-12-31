@@ -31,7 +31,7 @@ export function openingHour(
 }
 
 /**
- * The start of an event from the "New event" button. For today it is "now".
+ * The start of an event from the "New entry" button. For today it is "now".
  * Another chosen day is all day in the month, and starts at 09:00 else.
  */
 export function newEventAt(

@@ -57,7 +57,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
     return (
       <Link
         href={projectId ? projectPath(projectId) : inboxPath}
-        className={`${base} ${softClasses[colorName(projectColor ?? "")]}`}
+        className={`${base} ${softClasses[colorName(projectColor ?? "")]} ${item.task.pending ? "opacity-60" : ""}`}
       >
         <ListTodo aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="sr-only">{t("task")}: </span>

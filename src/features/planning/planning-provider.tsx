@@ -28,7 +28,7 @@ import { isUnsaved, useBlockEditor, type BlockEditor, type Command } from "./use
 
 export type PlanningParticipant = {
   /** Fields that the request of a change gets, to say what to send back. */
-  ask?: () => object;
+  ask?: (change: BlockChange) => object;
   /** Takes its own part of the answer. Says whether it was there. */
   take?: (parts: BlockParts) => boolean;
   /** Loads what it shows again, if the answer could not bring it. */
@@ -93,7 +93,7 @@ export function usePlanningParticipant(participant: PlanningParticipant) {
   useEffect(
     () =>
       join({
-        ask: () => latest.current.ask?.() ?? {},
+        ask: (change) => latest.current.ask?.(change) ?? {},
         take: (parts) => latest.current.take?.(parts) ?? true,
         reload: () => latest.current.reload?.(),
         openTask: (task, snapshot) => latest.current.openTask?.(task, snapshot),
@@ -145,7 +145,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       request: (signal) =>
         sendBlock(
           request(),
-          Object.assign({}, ...[...participants].map((each) => each.ask?.())),
+          Object.assign({}, ...[...participants].map((each) => each.ask?.(change))),
           signal,
         ),
       done: ({ outcome, parts }) => {

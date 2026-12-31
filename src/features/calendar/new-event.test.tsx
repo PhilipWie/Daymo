@@ -71,7 +71,7 @@ function show(view: View | null, events: EventView[] = [], date = "2026-12-31") 
 
 const today = "Donnerstag, 31. Dezember, Heute";
 const region = (name = today) => screen.getByRole("region", { name });
-const newButton = () => screen.getByRole("button", { name: "Neuer Termin" });
+const newButton = () => screen.getByRole("button", { name: "Neuer Eintrag" });
 const dialog = () => screen.getByRole("dialog");
 const value = (name: string) => dialog().querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
 /** Start and end as the dialog shows them. */

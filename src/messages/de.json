@@ -463,7 +463,8 @@
       "gone": "Diesen Termin gibt es nicht mehr: Er wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
       "saveAsNew": "Als neuen Termin speichern",
       "reset": "Auf die Serie zurücksetzen",
-      "unsupportedRule": "Dieser Termin hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst."
+      "unsupportedRule": "Dieser Termin hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
+      "newTask": "Neue Aufgabe"
     },
     "conflict": {
       "title": "Dieser Termin wurde woanders geändert",
@@ -491,7 +492,8 @@
       "moved": "„{title}“ verschoben auf {when}",
       "resized": "Dauer von „{title}“ geändert: {when}",
       "seriesMoved": "Serie „{title}“ verschoben",
-      "seriesResized": "Dauer der Serie „{title}“ geändert"
+      "seriesResized": "Dauer der Serie „{title}“ geändert",
+      "plannedTask": "„{title}“ als Aufgabe eingeplant"
     },
     "error": {
       "titleMissing": "Gib einen Titel ein.",
@@ -500,7 +502,9 @@
       "invalidTime": "Gib eine gültige Uhrzeit ein.",
       "rejected": "Diese Eingabe wurde abgelehnt.",
       "ruleEndsBeforeStart": "Die Wiederholung endet vor dem Beginn.",
-      "seriesTooLong": "Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden."
+      "seriesTooLong": "Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
+      "invalidLength": "Gib eine Dauer von 1 bis 1440 Minuten ein.",
+      "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
     },
     "due": "Fällig",
     "stepping": "Wird geladen …",
@@ -534,6 +538,22 @@
     "drag": {
       "title": "Wiederholten Termin ändern",
       "text": "Neue Zeit für „{title}“: {when}"
+    },
+    "newEntry": "Neuer Eintrag",
+    "entry": {
+      "legend": "Art des Eintrags",
+      "event": "Termin",
+      "task": "Aufgabe",
+      "noTime": "Ohne Uhrzeit",
+      "dueDay": "Fällig am",
+      "projectsLoading": "Projekte werden geladen …",
+      "projectsFailed": "Die Projekte konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "alreadySent": "Die Aufgabe wurde vielleicht schon bei einem früheren Versuch gespeichert, ohne deine Änderungen danach, oder inzwischen entfernt. Sieh in deinen Aufgaben nach. Speicherst du noch einmal, entsteht eine neue.",
+      "maybeEvent": "Der Termin wurde vielleicht schon gespeichert. Schau vor dem Speichern im Kalender nach.",
+      "maybeTask": "Die Aufgabe wurde vielleicht schon gespeichert. Schau vor dem Speichern in deinen Aufgaben nach.",
+      "savedEvent": "Der Termin wurde gespeichert.",
+      "savedTask": "Die Aufgabe wurde gespeichert."
     }
   },
   "Focus": {

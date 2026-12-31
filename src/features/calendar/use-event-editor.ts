@@ -27,6 +27,7 @@ import {
   type Problem,
 } from "./draft";
 import type { Change } from "./state";
+import { newIds, selectKind, taskChanged, type TaskEntry } from "./task-entry";
 import { eventKey, type EventInput, type EventView } from "./types";
 
 /** Which of the two an occurrence of a series stands for. */
@@ -84,12 +85,16 @@ export type EventEditor = {
   asking?: "delete" | "reset";
   /** Changed occurrences that saving the series would remove. Asking about them. */
   dates?: PlainDate[];
+  /** Of a new entry that is or was a task. */
+  task?: TaskEntry;
+  /** What a late answer said was saved, while the form of a new entry stayed open. */
+  savedLate?: { event?: true; task?: true };
   /** What a new event started with. */
   initial: EventDraft;
   draft: EventDraft;
   /** Of the user. The dialog shows `draft.timeZone` if it is another one. */
   userZone: string;
-  errors: Partial<Record<FieldName, string>>;
+  errors: Partial<Record<FieldName | "minutes" | "projectId", string>>;
   saving: boolean;
   /** Asking whether to discard the input. */
   confirming: boolean;
@@ -109,13 +114,25 @@ const startOf = (editor: EventEditor) =>
   editor.base ? draftOf(editor.base, editor.userZone) : editor.initial;
 
 export const isUnsaved = (editor: EventEditor) =>
-  !!editor.dropped || !!editor.typed || isChanged(startOf(editor), editor.draft);
+  !!editor.dropped ||
+  !!editor.typed ||
+  (!!editor.task && taskChanged(editor.task)) ||
+  isChanged(startOf(editor), editor.draft);
 
 /** What an action is about, and what a conflict compares. */
 const targetOf = (editor: EventEditor, intent: Intent): EventView | null => {
   if (intent === "cancel" || intent === "reset") return editor.occurrence!;
   return intent === "trash" ? (editor.series ?? editor.base) : editor.base;
 };
+
+/** What the answer to a new task says, from either of the two routes. */
+export type TaskAnswer = { status: string; changed?: boolean; changeId?: string | null; reason?: string };
+
+/** Sends a task, and hands each answer on. */
+export type Transmit = (
+  done: (answer: TaskAnswer) => void,
+  late: (answer: TaskAnswer) => void,
+) => void;
 
 /** The field of the form for a field that the server names. */
 const formFields: Record<string, FieldName> = {
@@ -150,7 +167,12 @@ export function useEventEditor(core: Core) {
     const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
+        ? all.map((other) => {
+            if (other.key !== next.key) return other;
+            // Also what arrived after `next` was taken, for example while it was sent.
+            const savedLate = { ...other.savedLate, ...next.savedLate };
+            return { ...next, rank: other.rank, savedLate };
+          })
         : [...all, { ...next, rank }],
     );
   }
@@ -194,6 +216,12 @@ export function useEventEditor(core: Core) {
     open(null, newDraft(at, zone), zone);
   }
 
+  /** With the offer to undo, if the answer brought a change. */
+  function notify(text: string, changeId: string | null | undefined, title: string) {
+    if (changeId) return core.undoable(text, changeId, title);
+    core.announce(text);
+  }
+
   function succeeded(editor: EventEditor, intent: Intent, changeId: string | null) {
     remove(editor);
     const id = editor.base?.id ?? editor.newId;
@@ -203,8 +231,7 @@ export function useEventEditor(core: Core) {
     const title = named.title.trim();
     const keys = { trash: "trashed", cancel: "cancelled", reset: "reset" } as const;
     const key = intent !== "save" ? keys[intent] : editor.base ? "saved" : "created";
-    if (changeId) return core.undoable(t(`notice.${key}`, { title }), changeId, title);
-    core.announce(t(`notice.${key}`, { title }));
+    notify(t(`notice.${key}`, { title }), changeId, title);
   }
 
   /** The event or occurrence is not there any more. */
@@ -407,13 +434,21 @@ export function useEventEditor(core: Core) {
       },
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
-        if (outcome.status !== "ok" || (!editor.base && !outcome.changed)) return;
+        if (outcome.status !== "ok") return;
         const waiting = latest.current.find((other) => other.key === editor.key);
+        const savedLate = editor.base ? undefined : { event: true as const };
+        // It is on the task by now, which stays.
+        if (!editor.base && waiting?.task?.selected) {
+          const title = editor.draft.title.trim();
+          if (outcome.changed) notify(t("notice.created", { title }), outcome.changeId, title);
+          return put({ ...waiting, savedLate });
+        }
+        if (!editor.base && !outcome.changed) return;
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
         if (waiting && isChanged(editor.draft, waiting.draft)) {
           const gone = intent === "trash" || intent === "cancel" || waiting.gone;
-          return put({ ...waiting, gone, failure: undefined, conflict: undefined });
+          return put({ ...waiting, gone, savedLate, failure: undefined, conflict: undefined });
         }
         succeeded(editor, intent, outcome.changeId);
       },
@@ -567,6 +602,87 @@ export function useEventEditor(core: Core) {
     save({ ...editor, ...series, ...fresh, base: null });
   }
 
+  /** Between a new event and a new task. */
+  function setKind(editor: EventEditor, task: boolean) {
+    if (sending.has(editor.key) || !!editor.task?.selected === task) return;
+    const next = selectKind(editor.draft, editor.task, task);
+    put({ ...editor, ...next, errors: {}, failure: undefined, confirming: false });
+  }
+
+  function notifyTask({ draft }: EventEditor, answer: TaskAnswer) {
+    const title = draft.title.trim();
+    // As for any new task, if it only has a due date.
+    if (draft.allDay) return core.announce(tasks("announce.added", { title }));
+    notify(t("notice.plannedTask", { title }), answer.changeId, title);
+  }
+
+  function created(editor: EventEditor, answer: TaskAnswer) {
+    remove(editor);
+    const { taskId, blockId } = editor.task!;
+    const id = editor.draft.allDay ? taskId : blockId;
+    done.current = { key: editor.key, id, event: id };
+    notifyTask(editor, answer);
+  }
+
+  /** The server has it from an earlier attempt, or had it and it was removed. */
+  const sentBefore = (editor: EventEditor): EventEditor => ({
+    ...editor,
+    task: { ...editor.task!, ...newIds(), lost: [] },
+    failure: t("entry.alreadySent"),
+  });
+
+  function finishTask(editor: EventEditor, sent: string, answer: TaskAnswer) {
+    const entry = editor.task!;
+    const kept = { ...editor, saving: false, confirming: false, failure: undefined };
+    if (answer.status === "ok") {
+      const older = !answer.changed && entry.lost.some((other) => other !== sent);
+      return older ? put(sentBefore(kept)) : created(editor, answer);
+    }
+    if (answer.status === "not_found") return put(sentBefore(kept));
+    const outcome = answer as Outcome;
+    const errors: EventEditor["errors"] = {};
+    if (answer.reason === "project_not_found") errors.projectId = t("error.projectGone");
+    put({
+      ...kept,
+      errors,
+      task: isUnknown(outcome) ? { ...entry, lost: [...entry.lost, sent] } : entry,
+      failure: core.explain(outcome, editor.draft.title.trim()),
+      signedOut: answer.status === "signed_out",
+    });
+  }
+
+  /** `sent` is what goes to the server, to know it again after a lost answer. */
+  function sendTask(editor: EventEditor, sent: string, transmit: Transmit) {
+    if (sending.has(editor.key)) return;
+    sending.add(editor.key);
+    put({ ...editor, saving: true, confirming: false, failure: undefined, errors: {} });
+    transmit(
+      (answer) => {
+        sending.delete(editor.key);
+        finishTask(editor, sent, answer);
+      },
+      (answer) => {
+        if (answer.status !== "ok") return;
+        const waiting = latest.current.find((other) => other.key === editor.key);
+        const savedLate = { task: true as const };
+        // It is on the event by now, which stays.
+        if (waiting && !waiting.task?.selected) {
+          if (answer.changed) notifyTask(editor, answer);
+          return put({ ...waiting, savedLate });
+        }
+        // Another attempt is on its way, which gets its own answer.
+        if (waiting?.saving) return;
+        const changed =
+          !!waiting &&
+          (isChanged(editor.draft, waiting.draft) ||
+            waiting.task?.projectId !== editor.task!.projectId ||
+            waiting.task.minutes !== editor.task!.minutes);
+        if (changed) return put({ ...sentBefore(waiting), savedLate });
+        created(editor, answer);
+      },
+    );
+  }
+
   const editor = editors[0];
 
   /** Closes the dialog, unless that would lose input. Then it asks. */
@@ -597,6 +713,8 @@ export function useEventEditor(core: Core) {
     trash,
     run,
     setScope,
+    setKind,
+    sendTask,
     takeOver,
     saveAsNew,
     close,
