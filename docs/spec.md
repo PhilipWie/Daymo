@@ -100,7 +100,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
-A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so.
+A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so.
 
 The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 

@@ -15,6 +15,7 @@ import {
   checkDraft,
   draftOf,
   isChanged,
+  isDay,
   newDraft,
   rebase,
   sentDraft,
@@ -77,6 +78,8 @@ export type EventEditor = {
   other?: EventDraft;
   /** A typed day or rule is only in `other`. */
   dropped?: boolean;
+  /** Text typed for the other scope is what this one has already. */
+  typed?: boolean;
   /** Asking before deleting an occurrence, or before a reset that loses input. */
   asking?: "delete" | "reset";
   /** Changed occurrences that saving the series would remove. Asking about them. */
@@ -106,7 +109,7 @@ const startOf = (editor: EventEditor) =>
   editor.base ? draftOf(editor.base, editor.userZone) : editor.initial;
 
 export const isUnsaved = (editor: EventEditor) =>
-  !!editor.dropped || isChanged(startOf(editor), editor.draft);
+  !!editor.dropped || !!editor.typed || isChanged(startOf(editor), editor.draft);
 
 /** What an action is about, and what a conflict compares. */
 const targetOf = (editor: EventEditor, intent: Intent): EventView | null => {
@@ -295,9 +298,13 @@ export function useEventEditor(core: Core) {
       const gone: Outcome = { status: "not_found" };
       if (!current.recurrenceRule) {
         // Not a series any more. There is no occurrence to act on.
-        if (intent === "cancel" || intent === "reset") return vanished(editor, intent, gone);
+        if (intent === "cancel" || intent === "reset") {
+          remove(editor);
+          const title = editor.base!.title;
+          return core.report(t("notice.notRepeating", { title }), current.id);
+        }
         const single = { occurrence: undefined, series: undefined, scope: undefined };
-        next = { ...next, ...single, other: undefined, dropped: false };
+        next = { ...next, ...single, other: undefined, dropped: false, typed: false };
       } else {
         if (occurrence === null) return vanished(editor, intent, gone);
         const one = occurrence ?? editor.occurrence;
@@ -328,7 +335,7 @@ export function useEventEditor(core: Core) {
   function takeOver(editor: EventEditor) {
     const draft = draftOf(editor.base!, editor.userZone);
     const reset = { errors: {}, conflict: undefined, failure: undefined };
-    put({ ...editor, draft, ...reset, other: undefined, dropped: false });
+    put({ ...editor, draft, ...reset, other: undefined, dropped: false, typed: false });
   }
 
   /** Between one occurrence and its series. What was typed stays. */
@@ -339,15 +346,28 @@ export function useEventEditor(core: Core) {
     const to = draftOf(base, userZone);
     const switched = switchDraft(startOf(editor), editor.draft, to);
     let { draft } = switched;
+    // Text that was typed here before and is as it was left, also if the other
+    // target happens to have the same.
+    for (const field of ["title", "notes"] as const) {
+      if (other?.[field] === editor.draft[field]) draft = { ...draft, [field]: other[field] };
+    }
     // The day and the rule that were typed here before.
     if (other && other.startDate !== to.startDate) {
-      const span = daysBetween(draft.startDate, draft.endDate);
-      const endDate = addDays(other.startDate, span) ?? other.endDate;
+      // A day that was cleared or half typed comes back as it is.
+      let { endDate } = other;
+      if (isDay(other.startDate)) {
+        const span = daysBetween(draft.startDate, draft.endDate);
+        endDate = addDays(other.startDate, span) ?? other.endDate;
+      }
       draft = { ...draft, startDate: other.startDate, endDate };
     }
     if (other && ruleOf(other.repeat) !== ruleOf(to.repeat)) {
       draft = { ...draft, repeat: other.repeat };
     }
+    const before = startOf(editor);
+    const typed =
+      !isChanged(to, draft) &&
+      (editor.draft.title !== before.title || editor.draft.notes !== before.notes);
     put({
       ...editor,
       scope,
@@ -355,6 +375,7 @@ export function useEventEditor(core: Core) {
       draft,
       other: editor.draft,
       dropped: switched.dropped,
+      typed,
       errors: {},
       failure: undefined,
       conflict: undefined,
@@ -472,7 +493,8 @@ export function useEventEditor(core: Core) {
   /** For an event that is gone. */
   function saveAsNew(editor: EventEditor) {
     const series = { occurrence: undefined, series: undefined, scope: undefined };
-    const fresh = { newId: crypto.randomUUID(), gone: false, lost: [], dropped: false };
+    const unset = { gone: false, lost: [], dropped: false, typed: false };
+    const fresh = { newId: crypto.randomUUID(), ...unset };
     save({ ...editor, ...series, ...fresh, base: null });
   }
 
@@ -482,11 +504,12 @@ export function useEventEditor(core: Core) {
   function close() {
     if (!editor) return;
     // While saving, the input is kept until the server has it.
-    if (editor.saving || !isUnsaved(editor)) return remove(editor);
+    if (editor.saving) return remove(editor);
     // Escape first answers an open question with "go back".
     if (editor.asking || editor.dates) {
       return put({ ...editor, asking: undefined, dates: undefined });
     }
+    if (!isUnsaved(editor)) return remove(editor);
     // Never discards: a second Escape goes back to the form.
     put({ ...editor, confirming: !editor.confirming });
   }

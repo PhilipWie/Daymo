@@ -237,6 +237,94 @@ describe("the dialog of an occurrence", () => {
   });
 });
 
+describe("the dialog of an occurrence, at its edges", () => {
+  const escape = () => act(() => calendar.events.close());
+
+  it("switches the scope with a cleared start date, both ways", () => {
+    start();
+    choose("Ganze Serie");
+    type("Beginn", "");
+    choose("Nur dieser Termin");
+    expect(field("Nur dieser Termin").checked).toBe(true);
+    expect(field("Beginn").value).toBe("2026-12-31");
+    choose("Ganze Serie");
+    expect(field("Ganze Serie").checked).toBe(true);
+    expect(field("Beginn").value).toBe("");
+
+    choose("Nur dieser Termin");
+    type("Beginn", "");
+    choose("Ganze Serie");
+    choose("Nur dieser Termin");
+    expect(field("Beginn").value).toBe("");
+  });
+
+  it("keeps a title that the other one has already", () => {
+    start({ ...event, title: "Exam", changed: true });
+    choose("Ganze Serie");
+    type("Titel", "Exam");
+    choose("Nur dieser Termin");
+    expect(field("Titel").value).toBe("Exam");
+    // Closing still asks: the series does not have it yet.
+    escape();
+    expect(screen.getByRole("dialog")).toBeDefined();
+    escape();
+    choose("Ganze Serie");
+    expect(field("Titel").value).toBe("Exam");
+  });
+
+  it("keeps a lost change of one occurrence when saving the series", async () => {
+    answer({ status: "offline" });
+    answer(ok);
+    start();
+    type("Titel", "Neu");
+    await press("Speichern");
+    choose("Ganze Serie");
+    expect(field("Titel").value).toBe("Neu");
+    await press("Speichern");
+    expect(sent(1)).toMatchObject({ type: "update", id: "Kurs", input: { title: "Neu" } });
+    expect(sent(1)).not.toHaveProperty("input.dropExceptions");
+  });
+
+  it.each([
+    ["Nur dieser Termin", "cancelOccurrence", "Trotzdem entfernen"],
+    [null, "resetOccurrence", "Trotzdem zurücksetzen"],
+  ])("asks after a change elsewhere before %s / %s", async (choice, type_, again) => {
+    const current = { ...series, version: 2 };
+    answer({ status: "conflict", current, occurrence: { ...event, title: "Anders", version: 2 } });
+    answer(ok);
+    start({ ...event, changed: true });
+    if (choice) {
+      await press("In den Papierkorb");
+      await press(choice);
+    } else {
+      await press("Auf die Serie zurücksetzen");
+    }
+    expect(within(dialog()).getByText("Anders")).toBeDefined();
+    await press(again);
+    expect(sent(1)).toMatchObject({ type: type_, input: { expectedVersion: 2 } });
+  });
+
+  it("does not speak of the trash if it no longer repeats", async () => {
+    const current = { ...series, recurrenceRule: undefined, version: 2 };
+    answer({ status: "conflict", current });
+    start({ ...event, changed: true });
+    await press("Auf die Serie zurücksetzen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/wiederholt sich nicht mehr/)).toBeDefined();
+    expect(screen.queryByText(/Papierkorb verschoben/)).toBeNull();
+  });
+
+  it("goes back from an open question on Escape, without any input", async () => {
+    start();
+    await press("In den Papierkorb");
+    escape();
+    expect(within(dialog()).getByRole("button", { name: "Speichern" })).toBeDefined();
+    escape();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("the dialog of a new event", () => {
   it("sends the rule, and none without a repetition", async () => {
     answer(ok);

@@ -403,6 +403,7 @@
       "resetAnyway": "Trotzdem zurücksetzen"
     },
     "notice": {
+      "notRepeating": "„{title}“ wiederholt sich nicht mehr: Der Termin wurde anderswo geändert. Es wurde nichts ausgeführt.",
       "created": "„{title}“ wurde angelegt.",
       "saved": "„{title}“ wurde gespeichert.",
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",

@@ -403,6 +403,7 @@
       "resetAnyway": "Reset anyway"
     },
     "notice": {
+      "notRepeating": "“{title}” no longer repeats: it was changed elsewhere. Nothing was done.",
       "created": "“{title}” was created.",
       "saved": "“{title}” was saved.",
       "trashed": "“{title}” is now in the trash.",

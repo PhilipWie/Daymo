@@ -9,6 +9,7 @@ import {
   datesWithoutOccurrence,
   maxExceptions,
   maxSeriesSpanDays,
+  overriddenTimes,
   seriesLastDay,
   seriesStart,
   spanDays,
@@ -48,7 +49,10 @@ function checkSeries(event: Snapshot) {
     if (dates.length > 0) refuse("event_exception_without_occurrence");
     return;
   }
-  if (spanDays(series) > maxSeriesSpanDays) refuse("event_series_too_long");
+  const changed = Object.values(exceptions).flatMap((each) => overriddenTimes(each) ?? []);
+  if ([series, ...changed].some((times) => spanDays(times) > maxSeriesSpanDays)) {
+    refuse("event_series_too_long");
+  }
   if (datesWithoutOccurrence(rule, seriesStart(series), exceptions).length > 0) {
     refuse("event_exception_without_occurrence");
   }

@@ -127,10 +127,22 @@ export function datesWithoutOccurrence(
 ): PlainDate[] {
   const dates = Object.keys(exceptions).sort();
   if (dates.length === 0) return [];
-  // One expansion for all of them.
-  const found = new Set(occurrencesBetween(rule, start, dates[0]!, dates.at(-1)!));
+  const parsed = parseRule(rule);
+  const counted = "rule" in parsed && parsed.rule.count !== null;
+  // With COUNT the dates are counted from the start in any case: one expansion.
+  // Otherwise only around the dates, which may lie centuries apart.
+  const found = new Set<PlainDate>();
+  for (let index = 0; index < dates.length; ) {
+    const from = dates[index]!;
+    while (index < dates.length && (counted || daysBetween(from, dates[index]!) <= windowDays)) {
+      index += 1;
+    }
+    for (const date of occurrencesBetween(rule, start, from, dates[index - 1]!)) found.add(date);
+  }
   return dates.filter((date) => !found.has(date));
 }
+
+const windowDays = 62;
 
 // Ranges end with the year 2999, so what is later need not be known.
 const horizon = "3001-12-31";

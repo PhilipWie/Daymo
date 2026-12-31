@@ -1,20 +1,21 @@
 // "Today" and "overdue", computed from a point in time and the user's time zone.
 // Never from the time zone of the server or the browser.
 import type { PlainDate } from "./format";
-import { defaultTimeZone } from "./time-zone";
+import { defaultTimeZone, zoneFormats } from "./time-zone";
+
+const seconds = zoneFormats({
+  hourCycle: "h23",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+});
 
 /** The wall clock of a point in time in a time zone. */
 function wallClock(instant: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  }).formatToParts(instant);
+  const parts = seconds(timeZone).formatToParts(instant);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((found) => found.type === type)!.value);
   // As if it were UTC, so that it can be compared and subtracted.

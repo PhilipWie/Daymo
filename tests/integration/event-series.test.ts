@@ -375,3 +375,69 @@ describe("undo and trash of a series", () => {
     expect(performance.now() - before).toBeLessThan(1000);
   });
 });
+
+describe("changed dates that lie far apart", () => {
+  const first = { start: "2026-01-01T09:00", end: "2026-01-01T10:00" };
+  const daily = { recurrenceRule: "FREQ=DAILY", ...first };
+
+  it("survive a change, its undo, the trash and the way back", async () => {
+    const { id } = await make(daily);
+    await done(cancel(id, "2026-03-09"));
+    await done(cancel(id, "2060-03-09"));
+    const before = await exceptionsOf(id);
+
+    const renamed = await done(update(id, { title: "Renamed" }));
+    expect(await exceptionsOf(id)).toEqual(before);
+    await undone(renamed.changeId);
+    expect(await stored(id)).toMatchObject({ title: "Course", exceptions: before });
+
+    const trashed = await done(events.trashEvent("ui", id, {}, db()));
+    await undone(trashed.changeId);
+    expect(await stored(id)).toMatchObject({ deletedAt: null, exceptions: before });
+    expect(await dates("2060-03-08", "2060-03-10")).toEqual(["2060-03-08", "2060-03-10"]);
+  });
+
+  it("does not let one occurrence end more than 31 days after it starts", async () => {
+    const { id } = await make();
+    const refused = { status: "invalid", reason: "series_too_long", fields: ["end"] };
+    expect(await move(id, "2026-03-09", { end: "2226-03-09T10:00" })).toMatchObject(refused);
+    expect(await move(id, "2026-03-09", { end: "2026-04-10T10:00" })).toMatchObject(refused);
+    await done(move(id, "2026-03-09", { end: "2026-04-09T10:00" }));
+    const days = { startDate: "2026-03-09", endDate: "2026-04-10" };
+    expect(await move(id, "2026-03-16", days)).toMatchObject({ fields: ["endDate"] });
+  });
+
+  it("refuses an undo that would bring back a longer occurrence", async () => {
+    const { id } = await make();
+    await done(move(id, "2026-03-09", { title: "Exam" }));
+    const removed = await done(reset(id, "2026-03-09"));
+    // As saved before the limit applied to single occurrences.
+    const longer = `{"allDay": true, "startDate": "2026-03-09", "endDate": "2026-05-09"}`;
+    await query(
+      `update audit_log set before = jsonb_set(before, '{exceptions,2026-03-09}', '${longer}')
+       where change_id = '${removed.changeId}'`,
+    );
+    expect(await undo(removed.changeId)).toMatchObject({ reason: "event_series_too_long" });
+  });
+
+  // Invented load: the limits are far above what it takes.
+  it("reads many series quickly and refuses too many", async () => {
+    const insert = (count: number) =>
+      query(
+        `insert into events (calendar_id, title, notes, all_day, starts_at, ends_at, timezone, recurrence_rule)
+         select (select id from calendars limit 1), 'x', '', false, '2026-01-01 08:00Z',
+           '2026-01-01 09:00Z', 'Europe/Berlin', 'FREQ=DAILY' from generate_series(1, ${count})`,
+      );
+    await insert(events.maxExpandedSeries);
+    const before = performance.now();
+    expect(await range("2026-03-02", "2026-03-04")).toHaveLength(3 * events.maxExpandedSeries);
+    expect(performance.now() - before).toBeLessThan(5000);
+
+    await insert(1);
+    const day = { from: "2026-03-02", to: "2026-03-02" };
+    expect(await events.listEvents("ui", day, db())).toMatchObject({
+      status: "invalid",
+      reason: "too_many_entries",
+    });
+  });
+});

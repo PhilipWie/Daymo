@@ -6,7 +6,7 @@ import { RRuleTemporal } from "rrule-temporal";
 import type { PlainDate } from "../format";
 
 import { addDays } from "./dates";
-import { formatRule, parseRule } from "./rule";
+import { formatRule, parseRule, type Frequency } from "./rule";
 
 const compact = (date: PlainDate) => date.replaceAll("-", "");
 const instant = (date: PlainDate) => new Date(`${date}T00:00:00Z`);
@@ -15,16 +15,28 @@ function expansionOf(rule: string, start: PlainDate) {
   // Only a rule of the accepted subset gets to the library.
   const parsed = parseRule(rule);
   if (!("rule" in parsed)) throw new Error("Not a supported recurrence rule.");
-  return new RRuleTemporal({
+  const expansion = new RRuleTemporal({
     rruleString: `DTSTART;VALUE=DATE:${compact(start)}\nRRULE:${formatRule(parsed.rule)}`,
     includeDtstart: true,
   });
+  return { expansion, ...parsed.rule };
 }
 
-// A rule that never matches again, such as day 31 every twelfth month from
-// February, ends at the limit of the library.
-const endsAtLimit = (error: unknown) =>
-  error instanceof Error && /^Maximum (iterations|candidate)/.test(error.message);
+// The library gives up after 10,000 periods (days, weeks, months or years as the
+// frequency says, those without a date included). Only a monthly rule can stop
+// matching for good, such as day 31 every twelfth month from February. One that
+// matches does so again within 400 periods, and 999 times within 10,000. So for
+// a monthly rule the limit means that there are no more dates. For another one
+// it would not be known, and the error is passed on.
+const endsAtLimit = (frequency: Frequency, error: unknown) =>
+  frequency === "MONTHLY" &&
+  error instanceof Error &&
+  /^Maximum (iterations|candidate)/.test(error.message);
+
+// The shortest period of each frequency. A window of this many periods is well
+// below the limit.
+const periodDays: Record<Frequency, number> = { DAILY: 1, WEEKLY: 7, MONTHLY: 28, YEARLY: 365 };
+const windowPeriods = 4000;
 
 /** A date as the library writes it. Null after 9999, with a sign and six digits. */
 function plainDate(found: { toString(): string } | null | undefined): PlainDate | null {
@@ -34,8 +46,9 @@ function plainDate(found: { toString(): string } | null | undefined): PlainDate 
 
 /**
  * The dates of the rule from `from` to `to`, both included, in order. The start
- * counts as for `occurrenceFrom`. The library skips ahead to `from`, except
- * with COUNT, which is at most 999, so a series that began long ago is as quick.
+ * counts as for `occurrenceFrom`. The library skips ahead to `from`, so a series
+ * that began long ago is as quick, and a long range is read in windows. Not so
+ * with COUNT: then it counts from the start, at most 999 dates.
  */
 export function occurrencesBetween(
   rule: string,
@@ -45,15 +58,26 @@ export function occurrencesBetween(
 ): PlainDate[] {
   const first = from > start ? from : start;
   if (to < first) return [];
-  const expansion = expansionOf(rule, start);
-  try {
-    return expansion
-      .between(instant(first), instant(to), true)
-      .flatMap((found) => plainDate(found) ?? []);
-  } catch (error) {
-    if (!endsAtLimit(error)) throw error;
-    return first === start ? [start] : [];
+  const { expansion, frequency, interval, count } = expansionOf(rule, start);
+  const length = windowPeriods * periodDays[frequency] * interval;
+  const dates: PlainDate[] = [];
+  let low: PlainDate | null = first;
+  while (low && low <= to) {
+    const end: PlainDate | null = count ? null : addDays(low, length - 1);
+    const high: PlainDate = end && end < to ? end : to;
+    try {
+      for (const found of expansion.between(instant(low), instant(high), true)) {
+        const date = plainDate(found);
+        if (date) dates.push(date);
+      }
+    } catch (error) {
+      if (!endsAtLimit(frequency, error)) throw error;
+      // It never matches again: only the start is left.
+      return first === start ? [start] : dates;
+    }
+    low = addDays(high, 1);
   }
+  return dates;
 }
 
 /**
@@ -62,11 +86,11 @@ export function occurrencesBetween(
  * COUNT counts it.
  */
 export function occurrenceFrom(rule: string, start: PlainDate, from: PlainDate): PlainDate | null {
-  const expansion = expansionOf(rule, start);
+  const { expansion, frequency } = expansionOf(rule, start);
   try {
     return plainDate(expansion.next(instant(from), true));
   } catch (error) {
-    if (endsAtLimit(error)) return null;
+    if (endsAtLimit(frequency, error)) return null;
     throw error;
   }
 }

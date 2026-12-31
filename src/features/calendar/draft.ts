@@ -112,7 +112,7 @@ export function newDraft(at: NewAt, userZone: string, now = new Date()): EventDr
   };
 }
 
-const isDay = (value: string) => {
+export const isDay = (value: string) => {
   const year = Number(value.slice(0, 4));
   return (
     dueDateSchema.safeParse(value).success && year >= eventYears.first && year <= eventYears.last

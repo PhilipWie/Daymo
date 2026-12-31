@@ -62,6 +62,11 @@ export type { EventException, EventExceptions };
 
 /** A range with more is refused, so that thousands of series cannot bind the server. */
 export const maxListedEntries = 10_000;
+/** A range with more series to expand is refused in the same way. */
+export const maxExpandedSeries = 2000;
+
+// One view of the database for all that is read.
+const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 
 type Given = {
   start?: string;
@@ -311,6 +316,11 @@ export async function updateOccurrence(
       const title = data.title ?? present?.title ?? event.title;
       const notes = data.notes ?? present?.notes ?? event.notes;
       const times = found.times ?? shown;
+      // As for the series itself, see `refusedSeries`.
+      if (found.times && spanDays(times) > maxSeriesSpanDays) {
+        const fields = [times.allDay ? "endDate" : "end"];
+        return { failure: invalid("series_too_long", { fields }) };
+      }
       const exception = {
         ...(title !== event.title && { title }),
         ...(notes !== event.notes && { notes }),
@@ -491,45 +501,50 @@ export async function listCalendar(
     // The schema keeps `to` far from the last date.
     const next = startOf(addDays(to, 1) ?? lastDate);
     const range = { from, to, first, next };
-    const singles = await selectEvents(
-      db,
-      and(
-        notTrashed(events),
-        isNull(events.recurrenceRule),
-        or(
-          // As `touches` says it.
-          and(
-            lt(events.startsAt, next),
-            or(gt(events.endsAt, first), gte(events.startsAt, first)),
-            // Implied, and lets the database use the index.
-            gte(events.endsAt, first),
-          ),
-          and(lte(events.startDate, to), gte(events.endDate, from)),
-        ),
-      ),
-    );
     const latest = addDays(to, ZONE_DAYS) ?? lastDate;
-    const series = await selectEvents(
-      db,
-      and(
-        notTrashed(events),
-        isNotNull(events.recurrenceRule),
-        or(
-          // Began by the end of the range and not ended before it.
-          and(
-            or(lt(events.startsAt, startOf(latest)), lte(events.startDate, latest)),
-            or(
-              isNull(events.recurrenceLastDay),
-              gte(events.recurrenceLastDay, addDays(from, -ZONE_DAYS)!),
+    const { singles, series } = await db.transaction(async (read) => {
+      const singles = await selectEvents(
+        read,
+        and(
+          notTrashed(events),
+          isNull(events.recurrenceRule),
+          or(
+            // As `touches` says it.
+            and(
+              lt(events.startsAt, next),
+              or(gt(events.endsAt, first), gte(events.startsAt, first)),
+              // Implied, and lets the database use the index.
+              gte(events.endsAt, first),
             ),
+            and(lte(events.startDate, to), gte(events.endDate, from)),
           ),
-          // Or with an occurrence that was moved into it.
-          sql`exists (select 1 from event_exceptions x where x.event_id = ${events.id}
-            and ((x.starts_at < ${next.toISOString()} and x.ends_at >= ${first.toISOString()})
-              or (x.start_date <= ${to} and x.end_date >= ${from})))`,
         ),
-      ),
-    );
+      );
+      const series = await selectEvents(
+        read,
+        and(
+          notTrashed(events),
+          isNotNull(events.recurrenceRule),
+          or(
+            // Began by the end of the range and not ended before it.
+            and(
+              or(lt(events.startsAt, startOf(latest)), lte(events.startDate, latest)),
+              or(
+                isNull(events.recurrenceLastDay),
+                gte(events.recurrenceLastDay, addDays(from, -ZONE_DAYS)!),
+              ),
+            ),
+            // Or with an occurrence that was moved into it.
+            sql`exists (select 1 from event_exceptions x where x.event_id = ${events.id}
+              and ((x.starts_at < ${next.toISOString()} and x.ends_at >= ${first.toISOString()})
+                or (x.start_date <= ${to} and x.end_date >= ${from})))`,
+          ),
+        ),
+      );
+
+      return { singles, series };
+    }, snapshot);
+    if (series.length > maxExpandedSeries) return invalid("too_many_entries");
 
     const listed = singles.map((found) => {
       const event: ListedEvent & { exceptions?: EventExceptions } = {
