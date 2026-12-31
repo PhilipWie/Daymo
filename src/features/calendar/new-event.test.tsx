@@ -7,10 +7,10 @@ import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useDialogTurn } from "@/components/changes/changes-provider";
 import { renderWithMessages } from "@/test/render";
 
-import { loadCalendar, sendChange, type EventRequest } from "./api";
+import { loadCalendar, sendChange, type Answer, type EventRequest } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
-import { timed } from "./test-events";
+import { allDay, timed } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View, EventView } from "./types";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -38,8 +38,9 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
-  await answered();
+  // Before waiting, which takes real timers.
   vi.useRealTimers();
+  await answered();
   vi.resetAllMocks();
 });
 
@@ -257,6 +258,186 @@ describe("events in the calendar", () => {
     await answered();
     expect(vi.mocked(sendUndo).mock.calls[0]![0]).toMatchObject({ changeId: "c" });
     expect(within(region()).getByRole("button", { name: /Früh/ })).toBeTruthy();
+  });
+});
+
+/** Answers that are given when the test says so, in the order of the requests. */
+function heldServer() {
+  const answers: ((answer: Answer) => void)[] = [];
+  vi.mocked(sendChange).mockImplementation(
+    () => new Promise<Answer>((done) => answers.push(done)),
+  );
+  return async (answer: Answer) => {
+    answers.shift()!(answer);
+    await answered();
+  };
+}
+const sentInput = (call: number) =>
+  (vi.mocked(sendChange).mock.calls[call]![0] as Extract<EventRequest, { type: "update" }>).input;
+const ok = (item: EventView) => ({
+  status: "ok" as const,
+  item,
+  changed: true,
+  changeId: "c",
+  versions: [],
+});
+const anyEntry = (name: RegExp) => screen.getAllByRole("button", { name })[0]!;
+
+const meeting = timed("Treffen", "2026-12-31T10:00", "2026-12-31T11:00");
+const trip = allDay("Reise", "2026-12-29", "2026-12-30");
+const scenarios = [
+  {
+    name: "a timed event",
+    title: /Treffen/,
+    before: meeting,
+    moved: { ...timed("Treffen", "2026-12-31T14:00", "2026-12-31T15:00"), version: 2 },
+    move: ["Beginn, Uhrzeit", "14:00"],
+    end: ["Ende, Uhrzeit", "16:00"],
+    sent: { start: "2026-12-31T10:00", end: "2026-12-31T16:00" },
+    sentAfterUndo: { start: "2026-12-31T14:00", end: "2026-12-31T16:00" },
+  },
+  {
+    name: "an all-day event",
+    title: /Reise/,
+    before: trip,
+    moved: { ...allDay("Reise", "2027-01-01", "2027-01-02"), version: 2 },
+    move: ["Beginn", "2027-01-01"],
+    end: ["Letzter Tag", "2027-01-03"],
+    sent: { startDate: "2026-12-29", endDate: "2027-01-03" },
+    sentAfterUndo: { startDate: "2027-01-01", endDate: "2027-01-03" },
+  },
+] as const;
+
+describe.each(scenarios)("a second change of $name", (scenario) => {
+  const { title, before, moved } = scenario;
+  const change = ([name, text]: readonly [string, string]) => type(name, text);
+
+  it("waits for the answer, and after a failure sends both ends", async () => {
+    const answer = heldServer();
+    show("week", [before]);
+    activate(anyEntry(title));
+    change(scenario.move);
+    await press("Speichern");
+    await press("Schließen");
+    expect(anyEntry(title).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(anyEntry(title));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await answer({ outcome: { status: "server_error" } });
+    // The input comes back. Without it, the event is as it was.
+    await press("Schließen");
+    await press("Verwerfen");
+    expect(anyEntry(title).getAttribute("aria-disabled")).toBeNull();
+    activate(anyEntry(title));
+    change(scenario.end);
+    await press("Speichern");
+    expect(sentInput(1)).toMatchObject(scenario.sent);
+    await answer({ outcome: { status: "offline" } });
+  });
+
+  it("sends both ends while an undo is on its way", async () => {
+    const answer = heldServer();
+    let undone!: () => void;
+    vi.mocked(sendUndo).mockReturnValue(
+      new Promise((done) => (undone = () => done({ outcome: { status: "offline" } }))),
+    );
+    show("week", [before]);
+    activate(anyEntry(title));
+    change(scenario.move);
+    await press("Speichern");
+    await answer({ outcome: ok(moved), snapshot: snapshot([moved], now + 1) });
+    expect(anyEntry(title).getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Rückgängig" }));
+    activate(anyEntry(title));
+    change(scenario.end);
+    await press("Speichern");
+    // Changes and undos go out one after the other.
+    undone();
+    await answered();
+    expect(sentInput(1)).toMatchObject(scenario.sentAfterUndo);
+    await answer({ outcome: { status: "offline" } });
+  });
+});
+
+describe("a late answer", () => {
+  it("after the timeout frees the event, and then closes the dialog", async () => {
+    vi.useFakeTimers({ now });
+    const answers: ((answer: Answer) => void)[] = [];
+    vi.mocked(sendChange).mockImplementation(
+      () => new Promise<Answer>((done) => answers.push(done)),
+    );
+    const wait = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+    const disabled = () => document.querySelector("[data-event]")!.getAttribute("aria-disabled");
+    show("week", [meeting]);
+    activate(anyEntry(/Treffen/));
+    type("Titel", "Später");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Speichern" }));
+    await wait(0);
+    expect(disabled()).toBe("true");
+    await wait(10_000);
+    expect(value("title")).toBe("Später");
+    expect(disabled()).toBeNull();
+
+    const saved = { ...meeting, title: "Später", version: 2 };
+    answers[0]!({ outcome: ok(saved), snapshot: snapshot([saved], now + 20_000) });
+    await wait(100);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(region()).getByRole("button", { name: /Später/ })).toBeTruthy();
+  });
+});
+
+describe("after a reload", () => {
+  it("with another zone, a click in the grid makes an event in that zone", async () => {
+    server();
+    vi.mocked(loadCalendar).mockResolvedValue({
+      ...snapshot([], now + 10),
+      timeZone: "America/New_York",
+    });
+    show("week");
+    await answered();
+    click(axis(), { y: quarterToEleven });
+    type("Titel", "Anruf");
+    await press("Speichern");
+    expect(vi.mocked(sendChange).mock.calls[0]![0]).toMatchObject({
+      input: { timeZone: "America/New_York" },
+    });
+  });
+});
+
+describe("an answer for a range that was left", () => {
+  const old = snapshot([], now + 1);
+  it.each([
+    { outcome: ok(meeting), snapshot: old },
+    { outcome: { status: "conflict" as const, current: { ...meeting, title: "Anders" } }, snapshot: old },
+    { outcome: { status: "not_found" as const }, snapshot: old },
+    { outcome: { status: "conflict" as const, current: { ...meeting, title: "Anders" } } },
+  ])("reloads the range on screen after $outcome.status", async (reply) => {
+    const answer = heldServer();
+    const tree = (from: string, to: string, date: string) => (
+      <ChangesProvider>
+        <CalendarProvider>
+          <CalendarView
+            snapshot={{ ...snapshot([meeting]), from, to }}
+            address={{ view: "week", date }}
+            followsToday={false}
+            now={now}
+          />
+        </CalendarProvider>
+      </ChangesProvider>
+    );
+    const view = renderWithMessages(tree("2026-12-28", "2027-01-03", "2026-12-31"));
+    activate(anyEntry(/Treffen/));
+    type("Titel", "Verschoben");
+    await press("Speichern");
+    view.rerender(tree("2027-01-04", "2027-01-10", "2027-01-07"));
+    await answered();
+    vi.mocked(loadCalendar).mockClear();
+
+    await answer(reply);
+    expect(vi.mocked(loadCalendar).mock.calls[0]?.slice(0, 2)).toEqual([
+      "2027-01-04",
+      "2027-01-10",
+    ]);
   });
 });
 

@@ -25,11 +25,13 @@ export function useCalendar(
     pending.map(({ change }) => change),
   );
 
-  // Before the reload below, which reads the range that is shown.
+  // Before the reload below, which reads the range that is shown. The zone is that
+  // of what is on screen, which may have been read since the page was rendered.
+  const { timeZone } = snapshot;
   useEffect(() => {
     receive(rendered);
-    show(rendered);
-  }, [rendered, receive, show]);
+    show({ ...rendered, timeZone });
+  }, [rendered, timeZone, receive, show]);
   const readAt = useRef(snapshot.readAt);
   useEffect(() => {
     readAt.current = snapshot.readAt;

@@ -2,6 +2,7 @@
 
 // The calendar page: the header, and the day, week or month.
 import { useLocale, useTranslations } from "next-intl";
+
 import { today as todayIn } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";

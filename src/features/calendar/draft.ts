@@ -128,8 +128,10 @@ export function setStart(
  * Back to times, the earlier ones return if they still fit.
  */
 export function setAllDay(draft: EventDraft, allDay: boolean): EventDraft {
-  const next = { ...draft, allDay, movedFrom: undefined, endsAtMidnight: undefined };
-  const { startDate, endDate, endTime } = draft;
+  // `movedFrom` stays, to keep the length of a start that is being typed.
+  const next = { ...draft, allDay, endsAtMidnight: undefined };
+  const { endDate, endTime } = draft;
+  const startDate = isDay(draft.startDate) ? draft.startDate : (draft.movedFrom?.date ?? "");
   if (allDay) {
     const touched = endTime === "00:00" && isDay(startDate) && isDay(endDate);
     const before = touched && endDate > startDate ? addDays(endDate, -1) : null;
@@ -139,7 +141,7 @@ export function setAllDay(draft: EventDraft, allDay: boolean): EventDraft {
   if (draft.endsAtMidnight && isDay(endDate)) {
     return { ...next, endDate: addDays(endDate, 1) ?? endDate };
   }
-  const reversed = startDate === endDate && endTime < draft.startTime;
+  const reversed = draft.startDate === endDate && endTime < draft.startTime;
   return reversed ? { ...next, ...usualTimes } : next;
 }
 
@@ -169,8 +171,8 @@ function inputOf(draft: EventDraft): Required<Pick<EventInput, "title" | "notes"
 /**
  * The fields to send. Without `from` all of them, for a new event. Otherwise
  * those that differ from the event, or from an attempt that got no answer and
- * may have been saved. Times that were not touched are left out, so that they
- * keep their instants and their zone.
+ * may have been saved. The times count as one. If they were not touched, they are
+ * left out, so that they keep their instants and their zone.
  */
 export function changeInput(
   from: EventDraft | null,
@@ -187,7 +189,9 @@ export function changeInput(
       other.allDay !== draft.allDay || (!draft.allDay && other.timeZone !== draft.timeZone),
   );
   const fields = draft.allDay ? (["startDate", "endDate"] as const) : (["start", "end"] as const);
-  const times = fields.filter((field) => whole || differs(field));
+  // Both or none: one alone would be combined with whatever the server has by
+  // then, after a change that failed or was taken back.
+  const times = whole || fields.some(differs) ? fields : [];
   const result: EventInput = {};
   if (differs("title")) result.title = mine.title;
   if (differs("notes")) result.notes = mine.notes;
