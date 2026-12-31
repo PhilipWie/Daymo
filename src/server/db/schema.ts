@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 // Relative, because drizzle-kit does not resolve path aliases.
+import { focusKinds, focusStatuses } from "../../lib/focus.ts";
 import { defaultLocale, locales } from "../../lib/locale.ts";
 import {
   auditActions,
@@ -418,9 +419,62 @@ export const timeBlocks = pgTable(
   ],
 );
 
+// Focus sessions and breaks. The time that counts follows from the timestamps.
+// A session stays when its task is deleted for good, so that the time of the day
+// stays right.
+export const focusSessions = pgTable(
+  "focus_sessions",
+  {
+    id: id(),
+    taskId: uuid().references(() => tasks.id, { onDelete: "set null" }),
+    kind: text({ enum: focusKinds }).notNull(),
+    status: text({ enum: focusStatuses }).notNull(),
+    plannedSeconds: integer().notNull(),
+    startedAt: timestamptz().notNull(),
+    /** Only while paused. */
+    pausedAt: timestamptz(),
+    /** The pauses that are over. */
+    pausedSeconds: integer().notNull().default(0),
+    /** Only when completed or cancelled. */
+    endedAt: timestamptz(),
+    version: version(),
+    ...timestamps,
+  },
+  (table) => [
+    check("focus_sessions_kind_check", sql`${table.kind} in (${literals(focusKinds)})`),
+    check("focus_sessions_status_check", sql`${table.status} in (${literals(focusStatuses)})`),
+    check("focus_sessions_task_check", sql`${table.kind} = 'focus' or ${table.taskId} is null`),
+    check(
+      "focus_sessions_planned_check",
+      sql`${table.plannedSeconds} between 1 and 10800`,
+    ),
+    check("focus_sessions_paused_seconds_check", sql`${table.pausedSeconds} >= 0`),
+    check(
+      "focus_sessions_paused_at_check",
+      sql`(${table.status} = 'paused') = (${table.pausedAt} is not null)`,
+    ),
+    check(
+      "focus_sessions_ended_at_check",
+      sql`(${table.status} in ('completed', 'cancelled')) = (${table.endedAt} is not null)`,
+    ),
+    // Neither a pause nor the end is before the start, and the pauses fit between.
+    check(
+      "focus_sessions_times_check",
+      sql`coalesce(${table.endedAt}, ${table.pausedAt}) - ${table.startedAt} >= make_interval(secs => ${table.pausedSeconds})`,
+    ),
+    // One row at most is running or paused, in the whole table.
+    uniqueIndex("focus_sessions_active_unique")
+      .on(sql`(true)`)
+      .where(sql`${table.status} in ('running', 'paused')`),
+    index("focus_sessions_started_at_index").on(table.startedAt),
+    index("focus_sessions_task_index").on(table.taskId),
+  ],
+);
+
 // One row for each changed item. Content of items is only in `before` and
 // `after`. Rows are never updated, with one exception: deleting an item for good
-// sets both to null in all its rows. A row without content is exactly one where
+// sets both to null in all its rows, and clears `taskId` in the rows of focus
+// sessions of a task that goes. A row without content is exactly one where
 // both are null, any other row has at least one of them.
 export const auditLog = pgTable(
   "audit_log",

@@ -93,11 +93,11 @@ const styleRule = {
 // (`const t = tasks`, `const { tasks: t } = schema`), a call like
 // `db["update"](tasks)`, and SQL that is put together from parts. An integration
 // test checks the services, see `tests/integration/audit.test.ts`.
-const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "auditLog"];
+const auditedNames = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "focusSessions", "auditLog"];
 const audited = `/^(${auditedNames.join("|")})$/`;
 const writeCall = "CallExpression[callee.property.name=/^(insert|update|delete)$/]";
 // With or without a schema, such as `public.tasks` or `"public"."tasks"`.
-const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|audit_log)\b/i`;
+const writeSql = String.raw`/\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+(only\s+)?("?\w+"?\.)?"?(projects|tasks|tags|task_tags|events|event_exceptions|focus_sessions|audit_log)\b/i`;
 // Renamed, the selectors above would not know the table.
 const renamedImports = auditedNames.map(
   (name) =>

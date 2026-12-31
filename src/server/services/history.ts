@@ -3,6 +3,7 @@
 // of `undo.ts`.
 import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
+import type { FocusKind, FocusStatus } from "../../lib/focus";
 import { listHistorySchema } from "../../lib/task-input";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
@@ -59,6 +60,8 @@ export type HistoryItem = {
   reordered: boolean;
   /** Of an event with times of day: its own zones, before and after. */
   timeZones?: string[];
+  /** Of a focus session or break: what it is, and how the change left it. */
+  session?: { kind: FocusKind; status: FocusStatus };
   fields: FieldChange[];
 };
 
@@ -324,9 +327,17 @@ export async function listHistory(
         };
 
         const toItem = (row: Row & ChangedItem): HistoryItem => {
+          const state = row.after ?? row.before;
           return {
             kind: row.kind,
             id: row.id,
+            ...(row.kind === "focus_session" &&
+              state && {
+                session: {
+                  kind: state.kind as FocusKind,
+                  status: state.status as FocusStatus,
+                },
+              }),
             action: row.action,
             title: titleText(show(...titleValue(row.kind, row.after ?? row.before))),
             purged: isPurged(row),

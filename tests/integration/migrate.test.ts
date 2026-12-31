@@ -62,6 +62,7 @@ describe("migrations", () => {
       "calendars",
       "event_exceptions",
       "events",
+      "focus_sessions",
       "login_failures",
       "projects",
       "sessions",
@@ -179,6 +180,48 @@ describe("migrations", () => {
          values (uuidv7(), 'ui', 'create', 'time_block', uuidv7(), '{}')`,
       );
       expect((await client.query("select 1 from audit_log")).rowCount).toBe(2);
+    });
+  });
+
+  it("adds focus sessions to a database with tasks, blocks and a user", async () => {
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0014_focus_sessions"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await client.query("insert into users (username, password_hash) values ('demo', 'x')");
+        await client.query("insert into tasks (title, position) values ('Water the plants', 1)");
+        await client.query(
+          `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+           select uuidv7(), 'ui', 'create', 'task', id, to_jsonb(tasks) from tasks`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      const found = await client.query(
+        `insert into focus_sessions (task_id, kind, status, planned_seconds, started_at)
+         select id, 'focus', 'running', 1500, '2027-03-01T09:00Z' from tasks returning version`,
+      );
+      expect(found.rows).toEqual([{ version: 1 }]);
+      await client.query(
+        `insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+         values (uuidv7(), 'ui', 'create', 'focus_session', uuidv7(), '{}')`,
+      );
+      expect((await client.query("select 1 from audit_log")).rowCount).toBe(2);
+      const users = await client.query("select focus_minutes from users");
+      expect(users.rows).toEqual([{ focus_minutes: 25 }]);
     });
   });
 

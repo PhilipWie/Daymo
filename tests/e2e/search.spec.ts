@@ -8,7 +8,7 @@ import { expect, test, type Page } from "./support/test";
 
 const reset = async () => {
   // Again, if a request of the page of the test before is still reading.
-  await expect(() => query("truncate time_blocks, projects, tasks, tags, task_tags, audit_log")).toPass();
+  await expect(() => query("truncate focus_sessions, time_blocks, projects, tasks, tags, task_tags, audit_log")).toPass();
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 };
 test.beforeEach(reset);

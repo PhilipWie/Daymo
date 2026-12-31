@@ -814,7 +814,7 @@
       "agentNamed": "Agent „{name}“",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}}",
+    "kindName": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} focus_session {Fokus} other {Aufgabe}}",
     "did": "{kind, select, project {Projekt „{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}} tag {Tag „{title}“ {action, select, create {angelegt} delete {gelöscht} other {umbenannt}}} event {Termin „{title}“ {action, select, create {angelegt} trash {in den Papierkorb gelegt} restore {wiederhergestellt} delete {gelöscht} other {geändert}}} time_block {Zeitblock für „{title}“ {action, select, create {geplant} delete {entfernt} other {geändert}}} other {„{title}“ {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}}}",
     "untitled": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} {action, select, create {angelegt} move {verschoben} reorder {umsortiert} complete {erledigt} reopen {wieder geöffnet} trash {in den Papierkorb gelegt} restore {wiederhergestellt} archive {archiviert} unarchive {aus dem Archiv geholt} delete {gelöscht} other {geändert}}, inzwischen endgültig gelöscht",
     "deletedForGood": "{kind, select, project {Projekt} tag {Tag} event {Termin} time_block {Zeitblock} other {Aufgabe}} endgültig gelöscht",
@@ -846,7 +846,13 @@
       "other": "Weitere Angabe",
       "deletedAt": "Papierkorb",
       "completedAt": "Erledigt am",
-      "archivedAt": "Archiviert"
+      "archivedAt": "Archiviert",
+      "kind": "Art",
+      "plannedSeconds": "Geplante Dauer",
+      "startedAt": "Beginn",
+      "pausedAt": "Pausiert seit",
+      "pausedSeconds": "Pausen",
+      "endedAt": "Ende"
     },
     "value": {
       "none": "Nichts",
@@ -862,7 +868,19 @@
       "no": "Nein",
       "notCompleted": "Nicht erledigt",
       "occurrence": "{date}: {what, select, cancelled {abgesagt} reset {folgt wieder der Serie} other {geändert}}",
-      "moreDates": "und {count, plural, one {# weiterer Termin} other {# weitere Termine}}"
+      "moreDates": "und {count, plural, one {# weiterer Termin} other {# weitere Termine}}",
+      "duration": "{minutes} Min.{seconds, plural, =0 {} other { # Sek.}}",
+      "sessionKind": {
+        "focus": "Fokus",
+        "short_break": "Kurze Pause",
+        "long_break": "Lange Pause"
+      },
+      "sessionStatus": {
+        "running": "läuft",
+        "paused": "pausiert",
+        "completed": "beendet",
+        "cancelled": "abgebrochen"
+      }
     },
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
@@ -891,7 +909,9 @@
       "event_end_before_start": "Beginn oder Ende wurden inzwischen geändert, sodass das Ende vor dem Beginn läge. Ändere den Termin selbst.",
       "event_exception_without_occurrence": "Die Serie wurde seitdem geändert, ein geänderter Termin würde nicht mehr dazugehören. Ändere den Termin selbst.",
       "event_too_many_exceptions": "Die Serie hätte zu viele geänderte Termine.",
-      "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst."
+      "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst.",
+      "session_not_undoable": "Nur das Entfernen eines Fokus oder einer Pause lässt sich rückgängig machen.",
+      "session_removed": "Der Fokus wurde inzwischen entfernt."
     },
     "conflict": {
       "title": "Nicht rückgängig gemacht: Inzwischen wurde weiter geändert.",
@@ -935,7 +955,8 @@
     "detailsLabel": "Details: {text}",
     "today": "Heute",
     "yesterday": "Gestern",
-    "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} other {geändert}}"
+    "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} other {geändert}}",
+    "didSession": "{titled, select, yes {Fokus auf „{title}“ {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}} other {{session, select, short_break {Kurze Pause} long_break {Lange Pause} other {Fokus}} {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}}}"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",

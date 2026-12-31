@@ -2,6 +2,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { today } from "@/lib/due-date";
+import type { FocusKind, FocusStatus } from "@/lib/focus";
 import {
   formatDateTime,
   formatNumber,
@@ -89,6 +90,9 @@ async function words(session: Session) {
         return formatPlainDate(String(raw), { locale });
       case "startsAt":
       case "endsAt":
+      case "startedAt":
+      case "pausedAt":
+      case "endedAt":
         return time(new Date(String(raw)));
       case "allDay":
         return t(raw ? "value.yes" : "value.no");
@@ -104,6 +108,16 @@ async function words(session: Session) {
         return project(`color.${colorName(String(raw))}`);
       case "estimateMinutes":
         return t("value.minutes", { count: Number(raw) });
+      case "plannedSeconds":
+      case "pausedSeconds":
+        return t("value.duration", {
+          minutes: Math.floor(Number(raw) / 60),
+          seconds: Number(raw) % 60,
+        });
+      case "kind":
+        return t(`value.sessionKind.${raw as FocusKind}`);
+      case "sessionStatus":
+        return t(`value.sessionStatus.${raw as FocusStatus}`);
       default:
         return typeof raw === "number" ? formatNumber(raw, { locale }) : String(raw);
     }
@@ -133,6 +147,12 @@ async function words(session: Session) {
     "endDate",
     "timezone",
     "exceptions",
+    "kind",
+    "plannedSeconds",
+    "startedAt",
+    "pausedAt",
+    "pausedSeconds",
+    "endedAt",
   ]);
   const label = (field: string) => t(`field.${fields.has(field) ? field : "other"}` as "field.other");
 
@@ -217,11 +237,22 @@ const eventOrder = [
   "exceptions",
 ];
 
+const sessionOrder = [
+  "kind",
+  "status",
+  "plannedSeconds",
+  "startedAt",
+  "pausedAt",
+  "pausedSeconds",
+  "endedAt",
+];
+
 /** The fields of an item as they are listed. Those of other kinds stay as they come. */
 function inOrder<T extends { field: string }>(kind: AuditedEntity, fields: T[]): T[] {
-  if (kind !== "event" && kind !== "time_block") return fields;
+  const order = kind === "focus_session" ? sessionOrder : eventOrder;
+  if (!["event", "time_block", "focus_session"].includes(kind)) return fields;
   // What is not named here, such as the trash, comes last.
-  const rank = ({ field }: T) => (eventOrder.indexOf(field) + 1 || eventOrder.length + 1);
+  const rank = ({ field }: T) => (order.indexOf(field) + 1 || order.length + 1);
   return [...fields].sort((a, b) => rank(a) - rank(b));
 }
 
@@ -236,7 +267,25 @@ const onlyReordered = (item: HistoryItem) =>
  * which tell whether a repeating task made or took back its next occurrence.
  */
 function sentence({ t, date }: Words, item: HistoryItem, items: HistoryItem[]): string {
-  const { kind, title, action } = item;
+  const { kind, title, action, session } = item;
+  // Also without a task, so not by the title. What happened shows in the status.
+  if (session) {
+    const happened = {
+      create: ["running", "paused"].includes(session.status) ? "started" : "returned",
+      complete: "finished",
+      delete: "removed",
+      update: { running: "resumed", paused: "paused", cancelled: "cancelled" },
+    } as Record<string, string | Record<string, string>>;
+    // Deleting its task for good changes a session without changing its status.
+    const same = action === "update" && !item.fields.some(({ field }) => field === "status");
+    const found = (!same && happened[action]) || "changed";
+    return t("didSession", {
+      session: session.kind,
+      what: typeof found === "string" ? found : (found[session.status] ?? "changed"),
+      titled: title === null ? "no" : "yes",
+      title: title ?? "",
+    });
+  }
   const along = (other: string) => items.some((one) => one.action === other);
   if (item.occurrence && title !== null) {
     if ((action === "create" || action === "restore") && along("complete")) {
@@ -303,14 +352,16 @@ function fieldViews({ value, label, timeZone, occurrenceLines }: Words, item: Hi
       ? label(`${field}Yours`)
       : label(field);
   return inOrder(item.kind, fields).map(({ field, before, after }) => {
+    // A session has other words for its status.
+    const said = item.kind === "focus_session" && field === "status" ? "sessionStatus" : field;
     // Said per date, as what happened, not as two states.
     if (field === "exceptions") {
       return { label: name(field), after: occurrenceLines(occurrencesOf(before, after)) };
     }
     return {
     label: name(field),
-    ...(item.action !== "create" && { before: value(field, before) }),
-    ...(item.action !== "delete" && { after: value(field, after) }),
+    ...(item.action !== "create" && { before: value(said, before) }),
+    ...(item.action !== "delete" && { after: value(said, after) }),
     };
   });
 }

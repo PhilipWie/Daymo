@@ -48,6 +48,8 @@ export type UndoRefusal =
   | "event_exception_without_occurrence"
   | "event_too_many_exceptions"
   | "event_series_too_long"
+  /** Of a focus session, only removing it can be undone, and that undo. */
+  | "session_not_undoable"
   /** The task of a time block is in the trash. */
   | "task_in_trash"
   /** The start or the end of the block changed since, so the two would not fit. */
@@ -162,6 +164,11 @@ export type KindDescription = {
    * also that of those which were removed before.
    */
   owner?: { kind: ItemKind; field: string; column: PgColumn };
+  /**
+   * For a kind whose items stay when the item that their `field` names is deleted
+   * for good: the field is cleared, also in their history.
+   */
+  detached?: { kind: ItemKind; field: string; column: PgColumn };
   /** Rows that go before the items when they are deleted for good. */
   links?: { table: PgTable; column: PgColumn }[];
   undo?: {
