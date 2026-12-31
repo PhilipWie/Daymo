@@ -55,7 +55,7 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
   return (
     <div>
       <form action={submit}>
-        <label htmlFor={id} className="mb-2 block font-semibold">
+        <label htmlFor={id} className="mb-2 block font-display text-xl font-semibold">
           {t("label")}
         </label>
         <div className="flex flex-wrap gap-2">
@@ -66,7 +66,7 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
             name="timeZone"
             defaultValue={current}
             aria-describedby={`${id}-hint`}
-            className="min-h-11 max-w-full min-w-0 flex-1 rounded-md border border-control bg-background px-3"
+            className="min-h-11 max-w-full min-w-0 flex-1 rounded-control border border-input bg-surface px-3"
           >
             {groups.map(({ region, zones: inRegion }) => (
               <optgroup key={region ?? "other"} label={t(`region.${region ?? "Other"}`)}>
@@ -83,7 +83,7 @@ export function TimeZoneSetting({ current, zones, action }: TimeZoneSettingProps
           </Button>
         </div>
         {state.saved === false && !pending && (
-          <p role="alert" className="mt-2 text-danger">
+          <p role="alert" className="mt-2 text-danger-ink">
             {t("rejected")}
           </p>
         )}

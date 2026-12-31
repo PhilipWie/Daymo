@@ -175,7 +175,7 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
               open={showCompleted}
               onToggle={(event) => setShowCompleted(event.currentTarget.open)}
             >
-              <summary className="min-h-11 cursor-pointer rounded-md px-2 py-2.5 font-semibold">
+              <summary className="min-h-11 cursor-pointer rounded-control px-2 py-2.5 font-semibold">
                 {t("completed", { count: formatNumber(lists.completedTotal, { locale }) })}
               </summary>
               {rows("completed")}

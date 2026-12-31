@@ -29,7 +29,7 @@ type Props = {
   onStep: (values: Partial<TaskSearch>, mode?: "push" | "replace") => void;
 };
 
-const fieldClass = "min-h-11 w-full rounded-md border border-control bg-background px-3";
+const fieldClass = "min-h-11 w-full rounded-control border border-input bg-surface px-3";
 
 function Select<T extends string>(props: {
   label: string;
@@ -76,7 +76,7 @@ function Checks(props: {
           // The whole label is the target. The mark does not rely on colour.
           <label
             key={value}
-            className="relative flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-md border border-control bg-background px-3 has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus-ring"
+            className="relative flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-control border border-input bg-surface px-3 has-checked:bg-accent-soft has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus-ring"
           >
             <input
               type="checkbox"
@@ -185,7 +185,7 @@ function DateFilter(props: {
           settle();
         }}
         onBlur={settle}
-        className={`${fieldClass} aria-invalid:border-danger`}
+        className={`${fieldClass} aria-invalid:border-danger-ink`}
       />
     </div>
   );
@@ -286,12 +286,12 @@ export function SearchFilters({
         )}
       </Button>
       {/* Also when the panel is closed, so that it is never left unsaid. */}
-      {!open && problem && <p className="text-sm text-danger">{problem}</p>}
+      {!open && problem && <p className="text-sm text-danger-ink">{problem}</p>}
       {/* Hidden, not removed: what was typed into a date stays. */}
       <div
         id={panel}
         hidden={!open}
-        className="flex flex-col gap-4 rounded-md border border-border bg-surface p-3"
+        className="flex flex-col gap-4 rounded-card bg-surface shadow-card p-3"
       >
           <Checks
             legend={t("priorities")}
@@ -333,7 +333,7 @@ export function SearchFilters({
               })}
             </div>
             {problem && (
-              <p id={note} className="mt-1 text-sm text-danger">
+              <p id={note} className="mt-1 text-sm text-danger-ink">
                 {problem}
               </p>
             )}
@@ -421,7 +421,7 @@ export function FilterChips({
               onStep(chip.values);
               onRemoved(list, index);
             }}
-            className="flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-md bg-accent-soft px-3 text-left hover:underline"
+            className="flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-chip bg-accent-soft px-3 text-left text-accent-soft-ink hover:underline"
           >
             <span className="min-w-0 break-words">{chip.text}</span>
             <X aria-hidden="true" className="size-4 shrink-0" />

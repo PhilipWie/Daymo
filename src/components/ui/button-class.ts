@@ -1,14 +1,16 @@
 // Apart from the button, so that server components can style links with it.
 const variants = {
-  primary: "bg-accent text-accent-text hover:bg-accent/90",
-  secondary: "border border-control hover:bg-accent-soft",
-  quiet: "text-accent hover:bg-accent-soft",
-  danger: "bg-danger text-danger-text hover:bg-danger/90",
+  primary: "bg-accent px-5 font-semibold text-on-accent hover:brightness-95",
+  secondary: "bg-control px-4 font-medium text-text-strong hover:brightness-95",
+  quiet: "px-4 font-medium text-accent-ink hover:bg-surface-hover",
+  danger: "bg-danger-soft px-4 font-semibold text-danger-ink hover:brightness-95",
+  /** Only an icon, which needs an accessible name. */
+  icon: "w-11 shrink-0 bg-control-soft text-text-strong hover:brightness-95",
 };
 
 export type ButtonVariant = keyof typeof variants;
 
 /** The look of a button, also for links. */
 export function buttonClass(variant: ButtonVariant = "primary"): string {
-  return `inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md px-4 font-medium ${variants[variant]}`;
+  return `inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-control ${variants[variant]}`;
 }

@@ -26,7 +26,7 @@ export function ChoiceSetting({
   return (
     <form action={action}>
       <fieldset>
-        <legend className="mb-2 font-semibold">{legend}</legend>
+        <legend className="mb-2 font-display text-xl font-semibold">{legend}</legend>
         <div className="flex flex-wrap gap-2">
           {options.map((option) => (
             <button
@@ -36,7 +36,7 @@ export function ChoiceSetting({
               value={option.value}
               lang={option.lang}
               aria-pressed={option.value === current}
-              className={`${buttonClass("secondary")} aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-semibold`}
+              className={`${buttonClass("secondary")} font-semibold! aria-pressed:bg-selected aria-pressed:text-on-selected`}
             >
               {option.value === current && <Check aria-hidden="true" className="size-4" />}
               {option.label}

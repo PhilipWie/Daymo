@@ -24,7 +24,7 @@ export function TextField({ label, hint, error, className = "", ...props }: Text
         id={id}
         aria-describedby={describedBy || undefined}
         aria-invalid={error ? true : props["aria-invalid"]}
-        className={`min-h-11 w-full rounded-md border border-control bg-background px-3 aria-invalid:border-danger ${className}`}
+        className={`min-h-11 w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink ${className}`}
       />
       {hint && (
         <p id={hintId} className="text-sm text-muted">
@@ -32,7 +32,7 @@ export function TextField({ label, hint, error, className = "", ...props }: Text
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger-ink">
           {error}
         </p>
       )}

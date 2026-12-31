@@ -147,7 +147,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
       id={anchor(entry.changeId)}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className="scroll-mt-4 border-b border-border py-3 target:bg-accent-soft"
+      className="scroll-mt-4 border-b border-border py-3 target:bg-surface-active"
     >
       <h2 id={titleId} className="font-medium break-words">
         {entry.text}
@@ -279,7 +279,7 @@ function Conflict({ items, moreItems, redo, onDismiss }: ConflictProps) {
     <div
       role="group"
       aria-labelledby={titleId}
-      className="mt-2 rounded-md border border-danger p-3"
+      className="mt-2 rounded-control border border-danger-ink p-3"
     >
       <p id={titleId} role="alert" className="font-medium">
         {t(redo ? "conflict.redoTitle" : "conflict.title")}

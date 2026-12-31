@@ -57,26 +57,57 @@ describe("theme", () => {
   });
 });
 
-const backgrounds = ["background", "surface", "accent-soft"];
+type Pair = [foreground: string, background: string, minimum: number];
 
-// Text needs 4.5:1, the focus ring and the borders of controls need 3:1 (WCAG 2.2 AA).
-const pairs: [foreground: string, background: string, minimum: number][] = [
-  ...backgrounds.flatMap((background): [string, string, number][] => [
-    ["text", background, 4.5],
-    ["text-muted", background, 4.5],
-    ["accent", background, 4.5],
-    ["focus-ring", background, 3],
-    ["border-control", background, 3],
-  ]),
-  ["danger", "background", 4.5],
-  ["danger", "surface", 4.5],
-  ["accent-text", "accent", 4.5],
-  ["danger-text", "danger", 4.5],
-  // The dots of the projects, as graphics.
-  ...projectColors.flatMap(({ name }) =>
-    backgrounds.map((background): [string, string, number] => [`project-${name}`, background, 3]),
-  ),
+/** Every combination of the two lists. */
+const on = (foregrounds: string[], backgrounds: string[], minimum: number): Pair[] =>
+  foregrounds.flatMap((foreground) =>
+    backgrounds.map((background): Pair => [foreground, background, minimum]),
+  );
+
+const surfaces = ["background", "surface", "surface-hover", "surface-active"];
+const fills = ["control", "control-soft", "accent-soft"];
+const dark = ["nav", "accent", "accent-deep"];
+
+// Text needs 4.5:1. The focus ring, the borders of fields and graphics that carry
+// meaning need 3:1 (WCAG 2.2 AA).
+const pairs: Pair[] = [
+  ...on(["text", "text-strong", "text-muted", "accent-ink"], [...surfaces, ...fills], 4.5),
+  ...on(["danger-ink"], [...surfaces, "control", "control-soft", "danger-soft"], 4.5),
+  ...on(["text"], ["danger-soft"], 4.5),
+  ...on(["focus-ring"], [...surfaces, ...fills], 3),
+  ...on(["accent-ring"], dark, 3),
+  ...on(["input"], surfaces, 3),
+  // The fill of checkboxes and of the progress of the focus timer.
+  ...on(["accent"], ["background", "surface"], 3),
+  ...on(["on-accent"], ["accent", "accent-deep", "nav", "nav-hover"], 4.5),
+  ...on(["on-accent-muted"], ["accent", "accent-deep"], 4.5),
+  ...on(["nav-text"], ["nav", "nav-hover"], 4.5),
+  ...on(["nav-muted"], ["nav"], 4.5),
+  ...on(["nav-active-text"], ["nav-active"], 4.5),
+  ...on(["accent-soft-ink"], ["accent-soft", ...surfaces], 4.5),
+  ...on(["on-selected"], ["selected"], 4.5),
+  // The colours of projects. Their names are also the stored choice in the app.
+  ...projectColors.flatMap(({ name }) => {
+    const solid = `project-${name}`;
+    return [
+      ...on([solid], surfaces, 3),
+      ...on(["on-solid"], [solid], 3),
+      ...on([`${solid}-ink`], [...surfaces, `${solid}-soft`], 4.5),
+      ...on(["text"], [`${solid}-soft`], 4.5),
+    ];
+  }),
 ];
+
+describe("contrast pairs", () => {
+  it("cover every colour of the theme", () => {
+    const used = new Set(pairs.flatMap(([foreground, background]) => [foreground, background]));
+    // A divider between areas, which needs no contrast.
+    used.add("border");
+
+    expect([...tokens.keys()].filter((name) => !used.has(name))).toEqual([]);
+  });
+});
 
 describe.each(["light", "dark"] as const)("contrast in the %s theme", (theme) => {
   it.each(pairs)("%s on %s reaches %s:1", (foreground, background, minimum) => {

@@ -31,7 +31,7 @@ export function PasswordForm({ username }: { username: string }) {
 
   return (
     <section aria-labelledby="password-heading">
-      <h2 id="password-heading" className="mb-2 font-semibold">
+      <h2 id="password-heading" className="mb-2 font-display text-xl font-semibold">
         {t("changePassword")}
       </h2>
       <form action={action} className="flex max-w-sm flex-col items-start gap-4">
@@ -64,7 +64,7 @@ export function PasswordForm({ username }: { username: string }) {
             error={mismatch}
           />
         </div>
-        {limited && <p className="text-danger">{limited}</p>}
+        {limited && <p className="text-danger-ink">{limited}</p>}
         <p role="alert" className="sr-only">
           {announcement}
         </p>

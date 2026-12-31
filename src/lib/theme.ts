@@ -8,7 +8,7 @@ export const defaultTheme: Theme = "system";
 export const themeCookieName = "daymo-theme";
 
 /** The page background of each theme, for the browser's own UI. Same as in `globals.css`. */
-export const themeColors = { light: "#faf9f7", dark: "#171614" } as const;
+export const themeColors = { light: "#f1f5f2", dark: "#0e1613" } as const;
 
 /** Returns `value` if it is a theme, and the default theme otherwise. */
 export function parseTheme(value: unknown): Theme {
