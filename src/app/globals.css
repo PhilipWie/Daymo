@@ -132,10 +132,10 @@
   --project-purple-soft: light-dark(#ede2f8, #3a2854);
   --project-purple-on-nav: light-dark(#c09ae8, #c09ae8);
   /* `light-dark()` only takes colours, so the dark theme hides a shadow by its colour. */
-  --elevation-card: 0 1px 2px light-dark(rgb(17 53 40 / 0.06), transparent);
+  --elevation-card: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), transparent);
   --elevation-raised:
-    0 1px 2px light-dark(rgb(17 53 40 / 0.06), transparent),
-    0 8px 24px light-dark(rgb(17 53 40 / 0.07), rgb(0 0 0 / 0.3));
+    0 1px 2px light-dark(rgb(0 0 0 / 0.06), transparent),
+    0 8px 24px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
   /* What the quick add button covers above the bar, see below. */

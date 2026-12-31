@@ -83,7 +83,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Focus** (`M-FOCUS-*`)
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.
-- With no active session, show the length and a task picker with a start button in the same green panel.
+- With no active session, show the length and a task picker with a start button in the same accent panel.
 
 **History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
 - Each history row names who made the change: the user, the MCP token by name, or Daymo itself for changes by the system.
