@@ -8,6 +8,7 @@ import { getUserTheme } from "@/theme/theme";
 
 // Replaces the theme colour of the root layout: these pages have a header.
 export async function generateViewport(): Promise<Viewport> {
+  await requireSession();
   return { themeColor: themeColorEntries(await getUserTheme()) };
 }
 
