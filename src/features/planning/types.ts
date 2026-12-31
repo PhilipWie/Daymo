@@ -82,4 +82,4 @@ export type BlockParts = { calendar?: CalendarSnapshot; tasks?: Snapshot };
 export type BlockReply = BlockParts & { result: BlockResult };
 
 /** A task, to open it from its block. */
-export type BlockTaskReply = { task: TaskView };
+export type BlockTaskReply = { task: TaskView; snapshot: Snapshot };

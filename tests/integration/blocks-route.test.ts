@@ -76,6 +76,15 @@ describe("/api/blocks", () => {
     expect(await stored()).toHaveLength(1);
   });
 
+  it("gives the task of a block with its list and planned time", async () => {
+    const { id } = await task();
+    await post(create(id, randomUUID(), { start: "2099-05-03T09:00" }));
+    const reply = await (await get(`?taskId=${id}`)).json();
+
+    expect(reply.task).toMatchObject({ id, planned: { more: 0 } });
+    expect(reply.snapshot.lists.inbox.open).toMatchObject([{ id, planned: { more: 0 } }]);
+  });
+
   it("changes and removes a block at the expected version", async () => {
     const { id } = await task();
     const { item } = await result(create(id));

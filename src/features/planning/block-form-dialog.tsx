@@ -13,7 +13,7 @@ import { FailureMessage } from "@/components/ui/failure-message";
 import { TextField } from "@/components/ui/text-field";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { today } from "@/lib/due-date";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { formatPlainDate, formatTime } from "@/lib/format";
 
 import { blockTimes, type BlockDraft } from "./draft";
 import { usePlannedText } from "./planned-time";
@@ -27,14 +27,47 @@ type Props = {
   editors: Editors;
   /** While the input waits, for example behind another dialog. */
   hidden: boolean;
+  /** The form whose task is being loaded. */
+  opening?: number;
   onOpenTask: (editor: BlockEditor) => void;
 };
 
-export function BlockFormDialog({ editors, hidden, onOpenTask }: Props) {
+export function BlockFormDialog({ editors, hidden, opening, onOpenTask }: Props) {
   const t = useTranslations("Planning");
   const editor = hidden ? undefined : editors.editor;
   useHoldErrors(!!editor);
   useBackCloses(!!editor, editors.close);
+  // The unplanned tasks beside the one that is planned, noted before it goes.
+  const beside = useRef<{ key: number; ids: string[] }>(undefined);
+
+  function noteBeside({ key, task }: BlockEditor) {
+    const ids = [...document.querySelectorAll<HTMLElement>("[data-unplanned]")].map(
+      (button) => button.dataset.unplanned!,
+    );
+    const at = ids.indexOf(task.id);
+    if (at < 0) return;
+    beside.current = { key, ids: [...ids.slice(at + 1), ...ids.slice(0, at).reverse()] };
+  }
+
+  /**
+   * After planning or moving: to the block. Else to what opened the form, else to
+   * the next unplanned task or the heading of that section.
+   */
+  function returnFocus(opener: Element | null) {
+    const done = editors.done();
+    if (!editor || done?.key !== editor.key) return [];
+    const all = (selector: string) => [...document.querySelectorAll(selector)];
+    const blocks = done.intent === "save" ? all(`[data-event-id="${done.blockId}"]`) : [];
+    const same = blocks.find((element) => element === opener) ?? null;
+    const next = beside.current?.key === editor.key ? beside.current.ids : [];
+    return [
+      same,
+      ...blocks,
+      opener,
+      ...next.flatMap((id) => all(`[data-unplanned="${id}"]`)),
+      ...all("[data-unplanned-heading]"),
+    ];
+  }
 
   return (
     <Dialog
@@ -43,15 +76,28 @@ export function BlockFormDialog({ editors, hidden, onOpenTask }: Props) {
       open={!!editor}
       onClose={editors.close}
       title={t(editor?.base ? "formEdit" : "formNew")}
+      returnFocus={returnFocus}
     >
-      {editor && <BlockForm editor={editor} editors={editors} onOpenTask={onOpenTask} />}
+      {editor && (
+        <BlockForm
+          editor={editor}
+          editors={editors}
+          opening={opening === editor.key}
+          onOpenTask={onOpenTask}
+          onSave={noteBeside}
+        />
+      )}
     </Dialog>
   );
 }
 
-type FormProps = Omit<Props, "hidden"> & { editor: BlockEditor };
+type FormProps = Pick<Props, "editors" | "onOpenTask"> & {
+  editor: BlockEditor;
+  opening: boolean;
+  onSave: (editor: BlockEditor) => void;
+};
 
-function BlockForm({ editor, editors, onOpenTask }: FormProps) {
+function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) {
   const t = useTranslations("Planning");
   const tasks = useTranslations("Tasks");
   const cancel = useTranslations("Projects");
@@ -77,6 +123,7 @@ function BlockForm({ editor, editors, onOpenTask }: FormProps) {
     event.preventDefault();
     // Saving on top of a change elsewhere takes the button that says so.
     if (saving || conflict) return;
+    onSave(editor);
     editors.save(editor);
   }
 
@@ -163,13 +210,21 @@ function BlockForm({ editor, editors, onOpenTask }: FormProps) {
         </div>
         <p role="status" className="text-sm text-muted">
           {end &&
-            t("ends", {
-              time: sameDay ? formatTime(end, settings) : formatDateTime(end, settings),
-            })}
+            (sameDay
+              ? t("ends", { time: formatTime(end, settings) })
+              : t("endsOn", {
+                  date: formatPlainDate(today(end, timeZone), { locale }),
+                  time: formatTime(end, settings),
+                }))}
         </p>
       </div>
       {editor.offersTask && (
-        <Button variant="quiet" className="self-start px-2!" onClick={() => onOpenTask(editor)}>
+        <Button
+          variant="quiet"
+          className="self-start px-2!"
+          pending={opening}
+          onClick={() => onOpenTask(editor)}
+        >
           {t("openTask")}
         </Button>
       )}

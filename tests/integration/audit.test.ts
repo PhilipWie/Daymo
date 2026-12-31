@@ -251,7 +251,7 @@ const scenarios: Record<string, Scenario[]> = {
   "time-blocks.nextBlockEnd": [
     async () => {
       await planned();
-      return [[], () => blocks.nextBlockEnd("ui", db())];
+      return [[], () => blocks.nextBlockEnd("ui", {}, db())];
     },
   ],
   "time-blocks.plannedTimes": [

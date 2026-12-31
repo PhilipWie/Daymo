@@ -30,6 +30,8 @@ export async function readCalendarSnapshot({
 }): Promise<CalendarSnapshot> {
   // Taken before the read, so that a later stamp never has older data.
   const readAt = Date.now();
+  // One time for what is not planned and for when that changes.
+  const now = new Date(readAt);
   // A stored name that this runtime does not know must not fail the read.
   const timeZone = parseTimeZone(await readTimeZone("ui")) ?? defaultTimeZone;
   const found = await listCalendar("ui", { from, to, timeZone });
@@ -41,8 +43,8 @@ export async function readCalendarSnapshot({
   const { events, series } = tooMany ? { events: [], series: [] } : value(found);
   const blocks = tooMany ? [] : value(planned);
   const tasks = value(await listDueTasks("ui", { from, to }));
-  const unplanned = value(await listUnplanned("ui"));
-  const changesAt = value(await nextBlockEnd("ui"));
+  const unplanned = value(await listUnplanned("ui", { now }));
+  const changesAt = value(await nextBlockEnd("ui", { now }));
   return {
     readAt,
     from,

@@ -412,13 +412,18 @@ export async function plannedTimes(
  */
 export async function nextBlockEnd(
   _by: Author,
+  input: unknown = {},
   db: Database = getDb(),
 ): Promise<ReadResult<Date | null>> {
+  const { data, failure } = parse(atSchema, input);
+  if (failure) return failure;
+  const now = data.now ?? new Date();
+
   return withoutQueryDetails(async () => {
     const [row] = await db
       .select({ endsAt: timeBlocks.endsAt })
       .from(timeBlocks)
-      .where(gt(timeBlocks.endsAt, new Date()))
+      .where(gt(timeBlocks.endsAt, now))
       .orderBy(asc(timeBlocks.endsAt))
       .limit(1);
     return ok(row?.endsAt ?? null);

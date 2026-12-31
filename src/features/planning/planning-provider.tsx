@@ -16,7 +16,7 @@ import {
 } from "react";
 
 import { useChanges, useDialogTurn } from "@/components/changes/changes-provider";
-import type { TaskView } from "@/features/tasks/types";
+import type { Snapshot, TaskView } from "@/features/tasks/types";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { isUnknown } from "@/lib/request";
 
@@ -33,8 +33,8 @@ export type PlanningParticipant = {
   take?: (parts: BlockParts) => boolean;
   /** Loads what it shows again, if the answer could not bring it. */
   reload?: () => void;
-  /** Shows the dialog of a task. */
-  openTask?: (task: TaskView) => void;
+  /** Shows the dialog of a task, which `snapshot` has the list of. */
+  openTask?: (task: TaskView, snapshot: Snapshot) => void;
 };
 
 type Pending = { key: number; change: BlockChange };
@@ -78,7 +78,7 @@ export function usePlanningParticipant(participant: PlanningParticipant) {
         ask: () => latest.current.ask?.() ?? {},
         take: (parts) => latest.current.take?.(parts) ?? true,
         reload: () => latest.current.reload?.(),
-        openTask: (task) => latest.current.openTask?.(task),
+        openTask: (task, snapshot) => latest.current.openTask?.(task, snapshot),
       }),
     [join],
   );
@@ -163,19 +163,34 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   });
   const { editor } = editors;
 
-  async function openTask(shown: BlockEditor) {
-    const reply = await loadBlockTask(shown.task.id);
+  // The form whose task is being loaded. A ref, as a double click comes before
+  // the button shows it.
+  const loading = useRef<number>(undefined);
+  const [opening, setOpening] = useState<number>();
+
+  async function openTask({ key, task }: BlockEditor) {
+    if (loading.current === key) return;
+    loading.current = key;
+    setOpening(key);
+    const reply = await loadBlockTask(task.id);
+    if (loading.current === key) {
+      loading.current = undefined;
+      setOpening(undefined);
+    }
+    // As it is now, with what was typed meanwhile. A closed form stays closed.
+    const current = editors.find(key);
+    if (!current) return;
     if ("status" in reply) {
       return editors.put({
-        ...shown,
-        failure: explain(reply, shown.task.title),
+        ...current,
+        failure: explain(reply, task.title),
         signedOut: reply.status === "signed_out",
       });
     }
     // With input, the form waits behind the task, else it makes way.
-    if (!isUnsaved(shown)) editors.remove(shown);
+    if (!isUnsaved(current) && !current.saving) editors.remove(current);
     quiet();
-    for (const each of participants) each.openTask?.(reply.task);
+    for (const each of participants) each.openTask?.(reply.task, reply.snapshot);
   }
 
   // The tasks and the calendar have dialogs too.
@@ -201,7 +216,12 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={value}>
       {children}
-      <BlockFormDialog editors={editors} hidden={onLogin || !turn} onOpenTask={openTask} />
+      <BlockFormDialog
+        editors={editors}
+        hidden={onLogin || !turn}
+        opening={opening}
+        onOpenTask={openTask}
+      />
     </Context>
   );
 }

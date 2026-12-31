@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
-import { plannedTimes } from "@/server/services/time-blocks";
+import {
+  maxPlannedTasks,
+  plannedTimes,
+  type PlannedTime,
+} from "@/server/services/time-blocks";
 import { countInbox, listAllTasks, listTasksByStatus } from "@/server/services/tasks";
 import { readTimeZone } from "@/server/services/user-settings";
 
@@ -17,6 +21,7 @@ import {
   type ListKey,
   type Snapshot,
   type TaskLists,
+  type TaskView,
 } from "./types";
 
 function value<T>(result: { status: "ok"; value: T } | { status: string }): T {
@@ -40,13 +45,16 @@ async function readList(key: ListKey): Promise<TaskLists> {
   return { open: views(open), completed: views(completed), completedTotal, ...rest };
 }
 
-/** Gives the tasks of the lists their planned times, read in one go. */
-async function addPlanned(lists: TaskLists[]) {
-  const all = lists
-    .flatMap(({ open, completed }) => [...open, ...completed])
-    .flatMap((task) => [task, ...task.subtasks]);
-  if (all.length === 0) return;
-  const times = value(await plannedTimes("ui", { taskIds: all.map((task) => task.id) }));
+/** Gives these tasks and their subtasks their planned times. */
+export async function addPlanned(tasks: TaskView[]) {
+  const all = tasks.flatMap((task) => [task, ...task.subtasks]);
+  // A task can be in two lists. The service takes only so many at once.
+  const ids = [...new Set(all.map((task) => task.id))];
+  const times: Record<string, PlannedTime> = {};
+  for (let from = 0; from < ids.length; from += maxPlannedTasks) {
+    const taskIds = ids.slice(from, from + maxPlannedTasks);
+    Object.assign(times, value(await plannedTimes("ui", { taskIds })));
+  }
   for (const task of all) {
     const found = times[task.id];
     if (!found) continue;
@@ -68,7 +76,9 @@ export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {
   const readAt = Date.now();
   const lists: Snapshot["lists"] = {};
   for (const key of new Set(keys)) lists[key] = await readList(key);
-  await addPlanned(Object.values(lists));
+  await addPlanned(
+    Object.values(lists).flatMap(({ open, completed }) => [...open, ...completed]),
+  );
   return {
     readAt,
     lists,

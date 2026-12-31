@@ -64,6 +64,8 @@ export type BlockEditor = {
   confirming: boolean;
   /** What was sent without getting an answer, and may have been saved. */
   lost: BlockDraft[];
+  /** An earlier attempt had already created the new block. */
+  found?: boolean;
   /** The block was removed elsewhere. */
   gone?: boolean;
   failure?: string;
@@ -90,6 +92,10 @@ export function useBlockEditor(core: Core) {
   }, [editors]);
   // A double click comes before the dialog shows that it is saving.
   const [sending] = useState(() => new Set<number>());
+  // What was saved or removed last, for where the focus goes.
+  const last = useRef<{ key: number; blockId: string; intent: Intent }>(undefined);
+  // Changes that made new blocks and whose answer arrived after all, for undo.
+  const [created] = useState(() => new Map<string, string>());
 
   /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: BlockEditor) {
@@ -135,10 +141,18 @@ export function useBlockEditor(core: Core) {
       offersTask,
     );
 
-  function succeeded(editor: BlockEditor, intent: Intent, changeId: string | null) {
+  /** `planned` says that the block is new, whatever the editor knows by now. */
+  function succeeded(
+    editor: BlockEditor,
+    intent: Intent,
+    changeId: string | null,
+    planned = !editor.base || editor.gone,
+  ) {
+    const blockId = editor.base && !editor.gone ? editor.base.id : editor.newId;
+    last.current = { key: editor.key, blockId, intent };
     remove(editor);
     const { title } = editor.task;
-    const key = intent === "remove" ? "removed" : editor.base && !editor.gone ? "saved" : "planned";
+    const key = intent === "remove" ? "removed" : planned ? "planned" : "saved";
     if (changeId) return core.undoable(t(`notice.${key}`, { title }), changeId, title);
     core.announce(t(`notice.${key}`, { title }));
   }
@@ -159,7 +173,9 @@ export function useBlockEditor(core: Core) {
     switch (outcome.status) {
       case "ok":
         // A new block that the server already had, from an attempt without answer.
-        if ((!editor.base || editor.gone) && !outcome.changed) return resend(kept, outcome.item, intent);
+        if ((!editor.base || editor.gone) && !outcome.changed) {
+          return resend({ ...kept, found: true }, outcome.item, intent);
+        }
         return succeeded(editor, intent, outcome.changeId);
       case "conflict":
         return resend(kept, outcome.current, intent);
@@ -245,6 +261,7 @@ export function useBlockEditor(core: Core) {
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
         if (outcome.status !== "ok" || !outcome.changed) return;
+        if (change.type === "create" && outcome.changeId) created.set(change.id, outcome.changeId);
         const waiting = latest.current.find((other) => other.key === editor.key);
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
@@ -282,7 +299,9 @@ export function useBlockEditor(core: Core) {
       ...(minutes !== Number(before.minutes) && { minutes }),
     };
     // Nothing to send, for example because a lost attempt had saved all of it.
-    if (Object.keys(input).length === 0) return succeeded(editor, "save", null);
+    if (Object.keys(input).length === 0) {
+      return succeeded(editor, "save", created.get(base.id) ?? null, editor.found);
+    }
     send(editor, "save", { type: "update", id: base.id, ...shown }, () => ({
       type: "update",
       id: base.id,
@@ -322,6 +341,9 @@ export function useBlockEditor(core: Core) {
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),
     openNew,
     openBlock,
+    /** The editor as it is now, for after a wait. */
+    find: (key: number) => latest.current.find((other) => other.key === key),
+    done: () => last.current,
     put,
     save,
     unplan,

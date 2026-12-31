@@ -24,7 +24,8 @@ export function Unplanned({ tasks, total, onPlan }: Props) {
   return (
     <section aria-labelledby={id} className="mt-5">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id={id} className="font-display text-xl font-semibold">
+        {/* Gets the focus after planning, if nothing closer is there. */}
+        <h2 id={id} tabIndex={-1} data-unplanned-heading className="font-display text-xl font-semibold">
           {t("unplanned.title")}
         </h2>
         {total > 0 && <span className="text-muted">{t("unplanned.total", { count: total })}</span>}
@@ -37,6 +38,7 @@ export function Unplanned({ tasks, total, onPlan }: Props) {
             <li key={task.id} className="max-w-full">
               <button
                 type="button"
+                data-unplanned={task.id}
                 aria-label={t("unplanned.plan", { title: task.title })}
                 onClick={() => onPlan(task)}
                 className="inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover"

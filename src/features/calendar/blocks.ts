@@ -66,7 +66,10 @@ export function withBlocks(
       type === "trash"
         ? blocks.filter((block) => block.taskId !== id && block.parentId !== id)
         : blocks.map((block) =>
-            block.taskId === id ? { ...block, completed: type === "complete" } : block,
+            // Completing a task completes its subtasks with it, reopening does not.
+            block.taskId === id || (type === "complete" && block.parentId === id)
+              ? { ...block, completed: type === "complete" }
+              : block,
           );
   }
   const planned = new Set(changes.flatMap((change) => (change.type === "create" ? change.taskId : [])));

@@ -148,11 +148,21 @@ function TaskForm(props: TaskFormProps) {
         }),
       ]),
     );
+    return show({ ...found, ...halfFilled() });
+  }
+
+  /** A half filled date or time field has no value, which would remove the date. */
+  function halfFilled() {
+    const found: Editor["errors"] = {};
     const until = form.current?.querySelector<HTMLInputElement>('[name="until"]');
     if (until?.validity.badInput) found.until = t("error.invalidDate");
-    // A half filled date field has no value, which would remove the date.
     if (dateField.current?.validity.badInput) found.dueDate = t("error.invalidDate");
     if (timeField.current?.validity.badInput) found.dueTime = t("error.invalidTime");
+    return found;
+  }
+
+  /** Says whether there is nothing to show. */
+  function show(found: Editor["errors"]) {
     if (Object.keys(found).length === 0) return true;
     onChange({ ...editor, errors: found, confirming: false, conflict: undefined });
     const first = Object.keys(found)[0]!;
@@ -349,7 +359,10 @@ function TaskForm(props: TaskFormProps) {
         onChange={(tags, tagText) => set({ tags, tagText })}
       />
 
-      {task && !gone && <Planning task={task} timeZone={meta.timeZone} />}
+      {task && !gone && (
+        // The form of the block takes this one's place, which drops half filled fields.
+        <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+      )}
 
       {!editor.base && (
         <NewSubtasks draft={draft} error={message("subtasks")} readOnly={saving} onChange={set} />
@@ -412,7 +425,15 @@ function TaskForm(props: TaskFormProps) {
 }
 
 /** When the task is planned, and the way to plan it. Its input stays meanwhile. */
-function Planning({ task, timeZone }: { task: TaskView; timeZone: string }) {
+function Planning({
+  task,
+  timeZone,
+  mayLeave,
+}: {
+  task: TaskView;
+  timeZone: string;
+  mayLeave: () => boolean;
+}) {
   const t = useTranslations("Planning");
   const { planTask, openBlock } = usePlanning();
   const { planned } = task;
@@ -426,6 +447,7 @@ function Planning({ task, timeZone }: { task: TaskView; timeZone: string }) {
         <button
           type="button"
           onClick={() => {
+            if (!mayLeave()) return;
             const { blockId, ...block } = planned;
             openBlock({ ...block, id: blockId, taskId: task.id, title: task.title }, timeZone);
           }}
@@ -435,7 +457,10 @@ function Planning({ task, timeZone }: { task: TaskView; timeZone: string }) {
         </button>
       )}
       {open && (
-        <Button variant="secondary" className="ml-auto" onClick={() => planTask(task, timeZone)}>
+        <Button variant="secondary" className="ml-auto" onClick={() => {
+            if (mayLeave()) planTask(task, timeZone);
+          }}
+        >
           {t("plan")}
         </Button>
       )}

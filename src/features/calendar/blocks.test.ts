@@ -102,3 +102,9 @@ describe("withBlocks", () => {
     expect(trashed.unplanned!.total).toBe(4);
   });
 });
+
+it("shows the block of a subtask as done with its parent", () => {
+  const sub = { ...ten, parentId: "parent" };
+  const done = withBlocks({ ...snapshot, blocks: [sub] }, [], [{ id: "parent", type: "complete" }]);
+  expect(done.events.at(-1)!.block!.completed).toBe(true);
+});

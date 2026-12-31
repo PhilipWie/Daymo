@@ -3,9 +3,14 @@
 import { z } from "zod";
 
 import { readCalendarSnapshot } from "@/features/calendar/snapshot";
-import { toBlockTimes, type BlockReply, type BlockResult } from "@/features/planning/types";
-import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
-import { toTaskView } from "@/features/tasks/types";
+import {
+  toBlockTimes,
+  type BlockReply,
+  type BlockResult,
+  type BlockTaskReply,
+} from "@/features/planning/types";
+import { addPlanned, listsSchema, readSnapshot } from "@/features/tasks/snapshot";
+import { listKey, toTaskView } from "@/features/tasks/types";
 import { listDueTasksSchema } from "@/lib/event-input";
 import { itemIdSchema } from "@/lib/task-input";
 import { protectedRoute } from "@/server/auth/protected";
@@ -73,7 +78,11 @@ async function answer(body: z.output<typeof bodySchema>): Promise<BlockResult> {
   }
 }
 
-/** The task with its subtasks, as the task dialog takes it. */
+/**
+ * The task with its subtasks, as the task dialog takes it, and its list, in which
+ * the dialog finds them. The task itself has its planned time too, as a completed
+ * one can be behind the newest, which are all that the list has.
+ */
 export const GET = protectedRoute(async (_session, request: Request) => {
   const values = new URL(request.url).searchParams.getAll("taskId");
   const taskId = itemIdSchema.safeParse(values.length === 1 ? values[0] : undefined);
@@ -82,7 +91,10 @@ export const GET = protectedRoute(async (_session, request: Request) => {
   if (task.status !== "ok") return json({ status: "not_found" });
   const subtasks = await listTasks("ui", { parentId: taskId.data });
   if (subtasks.status !== "ok") throw new Error("Subtasks could not be listed");
-  return json({ task: toTaskView(task.value, subtasks.value) });
+  const view = toTaskView(task.value, subtasks.value);
+  await addPlanned([view]);
+  const snapshot = await readSnapshot([listKey(view.projectId)]);
+  return json({ task: view, snapshot } satisfies BlockTaskReply);
 });
 
 export const POST = protectedRoute(async (_session, request: Request) => {

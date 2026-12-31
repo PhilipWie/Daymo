@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParticipant } from "@/components/changes/changes-provider";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 
 import { withBlocks, type TaskMark } from "./blocks";
@@ -19,7 +20,6 @@ export function useCalendar(
   rendered: CalendarSnapshot,
   /** The day that it is now. */
   today: PlainDate,
-  now: number,
 ): CalendarSnapshot {
   const { store, pending, receive, show, reload } = useCalendarContext();
   const snapshot = view(
@@ -46,14 +46,14 @@ export function useCalendar(
 
   // After a change of a task, and after an undo, which brings no calendar.
   const { watch, pending: taskChanges } = useTasks();
-  // Completed or reopened, until a newer calendar is read: else the check box of
-  // a block would go back for a moment.
+  // Completed, reopened or trashed, until a newer calendar is read: else a block
+  // would go back for a moment.
   const [settled, setSettled] = useState<(TaskMark & { readAt: number })[]>([]);
   useEffect(
     () =>
       watch((change, outcome) => {
         const type = change?.type;
-        if (outcome?.status === "ok" && (type === "complete" || type === "reopen")) {
+        if (outcome?.status === "ok" && (type === "complete" || type === "reopen" || type === "trash")) {
           const mark = { id: (change as { id: string }).id, type, readAt: readAt.current };
           setSettled((all) => [...all.filter((other) => other.id !== mark.id), mark]);
         }
@@ -74,13 +74,7 @@ export function useCalendar(
   const planning = usePlanning();
 
   // A block that ends changes what is not planned yet.
-  const passed = useRef<string>(undefined);
-  const { changesAt } = snapshot;
-  useEffect(() => {
-    if (!changesAt || passed.current === changesAt || now < Date.parse(changesAt)) return;
-    passed.current = changesAt;
-    void reload();
-  }, [changesAt, now, reload]);
+  useReloadAt(snapshot.changesAt, reload);
   useParticipant({
     ask: () => ({}),
     take: () => {

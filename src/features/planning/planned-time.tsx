@@ -5,7 +5,7 @@ import { CalendarRange } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { today } from "@/lib/due-date";
-import { formatPlainDate, formatTime } from "@/lib/format";
+import { formatPlainDate, formatTime, type PlainDate } from "@/lib/format";
 
 import type { PlannedView } from "./types";
 
@@ -20,9 +20,14 @@ export function usePlannedText() {
   ) => {
     const start = new Date(startsAt);
     const date = today(start, timeZone);
-    const day = date === today(now, timeZone) ? t("today") : formatPlainDate(date, { locale });
+    const end = new Date(endsAt);
+    const endDate = today(end, timeZone);
+    const day = (of: PlainDate) =>
+      of === today(now, timeZone) ? t("today") : formatPlainDate(of, { locale });
     const settings = { locale, timeZone };
-    return `${day}, ${formatTime(start, settings)} – ${formatTime(new Date(endsAt), settings)}`;
+    // Over midnight, the second day is named too.
+    const until = `${endDate === date ? "" : `${day(endDate)}, `}${formatTime(end, settings)}`;
+    return `${day(date)}, ${formatTime(start, settings)} – ${until}`;
   };
 }
 

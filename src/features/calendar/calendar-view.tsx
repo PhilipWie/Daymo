@@ -39,7 +39,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const locale = useLocale();
   const now = useNow(serverNow);
   const today = todayIn(now, rendered.timeZone);
-  const snapshot = useCalendar(rendered, today, now.getTime());
+  const snapshot = useCalendar(rendered, today);
   const { events, tasks, timeZone } = snapshot;
   // In the zone as last read.
   const current = todayIn(now, timeZone);

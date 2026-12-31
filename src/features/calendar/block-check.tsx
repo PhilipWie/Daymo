@@ -30,7 +30,14 @@ const taskOf = (block: BlockView): TaskView => ({
   createdAt: "",
 });
 
-export function BlockCheck({ block, className = "" }: { block: BlockView; className?: string }) {
+type Props = {
+  block: BlockView;
+  /** 44 px wide on a phone. Without it 24, for a narrow column. */
+  wide?: boolean;
+  className?: string;
+};
+
+export function BlockCheck({ block, wide = true, className = "" }: Props) {
   const t = useTranslations("Planning");
   const { toggle } = useTasks();
   const done = block.completed;
@@ -46,8 +53,8 @@ export function BlockCheck({ block, className = "" }: { block: BlockView; classN
       onClick={() => {
         if (!block.pending) toggle(taskOf(block));
       }}
-      // At least 24 px, and 44 on a phone as far as the block is that high.
-      className={`flex min-h-6 w-6 shrink-0 cursor-pointer justify-center rounded-chip aria-disabled:cursor-default aria-disabled:opacity-60 max-md:w-11 ${className}`}
+      // At least 24 px, and 44 on a phone as far as the block has the room.
+      className={`flex min-h-6 w-6 shrink-0 cursor-pointer justify-center rounded-chip aria-disabled:cursor-default aria-disabled:opacity-60 ${wide ? "max-md:w-11" : ""} ${className}`}
     >
       <span
         aria-hidden="true"
