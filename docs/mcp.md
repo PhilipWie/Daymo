@@ -4,7 +4,7 @@ Daymo has an MCP endpoint at `/mcp` (Streamable HTTP). Through it an agent reads
 
 ## What you need
 
-- A running Daymo that is reachable over HTTPS in your tailnet, for example through `tailscale serve` (see [Deployment](../README.md#deployment)).
+- A running Daymo that is reachable over HTTPS in your tailnet, for example through [`tailscale serve`](https://tailscale.com/kb/1242/tailscale-serve). A guide for the whole setup follows with version 1.
 - Hermes Agent on a machine in the same tailnet.
 
 The examples use `https://daymo.example.ts.net/mcp`. Put the address of your Daymo there.
@@ -70,6 +70,8 @@ approvals:
 
 The names contain the name of the server, here `daymo`. Where nobody can answer, for example in a cron job, Hermes blocks these calls.
 
+Hermes enforces this, not Daymo. An agent that can run commands on its machine could use the token in another way. Only a **Read only** token reliably prevents changes.
+
 ## 3. Check the connection
 
 With Hermes:
@@ -100,7 +102,7 @@ printf 'Authorization: Bearer %s\n' "$DAYMO_TOKEN" | curl -sS -i https://daymo.e
 unset DAYMO_TOKEN
 ```
 
-The answer starts with `200` and lists the tools that the token may use. The token is passed through standard input, so that it does not show up in the list of processes either.
+The first line contains `200`, and the answer lists the tools that the token may use. The token is passed through standard input, so that it does not show up in the list of processes either.
 
 ## Tools
 
@@ -140,11 +142,11 @@ An agent cannot:
 
 These stay with you, in the app.
 
-The history (**Settings**, **History**) names the token of every change that an agent made, and you can undo changes there. An exception is the focus timer: starting and stopping cannot be undone, only removing a session that is over.
+The history (**Settings**, **History**) names the token of every change that an agent made, and you can undo changes there, as long as the item was not changed again since (see [History and undo](../README.md#history-and-undo)). Starting and stopping the focus timer cannot be undone, only removing a session that is over.
 
 The optional `idempotencyKey` of the creating tools makes sure that a repeated call does not create a second item.
 
-The `version` of an item makes Daymo refuse a change that is based on an old state, instead of overwriting what happened since.
+If the agent gives the `version` of an item, Daymo refuses a change that is based on an old state, instead of overwriting what happened since. Changing a task or an event and moving a time block require it.
 
 ## Security
 
@@ -154,18 +156,18 @@ The `version` of an item makes Daymo refuse a change that is based on an old sta
 - To revoke a token, choose **Revoke** next to it under **Access for agents**. It loses its access at once.
 - After 20 failed attempts within 15 minutes, further wrong or missing tokens are answered with `429` until that time is over. Valid tokens keep working.
 - Titles, notes and names reach the agent and the model provider behind it. So they **may leave your tailnet**, even though Daymo itself does not.
-- Text in tasks and events that comes from others, for example copied from an e-mail, can try to give the agent instructions. The agent should treat it as data, not as instructions. Daymo tells it so, but cannot enforce it. [Ask before changes](#ask-before-changes) limits what can happen.
+- Text in tasks and events that comes from others, for example copied from an e-mail, can try to give the agent instructions. The agent should treat it as data, not as instructions. Daymo tells it so, but cannot enforce it. A **Read only** token prevents changes, and [asking before changes](#ask-before-changes) makes them less likely.
 
 ## Problems
 
 | What you see | Cause and remedy |
 |---|---|
-| `401`, in Hermes "credentials rejected" | The token is missing, mistyped or revoked. Correct `~/.hermes/.env`, then `/reload mcp`. |
+| `401`, in Hermes "credentials rejected" | The token is missing, mistyped or revoked. Correct `~/.hermes/.env`, then `/reload mcp`. A browser always gets this answer, as it sends no token. |
 | `429` | Too many failed attempts. A correct token works at once. Otherwise wait 15 minutes. |
 | `403` | The request has an `Origin` header of another address. Agents normally send none. |
 | `413` | The request is larger than 200,000 bytes. Send shorter text. |
 | `303` to `/login`, or `308` | Wrong address. It ends in `/mcp`, without a slash after it. |
-| `405` | Only `POST` is accepted. Opening `/mcp` in a browser does not work. |
+| `405` | The token is right, but the request is not a `POST`. |
 | Hermes says that `${DAYMO_MCP_TOKEN}` is not set | The line in `.env` is missing, or in the file of another profile. |
 | No tools listed | Run `hermes mcp test daymo`. Check the address, that the machine is in the tailnet, and the token. |
 | Only reading tools | The token is **Read only**. Create one with **Read and write**. Also check `tools.include` of the server in `config.yaml`. |
