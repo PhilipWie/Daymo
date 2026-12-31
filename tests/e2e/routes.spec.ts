@@ -15,7 +15,10 @@ const foreign = { Origin: "https://other.example.test" };
 const nobody = { storageState: { cookies: [], origins: [] } };
 
 const create = { type: "create", input: { title: "Fremd" } };
-/** `data` is a change that the route takes by POST. */
+/**
+ * A new route of the browser belongs into this list.
+ * `data` is a change that the route takes by POST.
+ */
 const routes: { path: string; reads: boolean; data?: object }[] = [
   { path: "/api/tasks", reads: true, data: create },
   { path: "/api/tasks/search", reads: false, data: { type: "search", query: "", shown: [] } },
