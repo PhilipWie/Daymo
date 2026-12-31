@@ -14,7 +14,16 @@ import {
   tagInput,
   type Draft,
 } from "./draft";
-import { applyChange, findTask, merge, moveTarget, placeAfter, emptyStore, view } from "./state";
+import {
+  applyChange,
+  emptyStore,
+  findTask,
+  followTask,
+  merge,
+  moveTarget,
+  placeAfter,
+  view,
+} from "./state";
 import { ownVersions } from "./own-versions";
 import type { Meta, ProjectView, Snapshot, State, TaskView } from "./types";
 
@@ -413,5 +422,22 @@ describe("tags of a draft", () => {
     [{ subtasks: [{ id: "0198a000-0000-7000-8000-000000000001", title: "x".repeat(501) }] }, { subtasks: "subtaskTooLong" }],
   ])("names what is wrong with %#", (values, errors) => {
     expect(checkDraft(draft(values))).toEqual(errors);
+  });
+});
+
+describe("a task that no list has", () => {
+  const old = task("old", { status: "completed", subtasks: [subtask("part", "old")] });
+
+  it("follows changes of it and of its subtasks, and keeps the subtasks", () => {
+    const renamed = followTask(old, { type: "update", id: "old", values: { title: "New" } });
+    expect(renamed.title).toBe("New");
+    expect(renamed.subtasks.map((one) => one.id)).toEqual(["part"]);
+    const done = followTask(old, { type: "complete", id: "part" });
+    expect(done.subtasks[0]!.status).toBe("completed");
+  });
+
+  it("stays as it was if the change takes it out or is about something else", () => {
+    expect(followTask(old, { type: "trash", id: "old" })).toBe(old);
+    expect(followTask(old, { type: "complete", id: "other" }).subtasks).toEqual(old.subtasks);
   });
 });

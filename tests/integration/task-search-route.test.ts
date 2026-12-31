@@ -61,3 +61,21 @@ describe("a project that is removed while the search is handled", () => {
     expect(await response.json()).toMatchObject({ dropped: { projects: 1, tags: 0 } });
   });
 });
+
+describe("opening a result", () => {
+  it("gets an older completed task with its subtasks", async () => {
+    const parent = value(await tasks.createTask("ui", { title: "old" }, database.db));
+    value(await tasks.createTask("ui", { title: "part", parentId: parent.id }, database.db));
+    value(await tasks.completeTask("ui", parent.id, {}, database.db));
+    const response = await ask({ type: "task", id: parent.id });
+    expect(await response.json()).toMatchObject({
+      task: { title: "old", status: "completed", subtasks: [{ title: "part" }] },
+    });
+  });
+
+  it("says that a task is gone", async () => {
+    const response = await ask({ type: "task", id: gone });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ task: null });
+  });
+});
