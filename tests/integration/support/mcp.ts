@@ -78,8 +78,8 @@ export async function openMcp() {
     url: new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`),
     /** How the local server handles a request. */
     handle: handleMcpRequest,
-    async createToken(scope: "read" | "read_write") {
-      const made = await createApiToken(session, { name: scope, scope }, db);
+    async createToken(scope: "read" | "read_write", name: string = scope) {
+      const made = await createApiToken(session, { name, scope }, db);
       if (made.status !== "ok") throw new Error(made.status);
       const { rows } = await pool.query("select id from api_tokens order by id desc limit 1");
       return { token: made.token, id: rows[0].id as string };

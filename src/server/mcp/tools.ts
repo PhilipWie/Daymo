@@ -5,10 +5,12 @@ import { focusTools } from "./focus";
 import { projectTools } from "./projects";
 import { taskTools } from "./tasks";
 import type { Tool } from "./tool";
+import { trashTools } from "./trash";
 
 export const tools: readonly Tool[] = [
   ...projectTools,
   ...taskTools,
+  ...trashTools,
   ...calendarTools,
   ...dayTools,
   ...focusTools,

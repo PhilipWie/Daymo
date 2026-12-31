@@ -391,7 +391,7 @@ function entryView(say: Words, entry: HistoryEntry): EntryView {
       changeId: entry.undoOf.changeId,
       label: t("undoOf", {
         time: say.time(entry.undoOf.createdAt),
-        actor: say.actor({ actor: entry.undoOf.actor, tokenName: null }),
+        actor: say.actor(entry.undoOf),
       }),
     },
     undoneBy: entry.undoneBy,

@@ -114,6 +114,7 @@ The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 |---|---|---|
 | `get_day_overview` | Events, time blocks, due and overdue tasks, focus time for a date | read |
 | `search_tasks` | Search and filter tasks | read |
+| `get_task` | One task with its full notes, subtasks and recurrence rule | read |
 | `list_projects` | Projects and tags | read |
 | `list_events` | Events and time blocks in a date range | read |
 | `find_free_slots` | Free slots of a given minimum length within a date range and working hours | read |

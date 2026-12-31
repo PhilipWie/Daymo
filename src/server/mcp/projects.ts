@@ -29,6 +29,7 @@ const listProjects = defineTool({
         color: z.string(),
         archived: z.boolean(),
         openCount: z.int(),
+        version: z.int().describe("Counts the changes of the project, for move_to_trash."),
       }),
     ),
     tags: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
