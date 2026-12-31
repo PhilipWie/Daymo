@@ -49,6 +49,8 @@ const fragments = [
   "bis", "zum", "by", "für", "for", "die", "montags", "Freitag", "Abend", "abends", "Freitagabend",
   "tonight", "früh", "nächste", "Woche", "week", "Monat", "month", "im", "of", "1.", "15th", "von",
   "to", "-", "ab", "the", "nachts", "Nacht", "morning", "weekly",
+  "bis", "15.10", "12", "24.12.27", "ersten", "first", "letzten", "am", "morgen", "Freitag,",
+  "4.", "Januar", "heute", "abends",
   "u\u0308", "İ", "\0", "  ", "\n", "\u00a0", "constructor", "__proto__", "toString",
 ];
 
@@ -103,7 +105,10 @@ describe("quick add on any input", () => {
     expect(parse(text)).toMatchObject({ title: text, parts: [] });
   });
 
-  // Far longer than anything typed. Quadratic code would take minutes.
+  // Far longer than anything typed. A fixed limit in milliseconds depends on the
+  // runner, so the time is compared with that for a quarter of the input: four
+  // times as long for linear code and sixteen times for quadratic code. Below two
+  // seconds the ratio is only noise, and quadratic code takes far longer here.
   it.each([
     ["punctuation before a letter", `${",".repeat(200_000)}a`],
     ["one long number", "1".repeat(200_000)],
@@ -121,10 +126,15 @@ describe("quick add on any input", () => {
     ["loose punctuation", " !".repeat(100_000)],
     ["dots", "1.".repeat(100_000)],
     ["dates that end badly", `${"1.1.".repeat(50_000)}x`],
-  ])("stays fast with %s", (_, text) => {
-    const start = performance.now();
-    const result = parse(text);
-    expect(performance.now() - start).toBeLessThan(2_000);
-    expectValid(result);
+  ])("stays fast with %s", { timeout: 60_000 }, (_, text) => {
+    const time = (input: string) => {
+      const start = performance.now();
+      const result = parse(input);
+      return { result, ms: performance.now() - start };
+    };
+    const quarter = time(text.slice(0, Math.ceil(text.length / 4)));
+    const whole = time(text);
+    expect(whole.ms).toBeLessThan(Math.max(quarter.ms * 10, 2_000));
+    expectValid(whole.result);
   });
 });
