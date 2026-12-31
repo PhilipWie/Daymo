@@ -123,6 +123,23 @@ function request(init: RequestInit & { token?: string; name?: string } = {}) {
   });
 }
 
+/** The same call with the newest protocol revision, which the SDK handles in another way. */
+function newestRequest(init: RequestInit = {}) {
+  const usual = request();
+  const headers = new Headers(usual.headers);
+  headers.set("MCP-Protocol-Version", "2026-07-28");
+  headers.set("Mcp-Method", "tools/call");
+  headers.set("Mcp-Name", "test_hold");
+  const _meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  const params = { name: "test_hold", arguments: {}, _meta };
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+  return new Request(mcp.url, { method: "POST", headers, body, ...init });
+}
+
 const reached = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 5 });
 
 describe("the places of a user", () => {
@@ -190,21 +207,31 @@ describe("the places of a user", () => {
     expect((await handle(request())).status).toBe(200);
   });
 
-  it("are held while a tool works, also after the client went away", async () => {
+  it.each([
+    ["2026-07-28", newestRequest],
+    ["2025-06-18", request],
+  ])("are held while a tool works, also after the client went away (%s)", async (_, send) => {
     const { handle, limiter } = open({ atOnce: 1 });
     const gone = new AbortController();
-    const first = handle(request({ signal: gone.signal }));
+    const first = handle(send({ signal: gone.signal }));
     await reached(() => expect(running).toBe(1));
     const second = handle(request());
     await reached(() => expect(limiter.state(userId)?.waiting).toBe(1));
 
     gone.abort();
-    expect(limiter.state(userId)).toEqual({ running: 1, waiting: 1 });
+    // A third request goes all the way to the queue, which gives a place that is
+    // given up too early the time to show.
+    const third = handle(request());
+    await reached(() => expect(limiter.state(userId)?.waiting).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(limiter.state(userId)).toEqual({ running: 1, waiting: 2 });
     expect(calls).toBe(1);
     finishAll();
 
     await first;
     expect((await second).status).toBe(200);
+    expect((await third).status).toBe(200);
+    expect(most).toBe(1);
     expect(limiter.state(userId)?.running).toBe(0);
   });
 
@@ -297,10 +324,32 @@ describe("the second look at the token", () => {
   it("counts no failed attempt", async () => {
     await revokeApiToken(mcp.session, token.id, db);
     for (let look = 0; look <= MAX_TOKEN_FAILURES; look++) {
-      const seen = await authenticateToken(token.token, db, { countFailure: false });
+      const seen = await authenticateToken(token.token, db, { again: true });
       expect(seen).toEqual({ status: "invalid" });
     }
 
     expect(await authenticateToken(token.token, db)).toEqual({ status: "invalid" });
+  });
+
+  // Last in this file, as it moves the window of the failed attempts.
+  it("counts none in the endpoint either", async () => {
+    const { handle, limiter } = open({ atOnce: 1 });
+    const later = Date.now() + 3_600_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    const other = await mcp.createToken("read");
+    const first = handle(request({ token: other.token }));
+    await reached(() => expect(running).toBe(1));
+    const second = handle(request());
+    await reached(() => expect(limiter.state(userId)?.waiting).toBe(1));
+    await revokeApiToken(mcp.session, token.id, db);
+    finishAll();
+    expect((await second).status).toBe(401);
+    await first;
+
+    // All attempts of the window are still there.
+    for (let attempt = 0; attempt < MAX_TOKEN_FAILURES; attempt++) {
+      expect((await handle(request())).status).toBe(401);
+    }
+    expect((await handle(request())).status).toBe(429);
   });
 });

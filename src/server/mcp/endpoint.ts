@@ -106,7 +106,7 @@ export function createMcpEndpoint(
     // The request may have waited, so the token is checked again, and the rights
     // of this check count. It was counted above, so a refusal here is no further
     // failed attempt.
-    const access = await authenticateToken(bearer(request), undefined, { countFailure: false });
+    const access = await authenticateToken(bearer(request), undefined, { again: true });
     if (access.status !== "ok" || access.userId !== userId) return unauthorized();
     if (request.signal.aborted) return new Response(null, { status: 499 });
 
