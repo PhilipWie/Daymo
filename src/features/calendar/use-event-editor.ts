@@ -87,6 +87,8 @@ export type EventEditor = {
   dates?: PlainDate[];
   /** Of a new entry that is or was a task. */
   task?: TaskEntry;
+  /** What a late answer said was saved, while the form of a new entry stayed open. */
+  savedLate?: { event?: true; task?: true };
   /** What a new event started with. */
   initial: EventDraft;
   draft: EventDraft;
@@ -165,7 +167,12 @@ export function useEventEditor(core: Core) {
     const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
+        ? all.map((other) => {
+            if (other.key !== next.key) return other;
+            // Also what arrived after `next` was taken, for example while it was sent.
+            const savedLate = { ...other.savedLate, ...next.savedLate };
+            return { ...next, rank: other.rank, savedLate };
+          })
         : [...all, { ...next, rank }],
     );
   }
@@ -209,6 +216,12 @@ export function useEventEditor(core: Core) {
     open(null, newDraft(at, zone), zone);
   }
 
+  /** With the offer to undo, if the answer brought a change. */
+  function notify(text: string, changeId: string | null | undefined, title: string) {
+    if (changeId) return core.undoable(text, changeId, title);
+    core.announce(text);
+  }
+
   function succeeded(editor: EventEditor, intent: Intent, changeId: string | null) {
     remove(editor);
     const id = editor.base?.id ?? editor.newId;
@@ -218,8 +231,7 @@ export function useEventEditor(core: Core) {
     const title = named.title.trim();
     const keys = { trash: "trashed", cancel: "cancelled", reset: "reset" } as const;
     const key = intent !== "save" ? keys[intent] : editor.base ? "saved" : "created";
-    if (changeId) return core.undoable(t(`notice.${key}`, { title }), changeId, title);
-    core.announce(t(`notice.${key}`, { title }));
+    notify(t(`notice.${key}`, { title }), changeId, title);
   }
 
   /** The event or occurrence is not there any more. */
@@ -422,13 +434,21 @@ export function useEventEditor(core: Core) {
       },
       // The dialog waits with the input. Close it if nothing was typed since.
       late: (outcome) => {
-        if (outcome.status !== "ok" || (!editor.base && !outcome.changed)) return;
+        if (outcome.status !== "ok") return;
         const waiting = latest.current.find((other) => other.key === editor.key);
+        const savedLate = editor.base ? undefined : { event: true as const };
+        // It is on the task by now, which stays.
+        if (!editor.base && waiting?.task?.selected) {
+          const title = editor.draft.title.trim();
+          if (outcome.changed) notify(t("notice.created", { title }), outcome.changeId, title);
+          return put({ ...waiting, savedLate });
+        }
+        if (!editor.base && !outcome.changed) return;
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
         if (waiting && isChanged(editor.draft, waiting.draft)) {
           const gone = intent === "trash" || intent === "cancel" || waiting.gone;
-          return put({ ...waiting, gone, failure: undefined, conflict: undefined });
+          return put({ ...waiting, gone, savedLate, failure: undefined, conflict: undefined });
         }
         succeeded(editor, intent, outcome.changeId);
       },
@@ -589,18 +609,19 @@ export function useEventEditor(core: Core) {
     put({ ...editor, ...next, errors: {}, failure: undefined, confirming: false });
   }
 
+  function notifyTask({ draft }: EventEditor, answer: TaskAnswer) {
+    const title = draft.title.trim();
+    // As for any new task, if it only has a due date.
+    if (draft.allDay) return core.announce(tasks("announce.added", { title }));
+    notify(t("notice.plannedTask", { title }), answer.changeId, title);
+  }
+
   function created(editor: EventEditor, answer: TaskAnswer) {
     remove(editor);
-    const { allDay } = editor.draft;
     const { taskId, blockId } = editor.task!;
-    const id = allDay ? taskId : blockId;
+    const id = editor.draft.allDay ? taskId : blockId;
     done.current = { key: editor.key, id, event: id };
-    const title = editor.draft.title.trim();
-    // As for any new task, if it only has a due date.
-    if (allDay) return core.announce(tasks("announce.added", { title }));
-    const text = t("notice.plannedTask", { title });
-    if (answer.changeId) return core.undoable(text, answer.changeId, title);
-    core.announce(text);
+    notifyTask(editor, answer);
   }
 
   /** The server has it from an earlier attempt, or had it and it was removed. */
@@ -643,6 +664,12 @@ export function useEventEditor(core: Core) {
       (answer) => {
         if (answer.status !== "ok") return;
         const waiting = latest.current.find((other) => other.key === editor.key);
+        const savedLate = { task: true as const };
+        // It is on the event by now, which stays.
+        if (waiting && !waiting.task?.selected) {
+          if (answer.changed) notifyTask(editor, answer);
+          return put({ ...waiting, savedLate });
+        }
         // Another attempt is on its way, which gets its own answer.
         if (waiting?.saving) return;
         const changed =
@@ -650,7 +677,7 @@ export function useEventEditor(core: Core) {
           (isChanged(editor.draft, waiting.draft) ||
             waiting.task?.projectId !== editor.task!.projectId ||
             waiting.task.minutes !== editor.task!.minutes);
-        if (changed) return put(sentBefore(waiting));
+        if (changed) return put({ ...sentBefore(waiting), savedLate });
         created(editor, answer);
       },
     );

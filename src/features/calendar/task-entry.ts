@@ -27,19 +27,22 @@ const usualMinutes = 60;
 
 export const newIds = () => ({ taskId: crypto.randomUUID(), blockId: crypto.randomUUID() });
 
-/** The length of the event in minutes, as far as a block can be that long. */
+/**
+ * The length of the event in minutes, as far as a block can be that long, or
+ * `null` if its fields do not say one.
+ */
 function lengthOf({ allDay, startDate, startTime, endDate, endTime, timeZone }: EventDraft) {
   // While all day the times are kept, and the days say nothing about them.
   const lastDay = allDay ? startDate : endDate;
   if (checkBlock({ day: startDate, time: startTime, minutes: "1" }).length || !isDay(lastDay)) {
-    return String(usualMinutes);
+    return null;
   }
-  if (checkBlock({ day: lastDay, time: endTime, minutes: "1" }).length) return String(usualMinutes);
+  if (checkBlock({ day: lastDay, time: endTime, minutes: "1" }).length) return null;
   const length =
     (instantOf(lastDay, endTime, timeZone).getTime() -
       instantOf(startDate, startTime, timeZone).getTime()) /
     60_000;
-  return String(length > 0 ? Math.min(length, maxBlockMinutes) : usualMinutes);
+  return length > 0 ? String(Math.min(length, maxBlockMinutes)) : null;
 }
 
 /** The event with the length that was chosen for the task, if one was. */
@@ -58,7 +61,8 @@ export function selectKind(
   entry: TaskEntry | undefined,
   selected: boolean,
 ): { draft: EventDraft; task: TaskEntry } {
-  const length = lengthOf(draft);
+  // Without a new length, what was chosen stays.
+  const length = lengthOf(draft) ?? entry?.from ?? String(usualMinutes);
   if (!selected) {
     return { draft: withLength(draft, entry!), task: { ...entry!, selected } };
   }

@@ -2,6 +2,7 @@
 
 // Creates, changes and deletes an event. The input and what happens to it are in
 // `use-event-editor.ts`.
+import { Check } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   useEffect,
@@ -76,7 +77,12 @@ export function EventFormDialog({ events, hidden }: Props) {
     >
       {editor && (
         <div className="flex flex-col gap-4">
-          {!editor.base && <KindChoice editor={editor} events={events} />}
+          {!editor.base && (
+            <div>
+              <KindChoice editor={editor} events={events} />
+              <OtherKindWarning editor={editor} />
+            </div>
+          )}
           {asTask ? (
             <TaskEntryForm editor={editor} events={events} titleField={titleField} />
           ) : (
@@ -105,13 +111,33 @@ function KindChoice({ editor, events }: { editor: EventEditor; events: Events })
               onChange={() => events.setKind(editor, kind === "task")}
               className="peer sr-only"
             />
-            <span className="flex min-h-11 items-center justify-center rounded-control font-medium peer-checked:bg-surface peer-checked:text-text-strong peer-focus-visible:outline-3 peer-focus-visible:outline-(--focus-ring)">
+            {/* The mark does not rely on colour, and keeps its place while hidden. */}
+            <span className="flex min-h-11 items-center justify-center gap-2 rounded-control font-medium peer-checked:bg-surface peer-checked:text-text-strong peer-focus-visible:outline-3 peer-focus-visible:outline-focus-ring peer-checked:[&>svg]:visible">
+              <Check aria-hidden="true" className="invisible size-4 shrink-0" />
               {t(`entry.${kind}`)}
             </span>
           </label>
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/** An attempt of the kind that is not chosen may have been saved, or was. */
+function OtherKindWarning({ editor }: { editor: EventEditor }) {
+  const t = useTranslations("Calendar");
+  const other = editor.task?.selected ? "Event" : "Task";
+  const saved = editor.savedLate?.[other === "Event" ? "event" : "task"];
+  const lost = other === "Event" ? editor.lost : (editor.task?.lost ?? []);
+  const state = saved ? "saved" : lost.length > 0 ? "maybe" : null;
+  // There before the text, so that it is announced.
+  return (
+    <p
+      role="status"
+      className={state ? "mt-3 rounded-control border border-danger-ink bg-surface p-3" : undefined}
+    >
+      {state && t(`entry.${state}${other}`)}
+    </p>
   );
 }
 

@@ -313,3 +313,153 @@ describe("saving a task", () => {
     expect([field("startTime")!.value, field("minutes")!.value]).toEqual(["10:30", "60"]);
   });
 });
+
+/** An answer that comes after the time limit. The clock has to run for this. */
+function held() {
+  vi.useFakeTimers({ now, shouldAdvanceTime: true });
+  let answer!: (value: unknown) => void;
+  const request = new Promise((done) => (answer = done));
+  const late = async (value: unknown) => {
+    await act(async () => answer(value));
+    await answered();
+  };
+  return { request, late };
+}
+const timeOut = async () => {
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await answered();
+};
+const eventSaved = {
+  outcome: {
+    status: "ok" as const,
+    item: { id: "e", version: 1 },
+    changed: true,
+    changeId: "change-2",
+    versions: [],
+  },
+};
+const warning = () =>
+  within(dialog())
+    .queryAllByRole("status")
+    .map((element) => element.textContent)
+    .join("");
+
+describe("an attempt without an answer", () => {
+  async function opened() {
+    show();
+    await openNew();
+    type("title", "Steuer");
+  }
+
+  it("of an event is named on the task, which its late answer leaves open", async () => {
+    const { request, late } = held();
+    vi.mocked(sendChange).mockReturnValue(request as ReturnType<typeof sendChange>);
+    await opened();
+    await press("Speichern");
+    await timeOut();
+    expect(warning()).toBe("");
+
+    await choose("Aufgabe");
+    expect(warning()).toContain("Der Termin wurde vielleicht schon gespeichert.");
+    type("projectId", "Home");
+    await press("45 Min.");
+    await late(eventSaved);
+    expect(warning()).toContain("Der Termin wurde gespeichert.");
+    expect([field("projectId")!.value, field("minutes")!.value]).toEqual(["Home", "45"]);
+    expect(screen.getByRole("button", { name: /Rückgängig/, hidden: true })).toBeTruthy();
+  });
+
+  it("of a task is named on the event, which its late answer leaves open", async () => {
+    const { request, late } = held();
+    sendBlock.mockReturnValue(request);
+    await opened();
+    await choose("Aufgabe");
+    await press("Speichern");
+    await timeOut();
+
+    await choose("Termin");
+    expect(warning()).toContain("Die Aufgabe wurde vielleicht schon gespeichert.");
+    await late(ok);
+    expect(warning()).toContain("Die Aufgabe wurde gespeichert.");
+    expect(field("title")!.value).toBe("Steuer");
+    expect(screen.getByRole("button", { name: /Rückgängig/, hidden: true })).toBeTruthy();
+  });
+
+  it("of a task closes the form when its late answer arrives", async () => {
+    const { request, late } = held();
+    sendBlock.mockReturnValue(request);
+    await opened();
+    await choose("Aufgabe");
+    await press("Speichern");
+    await timeOut();
+    expect(field("title")!.value).toBe("Steuer");
+    await late(ok);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("„Steuer“ als Aufgabe eingeplant")).toBeTruthy();
+  });
+});
+
+describe("a refused task", () => {
+  async function refused(outcome: object) {
+    sendBlock.mockResolvedValue({ outcome });
+    show();
+    await openNew();
+    await choose("Aufgabe");
+    type("title", "Steuer");
+    type("projectId", "Home");
+    await press("Speichern");
+    expect(field("title")!.value).toBe("Steuer");
+  }
+
+  it("keeps the input when the session has ended", async () => {
+    await refused({ status: "signed_out" });
+    const alert = within(dialog()).getByRole("alert");
+    expect(within(alert).getByRole("link")).toBeTruthy();
+  });
+
+  it("names a project that is gone at its field", async () => {
+    await refused({ status: "invalid", reason: "project_not_found", fields: ["projectId"] });
+    expect(field("projectId")!.getAttribute("aria-invalid")).toBe("true");
+    expect(field("projectId")!.value).toBe("Home");
+  });
+});
+
+describe("the length of a task", () => {
+  async function times(start: string, end: string) {
+    show();
+    await openNew();
+    type("title", "Steuer");
+    type("startTime", start);
+    type("endTime", end);
+    await choose("Aufgabe");
+  }
+  async function switchTwice() {
+    await choose("Termin");
+    await choose("Aufgabe");
+  }
+
+  it("goes past midnight", async () => {
+    sendBlock.mockResolvedValue(ok);
+    await times("23:00", "01:00");
+    expect(field("minutes")!.value).toBe("120");
+    await press("Speichern");
+    expect(sentBlock().input.block).toMatchObject({ start: "2026-12-31T23:00", minutes: 120 });
+  });
+
+  it("stays when the start was cleared", async () => {
+    await times("16:00", "18:00");
+    type("minutes", "90");
+    type("startTime", "");
+    await switchTwice();
+    expect(field("minutes")!.value).toBe("90");
+  });
+
+  it("stays when the kept times say no length", async () => {
+    await times("23:00", "01:00");
+    type("minutes", "90");
+    fireEvent.click(within(dialog()).getByRole("switch"));
+    await switchTwice();
+    fireEvent.click(within(dialog()).getByRole("switch"));
+    expect(field("minutes")!.value).toBe("90");
+  });
+});

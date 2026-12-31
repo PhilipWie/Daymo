@@ -543,7 +543,11 @@
       "projectsLoading": "Projekte werden geladen …",
       "projectsFailed": "Die Projekte konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
-      "alreadySent": "Die Aufgabe wurde vielleicht schon bei einem früheren Versuch gespeichert, ohne deine Änderungen danach, oder inzwischen entfernt. Sieh in deinen Aufgaben nach. Speicherst du noch einmal, entsteht eine neue."
+      "alreadySent": "Die Aufgabe wurde vielleicht schon bei einem früheren Versuch gespeichert, ohne deine Änderungen danach, oder inzwischen entfernt. Sieh in deinen Aufgaben nach. Speicherst du noch einmal, entsteht eine neue.",
+      "maybeEvent": "Der Termin wurde vielleicht schon gespeichert. Schau vor dem Speichern im Kalender nach.",
+      "maybeTask": "Die Aufgabe wurde vielleicht schon gespeichert. Schau vor dem Speichern in deinen Aufgaben nach.",
+      "savedEvent": "Der Termin wurde gespeichert.",
+      "savedTask": "Die Aufgabe wurde gespeichert."
     }
   },
   "Focus": {

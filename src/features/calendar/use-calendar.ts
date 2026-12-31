@@ -62,7 +62,13 @@ export function useCalendar(
         }
         if (outcome?.status === "ok" && change?.type === "create" && change.task.dueDate) {
           const created = { task: change.task, readAt: readAt.current };
-          setMade((all) => [...all, created]);
+          // One per task, and none that a newer read has made useless.
+          setMade((all) => [
+            ...all.filter(
+              (other) => other.task.id !== change.task.id && other.readAt === created.readAt,
+            ),
+            created,
+          ]);
         }
         void reload();
       }),
@@ -123,11 +129,11 @@ export function useCalendar(
   const created: DueTaskView[] = [
     ...made.filter((entry) => entry.readAt === snapshot.readAt).map(({ task }) => task),
     ...taskChanges.flatMap(({ change }) => (change.type === "create" ? change.task : [])),
-  ].flatMap(({ id, title, priority, version, projectId, dueDate }) => {
+  ].flatMap(({ id, title, priority, version, projectId, dueDate, dueTime }) => {
     if (!dueDate) return [];
     const project = meta?.projects.find((other) => other.id === projectId);
     const shown = { projectName: project?.name ?? null, projectColor: project?.color ?? null };
-    const task = { id, title, priority, version, projectId, dueDate, dueTime: null };
+    const task = { id, title, priority, version, projectId, dueDate, dueTime };
     return { ...task, ...shown, pending: true };
   });
   const blocks = planning.pending.map(({ change }) => change);

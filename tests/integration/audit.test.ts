@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 // Every written row must have its audit row. Triggers that only exist here record
 // what each service function really writes.
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

@@ -1,7 +1,7 @@
 "use client";
 
 // Free places of the calendar, where a click makes a new event. They are not
-// focusable, as there would be hundreds: with the keyboard, the "New event"
+// focusable, as there would be hundreds: with the keyboard, the "New entry"
 // button is the way.
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 

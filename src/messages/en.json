@@ -543,7 +543,11 @@
       "projectsLoading": "Loading projects …",
       "projectsFailed": "The projects could not be loaded.",
       "retry": "Try again",
-      "alreadySent": "The task may already have been saved by an earlier attempt, without your later changes, or removed since. Check your tasks. Saving again creates a new one."
+      "alreadySent": "The task may already have been saved by an earlier attempt, without your later changes, or removed since. Check your tasks. Saving again creates a new one.",
+      "maybeEvent": "The event may already have been saved. Check the calendar before saving.",
+      "maybeTask": "The task may already have been saved. Check your tasks before saving.",
+      "savedEvent": "The event was saved.",
+      "savedTask": "The task was saved."
     }
   },
   "Focus": {
