@@ -14,12 +14,12 @@ import {
   dueFilters,
   inbox,
   isReversed,
+  isUsableDate,
   searchSorts,
   searchStatuses,
   sortOrders,
   type TaskSearch,
 } from "@/lib/task-search";
-import { dueDateSchema } from "@/lib/task-input";
 import { taskPriorities } from "@/lib/task-values";
 
 type Props = {
@@ -103,9 +103,6 @@ function Checks(props: {
 /** After the last key of a date, before it counts. */
 const DATE_PAUSE = 800;
 
-/** Years before this are one that is still being typed, such as 0202. */
-const usable = (value: string) => value >= "1000" && dueDateSchema.safeParse(value).success;
-
 /**
  * A date of the range. The field shows what the user typed and is never written
  * over while they are at it: it takes another value only if the search gets one
@@ -139,7 +136,7 @@ function DateFilter(props: {
     if (!input.current) return;
     const { value, validity } = input.current;
     const unchanged = value === props.value && !validity.badInput;
-    const next = unchanged || usable(value) ? value : "";
+    const next = unchanged || isUsableDate(value) ? value : "";
     props.onUnused(!unchanged && (validity.badInput || (!!value && !next)));
     if (next === props.value) return;
     setField({ text: value, of: next });

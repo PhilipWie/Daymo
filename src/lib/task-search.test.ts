@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isUsableDate,
   appliedSearch,
   emptySearch,
   isReversed,
@@ -110,6 +111,15 @@ describe("the search in the address", () => {
       projects: [two, inbox],
       tags: [one],
     });
+  });
+});
+
+describe("isUsableDate", () => {
+  it("takes a whole date, not one that is still being typed", () => {
+    expect(isUsableDate("2027-03-15")).toBe(true);
+    for (const value of ["", "0002-03-15", "0202-03-15", "2027-02-30", "2027-03"]) {
+      expect(isUsableDate(value), value).toBe(false);
+    }
   });
 });
 

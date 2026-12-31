@@ -138,6 +138,10 @@ function usableText(value: string): string {
   return text;
 }
 
+/** A date to search with. A year before 1000 is one still being typed, such as 0202. */
+export const isUsableDate = (value: string) =>
+  value >= "1000" && dueDateSchema.safeParse(value).success;
+
 /**
  * The search in an address. Never fails: unknown keys and values are dropped. A
  * range that ends before it starts is kept, so that the user can correct it, see
