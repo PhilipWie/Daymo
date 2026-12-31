@@ -4,9 +4,10 @@
 // use. The server reads it from a cookie, one for each device.
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 
+import { preferenceCookieMaxAge } from "@/lib/app";
 import { request } from "@/lib/request";
 
-import { defaultZoom, maxZoom, minZoom } from "./zoom";
+import { defaultZoom, maxZoom, minZoom, zoomCookieName, zoomSchema } from "./zoom";
 
 /** How long a size has to stay until it is saved. */
 export const SAVE_AFTER = 500;
@@ -50,6 +51,15 @@ export function beforeZoom(anchor: (y?: number) => void) {
   };
 }
 
+/**
+ * At once, so that a reload keeps the size. As `setPreferenceCookie` sets it.
+ * The server sets it again, as Safari shortens cookies that scripts set.
+ */
+function remember(zoom: number) {
+  const step = zoomSchema.parse(zoom);
+  document.cookie = `${zoomCookieName}=${step}; Path=/; Max-Age=${preferenceCookieMaxAge}; SameSite=Lax`;
+}
+
 /** A failed write is no matter: the next change writes again. */
 function save(zoom: number) {
   void request("/api/calendar/zoom", {
@@ -72,9 +82,15 @@ export function zoomBy(steps: number, shown: number, y?: number) {
   if (next === present) return;
   anchors.forEach((anchor) => anchor(y));
   chosen = next;
+  remember(next);
   listeners.forEach((listener) => listener());
   clearTimeout(timer);
   timer = setTimeout(save, SAVE_AFTER, next);
+}
+
+/** Like `zoomBy`, to a step. Asking twice before the grid is drawn again is safe. */
+export function zoomTo(step: number, shown: number, y?: number) {
+  zoomBy(step - (chosen ?? shown), shown, y);
 }
 
 /** For tests, which share the module. */

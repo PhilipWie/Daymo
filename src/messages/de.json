@@ -435,6 +435,7 @@
     "moreLabel": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}} am {day}",
     "dayCount": "{day}, {count, plural, =0 {keine Einträge} one {# Eintrag} other {# Einträge}}",
     "zoom": {
+      "label": "Größe der Stunden",
       "in": "Vergrößern",
       "out": "Verkleinern",
       "level": "Größe {level} von {count}"

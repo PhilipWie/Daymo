@@ -127,6 +127,15 @@ describe("the first render", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
+  it("labels every second hour in the smallest size, and all of them above", () => {
+    show(-4);
+    const labels = () => document.querySelectorAll("[data-hour] time").length;
+    expect(document.querySelectorAll("[data-hour]")).toHaveLength(24);
+    expect(labels()).toBe(12);
+    fireEvent.click(larger());
+    expect(labels()).toBe(24);
+  });
+
   it("shows the time of a half hour where there is room", () => {
     show(2);
     expect(screen.getByText("09:00 – 09:30").className).toBe("");
@@ -147,10 +156,31 @@ describe("the buttons", () => {
     expect(size()).toBe(3);
     expect(larger().getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(larger());
-    expect(screen.getByText("Größe 7 von 7").getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByText("Größe 8 von 8").getAttribute("aria-live")).toBe("polite");
     for (let step = 0; step < 9; step += 1) fireEvent.click(smaller());
-    expect(size()).toBe(-3);
+    expect(size()).toBe(-4);
     expect(smaller().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("are a named group, and name their keys only while these are on", () => {
+    show();
+    expect(screen.getByRole("group", { name: "Größe der Stunden" }).contains(larger())).toBe(true);
+    expect(larger().getAttribute("aria-keyshortcuts")).toBe("Plus");
+    expect(smaller().getAttribute("aria-keyshortcuts")).toBe("-");
+    act(() => setShortcut(false));
+    expect(larger().hasAttribute("aria-keyshortcuts")).toBe(false);
+    expect(smaller().hasAttribute("aria-keyshortcuts")).toBe(false);
+  });
+
+  it("put the size into the cookie at once", () => {
+    const written = vi.spyOn(Document.prototype, "cookie", "set");
+    show();
+    fireEvent.click(larger());
+    expect(written).toHaveBeenCalledExactlyOnceWith(
+      "daymo-calendar-zoom=1; Path=/; Max-Age=31536000; SameSite=Lax",
+    );
+    expect(document.cookie).toContain("daymo-calendar-zoom=1");
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it("are not there for the month", () => {
@@ -279,6 +309,32 @@ describe("two fingers", () => {
     fingers("touchStart", 100);
     expect(fingers("touchMove", 105)).toBe(false);
     expect(size()).toBe(0);
+  });
+
+  it("go on when what is under a finger leaves the page", () => {
+    show();
+    const [first, second] = [0, 1].map(() => axis().appendChild(document.createElement("span")));
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", on: Element, apart: number) =>
+      act(
+        () =>
+          void fireEvent[type](on, {
+            touches: [
+              { clientX: 100, clientY: 250 - apart / 2, target: first },
+              { clientX: 100, clientY: 250 + apart / 2, target: second },
+            ].slice(type === "touchEnd" ? 1 : 0),
+          }),
+      );
+    touch("touchStart", second!, 100);
+    first!.remove();
+    second!.remove();
+    touch("touchMove", first!, 135);
+    expect(size()).toBe(1);
+    // Both targets hear of the same move.
+    touch("touchMove", second!, 135);
+    expect(size()).toBe(1);
+    touch("touchEnd", first!, 135);
+    touch("touchMove", second!, 300);
+    expect(size()).toBe(1);
   });
 
   it("do nothing outside the grid", () => {

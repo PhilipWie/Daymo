@@ -180,6 +180,10 @@
 }
 
 /* The other sizes of the calendar, see `features/calendar/zoom.ts`. */
+[data-zoom="-4"] {
+  --hour: 16px;
+}
+
 [data-zoom="-3"] {
   --hour: 24px;
 }
@@ -205,6 +209,10 @@
 }
 
 @media (width >= 48rem) {
+  [data-zoom="-4"] {
+    --hour: 16px;
+  }
+
   [data-zoom="-3"] {
     --hour: 24px;
   }

@@ -627,7 +627,7 @@ describe("in other sizes", () => {
   it.each([
     [-3, 65],
     [0, 30],
-    [3, 15],
+    [3, 17],
   ])("draws the preview of a short time high enough in size %i", (zoom, minutes) => {
     show("week", snapshot, "2026-12-31", zoom);
     press(handle("Termin"), spot(monday, 10));

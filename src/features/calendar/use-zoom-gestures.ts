@@ -2,7 +2,7 @@
 // the time under the pointer in place. Outside the grid, the browser zooms.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
-import { beforeZoom, zoomBy } from "./use-zoom";
+import { beforeZoom, zoomBy, zoomTo } from "./use-zoom";
 
 /** How far the wheel turns for a step. A trackpad sends many small turns. */
 const WHEEL_STEP = 40;
@@ -73,29 +73,58 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       turned = 0;
     }
 
+    /** The targets of the two fingers of a pinch, which are listened to. */
+    let touched: EventTarget[] = [];
+
     function two(event: TouchEvent) {
       const [a, b] = event.touches;
       if (event.touches.length !== 2 || !a || !b) return null;
-      if (![a, b].every((touch) => element.contains(touch.target as Node))) return null;
       return {
+        targets: [a.target, b.target],
         distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
         y: (a.clientY + b.clientY) / 2,
       };
     }
-    function touchStart(event: TouchEvent) {
-      const pair = two(event);
-      fingers = pair?.distance ? { distance: pair.distance, zoom: shown.current } : null;
+    // The zoom can take away what is under a finger. Its events then no longer
+    // reach the grid, so they are followed at the targets themselves.
+    function follow(targets: EventTarget[]) {
+      for (const target of touched) {
+        target.removeEventListener("touchmove", touchMove);
+        target.removeEventListener("touchend", touchEnd);
+        target.removeEventListener("touchcancel", touchEnd);
+      }
+      touched = targets;
+      for (const target of touched) {
+        target.addEventListener("touchmove", touchMove, { passive: false });
+        target.addEventListener("touchend", touchEnd);
+        target.addEventListener("touchcancel", touchEnd);
+      }
     }
-    function touchMove(event: TouchEvent) {
+    function release() {
+      fingers = null;
+      follow([]);
+    }
+    function touchStart(event: TouchEvent) {
+      release();
       const pair = two(event);
+      // Only at the start: later, a target may be gone.
+      if (!pair?.distance || !pair.targets.every((target) => element.contains(target as Node))) return;
+      fingers = { distance: pair.distance, zoom: shown.current };
+      follow(pair.targets);
+    }
+    function touchMove(event: Event) {
+      const pair = two(event as TouchEvent);
       if (!fingers || !pair) return;
       if (event.cancelable) event.preventDefault();
       const target = fingers.zoom + pinchSteps(pair.distance / fingers.distance);
-      zoomBy(target - shown.current, shown.current, pair.y);
+      zoomTo(target, shown.current, pair.y);
     }
-    function touchEnd(event: TouchEvent) {
-      if (event.touches.length < 2) fingers = null;
+    function touchEnd(event: Event) {
+      if ((event as TouchEvent).touches.length < 2) release();
     }
+    // Safari on iOS only lets a listener stop the scrolling that is added during
+    // a gesture if there was one that is not passive before the touch began.
+    const nothing = () => {};
 
     // Safari has its own events for a pinch on a trackpad. On a phone they come
     // with the touches, which are handled above.
@@ -108,7 +137,7 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
       event.preventDefault();
       const { scale, clientY } = event as Gesture;
       if (gesture === null || fingers || !scale) return;
-      zoomBy(gesture + pinchSteps(scale) - shown.current, shown.current, clientY);
+      zoomTo(gesture + pinchSteps(scale), shown.current, clientY);
     }
     const gestureEnd = () => {
       gesture = null;
@@ -117,18 +146,15 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
     const active = { passive: false };
     element.addEventListener("wheel", wheel, active);
     element.addEventListener("touchstart", touchStart, { passive: true });
-    element.addEventListener("touchmove", touchMove, active);
-    element.addEventListener("touchend", touchEnd);
-    element.addEventListener("touchcancel", touchEnd);
+    element.addEventListener("touchmove", nothing, active);
     element.addEventListener("gesturestart", gestureStart, active);
     element.addEventListener("gesturechange", gestureChange, active);
     element.addEventListener("gestureend", gestureEnd);
     return () => {
       element.removeEventListener("wheel", wheel);
       element.removeEventListener("touchstart", touchStart);
-      element.removeEventListener("touchmove", touchMove);
-      element.removeEventListener("touchend", touchEnd);
-      element.removeEventListener("touchcancel", touchEnd);
+      element.removeEventListener("touchmove", nothing);
+      release();
       element.removeEventListener("gesturestart", gestureStart);
       element.removeEventListener("gesturechange", gestureChange);
       element.removeEventListener("gestureend", gestureEnd);

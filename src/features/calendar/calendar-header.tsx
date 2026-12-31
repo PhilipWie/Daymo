@@ -54,9 +54,10 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
     const step = (direction: -1 | 1) =>
       to({ view: from.view, date: stepDate(by, from.date, direction) });
     return (
-      <div className={`flex-wrap items-center gap-3 ${className}`}>
+      // On a phone, the steps and the zoom buttons fit one row also at 320 px.
+      <div className={`flex-wrap items-center gap-x-2 gap-y-3 md:gap-x-3 ${className}`}>
         <div className="flex gap-1.5">
-          <Link {...step(-1)} aria-label={t(`previous.${by}`)} className={linkClass}>
+          <Link {...step(-1)} aria-label={t(`previous.${by}`)} className={`${linkClass} max-md:px-0`}>
             <ChevronLeft aria-hidden="true" className="size-5" />
           </Link>
           <Link
@@ -66,12 +67,13 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
           >
             {t("today")}
           </Link>
-          <Link {...step(1)} aria-label={t(`next.${by}`)} className={linkClass}>
+          <Link {...step(1)} aria-label={t(`next.${by}`)} className={`${linkClass} max-md:px-0`}>
             <ChevronRight aria-hidden="true" className="size-5" />
           </Link>
         </div>
-        {/* Beside the steps on a phone, where there is room, else at the end. */}
-        {shown !== "month" && <ZoomButtons className="md:order-last md:ml-auto" />}
+        {/* Beside the steps, where there is room on a phone. Not moved by CSS, so
+            that the tab order is the order that is seen. */}
+        {shown !== "month" && <ZoomButtons />}
         <nav aria-label={t("viewLabel")} className="flex gap-1.5">
           {views.map((value) => (
             <Link

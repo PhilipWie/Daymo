@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { layoutDay } from "./layout";
 import { timed } from "./test-events";
-import { hourHeight, maxZoom, minPieceMinutes, minZoom, parseZoom } from "./zoom";
+import { hourHeight, hourLabelEvery, maxZoom, minPieceMinutes, minZoom, parseZoom } from "./zoom";
 
 const steps = Array.from({ length: maxZoom - minZoom + 1 }, (_, index) => minZoom + index);
 const css = readFileSync("src/app/globals.css", "utf8");
@@ -14,8 +14,8 @@ const inCss = (zoom: number) =>
   );
 
 describe("the steps", () => {
-  it("are seven, from the whole day to large hours", () => {
-    expect(steps.map(hourHeight)).toEqual([24, 32, 40, 52, 76, 112, 160]);
+  it("are eight, from the whole day to large hours", () => {
+    expect(steps.map(hourHeight)).toEqual([16, 24, 32, 40, 52, 76, 112, 160]);
   });
 
   it("have these heights in the styles, never less on a phone", () => {
@@ -31,6 +31,16 @@ describe("the steps", () => {
       expect((minPieceMinutes(zoom) / 60) * hourHeight(zoom)).toBeGreaterThanOrEqual(24);
     }
     expect(minPieceMinutes(0)).toBe(30);
+    expect(minPieceMinutes(minZoom)).toBe(90);
+  });
+
+  it("draw the shortest piece of a phone at least 44 px high in the largest step", () => {
+    const [phone] = inCss(maxZoom);
+    expect((minPieceMinutes(maxZoom) / 60) * phone!).toBeGreaterThanOrEqual(44);
+  });
+
+  it("label every second hour only in the smallest one", () => {
+    expect(steps.map(hourLabelEvery)).toEqual([2, 1, 1, 1, 1, 1, 1, 1]);
   });
 
   it.each([
@@ -39,8 +49,9 @@ describe("the steps", () => {
     ["3", 3],
     [undefined, 0],
     ["", 0],
+    ["-4", -4],
     ["4", 0],
-    ["-4", 0],
+    ["-5", 0],
     ["1.5", 0],
     [" 1", 0],
     ["1e0", 0],
@@ -68,9 +79,9 @@ describe("short entries in a small size", () => {
       [1375, 1440, 0, 1],
     ]);
     expect(boxes(3)).toEqual([
-      [540, 555, 0, 1],
-      [570, 585, 0, 1],
-      [1425, 1440, 0, 1],
+      [540, 557, 0, 1],
+      [570, 587, 0, 1],
+      [1423, 1440, 0, 1],
     ]);
   });
 });

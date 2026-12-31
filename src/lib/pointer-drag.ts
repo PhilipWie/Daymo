@@ -72,8 +72,8 @@ function swallowClick(wait: number) {
 export function startPointerDrag(press: Press, handlers: DragHandlers): (() => void) | null {
   // With ctrl, macOS opens the context menu, which can swallow the release.
   if (press.button !== 0 || press.ctrlKey || busy) return null;
-  // A second finger is there to zoom, not to drag.
-  if (press.pointerType === "touch" && press.isPrimary === false) return null;
+  // Where a finger has to rest, a second one is there to zoom, not to drag.
+  if (handlers.longPress && press.pointerType === "touch" && press.isPrimary === false) return null;
   busy = true;
   const { pointerId, pointerType } = press;
   const { element } = handlers;

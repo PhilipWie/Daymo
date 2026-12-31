@@ -24,12 +24,15 @@ import { eventKey, type EventView } from "./types";
 import { useDrag } from "./use-drag";
 import { useZoom } from "./use-zoom";
 import { useZoomGestures } from "./use-zoom-gestures";
-import { hourHeight, minPieceMinutes } from "./zoom";
+import { hourHeight, hourLabelEvery, minPieceMinutes } from "./zoom";
 
 /** More rows than these above the axis of a week are counted instead. */
 const MAX_ROWS = 3;
 // Written out, so that Tailwind finds the classes.
 const rowClasses = ["row-start-1", "row-start-2", "row-start-3"];
+
+/** A desktop leaves a gap between entries, but not from a target of 24 px. */
+const gapFor = (height: number) => (height > 24 ? "md:py-px" : "");
 
 /**
  * The row of each item above the axis: a bar keeps its row on all its days, and
@@ -108,7 +111,7 @@ function PieceButton({
     const color = softClasses[colorName(block.projectColor ?? "")];
     const check = checkFor(single, columns);
     return (
-      <Positioned as="li" box={box} className="group px-px md:py-px">
+      <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
         <div
           data-drag-box
           className={`relative flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
@@ -149,7 +152,7 @@ function PieceButton({
     );
   }
   return (
-    <Positioned as="li" box={box} className="group px-px md:py-px">
+    <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
       <button
         type="button"
         data-event={eventKey(event)}
@@ -318,9 +321,11 @@ export function TimeGrid({
           <div className="sticky left-0 z-10 mt-2 bg-surface">
             {Array.from({ length: 24 }, (_, hour) => (
               <div key={hour} data-hour className="relative h-(--hour)">
-                <time className="absolute -top-2 right-2 text-[0.8125rem] leading-4 text-muted">
-                  {formatPlainTime(`${String(hour).padStart(2, "0")}:00`, { locale })}
-                </time>
+                {hour % hourLabelEvery(zoom) === 0 && (
+                  <time className="absolute -top-2 right-2 text-[0.8125rem] leading-4 text-muted">
+                    {formatPlainTime(`${String(hour).padStart(2, "0")}:00`, { locale })}
+                  </time>
+                )}
               </div>
             ))}
           </div>
@@ -436,7 +441,7 @@ export function TimeGrid({
                         as="li"
                         key={`more-${start}`}
                         box={{ top: start, height: end - start, left: column / columns, width: 1 / columns }}
-                        className="px-px md:py-px"
+                        className={`px-px ${gapFor(((end - start) / 60) * hourHeight(zoom))}`}
                       >
                         <Link
                           href={calendarAddress({ view: "day", date })}
