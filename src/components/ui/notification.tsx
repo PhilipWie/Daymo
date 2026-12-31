@@ -31,8 +31,11 @@ type NotificationProps = {
   message: NotificationMessage | null;
   onDismiss: () => void;
   tone?: "info" | "error";
-  /** Milliseconds until it disappears. Errors stay until dismissed, unless this is set. */
-  duration?: number;
+  /**
+   * Milliseconds until it disappears. Errors stay until dismissed, unless this is
+   * set. With `null`, any message stays.
+   */
+  duration?: number | null;
 };
 
 /**
@@ -79,7 +82,7 @@ export function Notification({
   }
 
   useEffect(() => {
-    if (id === undefined || duration === undefined) {
+    if (id === undefined || duration === undefined || duration === null) {
       clock.current = null;
       return;
     }

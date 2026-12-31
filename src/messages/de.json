@@ -558,8 +558,100 @@
   },
   "Focus": {
     "title": "Fokus",
-    "emptyTitle": "Der Timer kommt noch",
-    "emptyDescription": "Hier arbeitest du bald in Fokuseinheiten an deinen Aufgaben. Noch ist das nicht gebaut."
+    "newSession": "Neue Einheit",
+    "kindLabel": "Art",
+    "kind": {
+      "focus": "Fokus",
+      "short_break": "Kurze Pause",
+      "long_break": "Lange Pause"
+    },
+    "heading": {
+      "focus": "Im Fokus",
+      "short_break": "Kurze Pause",
+      "long_break": "Lange Pause"
+    },
+    "paused": "Pausiert",
+    "noTask": "Ohne Aufgabe",
+    "taskInTrash": "Aufgabe im Papierkorb",
+    "start": "Starten",
+    "pause": "Pause",
+    "resume": "Fortsetzen",
+    "finish": "Beenden",
+    "cancel": "Abbrechen",
+    "cancelTitle": "Wirklich abbrechen?",
+    "cancelText": "Die Zeit dieser Einheit zählt dann nicht.",
+    "cancelKeep": "Weitermachen",
+    "cancelConfirm": "Einheit abbrechen",
+    "minutes": "Länge in Minuten",
+    "minutesError": "Gib eine ganze Zahl von 1 bis {max} ein.",
+    "roundThenShort": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} Pause",
+    "roundThenLong": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} lange Pause",
+    "roundsDone": "{count, plural, =0 {Noch keine von vier Runden geschafft} one {Eine von vier Runden geschafft} other {# von vier Runden geschafft}}",
+    "left": "übrig",
+    "leftPaused": "übrig, pausiert",
+    "tabPaused": "Pausiert {time}",
+    "picker": {
+      "choose": "Aufgabe wählen (freiwillig)",
+      "chosen": "Aufgabe: {title}",
+      "clear": "Ohne Aufgabe",
+      "title": "Aufgabe wählen",
+      "search": "Offene Aufgaben durchsuchen",
+      "loading": "Wird gesucht …",
+      "failed": "Die Suche hat nicht geklappt. Bitte versuche es noch einmal.",
+      "none": "Keine offene Aufgabe gefunden.",
+      "found": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
+      "more": "{count} von {total} Aufgaben. Grenze die Suche ein."
+    },
+    "today": "Heute",
+    "total": "{count, plural, one {# Minute Fokus} other {# Minuten Fokus}}",
+    "noSessions": "Heute noch keine Einheit.",
+    "span": "{from} bis {to}",
+    "since": "Seit {from}",
+    "status": {
+      "running": "Läuft",
+      "paused": "Pausiert",
+      "cancelled": "Abgebrochen"
+    },
+    "duration": "{count, plural, =0 {unter 1 Min.} other {# Min.}}",
+    "remove": "Entfernen: {name}, {time}",
+    "removed": "Einheit entfernt.",
+    "lengths": {
+      "title": "Längen",
+      "change": "Längen ändern",
+      "settings": "Fokus und Pausen",
+      "focus": "Fokus in Minuten",
+      "short_break": "Kurze Pause in Minuten",
+      "long_break": "Lange Pause in Minuten",
+      "save": "Längen speichern",
+      "saved": "Längen gespeichert."
+    },
+    "said": {
+      "startFocus": "Fokus gestartet.",
+      "startBreak": "Pause gestartet.",
+      "pause": "Angehalten.",
+      "resume": "Fortgesetzt.",
+      "finish": "Beendet.",
+      "cancel": "Abgebrochen."
+    },
+    "timeUp": {
+      "focus": "Die Fokuszeit ist um.",
+      "break": "Die Pause ist um.",
+      "start": {
+        "focus": "Nächste Runde starten",
+        "short_break": "Kurze Pause starten",
+        "long_break": "Lange Pause starten"
+      }
+    },
+    "notice": {
+      "conflict": "Inzwischen wurde etwas geändert, vielleicht auf einem anderen Gerät. Du siehst den aktuellen Stand.",
+      "alreadyActive": "Es läuft schon eine Einheit. Du siehst den aktuellen Stand.",
+      "over": "Diese Einheit ist schon beendet.",
+      "task": "Diese Aufgabe gibt es nicht mehr oder sie ist erledigt.",
+      "rejected": "Das wurde nicht angenommen.",
+      "gone": "Diesen Eintrag gibt es nicht mehr.",
+      "noAnswer": "Der Server hat nicht geantwortet. Bitte versuche es noch einmal.",
+      "signedOut": "Du bist abgemeldet."
+    }
   },
   "Settings": {
     "title": "Einstellungen",

@@ -558,8 +558,100 @@
   },
   "Focus": {
     "title": "Focus",
-    "emptyTitle": "The timer is on the way",
-    "emptyDescription": "You will work on your tasks in focus sessions here. This is not built yet."
+    "newSession": "New session",
+    "kindLabel": "Kind",
+    "kind": {
+      "focus": "Focus",
+      "short_break": "Short break",
+      "long_break": "Long break"
+    },
+    "heading": {
+      "focus": "In focus",
+      "short_break": "Short break",
+      "long_break": "Long break"
+    },
+    "paused": "Paused",
+    "noTask": "No task",
+    "taskInTrash": "Task in the trash",
+    "start": "Start",
+    "pause": "Pause",
+    "resume": "Resume",
+    "finish": "Finish",
+    "cancel": "Cancel",
+    "cancelTitle": "Really cancel?",
+    "cancelText": "The time of this session will not count.",
+    "cancelKeep": "Keep going",
+    "cancelConfirm": "Cancel session",
+    "minutes": "Length in minutes",
+    "minutesError": "Enter a whole number from 1 to {max}.",
+    "roundThenShort": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a break of {count, plural, one {# minute} other {# minutes}}",
+    "roundThenLong": "{round, select, 1 {First} 2 {Second} 3 {Third} other {Fourth}} of four rounds, then a long break of {count, plural, one {# minute} other {# minutes}}",
+    "roundsDone": "{count, plural, =0 {None of four rounds done yet} one {One of four rounds done} other {# of four rounds done}}",
+    "left": "left",
+    "leftPaused": "left, paused",
+    "tabPaused": "Paused {time}",
+    "picker": {
+      "choose": "Choose a task (optional)",
+      "chosen": "Task: {title}",
+      "clear": "No task",
+      "title": "Choose a task",
+      "search": "Search open tasks",
+      "loading": "Searching …",
+      "failed": "The search did not work. Please try again.",
+      "none": "No open task found.",
+      "found": "{count, plural, one {# task} other {# tasks}}",
+      "more": "{count} of {total} tasks. Narrow down the search."
+    },
+    "today": "Today",
+    "total": "{count, plural, one {# minute of focus} other {# minutes of focus}}",
+    "noSessions": "No session today yet.",
+    "span": "{from} to {to}",
+    "since": "Since {from}",
+    "status": {
+      "running": "Running",
+      "paused": "Paused",
+      "cancelled": "Cancelled"
+    },
+    "duration": "{count, plural, =0 {under 1 min} other {# min}}",
+    "remove": "Remove: {name}, {time}",
+    "removed": "Session removed.",
+    "lengths": {
+      "title": "Lengths",
+      "change": "Change lengths",
+      "settings": "Focus and breaks",
+      "focus": "Focus in minutes",
+      "short_break": "Short break in minutes",
+      "long_break": "Long break in minutes",
+      "save": "Save lengths",
+      "saved": "Lengths saved."
+    },
+    "said": {
+      "startFocus": "Focus started.",
+      "startBreak": "Break started.",
+      "pause": "Paused.",
+      "resume": "Resumed.",
+      "finish": "Finished.",
+      "cancel": "Cancelled."
+    },
+    "timeUp": {
+      "focus": "The focus time is up.",
+      "break": "The break is over.",
+      "start": {
+        "focus": "Start the next round",
+        "short_break": "Start short break",
+        "long_break": "Start long break"
+      }
+    },
+    "notice": {
+      "conflict": "Something has changed in the meantime, maybe on another device. You see the current state.",
+      "alreadyActive": "A session is already active. You see the current state.",
+      "over": "This session is already over.",
+      "task": "This task no longer exists or is completed.",
+      "rejected": "That was not accepted.",
+      "gone": "This entry no longer exists.",
+      "noAnswer": "The server did not answer. Please try again.",
+      "signedOut": "You are signed out."
+    }
   },
   "Settings": {
     "title": "Settings",

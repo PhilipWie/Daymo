@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/page-header";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { Section } from "@/components/ui/card";
+import { LengthSettings } from "@/features/focus/length-settings";
+import { readFocusSnapshot } from "@/features/focus/snapshot";
 import { appName } from "@/lib/app";
 import { timeZoneNames } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
@@ -26,6 +28,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const t = await getTranslations("Settings");
   const app = await getTranslations("Metadata");
   const timeZone = await getUserTimeZone(session);
+  const focus = await readFocusSnapshot(session);
   const { logout } = await searchParams;
 
   return (
@@ -37,6 +40,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <LanguageSwitch />
           <TimeZoneSetting current={timeZone} zones={timeZoneNames(timeZone)} action={setTimeZone} />
         </Section>
+        <LengthSettings initial={focus} />
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />
         <Section title={t("about", { name: appName })}>

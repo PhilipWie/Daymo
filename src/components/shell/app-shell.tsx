@@ -112,10 +112,12 @@ type AppShellProps = {
    * `--quick-add-space` in `globals.css` keeps the room that it covers on phones free.
    */
   quickAdd?: ReactNode;
+  /** Stands for the name of an area, for a feature that says more there. */
+  names?: Partial<Record<(typeof areas)[number]["key"], ReactNode>>;
 };
 
 /** The frame of every page: a sidebar from `md` up, a tab bar and a menu below that. */
-export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppShellProps) {
+export function AppShell({ children, openTasks, lists, onCover, quickAdd, names }: AppShellProps) {
   const t = useTranslations("Shell");
   const projects = useTranslations("Projects");
   const pathname = usePathname();
@@ -149,7 +151,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
                 <MenuLink
                   href={href}
                   icon={icon(Icon)}
-                  name={t(key)}
+                  name={names?.[key] ?? t(key)}
                   count={key === "tasks" ? openTasks : undefined}
                   countText={projects("openTasks", { count: openTasks })}
                 />
@@ -173,7 +175,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd }: AppS
                 className="flex min-h-(--bottom-bar-height) flex-col items-center justify-center gap-1 px-1 text-[0.8125rem] font-medium text-muted aria-[current]:font-semibold aria-[current]:text-accent-soft-ink"
               >
                 {icon(Icon)}
-                {t(key)}
+                {names?.[key] ?? t(key)}
               </Link>
             </li>
           ))}
