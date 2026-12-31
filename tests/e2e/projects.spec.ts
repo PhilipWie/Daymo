@@ -1103,7 +1103,8 @@ test("a save that the page repeats adds a typed subtask once", async ({ page }) 
   await loseAnswer(page);
   await save(page).click();
   await expect(dialog(page).getByRole("alert")).toContainText("vielleicht nicht gespeichert");
-  await subtaskField(dialog(page), "Umzug").fill("Packen");
+  // Its label has the title of the task, which may be the new one by now.
+  await dialog(page).locator("[data-add-subtask]").fill("Packen");
 
   // A conflict with the own change, so the page sends it once more.
   await save(page).click();
