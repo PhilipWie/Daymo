@@ -10,13 +10,16 @@ import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
+import * as trashService from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
 
 // The modules whose functions write through `change.ts` or only read.
-const modules = { projects, tags, tasks };
+const modules = { projects, tags, tasks, trash: trashService };
 // Reads the audited tables. Its functions get read access only.
-const readers = ["records"];
+const readers = ["history", "records"];
+// Parts of an action of another module. They write only through its `Change`.
+const parts = ["occurrences"];
 // The other services. They must not import an audited table: a write of theirs
 // would not be seen here.
 const others = [
@@ -28,7 +31,9 @@ const others = [
   "login-log",
   "position",
   "query-error",
+  "recurrence-preview",
   "results",
+  "trash-content",
   "user-settings",
 ];
 const auditedImports = ["projects", "tasks", "tags", "taskTags", "auditLog"];
@@ -94,6 +99,24 @@ const tag = async (name: string) => value(await tags.createTag("ui", { name }, d
 const done = async (id: string) => value(await tasks.completeTask("ui", id, {}, db()));
 const trash = async (id: string) => value(await tasks.trashTask("ui", id, {}, db()));
 
+const everyDay = { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
+const reopenIt = async (id: string) => value(await tasks.reopenTask("ui", id, {}, db()));
+
+/** A repeating task with one subtask and a tag. */
+async function repeating() {
+  const label = await tag("repeating");
+  const parent = await task({ ...everyDay, tagIds: [label.id] });
+  const child = await task({ parentId: parent.id, tagIds: [label.id] });
+  return { parent, child };
+}
+
+/** The next occurrence of a task and its subtask. */
+async function nextOf(id: string) {
+  const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${id}'`);
+  const [child] = await query<{ id: string }>(`select id from tasks where parent_id = '${next!.id}'`);
+  return { next: next!, child: child! };
+}
+
 /** A parent with two subtasks in a project, all with a tag. */
 async function family() {
   const home = await project();
@@ -113,6 +136,10 @@ function the(
 ): Expected {
   return `${item === "new" ? item : item.id} ${entity} ${action}`;
 }
+
+// What the user saw of the trash.
+const listed = async () => value(await trashService.listTrash("ui", {}, db()));
+const markFor = async (id: string) => (await listed()).entries.find((e) => e.id === id)!.mark;
 
 /** Prepares data and returns the call, and the audit rows that it must write. */
 type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
@@ -144,12 +171,42 @@ const scenarios: Record<string, Scenario[]> = {
       const { parent, one, two } = await family();
       return [[parent, one, two].map((item) => the(item, "task", "complete")), () => tasks.completeTask("ui", parent.id, {}, db())];
     },
+    // Creates the next occurrence with its subtask.
+    async () => {
+      const { parent, child } = await repeating();
+      return [[the(parent, "task", "complete"), the(child, "task", "complete"), the("new", "task", "create"), the("new", "task", "create")], () => tasks.completeTask("ui", parent.id, {}, db())];
+    },
+    // Brings the same one back, with one subtask more.
+    async () => {
+      const { parent } = await repeating();
+      await done(parent.id);
+      const again = await nextOf(parent.id);
+      await reopenIt(parent.id);
+      const added = await task({ parentId: parent.id });
+      return [[the(parent, "task", "complete"), the(added, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "restore"), the("new", "task", "create")], () => tasks.completeTask("ui", parent.id, {}, db())];
+    },
+    // Brings it back with one subtask less.
+    async () => {
+      const { parent, child } = await repeating();
+      await done(parent.id);
+      const again = await nextOf(parent.id);
+      await reopenIt(parent.id);
+      await trash(child.id);
+      return [[the(parent, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "update")], () => tasks.completeTask("ui", parent.id, {}, db())];
+    },
   ],
   "tasks.reopenTask": [
     async () => {
       const { parent, one } = await family();
       await done(parent.id);
       return [[the(one, "task", "reopen"), the(parent, "task", "reopen")], () => tasks.reopenTask("ui", one.id, {}, db())];
+    },
+    // Takes the next occurrence back.
+    async () => {
+      const { parent, child } = await repeating();
+      await done(parent.id);
+      const again = await nextOf(parent.id);
+      return [[the(child, "task", "reopen"), the(parent, "task", "reopen"), the(again.next, "task", "trash"), the(again.child, "task", "trash")], () => tasks.reopenTask("ui", child.id, {}, db())];
     },
   ],
   "tasks.moveTask": [
@@ -168,6 +225,14 @@ const scenarios: Record<string, Scenario[]> = {
       const target = await task();
       await done(target.id);
       return [[the(child, "task", "move"), the(trashed, "task", "move"), the(target, "task", "reopen")], () => tasks.moveTask("ui", child.id, { parentId: target.id }, db())];
+    },
+    // After an occurrence that shares its position with the next one.
+    async () => {
+      const first = await task(everyDay);
+      const other = await task();
+      await done(first.id);
+      const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
+      return [[the(next!, "task", "move"), the(other, "task", "move")], () => tasks.moveTask("ui", other.id, { after: first.id }, db())];
     },
   ],
   "tasks.trashTask": [
@@ -188,6 +253,10 @@ const scenarios: Record<string, Scenario[]> = {
       const one = await task();
       return [[], () => tasks.getTask("ui", one.id, db())];
     },
+  ],
+  "tasks.countInbox": [async () => [[], () => tasks.countInbox("ui", db())]],
+  "tasks.listTasksByStatus": [
+    async () => [[], () => tasks.listTasksByStatus("ui", { projectId: null }, db())],
   ],
   "tasks.listTasks": [
     async () => {
@@ -238,6 +307,9 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "projects.listProjects": [async () => [[], () => projects.listProjects("ui", {}, db())]],
+  "projects.listProjectsWithCounts": [
+    async () => [[], () => projects.listProjectsWithCounts("ui", db())],
+  ],
   "tags.createTag": [async () => [[the("new", "tag", "create")], () => tags.createTag("ui", { name: "new" }, db())]],
   "tags.renameTag": [
     async () => {
@@ -263,6 +335,62 @@ const scenarios: Record<string, Scenario[]> = {
     },
   ],
   "tags.listTags": [async () => [[], () => tags.listTags("ui", db())]],
+  "tags.listTagsWithCounts": [async () => [[], () => tags.listTagsWithCounts("ui", db())]],
+  "trash.listTrash": [
+    async () => {
+      const { parent } = await family();
+      await trash(parent.id);
+      return [[], () => trashService.listTrash("ui", {}, db())];
+    },
+  ],
+  "trash.deleteTaskForGood": [
+    // With a subtask that was put into the trash earlier, which stays.
+    async () => {
+      const { parent, one, two } = await family();
+      await trash(one.id);
+      await trash(parent.id);
+      const input = { mark: await markFor(parent.id) };
+      return [
+        [the(parent, "task", "delete"), the(two, "task", "delete"), the(one, "task", "move")],
+        () => trashService.deleteTaskForGood("ui", parent.id, input, db()),
+      ];
+    },
+  ],
+  "trash.deleteProjectForGood": [
+    async () => {
+      const { home, parent, one, two } = await family();
+      await projects.trashProject("ui", home.id, {}, db());
+      const input = { mark: await markFor(home.id) };
+      const gone = [parent, one, two].map((item) => the(item, "task", "delete"));
+      return [
+        [the(home, "project", "delete"), ...gone],
+        () => trashService.deleteProjectForGood("ui", home.id, input, db()),
+      ];
+    },
+  ],
+  "trash.emptyTrash": [
+    // The next occurrence stays and no longer follows the deleted one.
+    async () => {
+      const first = await task(everyDay);
+      await done(first.id);
+      const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
+      await trash(first.id);
+      const input = { mark: (await listed()).mark };
+      return [[the(first, "task", "delete"), the(next!, "task", "update")], () => trashService.emptyTrash("ui", input, db())];
+    },
+    async () => {
+      const { home, parent, one, two } = await family();
+      await projects.trashProject("ui", home.id, {}, db());
+      const alone = await task();
+      await trash(alone.id);
+      const input = { mark: (await listed()).mark };
+      const gone = [parent, one, two, alone].map((item) => the(item, "task", "delete"));
+      return [
+        [the(home, "project", "delete"), ...gone],
+        () => trashService.emptyTrash("ui", input, db()),
+      ];
+    },
+  ],
 };
 
 const cases = Object.entries(scenarios).flatMap(([name, list]) =>
@@ -296,9 +424,15 @@ type AuditRow = {
   created_at: Date;
 };
 
+// Reopening reads the history, so the rows of the fixtures stay.
+let mark = "0";
+
 async function forget() {
   await database.pool.query("truncate test_writes");
-  await database.pool.query("truncate audit_log");
+  const [last] = await query<{ seq: string }>(
+    "select coalesce(max(seq), 0)::text as seq from audit_log",
+  );
+  mark = last!.seq;
 }
 
 /** The items that were written, those that were audited, and the transactions. */
@@ -306,7 +440,7 @@ async function recorded() {
   const writes = await query<{ table_name: string; item_id: string; txid: string }>(
     "select table_name, item_id, txid::text from test_writes",
   );
-  const rows = await query<AuditRow>("select * from audit_log order by seq");
+  const rows = await query<AuditRow>(`select * from audit_log where seq > ${mark} order by seq`);
   const unique = (ids: string[]) => [...new Set(ids)].sort();
   return {
     written: unique(writes.filter((w) => w.table_name !== "audit_log").map((w) => w.item_id)),
@@ -331,7 +465,7 @@ describe("audit log", () => {
     const files = readdirSync("src/server/services")
       .filter((file) => !file.endsWith(".test.ts"))
       .map((file) => file.replace(/\.ts$/, ""));
-    const known = ["change", ...readers, ...others, ...Object.keys(modules)];
+    const known = ["change", ...readers, ...parts, ...others, ...Object.keys(modules)];
     expect(files.sort()).toEqual(known.sort());
 
     const tables = await query<{ tablename: string }>(
@@ -348,6 +482,10 @@ describe("audit log", () => {
   it("lets no other service reach the audited tables", () => {
     for (const name of others) {
       expect(auditedTablesImported(source(name)), name).toEqual([]);
+    }
+    for (const name of parts) {
+      // Without these it has no database and no transaction of its own.
+      expect(source(name), name).not.toMatch(/getDb|runChange|changeItem|db\/client/);
     }
     for (const name of readers) {
       expect(source(name)).not.toMatch(/\.(insert|update|delete|execute)\(/);
@@ -378,8 +516,11 @@ describe("audit log", () => {
     expect(written).toHaveLength(changes);
     // One row for each written item, and none for anything else.
     expect(audited).toEqual(written);
+    // Permanent deletion leaves no content, also not in its own rows.
+    const created = (row: AuditRow) => row.before === null && row.action !== "delete";
+    const purged = (row: AuditRow) => !after.has(row.entity_id) && row.action === "delete";
     const described = rows.map(
-      (row) => `${row.before === null ? "new" : row.entity_id} ${row.entity_type} ${row.action}`,
+      (row) => `${created(row) ? "new" : row.entity_id} ${row.entity_type} ${row.action}`,
     );
     expect(described.sort()).toEqual([...expected].sort());
     if (changes === 0) {
@@ -392,7 +533,9 @@ describe("audit log", () => {
       expect(row.change_id).toBe(result.changeId);
       expect(row.actor).toBe("ui");
       expect(row.created_at).toBeInstanceOf(Date);
-      expect(row.before).toEqual(before.get(row.entity_id) ?? null);
+      const tagDeletion = row.entity_type === "tag";
+      const kept = purged(row) && !tagDeletion ? undefined : before.get(row.entity_id);
+      expect(row.before).toEqual(kept ?? null);
       expect(row.after).toEqual(after.get(row.entity_id) ?? null);
     }
   });

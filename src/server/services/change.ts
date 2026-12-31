@@ -12,7 +12,7 @@ import { auditLog, projects, tags, tasks, taskTags } from "../db/schema";
 
 import type { Actor } from "./actor";
 import { withoutQueryDetails } from "./query-error";
-import { isAnyOf, loadItem, loadItems, type Items, type Reader } from "./records";
+import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
 
 /** Who makes a change. MCP also names the token that it used. */
@@ -39,8 +39,18 @@ export type Change = {
     values: PgUpdateSetSource<Table<E>>,
   ): Promise<void>;
   setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
+  /**
+   * The IDs for a set of tags, given by ID and by name. Missing names become new
+   * tags. Null if an ID does not exist.
+   */
+  resolveTags(tagIds: string[], names: string[]): Promise<string[] | null>;
   /** Removes the tag from all tasks, also from those in the trash, and deletes it. */
   deleteTag(tagId: string): Promise<void>;
+  /**
+   * Deletes tasks and projects for good, and removes their content from the
+   * history. The caller has to leave no reference to them behind.
+   */
+  purge(ids: { taskIds: string[]; projectIds: string[] }): Promise<void>;
 };
 
 type Tracked = {
@@ -133,6 +143,19 @@ function recorder(tx: Transaction, now: SQL) {
       if (tracked.get(taskId)!.before) await touch([taskId]);
     },
 
+    async resolveTags(tagIds, names) {
+      const found = tagIds.length
+        ? await tx.select({ id: tags.id }).from(tags).where(isAnyOf(tags.id, tagIds))
+        : [];
+      if (found.length !== tagIds.length) return null;
+      const ids = new Set(tagIds);
+      // One after the other: two spellings of one new name make one tag.
+      for (const name of names) {
+        ids.add((await tagNamed(tx, name)) ?? (await change.insert("tag", { name })));
+      }
+      return [...ids].sort();
+    },
+
     async deleteTag(tagId) {
       const links = await tx
         .select({ taskId: taskTags.taskId })
@@ -146,6 +169,30 @@ function recorder(tx: Transaction, now: SQL) {
         await touch(taskIds);
       }
       await tx.delete(tags).where(eq(tags.id, tagId));
+    },
+
+    async purge({ taskIds, projectIds }) {
+      if (taskIds.length > 0) {
+        await tx.delete(taskTags).where(isAnyOf(taskTags.taskId, taskIds));
+        // In one statement, so that parents and subtasks can go together.
+        await tx.delete(tasks).where(isAnyOf(tasks.id, taskIds));
+      }
+      if (projectIds.length > 0) {
+        await tx.delete(projects).where(isAnyOf(projects.id, projectIds));
+      }
+      for (const [entity, ids] of [
+        ["task", taskIds],
+        ["project", projectIds],
+      ] as const) {
+        if (ids.length === 0) continue;
+        // The text must not stay in the database, so only the facts remain.
+        await tx
+          .update(auditLog)
+          .set({ before: null, after: null })
+          .where(and(eq(auditLog.entityType, entity), isAnyOf(auditLog.entityId, ids)));
+        // Its own row has no content either: there is no state before or after.
+        for (const id of ids) tracked.set(id, { entity, id, action: "delete", before: null });
+      }
     },
   };
 
@@ -222,18 +269,26 @@ export function runChange<T>(
 /**
  * An action on one existing item: finds it, checks the expected version and
  * returns the item as it is afterwards. Items in the trash are not found, unless
- * `withTrashed` is set.
+ * `withTrashed` is set. An item that is `done`, already as the action would
+ * leave it, is returned without a version check: there is nothing to overwrite.
  */
 export function changeItem<E extends AuditedEntity>(
   by: Author,
   db: Database,
-  target: { entity: E; id: string; expectedVersion?: number; withTrashed?: boolean },
+  target: {
+    entity: E;
+    id: string;
+    expectedVersion?: number;
+    withTrashed?: boolean;
+    done?: (item: Items[E]) => boolean;
+  },
   run: (change: Change, item: Items[E]) => Promise<Outcome<Items[E]> | void>,
 ): Promise<WriteResult<Items[E]>> {
-  const { entity, id, expectedVersion, withTrashed } = target;
+  const { entity, id, expectedVersion, withTrashed, done } = target;
   return runChange<Items[E]>(by, db, async (change) => {
     const item = await loadItem(change.read, entity, id);
     if (!item || (!withTrashed && "deletedAt" in item && item.deletedAt)) return notFound;
+    if (done?.(item)) return ok(item);
     if (expectedVersion !== undefined && item.version !== expectedVersion) {
       return { status: "conflict", current: item };
     }

@@ -20,9 +20,12 @@ describe("task input", () => {
       priority: "none",
       dueDate: null,
       dueTime: null,
+      recurrenceRule: null,
       estimateMinutes: null,
       parentId: null,
       tagIds: [],
+      tagNames: [],
+      subtasks: [],
     });
   });
 

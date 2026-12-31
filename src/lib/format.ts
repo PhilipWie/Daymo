@@ -38,6 +38,12 @@ export function formatDateTime(instant: Date, settings: InstantSettings): string
   return formatInstant(instant, settings, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** Formats a time of day without a date, such as a due time: `HH:MM`. */
+export function formatPlainTime(time: string, { locale }: { locale: Locale }): string {
+  const instant = new Date(`1970-01-01T${time.slice(0, 5)}:00Z`);
+  return formatTime(instant, { locale, timeZone: "UTC" });
+}
+
 /** Formats a plain date. It takes no time zone, because the day must never shift. */
 export function formatPlainDate(
   date: PlainDate,
@@ -56,4 +62,12 @@ export function formatNumber(
   { locale, options }: { locale: Locale; options?: Intl.NumberFormatOptions },
 ): string {
   return new Intl.NumberFormat(formatLocales[locale], options).format(value);
+}
+
+/** The names of ISO weekdays (1 is Monday) as a list, such as "Monday and Friday". */
+export function formatWeekdays(weekdays: number[], { locale }: { locale: Locale }): string {
+  const name = new Intl.DateTimeFormat(formatLocales[locale], { weekday: "long", timeZone: "UTC" });
+  // 1 January 2024 was a Monday.
+  const names = weekdays.map((day) => name.format(Date.UTC(2024, 0, day)));
+  return new Intl.ListFormat(formatLocales[locale], { type: "conjunction" }).format(names);
 }

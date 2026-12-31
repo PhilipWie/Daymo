@@ -31,6 +31,7 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
   const t = useTranslations("Common");
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const wanted = useRef(false);
   const focusInitial = useEffectEvent(() => initialFocus?.current?.focus());
 
   useEffect(() => {
@@ -38,11 +39,13 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
     if (!open || !dialog) return;
 
     const opener = document.activeElement;
+    wanted.current = true;
     dialog.showModal();
     focusInitial();
     const remove = addOpenDialog(dialog);
 
     return () => {
+      wanted.current = false;
       remove();
       dialog.close();
       restoreFocus(opener);
@@ -53,7 +56,17 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      // Escape. Closing is left to `open`, so that the state never lags behind the dialog.
+      // Escape. Handled as a key, because browsers let a second `cancel` in a row
+      // close the dialog, whatever the page answers.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) {
+          return;
+        }
+        event.preventDefault();
+        onClose();
+      }}
+      // Other requests to close, such as the back button of Android. Closing is left to
+      // `open`, so that the state never lags behind the dialog.
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
@@ -62,7 +75,13 @@ export function Dialog({ open, onClose, title, children, initialFocus }: DialogP
       // For when the browser closes it anyway. The event arrives late, so the dialog may
       // be open again.
       onClose={(event) => {
-        if (open && !event.currentTarget.open) onClose();
+        const dialog = event.currentTarget;
+        if (!open || dialog.open) return;
+        onClose();
+        // The owner may keep it open, for example to ask about unsaved input.
+        setTimeout(() => {
+          if (wanted.current && dialog.isConnected && !dialog.open) dialog.showModal();
+        });
       }}
       className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-md border border-border bg-background p-4 text-text backdrop:bg-backdrop"
     >

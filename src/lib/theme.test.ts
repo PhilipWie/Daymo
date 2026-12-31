@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { offlineColors } from "@/server/pwa/offline-page";
 
+import { projectColors } from "./project-colors";
 import { parseTheme, themeColors, parseThemeCookie } from "./theme";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
@@ -71,6 +72,10 @@ const pairs: [foreground: string, background: string, minimum: number][] = [
   ["danger", "surface", 4.5],
   ["accent-text", "accent", 4.5],
   ["danger-text", "danger", 4.5],
+  // The dots of the projects, as graphics.
+  ...projectColors.flatMap(({ name }) =>
+    backgrounds.map((background): [string, string, number] => [`project-${name}`, background, 3]),
+  ),
 ];
 
 describe.each(["light", "dark"] as const)("contrast in the %s theme", (theme) => {

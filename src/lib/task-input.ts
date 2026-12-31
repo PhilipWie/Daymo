@@ -2,11 +2,13 @@
 // schemas, so that both accept exactly the same values.
 import { z } from "zod";
 
+import { recurrenceRuleSchema } from "./recurrence/rule";
 import { taskPriorities } from "./task-values";
 
 export const maxLength = { title: 500, notes: 20_000, projectName: 100, tagName: 50 };
 export const maxEstimateMinutes = 10_000;
 export const maxTagsPerTask = 50;
+export const maxSubtasksPerCreate = 100;
 export const defaultProjectColor = "#64748b";
 
 // PostgreSQL cannot store the null character.
@@ -33,6 +35,8 @@ const color = z
 const tagName = text()
   .transform((value) => value.normalize("NFC").trim().replace(/\s+/g, " "))
   .pipe(z.string().min(1).max(maxLength.tagName));
+/** Tags by name: an existing one, whatever its case, or else a new one. */
+const tagNames = z.array(tagName).max(maxTagsPerTask);
 
 /** The version that the caller last saw. A newer one is a conflict. */
 const expectedVersion = z.int().min(1).optional();
@@ -46,25 +50,45 @@ export const itemIdSchema = id;
 export const versionSchema = z.strictObject({ expectedVersion });
 
 export const createTaskSchema = z.strictObject({
+  /**
+   * The ID of the new task, chosen by the caller, so that sending it again
+   * creates no second task. See `createTask`.
+   */
+  id: id.optional(),
   title,
   notes: notes.default(""),
   priority: priority.default("none"),
   dueDate: dueDate.nullable().default(null),
   dueTime: dueTime.nullable().default(null),
+  recurrenceRule: recurrenceRuleSchema.nullable().default(null),
   estimateMinutes: estimateMinutes.nullable().default(null),
   projectId: id.nullable().optional(),
   parentId: id.nullable().default(null),
   tagIds: tagIds.default([]),
+  tagNames: tagNames.default([]),
+  /** Created with the task, in this order. Only for a task without a parent. */
+  subtasks: z
+    .array(z.strictObject({ id: id.optional(), title }))
+    .max(maxSubtasksPerCreate)
+    .default([]),
 });
 
-/** Only the given fields change. Removing the date also removes the time. */
+/**
+ * Only the given fields change. Removing the date also removes time and rule.
+ * `projectId` moves the task with its subtasks, but a subtask cannot change its
+ * project. `tagIds` and `tagNames` together replace the tags.
+ */
 export const updateTaskSchema = z.strictObject({
   title: title.optional(),
   notes: notes.optional(),
   priority: priority.optional(),
   dueDate: dueDate.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
+  recurrenceRule: recurrenceRuleSchema.nullable().optional(),
   estimateMinutes: estimateMinutes.nullable().optional(),
+  projectId: id.nullable().optional(),
+  tagIds: tagIds.optional(),
+  tagNames: tagNames.optional(),
   expectedVersion,
 });
 
@@ -80,6 +104,15 @@ export const moveTaskSchema = z.strictObject({
   expectedVersion,
 });
 
+/**
+ * The top level of a project or of the Inbox (`null`), open and completed apart.
+ * `completedLimit` is the number of completed tasks to return, newest first.
+ */
+export const listTasksByStatusSchema = z.strictObject({
+  projectId: id.nullable(),
+  completedLimit: z.int().min(1).max(200).default(50),
+});
+
 /** The top level of a project or of the Inbox (`null`), or the subtasks of a task. */
 export const listTasksSchema = z.union([
   z.strictObject({ projectId: id.nullable() }),
@@ -87,6 +120,8 @@ export const listTasksSchema = z.union([
 ]);
 
 export const createProjectSchema = z.strictObject({
+  /** Chosen by the caller, so that sending it again creates no second project. */
+  id: id.optional(),
   name: name(maxLength.projectName),
   color: color.default(defaultProjectColor),
 });
@@ -103,3 +138,10 @@ export const listProjectsSchema = z.strictObject({
 export const createTagSchema = z.strictObject({ name: tagName });
 export const renameTagSchema = z.strictObject({ name: tagName, expectedVersion });
 export const assignTagsSchema = z.strictObject({ tagIds, expectedVersion });
+
+/** The newest entries of the trash, `limit` of them. */
+export const listTrashSchema = z.strictObject({
+  limit: z.int().min(1).max(10_000).default(50),
+});
+/** `mark` is what the user saw, from the list of the trash. */
+export const deleteForGoodSchema = z.strictObject({ mark: z.string().regex(/^[0-9a-f]{64}$/) });

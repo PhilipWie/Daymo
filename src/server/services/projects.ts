@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 
 import {
   createProjectSchema,
@@ -15,7 +15,7 @@ import { changeItem, runChange, type Author, type Change } from "./change";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import { loadItem, notTrashed, type Project } from "./records";
-import { invalid, ok, parse, type ReadResult, type WriteResult } from "./results";
+import { invalid, notFound, ok, parse, type ReadResult, type WriteResult } from "./results";
 
 export async function createProject(
   by: Author,
@@ -25,9 +25,17 @@ export async function createProject(
   const { data, failure } = parse(createProjectSchema, input);
   if (failure) return failure;
 
+  const { id: givenId, ...values } = data;
+
   return runChange(by, db, async (change) => {
+    // The same request again, as for tasks. See `createTask`.
+    if (givenId) {
+      const existing = await loadItem(change.read, "project", givenId);
+      if (existing) return existing.deletedAt ? notFound : ok(existing);
+    }
     const position = (await positionIn(change.read, projects, undefined, {}))!;
-    const id = await change.insert("project", { ...data, position });
+    const given = givenId ? { id: givenId } : {};
+    const id = await change.insert("project", { ...values, ...given, position });
     return ok((await loadItem(change.read, "project", id))!);
   });
 }
@@ -57,13 +65,15 @@ async function projectAction(
   input: unknown,
   db: Database,
   run: (change: Change, project: Project) => Promise<void>,
-  withTrashed = false,
+  /** For the trash: also finds trashed projects. */
+  trash?: { done: (project: Project) => boolean },
 ): Promise<WriteResult<Project>> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  return changeItem(by, db, { entity: "project", id: item.data, ...data, withTrashed }, run);
+  const target = { entity: "project" as const, id: item.data, ...data };
+  return changeItem(by, db, { ...target, withTrashed: !!trash, done: trash?.done }, run);
 }
 
 export function archiveProject(
@@ -121,7 +131,6 @@ export function trashProject(by: Author, id: string, input: unknown = {}, db: Da
     input,
     db,
     async (change, project) => {
-      if (project.deletedAt) return;
       const rows = await change.read
         .select({ id: tasks.id })
         .from(tasks)
@@ -134,7 +143,7 @@ export function trashProject(by: Author, id: string, input: unknown = {}, db: Da
         { deletedAt: change.now, trashedWith: project.id },
       );
     },
-    true,
+    { done: (project) => !!project.deletedAt },
   );
 }
 
@@ -151,7 +160,6 @@ export function restoreProject(
     input,
     db,
     async (change, project) => {
-      if (!project.deletedAt) return;
       const rows = await change.read
         .select({ id: tasks.id })
         .from(tasks)
@@ -164,7 +172,7 @@ export function restoreProject(
         { deletedAt: null, trashedWith: null },
       );
     },
-    true,
+    { done: (project) => !project.deletedAt },
   );
 }
 
@@ -183,6 +191,36 @@ export async function listProjects(
         .where(
           and(notTrashed(projects), data.includeArchived ? undefined : isNull(projects.archivedAt)),
         )
+        .orderBy(asc(projects.position), asc(projects.id)),
+    ),
+  );
+}
+
+export type ProjectWithCounts = Project & {
+  /** Open tasks at the top level, as its list shows them. */
+  openCount: number;
+  /** All its tasks outside the trash, with subtasks: what trashing takes along. */
+  taskCount: number;
+};
+
+/** All projects outside the trash, also the archived ones, in order. */
+export async function listProjectsWithCounts(
+  _by: Author,
+  db: Database = getDb(),
+): Promise<ReadResult<ProjectWithCounts[]>> {
+  // Spelled out, because Drizzle drops the table names of columns in such a field.
+  const openCount = sql<number>`(
+    select count(*)::int from tasks t where t.project_id = projects.id
+      and t.parent_id is null and t.status = 'open' and t.deleted_at is null)`;
+  const taskCount = sql<number>`(
+    select count(*)::int from tasks t
+    where t.project_id = projects.id and t.deleted_at is null)`;
+  return withoutQueryDetails(async () =>
+    ok(
+      await db
+        .select({ ...getTableColumns(projects), openCount, taskCount })
+        .from(projects)
+        .where(notTrashed(projects))
         .orderBy(asc(projects.position), asc(projects.id)),
     ),
   );

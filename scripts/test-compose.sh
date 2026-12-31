@@ -2,6 +2,8 @@
 # Builds and starts the Compose stack as its own throwaway project and checks it.
 # It never reads `.env` and never touches the project `daymo`.
 # Needs Docker Engine 28 or later with Compose, curl and openssl. Set DAYMO_TEST_PORT to choose the port.
+# DAYMO_TEST_STALE_IMAGES=1 also tests the update from older base images. It moves
+# the shared tags of those images, so it works only with CI=true.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -11,6 +13,27 @@ if docker compose version >/dev/null 2>&1; then
 else
   compose_command=(docker-compose)
 fi
+"${compose_command[@]}" version
+
+stale=false
+case ${DAYMO_TEST_STALE_IMAGES:-} in
+  "") ;;
+  1)
+    if [ "${CI:-}" != true ]; then
+      echo "DAYMO_TEST_STALE_IMAGES retags shared images, so it works only with CI=true." >&2
+      exit 1
+    fi
+    stale=true
+    ;;
+  *)
+    echo "DAYMO_TEST_STALE_IMAGES must be 1 or empty." >&2
+    exit 1
+    ;;
+esac
+# Older patches of the images in compose.yaml and docker/Dockerfile. The Node.js
+# version must satisfy `engines` in package.json.
+stale_postgres=18.6
+stale_node=24.23.0
 
 # Variables from the shell take precedence over an env file, so drop them.
 unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL DAYMO_USERNAME DAYMO_INITIAL_PASSWORD
@@ -81,6 +104,8 @@ fail() {
   exit 1
 }
 expect() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
+# newer <version> <than>
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 
 # The helpers return a failure instead of an empty result. Their callers must
 # assign the output to a variable first, or use `check`: a failed command
@@ -122,6 +147,12 @@ new_version=(--file "$update/override.yaml")
 # Which version the running app is. Asked inside the container: without a login,
 # the app serves no file.
 marker() { compose exec -T app sh -c 'if [ -e public/update-marker.txt ]; then echo new; else echo old; fi'; }
+# Of the running app, without the leading `v`.
+node_version() {
+  local version
+  version=$(compose exec -T app node --version) || return 1
+  printf '%s\n' "${version#v}"
+}
 
 # check <description> <expected> <command...>
 check() {
@@ -210,6 +241,16 @@ no_secrets_in_logs() {
     esac
   done
 }
+
+# The situation on a server: the same references, old content. Before anything is
+# built or started.
+if "$stale"; then
+  step "Tag older base images as the current ones"
+  docker pull "postgres:$stale_postgres-alpine"
+  docker tag "postgres:$stale_postgres-alpine" postgres:18-alpine
+  docker pull "node:$stale_node-alpine"
+  docker tag "node:$stale_node-alpine" node:24-alpine
+fi
 
 step "Compose refuses to start without POSTGRES_PASSWORD"
 printf 'POSTGRES_PASSWORD=\n' >"$env_file"
@@ -337,9 +378,39 @@ new=$(container migrate) || fail "there is no migrate container"
 check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
 check "password in the migrate container" "DAYMO_INITIAL_PASSWORD=" initial_password
 
-step "Data survives down, a rebuild and up"
+step "The documented update keeps the data"
+if "$stale"; then
+  # Without these, the update would prove nothing.
+  db_before=$(psql 'show server_version')
+  node_before=$(node_version)
+  expect "PostgreSQL before the update" "$db_before" "$stale_postgres"
+  expect "Node.js before the update" "$node_before" "$stale_node"
+fi
+remember_images
+if "$stale"; then
+  compose pull db
+  compose build --pull
+else
+  echo "Fetching newer base images is only tested in CI (DAYMO_TEST_STALE_IMAGES=1)."
+  compose build
+fi
+remember_images
+compose up --detach
+app_is_healthy
+if "$stale"; then
+  db_after=$(psql 'show server_version')
+  node_after=$(node_version)
+  echo "PostgreSQL $db_before -> $db_after, Node.js $node_before -> $node_after"
+  newer "$db_after" "$db_before" || fail "PostgreSQL was not updated"
+  newer "$node_after" "$node_before" || fail "Node.js was not updated"
+  expect "PostgreSQL major version" "${db_after%%.*}" "${db_before%%.*}"
+fi
+check "stored user" "$username" psql 'select username from users'
+result=$(login "$password") || fail "the login did not run"
+expect "login after the update" "${result%% *}" ok
+
+step "Data survives down and up"
 compose down
-rebuild
 compose up --detach
 app_is_healthy
 check "stored user" "$username" psql 'select username from users'
@@ -415,5 +486,23 @@ if compose up --detach; then fail "up succeeded although the migration cannot"; 
 check "migrate exit code" 1 inspect migrate '{{.State.ExitCode}}'
 check "app state" created inspect app '{{.State.Status}}'
 if port_in_use "$port"; then fail "something listens on the app port"; fi
+
+step "A fresh start with the current images"
+compose down --volumes
+# The last images hold the smoke migration. With BuildKit, `--pull` leaves the
+# local Node.js tag alone, so a plain build would use the older one again.
+remember_images
+if "$stale"; then compose build --pull; else compose build; fi
+remember_images
+# The new database needs a first user again.
+printf 'DAYMO_INITIAL_PASSWORD=%s\n' "$password" >>"$env_file"
+compose up --detach
+app_is_healthy
+if "$stale"; then
+  check "PostgreSQL of the fresh start" "$db_after" psql 'show server_version'
+  check "Node.js of the fresh start" "$node_after" node_version
+fi
+result=$(login "$password") || fail "the login did not run"
+expect "login after the fresh start" "${result%% *}" ok
 
 echo "All Compose checks passed."

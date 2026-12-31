@@ -554,3 +554,164 @@ describe("tags", () => {
     expect(value(await tags.listTags("ui", db())).map((tag) => tag.name)).toEqual(["one"]);
   });
 });
+
+describe("tasks by status", () => {
+  const byStatus = async (input: object = {}) =>
+    value(await tasks.listTasksByStatus("ui", { projectId: null, ...input }, db()));
+  const titles = (list: { title: string }[]) => list.map((item) => item.title);
+
+  it("returns open tasks in their order and completed ones newest first", async () => {
+    const [first, second, third, fourth] = [
+      await task({ title: "first" }),
+      await task({ title: "second" }),
+      await task({ title: "third" }),
+      await task({ title: "fourth" }),
+    ];
+    await move(fourth.id, { after: null });
+    await complete(third.id);
+    await complete(first.id);
+
+    const lists = await byStatus();
+
+    expect(titles(lists.open)).toEqual(["fourth", second.title]);
+    expect(titles(lists.completed)).toEqual(["first", "third"]);
+    expect(lists.completedTotal).toBe(2);
+  });
+
+  it("limits the completed tasks, but counts all of them", async () => {
+    for (const title of ["a", "b", "c"]) await complete((await task({ title })).id);
+
+    const lists = await byStatus({ completedLimit: 2 });
+
+    expect(titles(lists.completed)).toEqual(["c", "b"]);
+    expect(lists.completedTotal).toBe(3);
+  });
+
+  it("leaves out the trash, subtasks and other lists", async () => {
+    const parent = await task({ title: "parent" });
+    await task({ title: "subtask", parentId: parent.id });
+    const other = await project();
+    await task({ title: "elsewhere", projectId: other.id });
+    const gone = await task({ title: "gone" });
+    await complete(gone.id);
+    await trash(gone.id);
+
+    const lists = await byStatus();
+
+    expect(titles(lists.open)).toEqual(["parent"]);
+    expect(lists.completed).toEqual([]);
+    expect(lists.completedTotal).toBe(0);
+    expect(titles((await byStatus({ projectId: other.id })).open)).toEqual(["elsewhere"]);
+  });
+
+  it("rejects unusable input", async () => {
+    for (const input of [{}, { projectId: null, completedLimit: 0 }, { projectId: "x" }]) {
+      expect(await tasks.listTasksByStatus("ui", input, db())).toMatchObject({
+        status: "invalid",
+        reason: "invalid_input",
+      });
+    }
+  });
+});
+
+describe("creating with an ID of the caller", () => {
+  const id = "0198a000-0000-7000-8000-000000000001";
+  const create = (input: object = {}) =>
+    tasks.createTask("ui", { id, title: "Once", ...input }, db());
+
+  it("creates the task once, however often it is sent", async () => {
+    expect(value(await create()).id).toBe(id);
+    const before = await auditCount();
+
+    const again = await create({ title: "Edited since", notes: "not written" });
+
+    expect(again).toMatchObject({ status: "ok", changeId: null, value: { title: "Once" } });
+    expect(await auditCount()).toBe(before);
+    expect(await list()).toEqual(["Once"]);
+  });
+
+  it("does not find the task, or restore it, once it is in the trash", async () => {
+    value(await create());
+    await trash(id);
+    const before = await auditCount();
+
+    expect(await create()).toEqual({ status: "not_found" });
+    expect(await auditCount()).toBe(before);
+    expect(await list()).toEqual([]);
+  });
+
+  it("creates one task when the same request runs twice at once", async () => {
+    const results = await Promise.all([create(), create()]);
+
+    expect(results.map((result) => result.status)).toEqual(["ok", "ok"]);
+    expect(await list()).toEqual(["Once"]);
+  });
+});
+
+describe("the trash, when there is nothing to do", () => {
+  const stale = { expectedVersion: 1 };
+
+  it("counts a task that is already there, or already out, as done", async () => {
+    const { id } = await task();
+    await trash(id);
+    const before = await auditCount();
+
+    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await auditCount()).toBe(before);
+
+    await restore(id);
+    expect(await tasks.restoreTask("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    // With something to do, the version still counts.
+    expect(await tasks.trashTask("ui", id, stale, db())).toMatchObject({ status: "conflict" });
+  });
+
+  it("does the same for projects", async () => {
+    const { id } = await project();
+    value(await projects.trashProject("ui", id, {}, db()));
+
+    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    value(await projects.restoreProject("ui", id, {}, db()));
+    expect(await projects.restoreProject("ui", id, stale, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await projects.trashProject("ui", id, stale, db())).toMatchObject({
+      status: "conflict",
+    });
+  });
+});
+
+describe("completing and reopening with a version", () => {
+  it("counts a task that is in that state already as done", async () => {
+    const { id } = await task();
+    value(await tasks.updateTask("ui", id, { title: "Edited", expectedVersion: 1 }, db()));
+    const before = await auditCount();
+
+    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await auditCount()).toBe(before);
+    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "conflict",
+    });
+
+    await complete(id);
+    expect(await tasks.completeTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "ok",
+      changeId: null,
+    });
+    expect(await tasks.reopenTask("ui", id, { expectedVersion: 1 }, db())).toMatchObject({
+      status: "conflict",
+    });
+  });
+});

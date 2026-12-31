@@ -34,14 +34,17 @@ docker compose up -d
 
 This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
-After updating the code, build the images first and then replace the containers:
+To update, get the new code and then run these three commands:
 
 ```bash
-docker compose build
+docker compose pull db
+docker compose build --pull
 docker compose up -d
 ```
 
-Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run both commands again.
+The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all three from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version. Replaced images stay on the disk; `docker image prune` removes the untagged ones that no container uses.
+
+Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
 ### Login
 
@@ -54,6 +57,14 @@ After 5 failed attempts within 15 minutes, further attempts are rejected until t
 Rejected logins and password changes show up in `docker compose logs app`, with the time and `invalid` or `limited`, and nothing about who tried. Blocked attempts and unusable input, such as a missing field, add at most one line each in 15 minutes. The app sends its own security headers, including a content security policy, so a proxy in front of it does not need to add any.
 
 The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it. There are no backups yet.
+
+### Trash
+
+Deleted tasks and projects stay in the trash, reachable from the Tasks view, until you delete them for good. Nothing is deleted automatically. Deleting for good removes the text from Daymo, also from its history, but PostgreSQL keeps old row versions on disk until it cleans them up, and backups keep them longer.
+
+### Repeating tasks
+
+A task with a due date can repeat daily, weekly, monthly, yearly or on a rule of your own, with or without an end. Completing it creates the next occurrence: the first date of the rule after its due date and not before today in your time zone. Months without the chosen day are skipped, and 29 February only comes in leap years.
 
 ### Install as an app
 
