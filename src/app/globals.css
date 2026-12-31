@@ -59,6 +59,15 @@
   --project-purple: light-dark(#7a52a8, #c09ae8);
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
+  /* What the quick add button covers above the bar, see below. */
+  --quick-add-space: 0px;
+}
+
+/* Only on phones, and only on pages that have the button. */
+@media (width < 48rem) {
+  :root:has([data-quick-add]) {
+    --quick-add-space: 4.25rem;
+  }
 }
 
 :root[data-theme="light"] {
@@ -72,7 +81,9 @@
 @layer base {
   html {
     /* Keeps focused elements above the bottom bar. */
-    scroll-padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom) + 1rem);
+    scroll-padding-bottom: calc(
+      var(--bottom-bar-height) + var(--quick-add-space) + env(safe-area-inset-bottom) + 1rem
+    );
   }
 
   @variant md {
