@@ -191,6 +191,8 @@ describe("rule against writes that skip the audit log", () => {
     "await tx.update(projects).set({});",
     "await db.delete(tags);",
     "await db.delete(schema.taskTags);",
+    "await db.delete(description.table);",
+    "await tx.update(kindOf(kind).table).set({});",
     "await db.insert(auditLog).values([]);",
     "await db.update(auditLog).set({ before: null, after: null });",
     "await db.delete(projects);",

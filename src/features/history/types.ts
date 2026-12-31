@@ -1,7 +1,7 @@
 // What the history sends to the browser and gets back. What undoing needs of it
 // is shared, see `@/components/changes/types`. Imported by server and client code.
 import type { UndoAnswer } from "@/components/changes/types";
-import type { Snapshot } from "@/features/tasks/types";
+import type { UndoPart } from "@/features/tasks/types";
 
 export type {
   ConflictView,
@@ -23,4 +23,4 @@ export function parsePages(value: unknown): number {
 }
 
 /** What the server answers to an undo, with what it looks like afterwards. */
-export type UndoReply = UndoAnswer & { tasks?: Snapshot };
+export type UndoReply = UndoAnswer & UndoPart;

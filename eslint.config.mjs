@@ -107,6 +107,8 @@ const unauditedWrite = {
   selector: [
     `${writeCall} > Identifier.arguments[name=${audited}]`,
     `${writeCall} > MemberExpression.arguments[property.name=${audited}]`,
+    // A table that a description of a kind hands out.
+    `${writeCall} > MemberExpression.arguments[property.name='table']`,
     `Literal[value=${writeSql}]`,
     `TemplateElement[value.raw=${writeSql}]`,
     // sql`update ${table}`

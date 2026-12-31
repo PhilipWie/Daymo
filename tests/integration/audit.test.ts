@@ -19,7 +19,14 @@ import { openServiceDatabase, value } from "./support/services";
 // The modules whose functions write through `change.ts` or only read.
 const modules = { history, projects, tags, tasks, trash: trashService, undo };
 // Reads the audited tables. Its functions get read access only.
-const readers = ["queries", "records", "task-search", "undo-links"];
+const readers = [
+  "history-values",
+  "item-states",
+  "queries",
+  "records",
+  "task-search",
+  "undo-links",
+];
 // Parts of an action of another module. They write only through its `Change`.
 const parts = [
   "occurrences",
@@ -30,14 +37,12 @@ const parts = [
   "kinds/task",
 ];
 // The other services. They must not import an audited table: a write of theirs
-// would not be seen here.
+// would not be seen here. Nor the kinds, which hand out their tables.
 const others = [
   "actor",
   "auth",
   "health",
-  "history-values",
   "initial-user",
-  "item-states",
   "login-limit",
   "login-log",
   "position",
@@ -533,6 +538,7 @@ describe("audit log", () => {
   it("lets no other service reach the audited tables", () => {
     for (const name of others) {
       expect(auditedTablesImported(source(name)), name).toEqual([]);
+      expect(source(name), name).not.toMatch(/["']\.\/kinds\b/);
     }
     for (const name of parts) {
       // Without these it has no database and no transaction of its own.

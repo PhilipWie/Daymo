@@ -50,7 +50,7 @@ import {
   type Store,
 } from "./state";
 import { TaskDialog } from "./task-dialog";
-import { all, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
+import { all, listKey, type ListKey, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
@@ -197,9 +197,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const { show, listsFor, reload } = useShownLists(() => !!latest.current.lists[all], receive);
 
   useParticipant({
-    ask: () => ({ lists: listsFor() }),
-    take: ({ tasks }) => {
-      if (tasks) receive(tasks as Snapshot);
+    ask: (): UndoAsked => ({ lists: listsFor() }),
+    take: (parts) => {
+      const { tasks } = parts as UndoPart;
+      if (tasks) receive(tasks);
       return !!tasks;
     },
     reload: () => reload(),
