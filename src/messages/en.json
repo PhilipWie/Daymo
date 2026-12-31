@@ -834,7 +834,7 @@
       "agentNamed": "Agent “{name}”",
       "system": "System"
     },
-    "kindName": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}}",
+    "kindName": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} focus_session {Focus} other {Task}}",
     "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} event {Event “{title}” {action, select, create {created} trash {moved to the trash} restore {restored} delete {deleted} other {changed}}} time_block {Time block for “{title}” {action, select, create {planned} delete {removed} other {changed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
     "untitled": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
     "deletedForGood": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} deleted for good",
@@ -866,7 +866,13 @@
       "other": "Other detail",
       "deletedAt": "Trash",
       "completedAt": "Completed on",
-      "archivedAt": "Archived"
+      "archivedAt": "Archived",
+      "kind": "Type",
+      "plannedSeconds": "Planned length",
+      "startedAt": "Start",
+      "pausedAt": "Paused since",
+      "pausedMs": "Pauses",
+      "endedAt": "End"
     },
     "value": {
       "none": "Nothing",
@@ -882,7 +888,19 @@
       "no": "No",
       "notCompleted": "Not completed",
       "occurrence": "{date}: {what, select, cancelled {cancelled} reset {follows the series again} other {changed}}",
-      "moreDates": "and {count, plural, one {# more event} other {# more events}}"
+      "moreDates": "and {count, plural, one {# more event} other {# more events}}",
+      "duration": "{minutes} min{seconds, plural, =0 {} other { # s}}",
+      "sessionKind": {
+        "focus": "Focus session",
+        "short_break": "Short break",
+        "long_break": "Long break"
+      },
+      "sessionStatus": {
+        "running": "running",
+        "paused": "paused",
+        "completed": "finished",
+        "cancelled": "cancelled"
+      }
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
@@ -911,7 +929,9 @@
       "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
       "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
       "event_too_many_exceptions": "The series would have too many changed dates.",
-      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself."
+      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself.",
+      "session_not_undoable": "Only removing a focus session or break can be undone.",
+      "session_removed": "The focus session has been removed since."
     },
     "conflict": {
       "title": "Not undone: there were further changes since.",
@@ -955,7 +975,8 @@
     "detailsLabel": "Details: {text}",
     "today": "Today",
     "yesterday": "Yesterday",
-    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}"
+    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}",
+    "didSession": "{titled, select, yes {Focus on “{title}” {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}} other {{session, select, short_break {Short break} long_break {Long break} other {Focus session}} {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}}}"
   },
   "QuickAdd": {
     "open": "Quick add",

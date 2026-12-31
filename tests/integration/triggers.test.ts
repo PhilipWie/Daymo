@@ -69,7 +69,7 @@ describe("updated_at triggers", () => {
     });
 
     expect(tables).toEqual(
-      ["events", "projects", "tags", "tasks", "time_blocks"].map((table) => ({ table, counted: true })),
+      ["events", "focus_sessions", "projects", "tags", "tasks", "time_blocks"].map((table) => ({ table, counted: true })),
     );
   });
 
