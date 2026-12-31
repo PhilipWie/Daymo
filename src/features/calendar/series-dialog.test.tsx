@@ -31,7 +31,11 @@ beforeAll(() => {
 beforeEach(() => {
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+});
 
 const { event, series } = occurrence(timed("Kurs", "2026-12-31T10:00", "2026-12-31T11:00"));
 const snapshot: CalendarSnapshot = {

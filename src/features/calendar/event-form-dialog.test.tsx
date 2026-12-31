@@ -28,7 +28,11 @@ beforeEach(() => {
   page.path = "/calendar";
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  // Reading is tried again after a pause, which may end after the last test.
+  vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+});
 
 const snapshot: CalendarSnapshot = {
   readAt: 1,
