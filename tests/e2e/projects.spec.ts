@@ -551,6 +551,28 @@ async function middle(locator: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+type Point = { x: number; y: number };
+
+/**
+ * Moves a finger from one point to another, in steps with a pause after each.
+ * Touch events as a device sends them: the browser drags or scrolls by itself.
+ */
+async function swipe(page: Page, start: Point, end: Point, steps: number, pause = 0) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  await send("touchStart", start);
+  for (let step = 1; step <= steps; step++) {
+    await send("touchMove", {
+      x: start.x + ((end.x - start.x) * step) / steps,
+      y: start.y + ((end.y - start.y) * step) / steps,
+    });
+    if (pause) await page.waitForTimeout(pause);
+  }
+  await send("touchEnd");
+  await cdp.detach();
+}
+
 /** Drags with the mouse, or on a phone with a finger. */
 async function drag(page: Page, from: Locator, to: Locator, touch: boolean, below = false) {
   const start = await middle(from);
@@ -562,15 +584,7 @@ async function drag(page: Page, from: Locator, to: Locator, touch: boolean, belo
     await page.mouse.move(end.x, end.y, { steps: 8 });
     return page.mouse.up();
   }
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: typeof start) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
-  await send("touchStart", start);
-  for (let step = 1; step <= 8; step++) {
-    await send("touchMove", { x: start.x, y: start.y + ((end.y - start.y) * step) / 8 });
-  }
-  await send("touchEnd");
-  await cdp.detach();
+  await swipe(page, start, end, 8);
 }
 
 const item = (page: Page, title: string) =>
@@ -638,18 +652,34 @@ test("a phone still scrolls beside the handles", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Only touch screens scroll with a finger.");
   for (let i = 1; i <= 20; i++) await seed(`Aufgabe ${i}`);
   await open(page);
-  const cdp = await page.context().newCDPSession(page);
+  const scrolled = () => page.evaluate(() => window.scrollY);
+  /** The middle of an element, after checking that a finger there touches it. */
+  async function touchPoint(target: Locator) {
+    const point = await middle(target);
+    const hit = await target.evaluate((element, { x, y }) => {
+      const top = document.elementFromPoint(x, y);
+      return element.contains(top) || `covered by ${top?.outerHTML.slice(0, 200)}`;
+    }, point);
+    expect(hit, `the point ${point.x}, ${point.y}`).toBe(true);
+    return point;
+  }
+  /** A slow swipe upwards, which the browser takes as scrolling where it may. */
+  const swipeUp = (from: Point) => swipe(page, from, { x: from.x, y: from.y - 300 }, 15, 20);
 
-  const { x, y } = await middle(button(page, "Aufgabe 7"));
-  await cdp.send("Input.synthesizeScrollGesture", {
-    x,
-    y,
-    yDistance: -300,
-    gestureSourceType: "touch",
-  });
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(height, "the page is higher than the window").toBeGreaterThan(300);
 
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  expect((await stored())[0]).toBe("Aufgabe 1");
+  // On a handle it drags the task, and the page stays where it is. The new order
+  // shows that the finger arrived.
+  await swipeUp(await touchPoint(handle(page, "Aufgabe 5")));
+  await expect.poll(async () => (await stored()).indexOf("Aufgabe 5")).toBeLessThan(4);
+  expect(await scrolled()).toBe(0);
+  const order = await stored();
+
+  // Beside it, on a title, the same swipe scrolls.
+  await swipeUp(await touchPoint(button(page, "Aufgabe 6")));
+  await expect.poll(scrolled).toBeGreaterThan(100);
+  expect(await stored()).toEqual(order);
 });
 
 test("a failed order is undone and explained", async ({ page }) => {
