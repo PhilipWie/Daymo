@@ -1,6 +1,6 @@
 // Reads projects, tasks and tags. An item as returned here is also what the
 // audit log stores, so it must be complete enough to restore it.
-import { getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { AuditedEntity } from "../../lib/task-values";
@@ -23,6 +23,15 @@ export type Items = { task: Task; project: Project; tag: Tag };
 /** The one condition that keeps the trash out of normal queries. */
 export const notTrashed = (table: typeof tasks | typeof projects) => isNull(table.deletedAt);
 
+/** The list of a task: the subtasks of its parent, else a project or the Inbox. */
+export function taskList(parentId: string | null, projectId: string | null) {
+  if (parentId) return eq(tasks.parentId, parentId);
+  return and(
+    isNull(tasks.parentId),
+    projectId ? eq(tasks.projectId, projectId) : isNull(tasks.projectId),
+  );
+}
+
 /**
  * Whether the column is one of the IDs. They are one array parameter, because a
  * query takes at most 65,535 parameters.
@@ -36,7 +45,7 @@ const tagIds = sql<string[]>`array(
   select tt.tag_id::text from task_tags tt where tt.task_id = tasks.id order by tt.tag_id)`;
 
 /** The tasks that match, with their tags. */
-export function selectTasks(read: Reader, where: SQL | undefined, ...order: SQL[]): Promise<Task[]> {
+export function selectTasks(read: Reader, where: SQL | undefined, ...order: SQL[]) {
   return read
     .select({ ...taskColumns, tagIds })
     .from(tasks)

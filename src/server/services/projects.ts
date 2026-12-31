@@ -57,13 +57,15 @@ async function projectAction(
   input: unknown,
   db: Database,
   run: (change: Change, project: Project) => Promise<void>,
-  withTrashed = false,
+  /** For the trash: also finds trashed projects. */
+  trash?: { done: (project: Project) => boolean },
 ): Promise<WriteResult<Project>> {
   const item = parse(itemIdSchema, id);
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  return changeItem(by, db, { entity: "project", id: item.data, ...data, withTrashed }, run);
+  const target = { entity: "project" as const, id: item.data, ...data };
+  return changeItem(by, db, { ...target, withTrashed: !!trash, done: trash?.done }, run);
 }
 
 export function archiveProject(
@@ -121,7 +123,6 @@ export function trashProject(by: Author, id: string, input: unknown = {}, db: Da
     input,
     db,
     async (change, project) => {
-      if (project.deletedAt) return;
       const rows = await change.read
         .select({ id: tasks.id })
         .from(tasks)
@@ -134,7 +135,7 @@ export function trashProject(by: Author, id: string, input: unknown = {}, db: Da
         { deletedAt: change.now, trashedWith: project.id },
       );
     },
-    true,
+    { done: (project) => !!project.deletedAt },
   );
 }
 
@@ -151,7 +152,6 @@ export function restoreProject(
     input,
     db,
     async (change, project) => {
-      if (!project.deletedAt) return;
       const rows = await change.read
         .select({ id: tasks.id })
         .from(tasks)
@@ -164,7 +164,7 @@ export function restoreProject(
         { deletedAt: null, trashedWith: null },
       );
     },
-    true,
+    { done: (project) => !project.deletedAt },
   );
 }
 

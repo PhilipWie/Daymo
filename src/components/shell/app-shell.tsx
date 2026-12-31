@@ -8,7 +8,7 @@ import { NavLink } from "./nav-link";
 
 const destinations = [
   { href: "/", key: "today", icon: Sun },
-  { href: "/tasks", key: "tasks", icon: ListTodo },
+  { href: "/tasks", key: "tasks", icon: ListTodo, also: ["/trash"] },
   { href: "/calendar", key: "calendar", icon: Calendar },
   { href: "/focus", key: "focus", icon: Timer },
   { href: "/settings", key: "settings", icon: Settings },
@@ -44,9 +44,9 @@ export function AppShell({ children, quickAdd }: AppShellProps) {
         )}
         <nav aria-label={t("navigation")}>
           <ul className="flex md:flex-col md:gap-1">
-            {destinations.map(({ href, key, icon: Icon }) => (
+            {destinations.map(({ href, key, icon: Icon, ...rest }) => (
               <li key={href} className="flex-auto md:flex-none">
-                <NavLink href={href}>
+                <NavLink href={href} also={"also" in rest ? rest.also : undefined}>
                   <Icon aria-hidden="true" className="size-5 shrink-0" />
                   {t(key)}
                 </NavLink>

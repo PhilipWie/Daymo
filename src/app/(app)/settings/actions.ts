@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -8,6 +9,7 @@ import { protectedAction } from "@/server/auth/protected";
 import { deleteSessionCookie, setSessionCookie } from "@/server/auth/session";
 import * as auth from "@/server/services/auth";
 import { logUnusableInput } from "@/server/services/login-log";
+import { setUserTimeZone } from "@/server/services/user-settings";
 
 const passwordSchema = z.object({
   currentPassword: z.string().max(1000),
@@ -68,3 +70,14 @@ export const logout = protectedAction(async (session): Promise<void> => {
   await deleteSessionCookie();
   redirect("/login");
 });
+
+export type TimeZoneState = { attempt: number; saved?: boolean };
+
+export const setTimeZone = protectedAction(
+  async (session, previous: TimeZoneState, formData: FormData): Promise<TimeZoneState> => {
+    const saved = await setUserTimeZone(session, formData.get("timeZone"));
+    if (saved) refresh();
+    // A new number for each run, so that the message appears again.
+    return { attempt: (Number(previous?.attempt) || 0) + 1, saved };
+  },
+);

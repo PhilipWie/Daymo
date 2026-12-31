@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, or } from "drizzle-orm";
 
 import {
   createTaskSchema,
   itemIdSchema,
+  listTasksByStatusSchema,
   listTasksSchema,
   moveTaskSchema,
   updateTaskSchema,
@@ -22,6 +23,7 @@ import {
   loadItems,
   notTrashed,
   selectTasks,
+  taskList as list,
   type Reader,
   type Task,
 } from "./records";
@@ -34,15 +36,6 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
-
-/** The list of a task: the subtasks of its parent, else a project or the Inbox. */
-function list(parentId: string | null, projectId: string | null) {
-  if (parentId) return eq(tasks.parentId, parentId);
-  return and(
-    isNull(tasks.parentId),
-    projectId ? eq(tasks.projectId, projectId) : isNull(tasks.projectId),
-  );
-}
 
 const ids = async (read: Reader, where: ReturnType<typeof and>) =>
   (await read.select({ id: tasks.id }).from(tasks).where(where)).map((row) => row.id);
@@ -105,6 +98,11 @@ export type CompletionResult = WriteResult<Task> & {
 const withNext = (result: WriteResult<Task>, next: NextOccurrence | null): CompletionResult =>
   result.status === "ok" && next ? { ...result, nextOccurrence: next } : result;
 
+/**
+ * With the `id` of a task that exists, this returns that task as it is and
+ * writes nothing: it is the same request again. If that task is in the trash, it
+ * is not found, like for every other action on it. Creating never restores.
+ */
 export async function createTask(
   by: Author,
   input: unknown,
@@ -112,12 +110,16 @@ export async function createTask(
 ): Promise<WriteResult<Task>> {
   const { data, failure } = parse(createTaskSchema, input);
   if (failure) return failure;
-  const { tagIds, parentId, ...values } = data;
+  const { id: givenId, tagIds, parentId, ...values } = data;
   if (values.dueTime && !values.dueDate) return invalid("due_time_without_date");
   const repeats = recurrence(values, { dueDate: values.dueDate, parentId });
   if ("status" in repeats) return repeats;
 
   return runChange(by, db, async (change) => {
+    if (givenId) {
+      const existing = await loadItem(change.read, "task", givenId);
+      if (existing) return existing.deletedAt ? notFound : ok(existing);
+    }
     let projectId = values.projectId ?? null;
     if (parentId) {
       const parent = await parentFor(change.read, parentId);
@@ -136,9 +138,11 @@ export async function createTask(
     if (found.length !== tagIds.length) return invalid("tag_not_found");
 
     const position = (await positionIn(change.read, tasks, list(parentId, projectId), {}))!;
+    const given = givenId ? { id: givenId } : {};
     const id = await change.insert("task", {
       ...values,
       ...repeats.values,
+      ...given,
       projectId,
       parentId,
       position,
@@ -187,9 +191,13 @@ export async function completeTask(
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
-  const target = { entity: "task" as const, id: item.data, ...data };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "completed",
+  };
   const result = await changeItem(by, db, target, async (change, task) => {
-    if (task.status === "completed") return;
     const open = await ids(
       change.read,
       and(eq(tasks.parentId, task.id), eq(tasks.status, "open"), notTrashed(tasks)),
@@ -216,9 +224,13 @@ export async function reopenTask(
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
-  const target = { entity: "task" as const, id: item.data, ...data };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    done: (task: Task) => task.status === "open",
+  };
   const result = await changeItem(by, db, target, async (change, task) => {
-    if (task.status === "open") return;
     next = await reopen(change, task.id);
     next ??= await reopenParent(change, task.id);
   });
@@ -302,10 +314,15 @@ export async function trashTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !!task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (task.deletedAt) return;
     const subtasks = await ids(change.read, and(eq(tasks.parentId, task.id), notTrashed(tasks)));
     await change.update("trash", "task", [task.id], { deletedAt: change.now });
     await change.update("trash", "task", subtasks, {
@@ -329,10 +346,15 @@ export async function restoreTask(
   const { data, failure } = parse(versionSchema, input);
   if (item.failure) return item.failure;
   if (failure) return failure;
-  const target = { entity: "task" as const, id: item.data, ...data, withTrashed: true };
+  const target = {
+    entity: "task" as const,
+    id: item.data,
+    ...data,
+    withTrashed: true,
+    done: (task: Task) => !task.deletedAt,
+  };
 
   return changeItem(by, db, target, async (change, task) => {
-    if (!task.deletedAt) return;
     const { read } = change;
     const parent = task.parentId ? await loadItem(read, "task", task.parentId) : undefined;
     const parentId = parent && !parent.deletedAt ? parent.id : null;
@@ -396,4 +418,46 @@ export async function listTasks(
     const order = [asc(tasks.position), asc(tasks.id)];
     return ok(await selectTasks(db, and(where, notTrashed(tasks)), ...order));
   });
+}
+
+export type TasksByStatus = {
+  /** In their stored order. */
+  open: Task[];
+  /** The most recently completed ones, newest first. */
+  completed: Task[];
+  /** All completed tasks, also those that the limit leaves out. */
+  completedTotal: number;
+};
+
+/** The top level of a project or of the Inbox, open and completed apart. */
+export async function listTasksByStatus(
+  _by: Author,
+  filter: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<TasksByStatus>> {
+  const { data, failure } = parse(listTasksByStatusSchema, filter);
+  if (failure) return failure;
+  const inList = and(list(null, data.projectId), notTrashed(tasks));
+  const open = and(inList, eq(tasks.status, "open"));
+  const completed = and(inList, eq(tasks.status, "completed"));
+
+  return withoutQueryDetails(() =>
+    // One snapshot, so that no task is missing or listed twice.
+    db.transaction(
+      async (tx) => {
+        const [total] = await tx.select({ value: count() }).from(tasks).where(completed);
+        return ok({
+          open: await selectTasks(tx, open, asc(tasks.position), asc(tasks.id)),
+          completed: await selectTasks(
+            tx,
+            completed,
+            desc(tasks.completedAt),
+            desc(tasks.id),
+          ).limit(data.completedLimit),
+          completedTotal: total!.value,
+        });
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
+  );
 }
