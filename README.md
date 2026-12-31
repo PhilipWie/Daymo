@@ -41,20 +41,25 @@ docker compose up -d
 
 This builds the images, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
 
-To update, get the new code and then run these four commands:
+To update, get the new code and then run these three commands:
 
 ```bash
 docker compose pull db
 docker compose build --pull
 docker compose up -d
-docker image prune --force --filter label=org.opencontainers.image.title=daymo
 ```
 
 The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all of them from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version.
 
-The last command frees disk space: it removes the untagged images of Daymo that no container uses, and leaves other projects alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them. With the classic builder, which Docker uses without the Buildx plugin, it also removes the build stages, so the next build starts from the base image again. With BuildKit, the build stages are not images but build cache: `docker buildx du` shows it. `docker builder prune` clears it, but for every project on the machine. With Colima, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
-
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
+
+Once the new version works, this frees the disk space of the old one:
+
+```bash
+docker image prune --force --filter label=org.opencontainers.image.title=daymo
+```
+
+It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With the classic builder, which Docker uses without the Buildx plugin, the command above also removes the build stages, so the next build starts from the base image again. With BuildKit, the build stages are not images but build cache: `docker buildx du` shows it. `docker builder prune` clears it, but for every project on the machine. With Colima, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
 
 ### Login
 
