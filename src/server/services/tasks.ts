@@ -18,6 +18,7 @@ import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
 import { changeItem, runChange, type Author, type Change } from "./change";
+import { maxListedEntries } from "./events";
 import {
   knownNext,
   knownNoNext,
@@ -687,7 +688,10 @@ export async function listDueTasks(
           isNull(projects.deletedAt),
         ),
       )
-      .orderBy(asc(tasks.dueDate), sql`${tasks.dueTime} asc nulls first`, asc(tasks.id));
+      .orderBy(asc(tasks.dueDate), sql`${tasks.dueTime} asc nulls first`, asc(tasks.id))
+      // One more says that there are too many, without reading them all.
+      .limit(maxListedEntries + 1);
+    if (rows.length > maxListedEntries) return invalid("too_many_entries");
     // The range leaves out tasks without a date.
     return ok(rows as DueTask[]);
   });

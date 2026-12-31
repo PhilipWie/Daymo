@@ -39,10 +39,11 @@ export async function readCalendarSnapshot({
   const isTooMany = (result: { status: string; reason?: string }) =>
     result.status === "invalid" && result.reason === "too_many_entries";
   const planned = await listBlocks("ui", { from, to, timeZone });
-  const tooMany = isTooMany(found) || isTooMany(planned);
+  const due = await listDueTasks("ui", { from, to });
+  const tooMany = isTooMany(found) || isTooMany(planned) || isTooMany(due);
   const { events, series } = tooMany ? { events: [], series: [] } : value(found);
   const blocks = tooMany ? [] : value(planned);
-  const tasks = value(await listDueTasks("ui", { from, to }));
+  const tasks = tooMany ? [] : value(due);
   const unplanned = value(await listUnplanned("ui", { now }));
   const changesAt = value(await nextBlockEnd("ui", { now }));
   return {

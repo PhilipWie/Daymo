@@ -507,7 +507,7 @@ function Conflict({ ref, editor, onTakeOver, onOverwrite }: ConflictProps) {
   const { current, intent } = editor.conflict!;
   const ruleText = (series: typeof current) => {
     // The weekday that the series has in its own zone.
-    const start = draftOf(series, series.timezone ?? userZone).startDate;
+    const start = draftOf(series, userZone).startDate;
     const parts = describeRule(series.recurrenceRule!, start);
     return parts && recurrenceText(parts, words, locale);
   };

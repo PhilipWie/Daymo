@@ -16,6 +16,7 @@ import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { occurrencesBetween } from "../../lib/recurrence/expand";
 import { parseRule } from "../../lib/recurrence/rule";
 import { itemIdSchema, versionSchema } from "../../lib/task-input";
+import { knownZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { calendars, events } from "../db/schema";
 
@@ -41,9 +42,12 @@ import {
 } from "./results";
 import {
   datesWithoutOccurrence,
+  exceptionText,
   exceptionTimes,
+  inKnownZones,
   isOccurrence,
   maxExceptions,
+  maxExceptionText,
   maxSeriesSpanDays,
   occurrenceTimes,
   overriddenTimes,
@@ -67,6 +71,18 @@ export const maxExpandedSeries = 2000;
 
 // One view of the database for all that is read.
 const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
+let toldOfUnknownZone = false;
+
+/** As `inKnownZones`, and says once that a stored zone is unknown. */
+function readable<E extends Parameters<typeof inKnownZones>[0]>(event: E, userZone: string): E {
+  const known = inKnownZones(event, userZone);
+  if (known !== event && !toldOfUnknownZone) {
+    toldOfUnknownZone = true;
+    console.warn("An event has a time zone that this server does not know.");
+  }
+  return known;
+}
 
 type Given = {
   start?: string;
@@ -193,14 +209,18 @@ export async function updateEvent(
   const { expectedVersion, dropExceptions } = data;
   const target = { entity: "event" as const, id: item.data, expectedVersion };
 
-  return changeItem(by, db, target, async (change, event) => {
+  return changeItem(by, db, target, async (change, stored) => {
+    const event = readable(stored, await readTimeZone(by, change.read));
     const found = await timesOf(by, change.read, data, event);
     if (found.failure) return found.failure;
     let { title, notes } = data;
     let times = found.times;
     const next = times ?? timesOfEvent(event);
     const rule = data.recurrenceRule === undefined ? event.recurrenceRule : data.recurrenceRule;
+    // New times replace a zone that is unknown here, which may move the dates.
+    const replaced = !!times && stored.timezone !== event.timezone;
     const reshaped =
+      replaced ||
       rule !== event.recurrenceRule ||
       seriesStart(next) !== seriesStart(event) ||
       spanDays(next) !== spanDays(event);
@@ -209,8 +229,9 @@ export async function updateEvent(
       if (refused) return refused;
     }
 
-    let exceptions = event.exceptions;
-    if (rule) {
+    // As stored: what is only read in another zone is not written back.
+    let exceptions = stored.exceptions;
+    if (rule && reshaped) {
       const lost = datesWithoutOccurrence(rule, seriesStart(next), exceptions);
       if (lost.length > 0) {
         if (!dropExceptions) return invalid("exceptions_without_occurrence", { dates: lost });
@@ -218,9 +239,9 @@ export async function updateEvent(
           Object.entries(exceptions).filter(([date]) => !lost.includes(date)),
         );
       }
-    } else if (event.recurrenceRule) {
+    } else if (!rule && event.recurrenceRule) {
       // A single event is the first occurrence. A cancelled one has nothing to give.
-      const own = exceptions[seriesStart(next)];
+      const own = event.exceptions[seriesStart(next)];
       const first = own && !own.cancelled ? own : undefined;
       const lost = Object.keys(exceptions)
         .filter((date) => !first || date !== seriesStart(next))
@@ -259,6 +280,8 @@ async function occurrenceAction(
     event: CalendarEvent,
     date: PlainDate,
     exception: EventException | undefined,
+    /** The exception as stored, with zones that may be unknown here. */
+    own: EventException | undefined,
   ) => Promise<{ exception?: EventException; failure?: never } | { failure: Invalid | NotFound }>,
 ): Promise<WriteResult<CalendarEvent>> {
   const item = parse(itemIdSchema, id);
@@ -267,21 +290,28 @@ async function occurrenceAction(
   if (day.failure) return invalid("invalid_input", { fields: ["date"] });
   const target = { entity: "event" as const, id: item.data, expectedVersion };
 
-  return changeItem(by, db, target, async (change, event) => {
+  return changeItem(by, db, target, async (change, stored) => {
+    const event = readable(stored, await readTimeZone(by, change.read));
     const { recurrenceRule } = event;
     if (!recurrenceRule) return invalid("not_recurring");
     if (!isOccurrence(recurrenceRule, seriesStart(event), day.data)) {
       return invalid("not_an_occurrence", { fields: ["date"] });
     }
     const present = event.exceptions[day.data];
-    const result = await run(change, event, day.data, present);
+    const own = stored.exceptions[day.data];
+    const result = await run(change, event, day.data, present, own);
     if (result.failure) return result.failure;
-    const exceptions: EventExceptions = { ...event.exceptions };
+    const exceptions: EventExceptions = { ...stored.exceptions };
     if (result.exception) exceptions[day.data] = result.exception;
     else delete exceptions[day.data];
     // Only a new one can be too much.
     if (!present && result.exception && Object.keys(exceptions).length > maxExceptions) {
       return invalid("too_many_exceptions");
+    }
+    // Text from before the limit stays, and may get shorter.
+    const text = exceptionText(exceptions);
+    if (text > maxExceptionText && text > exceptionText(stored.exceptions)) {
+      return invalid("too_much_changed_text");
     }
     await change.setEventExceptions("update", event.id, exceptions);
   });
@@ -307,7 +337,7 @@ export async function updateOccurrence(
     date,
     data.expectedVersion,
     db,
-    async (change, event, day, present) => {
+    async (change, event, day, present, own) => {
       if (present?.cancelled) return { failure: notFound };
       const series = occurrenceTimes(event)(day);
       const shown = overriddenTimes(present) ?? series;
@@ -321,10 +351,13 @@ export async function updateOccurrence(
         const fields = [times.allDay ? "endDate" : "end"];
         return { failure: invalid("series_too_long", { fields }) };
       }
+      // Without new times, its own stay as stored, also with a zone that is unknown here.
+      const kept = overriddenTimes(own);
+      const differs = !same(exceptionTimes(times), exceptionTimes(series));
       const exception = {
         ...(title !== event.title && { title }),
         ...(notes !== event.notes && { notes }),
-        ...(!same(exceptionTimes(times), exceptionTimes(series)) && exceptionTimes(times)),
+        ...(found.times ? differs && exceptionTimes(times) : kept && exceptionTimes(kept)),
       };
       return { exception: Object.keys(exception).length > 0 ? exception : undefined };
     },
@@ -495,7 +528,8 @@ export async function listCalendar(
   const { from, to } = data;
 
   return withoutQueryDetails(async () => {
-    const zone = data.timeZone ?? (await readTimeZone(by, db));
+    const userZone = knownZone(await readTimeZone(by, db));
+    const zone = data.timeZone ?? userZone;
     const startOf = (date: string) => instantOf(date, "00:00", zone);
     const first = startOf(from);
     // The schema keeps `to` far from the last date.
@@ -519,6 +553,8 @@ export async function listCalendar(
             and(lte(events.startDate, to), gte(events.endDate, from)),
           ),
         ),
+        // As for the series below.
+        maxListedEntries + 1,
       );
       const series = await selectEvents(
         read,
@@ -550,7 +586,7 @@ export async function listCalendar(
 
     const listed = singles.map((found) => {
       const event: ListedEvent & { exceptions?: EventExceptions } = {
-        ...found,
+        ...readable(found, userZone),
         occurrenceDate: null,
         changed: false,
       };
@@ -558,7 +594,8 @@ export async function listCalendar(
       return event;
     });
     const shown: ListedSeries[] = [];
-    for (const found of series) {
+    for (const stored of series) {
+      const found = readable(stored, userZone);
       // Stops the work as soon as it is too much.
       if (listed.length > maxListedEntries) break;
       const occurrences = occurrencesIn(found, range);

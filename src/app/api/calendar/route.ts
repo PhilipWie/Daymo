@@ -9,7 +9,8 @@ import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import * as events from "@/server/services/events";
 import { changedVersions } from "@/server/services/history";
-import { occurrenceOf } from "@/server/services/series";
+import { inKnownZones, occurrenceOf } from "@/server/services/series";
+import { readTimeZone } from "@/server/services/user-settings";
 
 /** The range on screen, to send back with the answer. */
 const range = listDueTasksSchema;
@@ -82,7 +83,8 @@ async function answer(body: z.output<typeof bodySchema>): Promise<EventResult> {
     case "conflict": {
       const current = toEventView(result.current);
       if (!("date" in body)) return { status: "conflict", current };
-      const found = occurrenceOf(result.current, body.date);
+      const zone = await readTimeZone("ui");
+      const found = occurrenceOf(inKnownZones(result.current, zone), body.date);
       return { status: "conflict", current, occurrence: found && listedView(found) };
     }
     case "invalid": {
