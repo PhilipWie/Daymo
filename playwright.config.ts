@@ -17,6 +17,7 @@ const apart = [
   "tasks.spec.ts",
   "projects.spec.ts",
   "trash.spec.ts",
+  "search.spec.ts",
 ];
 const loggedIn = { dependencies: ["login"], testIgnore: apart };
 
@@ -38,7 +39,7 @@ export default defineConfig({
     // runs alone when the pages above are done.
     ...(["desktop", "phone"] as const).map((size) => ({
       name: `tasks-${size}`,
-      testMatch: ["tasks.spec.ts", "projects.spec.ts", "trash.spec.ts"],
+      testMatch: ["tasks.spec.ts", "projects.spec.ts", "trash.spec.ts", "search.spec.ts"],
       dependencies: size === "desktop" ? ["desktop", "phone", "logged-out"] : ["tasks-desktop"],
       workers: 1,
       use: { ...devices[size === "desktop" ? "Desktop Chrome" : "Pixel 7"], storageState },
