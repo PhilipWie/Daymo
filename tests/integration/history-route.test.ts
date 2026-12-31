@@ -266,15 +266,17 @@ describe("/api/history", () => {
     expect((await undo(moved.changeId)).result).toMatchObject({ status: "ok", changeId: null });
   });
 
-  it("leaves out only the list that cannot be read", async () => {
+  it("answers with an empty list for a project that is in the trash", async () => {
     const project = await h.project({ name: "Haus" });
+    await task({ title: "B", projectId: project.id });
     await done(projects.trashProject("ui", project.id, {}, db()));
     const one = await done(tasks.createTask("ui", { title: "A" }, db()));
 
     const reply = await (
       await post({ type: "undo", changeId: one.changeId, pages: 1, lists: [project.id, "inbox"] })
     ).json();
-    expect(Object.keys(reply.tasks.lists)).toEqual(["inbox"]);
+    expect(Object.keys(reply.tasks.lists).sort()).toEqual([project.id, "inbox"].sort());
+    expect(reply.tasks.lists[project.id]).toEqual({ open: [], completed: [], completedTotal: 0 });
   });
 
   it("names the agent, and nothing of what was deleted for good", async () => {

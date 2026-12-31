@@ -5,7 +5,7 @@ import { z } from "zod";
 import { readHistorySnapshot, undoView } from "@/features/history/snapshot";
 import { parsePages, type UndoReply, type UndoView } from "@/features/history/types";
 import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
-import { inbox, listKey } from "@/features/tasks/types";
+import { listKey } from "@/features/tasks/types";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import type { Session } from "@/server/services/auth";
@@ -45,10 +45,7 @@ async function listsAfter(wanted: string[], made: string | null) {
   const changed = made ? await changedLists("ui", made) : undefined;
   const added = changed?.status === "ok" ? changed.value.map(listKey) : [];
   const keys = [...new Set([...wanted, ...added])].slice(0, MAX_LISTS);
-  // The list of a project that is in the trash cannot be read.
-  const { meta } = await readSnapshot([]);
-  const there = new Set([inbox, ...meta.projects.map((project) => project.id)]);
-  return readSnapshot(keys.filter((key) => there.has(key)));
+  return readSnapshot(keys);
 }
 
 export const GET = protectedRoute(async (session, request: Request) => {
