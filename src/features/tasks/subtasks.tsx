@@ -2,12 +2,13 @@
 
 import { CircleAlert, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { maxLength } from "@/lib/task-input";
 
 import { CheckButton } from "./check-button";
+import { focusBeside } from "./focus";
 import { OrderMenu } from "./order-menu";
 import { useTasks } from "./tasks-provider";
 import type { TaskView } from "./types";
@@ -16,15 +17,39 @@ export const sortItemClass =
   "relative data-dragging:z-10 data-dragging:bg-surface data-[drop=after]:after:absolute data-[drop=after]:after:inset-x-0 data-[drop=after]:after:bottom-0 data-[drop=after]:after:border-b-2 data-[drop=after]:after:border-accent data-[drop=before]:before:absolute data-[drop=before]:before:inset-x-0 data-[drop=before]:before:top-0 data-[drop=before]:before:border-t-2 data-[drop=before]:before:border-accent";
 
 /** The subtasks of a task in their order, and the field to add more. */
-export function Subtasks({ task }: { task: TaskView }) {
+export function Subtasks({
+  task,
+  onToggle,
+}: {
+  task: TaskView;
+  /** For a list that moves the task when a subtask changes. */
+  onToggle?: (subtask: TaskView) => void;
+}) {
   const t = useTranslations("Tasks");
   const { toggle, openTask, reorder, trash, announce, subtasks } = useTasks();
   const id = useId();
+  // The dialog shows the same subtasks as the list behind it.
+  const root = useRef<HTMLDivElement>(null);
   const add = subtasks.adds[task.id];
   const ids = task.subtasks.map((subtask) => subtask.id);
+  const addField = `[data-add-subtask="${task.id}"]`;
+
+  /** Takes a subtask to the trash, which takes its row and the focus away. */
+  function remove(subtask: TaskView) {
+    const control = root.current?.querySelector<HTMLElement>(`[data-handle="${subtask.id}"]`);
+    if (control) focusBeside(control, addField);
+    trash(subtask);
+  }
+
+  /** Before an entry that could not be added goes away with its button. */
+  function leave(control: HTMLElement) {
+    // Without another entry, the last subtask is next to it.
+    const last = ids.at(-1);
+    focusBeside(control, last ? `[data-handle="${last}"]` : addField);
+  }
 
   return (
-    <div>
+    <div ref={root}>
       {task.subtasks.length > 0 && (
         <ul data-sort-list aria-label={t("subtaskList", { title: task.title })}>
           {task.subtasks.map((subtask) => (
@@ -45,11 +70,11 @@ export function Subtasks({ task }: { task: TaskView }) {
                     label: t("trash"),
                     icon: <Trash2 aria-hidden="true" className="size-5" />,
                     danger: true,
-                    run: () => trash(subtask),
+                    run: () => remove(subtask),
                   },
                 ]}
               />
-              <CheckButton task={subtask} onToggle={toggle} />
+              <CheckButton task={subtask} onToggle={onToggle ?? toggle} />
               <button
                 type="button"
                 data-title
@@ -69,17 +94,33 @@ export function Subtasks({ task }: { task: TaskView }) {
       {add && add.failed.length > 0 && (
         <ul aria-label={t("failedSubtasks")} className="flex flex-col gap-2 py-2">
           {add.failed.map((failed) => (
-            <li key={failed.id} className="rounded-md border border-danger bg-surface p-3">
+            <li
+              key={failed.id}
+              data-failed={failed.id}
+              className="rounded-md border border-danger bg-surface p-3"
+            >
               <p role="alert" className="flex gap-2">
                 <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" />
                 <span className="min-w-0 break-words">{failed.reason}</span>
               </p>
               <p className="my-2 font-medium break-words">{failed.title}</p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" onClick={() => subtasks.add(task, failed)}>
+                <Button
+                  variant="secondary"
+                  onClick={(event) => {
+                    leave(event.currentTarget);
+                    subtasks.add(task, failed);
+                  }}
+                >
                   {t("retry")}
                 </Button>
-                <Button variant="quiet" onClick={() => subtasks.discard(task.id, failed.id)}>
+                <Button
+                  variant="quiet"
+                  onClick={(event) => {
+                    leave(event.currentTarget);
+                    subtasks.discard(task.id, failed.id);
+                  }}
+                >
                   {t("discard")}
                 </Button>
               </div>

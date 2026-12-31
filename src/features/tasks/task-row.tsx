@@ -30,6 +30,7 @@ type TaskRowProps = {
   onExpand: (task: TaskView, expanded: boolean, focusAdd?: boolean) => void;
   onMove: (task: TaskView, after: string | null) => void;
   onToggle: (task: TaskView) => void;
+  onToggleSubtask: (task: TaskView, subtask: TaskView) => void;
   onOpen: (task: TaskView) => void;
   announce: (text: string) => void;
 };
@@ -44,6 +45,7 @@ export function TaskRow({
   onExpand,
   onMove,
   onToggle,
+  onToggleSubtask,
   onOpen,
   announce,
 }: TaskRowProps) {
@@ -158,9 +160,10 @@ export function TaskRow({
           )}
         </div>
       </div>
+      {/* Stays open once it was used, also when its last entry goes. */}
       {expanded && (
-        <div className="pl-6 sm:pl-11">
-          <Subtasks task={task} />
+        <div className="pl-6 sm:pl-11" onFocus={() => onExpand(task, true)}>
+          <Subtasks task={task} onToggle={(subtask) => onToggleSubtask(task, subtask)} />
         </div>
       )}
     </li>

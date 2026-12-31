@@ -3,6 +3,7 @@
 import { Archive, ArchiveRestore, FolderX, Pencil, Tags } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 
 import { PageTitle } from "@/components/page-title";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 
 import { ColorDot } from "./color-dot";
 import { trashPath } from "./lists-nav";
+import { OrphanSubtasks } from "./orphan-subtasks";
 import { TaskList } from "./task-list";
 import { useTaskState, useTasks } from "./tasks-provider";
 import { inbox, type Snapshot } from "./types";
@@ -39,16 +41,19 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
 /** For an address that names no project, and for one that went to the trash. */
 export function ProjectNotFound() {
   const t = useTranslations("Projects");
+  // What could not be added to its tasks is still here.
+  const id = String(useParams().id ?? "").toLowerCase();
   return (
     <>
       <h1 className="sr-only">{t("notFoundTitle")}</h1>
+      <OrphanSubtasks list={id} />
       <EmptyState
         icon={FolderX}
         title={t("notFoundTitle")}
         description={t("notFoundDescription")}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <Link href="/tasks" className={buttonClass()}>
+            <Link data-home href="/tasks" className={buttonClass()}>
               {t("backToInbox")}
             </Link>
             <Link href={trashPath} className={buttonClass("secondary")}>
