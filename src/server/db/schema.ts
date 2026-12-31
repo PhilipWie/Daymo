@@ -159,6 +159,12 @@ export const tasks = pgTable(
     estimateMinutes: integer(),
     position: numeric().notNull(),
     completedAt: timestamptz(),
+    // The rule of a repeating task, in the form of `lib/recurrence/rule.ts`, and
+    // the date that it counts from, like DTSTART.
+    recurrenceRule: text(),
+    recurrenceStart: date(),
+    // The occurrence that this one follows. Unique: there is one next occurrence.
+    previousId: uuid(),
     deletedAt: timestamptz(),
     // The project or parent task that took this task into the trash with it.
     trashedWith: uuid(),
@@ -186,6 +192,25 @@ export const tasks = pgTable(
       columns: [table.parentId, table.parentIsSubtask],
       foreignColumns: [table.id, table.isSubtask],
     }),
+    foreignKey({
+      name: "tasks_previous_fk",
+      columns: [table.previousId],
+      foreignColumns: [table.id],
+    }).onDelete("set null"),
+    unique("tasks_previous_id_unique").on(table.previousId),
+    check("tasks_previous_id_check", sql`${table.previousId} <> ${table.id}`),
+    check(
+      "tasks_recurrence_start_check",
+      sql`(${table.recurrenceRule} is null) = (${table.recurrenceStart} is null)`,
+    ),
+    check(
+      "tasks_recurrence_due_date_check",
+      sql`${table.recurrenceRule} is null or ${table.dueDate} is not null`,
+    ),
+    check(
+      "tasks_recurrence_top_level_check",
+      sql`${table.recurrenceRule} is null or ${table.parentId} is null`,
+    ),
     check("tasks_title_check", sql`length(btrim(${table.title})) > 0`),
     check("tasks_status_check", sql`${table.status} in (${literals(taskStatuses)})`),
     check(

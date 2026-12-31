@@ -3,8 +3,10 @@
 import type { ProjectWithCounts } from "@/server/services/projects";
 import type { InvalidReason } from "@/server/services/results";
 import type { ChangedVersion } from "@/server/services/history";
+import type { NextOccurrence } from "@/server/services/occurrences";
 import type { Task } from "@/server/services/records";
 import type { TagWithCount } from "@/server/services/tags";
+import type { RuleProblem } from "@/lib/recurrence/rule";
 import type { TaskPriority, TaskStatus } from "@/lib/task-values";
 
 /** The parts of a task that the lists and the dialog show. */
@@ -17,6 +19,9 @@ export type TaskView = {
   dueDate: string | null;
   /** `HH:MM` */
   dueTime: string | null;
+  /** The stored rule of a repeating task, and the date it counts from. */
+  recurrenceRule: string | null;
+  recurrenceStart: string | null;
   projectId: string | null;
   parentId: string | null;
   /** IDs of tags. A tag that is not saved yet is `new:` and its name. */
@@ -70,6 +75,8 @@ export type Meta = {
   tags: TagView[];
   /** Open tasks in the Inbox. */
   inboxOpen: number;
+  /** The time zone of the user, in which "today" is meant. */
+  timeZone: string;
 };
 
 export type State = { meta: Meta; lists: Record<ListKey, TaskLists> };
@@ -87,10 +94,19 @@ export type TaskResult =
    * `changed` is false if the item already was as asked for. `versions` are those
    * that this change counted up.
    */
-  | { status: "ok"; item: Item; changed: boolean; versions: ChangedVersion[] }
+  | {
+      status: "ok";
+      item: Item;
+      changed: boolean;
+      versions: ChangedVersion[];
+      /** After completing or reopening a repeating task, see `CompletionResult`. */
+      nextOccurrence?: NextOccurrence;
+      seriesEnded?: true;
+      ruleUnsupported?: true;
+    }
   | { status: "conflict"; current: Item }
   | { status: "not_found" }
-  | { status: "invalid"; reason: InvalidReason };
+  | { status: "invalid"; reason: InvalidReason; problem?: RuleProblem };
 
 export function toTaskView(task: Task, subtasks: Task[] = []): TaskView {
   return {
@@ -101,6 +117,8 @@ export function toTaskView(task: Task, subtasks: Task[] = []): TaskView {
     status: task.status,
     dueDate: task.dueDate,
     dueTime: task.dueTime?.slice(0, 5) ?? null,
+    recurrenceRule: task.recurrenceRule,
+    recurrenceStart: task.recurrenceStart,
     projectId: task.projectId,
     parentId: task.parentId,
     tags: task.tagIds,

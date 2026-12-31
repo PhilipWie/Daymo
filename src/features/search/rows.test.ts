@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { affectedBy, append, applyRecheck, applyToRows, toRow } from "./rows";
+import { affectedBy, append, applyRecheck, applyToRows, hasMore, occurrenceRows, toRow } from "./rows";
 import type { RecheckReply, TaskHit } from "./types";
 
 const hit = (id: string, values: Partial<TaskHit> = {}): TaskHit => ({
@@ -10,6 +10,8 @@ const hit = (id: string, values: Partial<TaskHit> = {}): TaskHit => ({
   priority: "none",
   dueDate: null,
   dueTime: null,
+  recurrenceRule: null,
+  recurrenceStart: null,
   projectId: null,
   parent: null,
   tagIds: [],
@@ -59,6 +61,20 @@ describe("rows of the results", () => {
       ["child", true, false],
       ["other", false, true],
     ]);
+  });
+
+  it("finds the next occurrence of an answer on screen, with its subtasks", () => {
+    expect(occurrenceRows(rows, "parent")).toEqual(["parent", "child"]);
+    expect(occurrenceRows(rows, "elsewhere")).toEqual([]);
+    expect(occurrenceRows(rows, undefined)).toEqual([]);
+  });
+
+  it("knows that there is more to load than the rows that still match", () => {
+    expect(hasMore(rows, 3)).toBe(false);
+    expect(hasMore(rows, 4)).toBe(true);
+    // One was completed, and its next occurrence counts instead.
+    const [first, ...others] = rows;
+    expect(hasMore([{ ...first!, matches: false }, ...others], 3)).toBe(true);
   });
 
   it("adds a page without duplicates", () => {

@@ -202,6 +202,8 @@ describe("filters", () => {
         priority: "none",
         dueDate: "2027-01-20",
         dueTime: null,
+        recurrenceRule: null,
+        recurrenceStart: null,
         projectId: ids.home,
         parent: { id: ids.parent, title: "home both" },
         tagIds: [ids.red],
@@ -426,5 +428,32 @@ describe("projects and tags that do not exist", () => {
     expect(page.items.map((item) => item.title)).toEqual(["at home"]);
     const again = value(await recheckTasks("ui", input, [], db(), now, { dropUnknown: true }));
     expect(again.dropped).toEqual({ projects: 1, tags: 1 });
+  });
+});
+
+describe("repeating tasks", () => {
+  it("counts the next occurrence, leaves no gap, and never finds a withdrawn one", async () => {
+    await userIn("Europe/Berlin");
+    const water = await task("water", { dueDate: "2031-01-06", recurrenceRule: "FREQ=WEEKLY" });
+    await task("other", { dueDate: "2031-01-07" });
+    const first = await search();
+    expect(first.items.map((item) => [item.title, item.recurrenceRule])).toEqual([
+      ["water", "FREQ=WEEKLY"],
+      ["other", null],
+    ]);
+    expect(first.items[0]!.recurrenceStart).toBe("2031-01-06");
+    const shown = first.items.map((item) => item.id);
+
+    const completed = await tasks.completeTask("ui", water.id, {}, db());
+    const next = completed.status === "ok" ? completed.nextOccurrence! : undefined;
+    const rest = await search({ exclude: shown });
+    expect(rest.items.map((item) => item.id)).toEqual([next!.id]);
+    expect(rest.total).toBe(2);
+
+    value(await tasks.reopenTask("ui", water.id, {}, db()));
+    expect((await search({ status: "all" })).items.map((item) => item.id)).not.toContain(next!.id);
+    const recheck = value(await recheckTasks("ui", {}, [water.id, next!.id], db(), now));
+    expect(recheck).toMatchObject({ matching: [water.id], total: 2 });
+    expect(recheck.items.map((item) => item.id)).toEqual([water.id]);
   });
 });

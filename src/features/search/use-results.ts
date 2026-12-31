@@ -11,7 +11,7 @@ import type { Failure } from "@/lib/request";
 import { searchLimits } from "@/lib/task-search";
 
 import { ask } from "./api";
-import { affectedBy, append, applyRecheck, applyToRows, toRow, type Row } from "./rows";
+import { affectedBy, append, applyRecheck, applyToRows, hasMore, occurrenceRows, toRow, type Row } from "./rows";
 import type { Dropped } from "./types";
 
 export type Results = {
@@ -81,14 +81,11 @@ export function useResults(query: string) {
     // Not about what was changed again since the question.
     const answered = ids.filter((id) => (changed.current.get(id) ?? 0) < sent);
     for (const id of answered) changed.current.delete(id);
-    update(
-      (shown) =>
-        shown && {
-          ...shown,
-          rows: applyRecheck(shown.rows, answered, reply),
-          total: reply.total,
-        },
-    );
+    update((shown) => {
+      if (!shown) return shown;
+      const rows = applyRecheck(shown.rows, answered, reply);
+      return { ...shown, rows, total: reply.total, more: hasMore(rows, reply.total) };
+    });
     return changed.current.size === 0;
   });
 
@@ -148,7 +145,8 @@ export function useResults(query: string) {
   useEffect(() => {
     follow.current = (change, outcome) => {
       const rows = latest.current?.rows ?? [];
-      const ids = affectedBy(rows, change);
+      const next = outcome.status === "ok" ? outcome.nextOccurrence?.id : undefined;
+      const ids = [...affectedBy(rows, change), ...occurrenceRows(rows, next)];
       if (outcome.status === "ok") updateRows((all) => applyToRows(all, change));
       else if (isUnknown(outcome)) {
         updateRows((all) =>

@@ -2,10 +2,19 @@
 // instead of throwing, so that every adapter can explain them.
 import type { z } from "zod";
 
+import type { RuleProblem } from "../../lib/recurrence/rule";
+
 export type InvalidReason =
   /** The input does not match its schema. `fields` names the parts. */
   | "invalid_input"
   | "due_time_without_date"
+  | "recurrence_without_date"
+  /** Only a task without a parent can repeat. */
+  | "recurrence_on_subtask"
+  /** A repeating task cannot become a subtask. */
+  | "recurring_task_to_subtask"
+  /** The UNTIL of a new or changed rule is before the due date. */
+  | "recurrence_ends_before_start"
   | "project_not_found"
   | "parent_not_found"
   | "parent_is_itself"
@@ -33,6 +42,8 @@ export type Invalid = {
   reason: InvalidReason;
   fields?: string[];
   existingId?: string;
+  /** Why a recurrence rule was not accepted. */
+  problem?: RuleProblem;
 };
 /** The item changed since the version that the caller expected. */
 export type Conflict<T> = { status: "conflict"; current: T };
@@ -73,6 +84,9 @@ function fieldNames(issues: z.core.$ZodIssue[]): string[] {
   });
 }
 
+const ruleProblem = (issues: z.core.$ZodIssue[]): RuleProblem | undefined =>
+  issues.map((issue) => (issue.code === "custom" ? issue.params?.recurrence : null)).find(Boolean);
+
 /** Validates input. The failure names the fields, never their values. */
 export function parse<S extends z.ZodType>(
   schema: S,
@@ -82,5 +96,6 @@ export function parse<S extends z.ZodType>(
   if (result.success) return { data: result.data };
   const names = fieldNames(result.error.issues).map((name) => name.slice(0, MAX_FIELD_LENGTH));
   const fields = [...new Set(names)].slice(0, MAX_FIELDS);
-  return { failure: invalid("invalid_input", { fields }) };
+  const problem = ruleProblem(result.error.issues);
+  return { failure: invalid("invalid_input", { fields, ...(problem && { problem }) }) };
 }

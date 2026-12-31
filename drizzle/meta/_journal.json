@@ -40,8 +40,15 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1798667313046,
-      "tag": "0005_task_search",
+      "when": 1798665409821,
+      "tag": "0005_task_recurrence",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798697433982,
+      "tag": "0006_task_search",
       "breakpoints": true
     }
   ]

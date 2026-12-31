@@ -17,9 +17,10 @@
 // that, the dialog says how, and the user has to accept it first. Only their own
 // successful restore makes it smaller without asking.
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
 import { projectPath } from "@/features/tasks/lists-nav";
 import { useTasks } from "@/features/tasks/tasks-provider";
@@ -87,6 +88,8 @@ function isGone(entry: TrashEntryView, { entries, hasMore }: TrashSnapshot) {
 
 export function TrashProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Trash");
+  const taskText = useTranslations("Tasks");
+  const locale = useLocale();
   // For the loading that goes on after a change of the language.
   const translate = useRef(t);
   useEffect(() => {
@@ -267,6 +270,15 @@ export function TrashProvider({ children }: { children: ReactNode }) {
     return t(`restored.${reason}`, { title, home, name: entry.projectName ?? "" });
   }
 
+  /** What reopening the parent of a restored subtask did to its next occurrence. */
+  function ofParent(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
+    const next = result.nextOccurrence;
+    if (!next?.dueDate || (next.outcome !== "trashed" && next.outcome !== "kept")) return "";
+    const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
+    const date = formatPlainDate(next.dueDate, { locale });
+    return taskText(key, { title: entry.parentTitle ?? "", date });
+  }
+
   /** For an error about an entry, or about emptying the trash. */
   const reportFor = (id: string, about: number, text: string, outcome?: Outcome) =>
     tasks.report(text, about, id, outcome?.status === "signed_out");
@@ -289,7 +301,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         case "restored":
           closeQuestion();
           tasks.settle(id, key);
-          return tasks.inform(where(entry, outcome), {
+          return tasks.inform([where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(), {
             href:
               entry.kind === "project"
                 ? projectPath(id)

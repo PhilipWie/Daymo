@@ -771,6 +771,42 @@ test("a project that is trashed elsewhere leads to a new search", async ({ page 
   await expect.poll(() => titles(page)).not.toContain("Beet umgraben");
 });
 
+test("a repeating task brings its next occurrence, and takes it back", async ({ page }) => {
+  const water = await seed("Blumen gießen", { due: "2031-01-06" });
+  await query(
+    `update tasks set recurrence_rule = 'FREQ=WEEKLY', recurrence_start = '2031-01-06'
+     where id = '${water}'`,
+  );
+  await seed("Andere", { due: "2031-01-07" });
+  await open(page, "/tasks/search");
+  await expect.poll(() => titles(page)).toEqual(["Blumen gießen", "Andere"]);
+  const waterRow = row(page, "Blumen gießen");
+  await expect(waterRow).toContainText("Wöchentlich");
+
+  // The dialog asks for the next dates from here too.
+  await button(results(page), "Blumen gießen").click();
+  await expect(dialog(page).locator("[data-repeat-summary]")).toContainText("Danach: 13.01.2031");
+  await page.keyboard.press("Escape");
+
+  await checkbox(page, "Blumen gießen").click();
+  await expect(waterRow).toContainText("Passt nicht mehr zur Suche.");
+  // The next one counts, and is there to load.
+  await expect(count(page, "2 Treffer")).toBeVisible();
+  await button(page, "Mehr anzeigen (2 geladen)").click();
+  await expect.poll(() => titles(page)).toEqual(["Blumen gießen", "Andere", "Blumen gießen"]);
+  await expect(count(page, "2 Treffer")).toBeVisible();
+  await expect(waterRow.last()).toContainText("13.01.2031");
+
+  // Reopening takes it back.
+  await waterRow.first().getByRole("checkbox").click();
+  await expect(waterRow.last()).toContainText("Liegt im Papierkorb.");
+  await expect(waterRow.first()).not.toContainText("Passt nicht mehr");
+  await expect(count(page, "2 Treffer")).toBeVisible();
+  await field(page).fill("blumen");
+  await expect.poll(() => titles(page)).toEqual(["Blumen gießen"]);
+  await expect(results(page)).toContainText("06.01.2031");
+});
+
 test("the text of a search goes to the server in the body of its request only", async ({
   page,
 }) => {

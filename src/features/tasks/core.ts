@@ -1,6 +1,8 @@
 // What the parts of the provider share: the queue of changes and the messages.
 export { isUnknown } from "@/lib/request";
 
+import type { NextOccurrence } from "@/server/services/occurrences";
+
 import type { Outcome, TaskRequest } from "./api";
 import type { Change } from "./state";
 import type { ListKey, Snapshot, State } from "./types";
@@ -30,6 +32,8 @@ export type Core = {
   announce: (text: string) => void;
   /** A message that goes away by itself. */
   inform: (text: string) => void;
+  /** Says what reopening the task with this title did to its next occurrence. */
+  reopenedSeries: (title: string, next: NextOccurrence) => void;
   /** An error that stays until it is dismissed. */
   report: (outcome: Outcome, title: string, about?: number, item?: string) => void;
   dismiss: (about: number) => void;

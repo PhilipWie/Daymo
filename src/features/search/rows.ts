@@ -50,12 +50,15 @@ export function applyToRows(rows: Row[], change: Change): Row[] {
         return hit.id === change.task.parentId ? set({ status: "open" }) : row;
       case "update": {
         const { title, priority, dueDate, dueTime, projectId, tags } = change.values;
+        const { recurrenceRule, recurrenceStart } = change.values;
         if (hit.id === change.id) {
           return set({
             ...(title !== undefined && { title }),
             ...(priority !== undefined && { priority }),
             ...(dueDate !== undefined && { dueDate }),
             ...(dueTime !== undefined && { dueTime }),
+            ...(recurrenceRule !== undefined && { recurrenceRule }),
+            ...(recurrenceStart !== undefined && { recurrenceStart }),
             ...(projectId !== undefined && { projectId }),
             ...(tags !== undefined && { tagIds: tags }),
           });
@@ -109,6 +112,22 @@ export function affectedBy(rows: Row[], change: Change): string[] {
   }
 }
 
+/**
+ * The next occurrence of a repeating task that an answer names, and its subtasks,
+ * as far as they are on screen: completing or reopening changed them too.
+ */
+export const occurrenceRows = (rows: Row[], id: string | undefined) =>
+  id
+    ? rows.filter((row) => row.hit.id === id || row.hit.parent?.id === id).map((row) => row.hit.id)
+    : [];
+
+/**
+ * Whether the search finds more than the rows on screen, such as the next
+ * occurrence of a task that was just completed here.
+ */
+export const hasMore = (rows: Row[], total: number) =>
+  total > rows.filter((row) => row.matches && !row.gone).length;
+
 /** The rows of `ids` as the server has them now. */
 export function applyRecheck(rows: Row[], ids: string[], reply: RecheckReply): Row[] {
   const asked = new Set(ids);
@@ -134,6 +153,8 @@ export function toView({ hit, gone }: Row): TaskView {
     status: hit.status,
     dueDate: hit.dueDate,
     dueTime: hit.dueTime?.slice(0, 5) ?? null,
+    recurrenceRule: hit.recurrenceRule,
+    recurrenceStart: hit.recurrenceStart,
     projectId: hit.projectId,
     parentId: hit.parent?.id ?? null,
     tags: hit.tagIds,

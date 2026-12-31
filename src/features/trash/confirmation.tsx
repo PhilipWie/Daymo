@@ -30,7 +30,7 @@ function count(roots: TrashRoot[]) {
   for (const root of roots) {
     if (root.kind === "project") projects++;
     else tasks++;
-    tasks += root.tasks;
+    tasks += root.tasks + root.alsoDeleted;
   }
   return { projects, tasks };
 }
@@ -80,7 +80,8 @@ export function Confirmation(props: ConfirmationProps) {
   /** What deleting these entries means, in words. */
   function describe(roots: TrashRoot[]) {
     if (!entry) return t("confirm.empty", count(roots));
-    const values = { title: entry.title, count: roots[0]?.tasks ?? 0 };
+    const [root] = roots;
+    const values = { title: entry.title, count: root ? root.tasks + root.alsoDeleted : 0 };
     return t(`confirm.${entry.kind}`, values);
   }
 

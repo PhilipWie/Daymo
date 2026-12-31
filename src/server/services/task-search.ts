@@ -30,6 +30,9 @@ export type TaskHit = {
   dueDate: string | null;
   /** `HH:MM:SS` */
   dueTime: string | null;
+  /** Of a repeating task, and the date that the rule counts from. */
+  recurrenceRule: string | null;
+  recurrenceStart: string | null;
   /** `null` for the Inbox. */
   projectId: string | null;
   /** The task that this is a subtask of. */
@@ -191,6 +194,8 @@ function selectHits(read: Reader, range: OverdueRange | null, search: TaskSearch
       priority: tasks.priority,
       dueDate: tasks.dueDate,
       dueTime: tasks.dueTime,
+      recurrenceRule: tasks.recurrenceRule,
+      recurrenceStart: tasks.recurrenceStart,
       projectId: tasks.projectId,
       parent: { id: parents.id, title: parents.title },
       tagIds,
