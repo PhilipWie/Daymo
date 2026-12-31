@@ -1,5 +1,6 @@
 // The items as the audit log stores them, and what an undo has to know about
 // them. Without database access.
+import type { AuditAction } from "../../lib/task-values";
 
 /** An item as JSON, the form of `before` and `after`. */
 export type Snapshot = Record<string, unknown>;
@@ -8,6 +9,7 @@ export type Snapshot = Record<string, unknown>;
 export type ChangedItem = {
   kind: "task" | "project" | "tag";
   id: string;
+  action: AuditAction;
   before: Snapshot | null;
   after: Snapshot | null;
 };
@@ -39,21 +41,38 @@ export function differences(a: Snapshot, b: Snapshot): string[] {
 export const isPurged = (item: ChangedItem) => !item.before && !item.after;
 
 /**
- * The fields that stand against undoing this row: a field that the change had
- * modified has another value now. A created item would go as a whole, so for it
- * every field counts. The order of a list never counts.
+ * Whether undoing the row takes the whole item away: the change created it, or a
+ * completion brought back the next occurrence, or one of its subtasks.
  */
-export function conflictsOf(item: ChangedItem, current: Snapshot | undefined): FieldConflict[] {
-  const { before, after } = item;
+export const isWholeItem = (item: ChangedItem, items: ChangedItem[]) =>
+  !item.before || (item.action === "restore" && items.some((i) => i.action === "complete"));
+
+/**
+ * The fields that stand against undoing this row: a field that the change had
+ * modified has another value now. If the whole item goes, every field counts,
+ * except that a tag which was deleted since is no change of the item. The order
+ * of a list never counts.
+ */
+export function conflictsOf(
+  item: ChangedItem,
+  current: Snapshot | undefined,
+  { whole, tagIds }: { whole: boolean; tagIds: ReadonlySet<string> },
+): FieldConflict[] {
+  const { before } = item;
+  let { after } = item;
   if (!after || !current) return [];
-  const names = before
-    ? differences(before, after).filter((name) => !same(current[name], after[name]))
-    : differences(after, current);
+  if (whole && after.tagIds) {
+    after = { ...after, tagIds: (after.tagIds as string[]).filter((id) => tagIds.has(id)) };
+  }
+  const written = after;
+  const names = whole
+    ? differences(written, current)
+    : differences(before!, written).filter((name) => !same(current[name], written[name]));
   return names
     .filter((name) => name !== "position")
     .map((field) => ({
       field,
-      written: after[field] ?? null,
+      written: written[field] ?? null,
       current: current[field] ?? null,
     }));
 }

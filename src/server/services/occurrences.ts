@@ -1,7 +1,7 @@
 // The next occurrence of a repeating task. Everything here runs inside the action
 // of the caller and writes only through its `Change`, so that it is part of the
 // same transaction and the same entry in the history.
-import { and, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 
 import { today } from "../../lib/due-date";
 import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
@@ -14,6 +14,7 @@ import type { Change } from "./change";
 import { positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, notTrashed, selectTasks, type Reader, type Task } from "./records";
+import { undoneBy } from "./undo-links";
 
 export type NextOccurrence = {
   id: string;
@@ -81,12 +82,16 @@ async function formerNext(read: Reader, previousId: string): Promise<string | un
 /**
  * Whether the next occurrence went to the trash because the previous one was
  * reopened, by the action itself or by undoing the completion: both write that
- * in one change. Otherwise the user deleted it. The history keeps this also
- * after deleting for good.
+ * in one change, and mark it with the previous one. Otherwise the user deleted
+ * it. The history keeps the change also after deleting for good.
  */
 async function takenBack(read: Reader, previousId: string, nextId: string): Promise<boolean> {
   const [trashed] = await read
-    .select({ changeId: auditLog.changeId })
+    .select({
+      changeId: auditLog.changeId,
+      // Null in a row without content.
+      cause: sql<string | null>`${auditLog.after}->>'trashedWith'`,
+    })
     .from(auditLog)
     .where(
       and(
@@ -98,6 +103,8 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
     .orderBy(desc(auditLog.seq))
     .limit(1);
   if (!trashed) return false;
+  // Also how undoing a restore puts a taken back one into the trash again.
+  if (trashed.cause === previousId) return true;
   const [reopened] = await read
     .select({ id: auditLog.id })
     .from(auditLog)
@@ -113,24 +120,33 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
   return !!reopened;
 }
 
-/** The last time the user changed the rule or started the series again. */
+/**
+ * The last time the user changed the rule or started the series again. A change
+ * that was undone does not count, and neither does the undo itself: together
+ * they leave the series as it was.
+ */
 async function lastNewSeries(read: Reader, id: string): Promise<number | undefined> {
   const differs = (key: string) =>
     sql`${auditLog.before}->>${key} is distinct from ${auditLog.after}->>${key}`;
-  const [last] = await read
-    .select({ seq: auditLog.seq })
+  const found = await read
+    .select({ seq: auditLog.seq, changeId: auditLog.changeId })
     .from(auditLog)
     .where(
       and(
         eq(auditLog.entityType, "task"),
         eq(auditLog.entityId, id),
         eq(auditLog.action, "update"),
+        isNull(auditLog.undoOf),
         sql`(${differs("recurrenceRule")} or ${differs("recurrenceStart")})`,
       ),
     )
-    .orderBy(desc(auditLog.seq))
-    .limit(1);
-  return last?.seq;
+    .orderBy(desc(auditLog.seq));
+  if (found.length === 0) return undefined;
+  const undone = await undoneBy(
+    read,
+    found.map((row) => row.changeId),
+  );
+  return found.find((row) => !undone.has(row.changeId))?.seq ?? undefined;
 }
 
 /**

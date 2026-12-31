@@ -5,9 +5,12 @@ import { join } from "node:path";
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { migrateDatabase } from "@/server/db/migrate";
+import * as schema from "@/server/db/schema";
+import { undoChange } from "@/server/services/undo";
 
 import { createTestDatabase, withClient } from "./support/database";
 
@@ -85,6 +88,53 @@ describe("upgrading with existing tasks", () => {
           previous_id: null,
         })),
       );
+    } finally {
+      await old.drop();
+      await rm(earlier, { recursive: true });
+    }
+  });
+});
+
+describe("upgrading with an existing history", () => {
+  it("keeps it, and its changes can be undone", async () => {
+    const old = await createTestDatabase();
+    const earlier = await mkdtemp(join(tmpdir(), "daymo-migrations-"));
+    try {
+      await cp("drizzle", earlier, { recursive: true });
+      const journalPath = join(earlier, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8"));
+      // Before the column for undoing.
+      journal.entries = journal.entries.slice(0, 6);
+      await writeFile(journalPath, JSON.stringify(journal));
+      const rows = (text: string) =>
+        withClient(old.url, async (client) => (await client.query(text)).rows);
+      await withClient(old.url, (client) =>
+        migrate(drizzle(client), { migrationsFolder: earlier }),
+      );
+      await rows(`
+        with made as (
+          insert into tasks (title, position) values ('Water the plants', 1) returning *
+        )
+        insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+        select '0198a000-0000-7000-8000-000000000001', 'ui', 'create', 'task', id,
+          jsonb_build_object('id', id, 'title', title, 'notes', '', 'status', 'open',
+            'priority', 'none', 'position', '1', 'tagIds', '[]'::jsonb)
+        from made`);
+      const before = await rows("select * from audit_log");
+
+      await migrateDatabase(old.url);
+
+      expect(await rows("select * from audit_log")).toEqual(
+        before.map((row) => ({ ...row, undo_of: null })),
+      );
+      const pool = new Pool({ connectionString: old.url });
+      try {
+        const db = drizzle(pool, { schema, casing: "snake_case" });
+        const change = "0198a000-0000-7000-8000-000000000001";
+        expect(await undoChange("ui", change, db)).toMatchObject({ status: "ok" });
+      } finally {
+        await pool.end();
+      }
     } finally {
       await old.drop();
       await rm(earlier, { recursive: true });

@@ -54,6 +54,7 @@ describe("the history", () => {
             action: "complete",
             title: "A",
             purged: false,
+            occurrence: false,
             reordered: false,
             fields: [{ field: "status", before: "open", after: "completed" }],
           },

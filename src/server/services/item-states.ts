@@ -2,7 +2,7 @@
 import { loadItems, type Reader } from "./records";
 import { plain, returningTags, type ChangedItem, type Snapshot } from "./snapshot";
 
-/** The items that exist, by ID, and the tags among those that an undo refers to. */
+/** The items that exist, by ID, and those tags of the rows that exist. */
 export async function statesOf(read: Reader, items: ChangedItem[]) {
   const current = new Map<string, Snapshot>();
   for (const kind of ["task", "project", "tag"] as const) {
@@ -11,7 +11,8 @@ export async function statesOf(read: Reader, items: ChangedItem[]) {
       current.set(item.id, plain(item));
     }
   }
-  const wanted = [...new Set(items.flatMap(returningTags))];
+  const written = items.flatMap((item) => (item.after?.tagIds ?? []) as string[]);
+  const wanted = [...new Set([...items.flatMap(returningTags), ...written])];
   const tagIds = new Set((await loadItems(read, "tag", wanted)).map((tag) => tag.id));
   return { current, tagIds };
 }

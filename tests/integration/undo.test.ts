@@ -690,6 +690,10 @@ describe("a random sequence of actions", () => {
     const options = [
       () => tasks.createTask("ui", { title: `t${step}`, projectId: home, tagIds: some() }, db()),
       () => tasks.createTask("ui", { title: `s${step}`, parentId: task }, db()),
+      () => tasks.createTask("ui", { title: `r${step}`, dueDate: "2027-03-28", recurrenceRule: "FREQ=DAILY", tagNames: [`n${step}`], subtasks: [{ title: `p${step}` }] }, db()),
+      () => tasks.updateTask("ui", task, { dueDate: "2027-03-28", recurrenceRule: pick([null, "FREQ=WEEKLY", "FREQ=DAILY"]) }, db()),
+      () => tasks.completeTask("ui", task, {}, db()),
+      () => tasks.completeTask("ui", task, {}, db()),
       () => tasks.updateTask("ui", task, { title: `u${step}`, priority: pick(["low", "high"]), dueDate: pick([null, "2027-03-28"]) }, db()),
       () => tasks.completeTask("ui", task, {}, db()),
       () => tasks.reopenTask("ui", task, {}, db()),

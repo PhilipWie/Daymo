@@ -16,6 +16,7 @@ import { notFound, ok, parse, type Invalid, type NotFound } from "./results";
 import {
   conflictsOf,
   differences,
+  isWholeItem,
   obstacleOf,
   plain,
   same,
@@ -54,7 +55,11 @@ export type UndoRefusal =
   | "open_subtask"
   /** The item that the task was in the trash with is not there any more. */
   | "trash_group_changed"
-  | "due_time_without_date";
+  | "due_time_without_date"
+  | "recurrence_without_date"
+  | "recurrence_on_subtask"
+  /** Another task is the next occurrence by now. */
+  | "occurrence_exists";
 
 export type Refused = { status: "refused"; reason: UndoRefusal; undoneBy?: string };
 
@@ -83,7 +88,6 @@ const refuse = (reason: UndoRefusal): never => {
   throw new Refusal(reason);
 };
 
-type Row = ChangedItem & { action: AuditAction };
 
 /** The time of the undo, which only the database knows. */
 const NOW = "now";
@@ -122,7 +126,7 @@ const inverse: Record<AuditAction, AuditAction> = {
 };
 
 /** The values that take back the changes of the rows. */
-function planOf(rows: Row[], current: ReadonlyMap<string, Snapshot>): Plan {
+function planOf(rows: ChangedItem[], current: ReadonlyMap<string, Snapshot>): Plan {
   const plan: Plan = {
     tasks: new Map(),
     projects: new Map(),
@@ -130,8 +134,18 @@ function planOf(rows: Row[], current: ReadonlyMap<string, Snapshot>): Plan {
     returningTags: [],
     removedTags: [],
   };
-  const created = new Set(rows.filter((row) => !row.before).map((row) => row.id));
   const maps = { task: plan.tasks, project: plan.projects, tag: plan.renamedTags };
+  // What goes into the trash as a whole.
+  const going = new Set(rows.filter((row) => isWholeItem(row, rows)).map((row) => row.id));
+  const reopened = new Set(
+    rows.filter((row) => row.action === "complete").map((row) => row.id),
+  );
+  // Previous occurrences that get their former next one back.
+  const reclaimed = new Set(
+    rows.flatMap(({ before, after }) =>
+      before && after && !same(before.previousId, after.previousId) ? [before.previousId] : [],
+    ),
+  );
 
   for (const row of rows) {
     const { kind, id, before, after } = row;
@@ -146,12 +160,21 @@ function planOf(rows: Row[], current: ReadonlyMap<string, Snapshot>): Plan {
     }
     const item: Planned = { id, action: inverse[row.action], current: now, values: {} };
     if (!before) {
-      // It was created, so it goes into the trash. What was created with its
-      // parent or project goes there as one group.
+      // It was created, so it goes into the trash. What goes with its parent or
+      // project becomes one group with it.
       item.values.deletedAt = NOW;
       if (kind === "task") {
         const group = [now.parentId, now.projectId] as string[];
-        item.values.trashedWith = group.find((other) => created.has(other)) ?? null;
+        let cause = group.find((other) => going.has(other)) ?? null;
+        const previousId = now.previousId as string | null | undefined;
+        if (previousId && reclaimed.has(previousId)) {
+          // The link goes back to the task that had it before.
+          item.values.previousId = null;
+        } else if (previousId && reopened.has(previousId)) {
+          // Taken back, as when the previous occurrence is reopened.
+          cause ??= previousId;
+        }
+        item.values.trashedWith = cause;
       }
     } else {
       const changed = differences(before, after);
@@ -282,7 +305,9 @@ async function checkRules(read: Reader, plan: Plan) {
       const project = final(projectId) ?? refuse("project_gone");
       if (live(task) && project.deletedAt) refuse("project_in_trash");
     }
-    if (task.trashedWith && changes(item, "trashedWith")) {
+    // An occurrence that was taken back names the one it follows, which lives.
+    const withdrawn = task.trashedWith === task.previousId;
+    if (task.trashedWith && changes(item, "trashedWith") && !withdrawn) {
       const cause = final(task.trashedWith as string);
       if (!cause?.deletedAt) refuse("trash_group_changed");
     }
@@ -290,8 +315,40 @@ async function checkRules(read: Reader, plan: Plan) {
 
   for (const item of plan.tasks.values()) {
     const task = after(item);
-    if (("dueDate" in item.values || "dueTime" in item.values) && task.dueTime && !task.dueDate) {
+    const touches = (...names: string[]) => names.some((name) => changes(item, name));
+    if (touches("dueDate", "dueTime") && task.dueTime && !task.dueDate) {
       refuse("due_time_without_date");
+    }
+    if (touches("recurrenceRule", "dueDate", "parentId") && task.recurrenceRule) {
+      if (!task.dueDate) refuse("recurrence_without_date");
+      if (task.parentId) refuse("recurrence_on_subtask");
+    }
+  }
+  await checkOccurrences(read, plan);
+}
+
+/** A task has one next occurrence, so a link must be free before it goes back. */
+async function checkOccurrences(read: Reader, plan: Plan) {
+  const wanted = [...plan.tasks.values()].flatMap((item) =>
+    changes(item, "previousId") && item.values.previousId
+      ? [{ id: item.id, previousId: item.values.previousId as string }]
+      : [],
+  );
+  if (wanted.length === 0) return;
+  const holders = await read
+    .select({ id: tasks.id, previousId: tasks.previousId })
+    .from(tasks)
+    .where(
+      isAnyOf(
+        tasks.previousId,
+        wanted.map((link) => link.previousId),
+      ),
+    );
+  for (const holder of holders) {
+    const planned = plan.tasks.get(holder.id);
+    const keeps = !planned || after(planned).previousId === holder.previousId;
+    if (keeps && wanted.some((link) => link.previousId === holder.previousId)) {
+      refuse("occurrence_exists");
     }
   }
 }
@@ -313,7 +370,10 @@ async function checkTags(read: Reader, plan: Plan) {
     .innerJoin(tasks, eq(tasks.id, taskTags.taskId))
     .where(and(isAnyOf(taskTags.tagId, plan.removedTags), notTrashed(tasks)));
   for (const { taskId, tagId } of links) {
-    const kept = plan.tasks.get(taskId)?.values.tagIds as string[] | undefined;
+    const planned = plan.tasks.get(taskId);
+    // What this undo moves into the trash is no longer a use.
+    if (planned && after(planned).deletedAt) continue;
+    const kept = planned?.values.tagIds as string[] | undefined;
     if (!kept || kept.includes(tagId)) refuse("tag_in_use");
   }
 }
@@ -343,12 +403,18 @@ async function apply(change: Change, plan: Plan) {
     });
   }
 
-  // First out of their parents, so that no step in between has two levels.
-  const planned = [...plan.tasks.values()];
+  // Tasks without a parent first: of the tasks that an action brings back, the
+  // next occurrence is the first in the history, before its subtasks.
+  const level = (task: Planned) => (after(task).parentId ? 1 : 0);
+  const planned = [...plan.tasks.values()].sort((a, b) => level(a) - level(b));
+  // First out of their parents and series, so that no step in between has two
+  // levels, or two next occurrences.
   for (const task of planned) {
-    if (task.current.parentId && changes(task, "parentId")) {
-      await change.update(task.action, "task", [task.id], { parentId: null });
-      task.current = { ...task.current, parentId: null };
+    for (const link of ["parentId", "previousId"] as const) {
+      if (task.current[link] && changes(task, link)) {
+        await change.update(task.action, "task", [task.id], { [link]: null });
+        task.current = { ...task.current, [link]: null };
+      }
     }
   }
 
@@ -398,7 +464,7 @@ async function apply(change: Change, plan: Plan) {
 
 async function describeConflicts(
   read: Reader,
-  found: { row: Row; current: Snapshot; fields: FieldConflict[] }[],
+  found: { row: ChangedItem; current: Snapshot; fields: FieldConflict[] }[],
 ): Promise<Conflicted> {
   const listed = found.slice(0, MAX_CONFLICTS);
   const show = await shower(
@@ -457,7 +523,7 @@ export async function undoChange(
     if (earlier) return { status: "refused", reason: "already_undone", undoneBy: earlier };
 
     const rows = found.map(
-      (row): Row => ({
+      (row): ChangedItem => ({
         kind: row.entityType,
         id: row.entityId,
         action: row.action,
@@ -471,7 +537,7 @@ export async function undoChange(
 
     const conflicting = rows.flatMap((row) => {
       const now = current.get(row.id);
-      const fields = conflictsOf(row, now);
+      const fields = conflictsOf(row, now, { whole: isWholeItem(row, rows), tagIds });
       return fields.length > 0 ? [{ row, current: now!, fields }] : [];
     });
     if (conflicting.length > 0) return describeConflicts(read, conflicting);

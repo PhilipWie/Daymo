@@ -19,6 +19,7 @@ import {
   conflictsOf,
   differences,
   isPurged,
+  isWholeItem,
   obstacleOf,
   same,
   type ChangedItem,
@@ -46,6 +47,8 @@ export type HistoryItem = {
   title: string | null;
   /** The item was deleted for good, so the history has no content of it. */
   purged: boolean;
+  /** A later occurrence of a repeating task. */
+  occurrence: boolean;
   /** Its place in the order of its list changed. */
   reordered: boolean;
   fields: FieldChange[];
@@ -194,7 +197,8 @@ function shownFields({ before, after }: ChangedItem): string[] {
   const names = differences(before ?? {}, after ?? {}).filter((name) => !hidden.has(name));
   if (before && after) return names;
   const whole = (after ?? before)!;
-  return names.filter((name) => !empty(name, whole[name]));
+  // A new series starts on its due date, which says it already.
+  return names.filter((name) => !empty(name, whole[name]) && name !== "recurrenceStart");
 }
 
 const titleOf = (snapshot: Snapshot | null) =>
@@ -260,7 +264,9 @@ export async function listHistory(
           if (total > items.length) return { possible: true };
           const obstacle = obstacleOf(items, current, tagIds);
           if (obstacle) return { possible: false, reason: obstacle };
-          return items.some((row) => conflictsOf(row, current.get(row.id)).length > 0)
+          const stands = (row: ChangedItem) =>
+            conflictsOf(row, current.get(row.id), { whole: isWholeItem(row, items), tagIds });
+          return items.some((row) => stands(row).length > 0)
             ? { possible: false, reason: "changed_since" }
             : { possible: true };
         };
@@ -273,6 +279,7 @@ export async function listHistory(
             action: row.action,
             title: title === null ? null : (show("title", title).value as string),
             purged: isPurged(row),
+            occurrence: !!(row.after ?? row.before)?.previousId,
             reordered:
               !!row.before && !!row.after && !same(row.before.position, row.after.position),
             fields: shownFields(row).map((field) => {
