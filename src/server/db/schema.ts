@@ -270,6 +270,8 @@ export const auditLog = pgTable(
     action: text({ enum: auditActions }).notNull(),
     entityType: text({ enum: auditedEntities }).notNull(),
     entityId: uuid().notNull(),
+    // On the rows of an undo: the `changeId` of the change that it took back.
+    undoOf: uuid(),
     before: jsonb().$type<Record<string, unknown>>(),
     after: jsonb().$type<Record<string, unknown>>(),
     createdAt: timestamptz().notNull().defaultNow(),
@@ -282,6 +284,9 @@ export const auditLog = pgTable(
       sql`${table.entityType} in (${literals(auditedEntities)})`,
     ),
     index("audit_log_change_id_index").on(table.changeId),
+    index("audit_log_undo_of_index")
+      .on(table.undoOf)
+      .where(sql`${table.undoOf} is not null`),
     index("audit_log_entity_index").on(table.entityType, table.entityId),
     index("audit_log_created_at_index").on(table.createdAt),
   ],

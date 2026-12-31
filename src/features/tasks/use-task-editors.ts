@@ -141,11 +141,17 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     show({ ...editorFor(null, draft), draft: { ...draft, ...input } });
   }
 
-  function succeeded(editor: Editor, intent: "save" | "trash") {
+  function succeeded(editor: Editor, intent: "save" | "trash", changeId?: string | null) {
     remove(editor);
     const title = editor.draft.title.trim();
     if (intent === "trash") {
-      return core.inform(t("notice.trashed", { title: editor.base!.title }));
+      const text = t("notice.trashed", { title: editor.base!.title });
+      return core.undoable(text, changeId, editor.base!.title);
+    }
+    // An edit overwrites what was there, so it can be taken back. A new task
+    // is there to see.
+    if (editor.base && changeId) {
+      return core.undoable(t("notice.saved", { title }), changeId, title);
     }
     core.announce(t(editor.base ? "announce.saved" : "announce.added", { title }));
   }
@@ -168,7 +174,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         if (!base && !outcome.changed && intent === "save") {
           return resend(kept, outcome.item as TaskView, intent, known);
         }
-        return succeeded(editor, intent);
+        return succeeded(editor, intent, outcome.changeId);
       }
       case "conflict":
         return resend(kept, outcome.current as TaskView, intent, known);
@@ -345,7 +351,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
           if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
           else remove(editor);
         }
-        core.announce(t("announce.saved", { title: (outcome.item as TaskView).title }));
+        const { title } = outcome.item as TaskView;
+        if (base) return core.undoable(t("notice.saved", { title }), outcome.changeId, title);
+        core.announce(t("announce.saved", { title }));
       },
     });
   }
@@ -371,7 +379,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         if (waiting && isChanged(editor.draft, waiting.draft)) {
           return put({ ...waiting, gone: true, failure: undefined, conflict: undefined });
         }
-        succeeded(editor, "trash");
+        succeeded(editor, "trash", outcome.changeId);
       },
     });
   }

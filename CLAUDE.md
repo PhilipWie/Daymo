@@ -236,7 +236,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at` |
 | `focus_sessions` | `task_id`, `kind`, `status`, `planned_seconds`, `started_at`, `paused_at`, `paused_seconds`, `ended_at` |
-| `audit_log` | `seq`, `change_id`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+| `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
 **Conventions**
 

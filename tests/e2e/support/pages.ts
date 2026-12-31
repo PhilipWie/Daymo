@@ -8,4 +8,4 @@ export const destinations = [
 ];
 
 /** Every page that can be visited, including the one for unknown addresses. */
-export const paths = [...destinations.map(({ path }) => path), "/trash", "/does-not-exist"];
+export const paths = [...destinations.map(({ path }) => path), "/trash", "/history", "/does-not-exist"];

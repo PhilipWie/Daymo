@@ -301,16 +301,21 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         case "restored":
           closeQuestion();
           tasks.settle(id, key);
-          return tasks.inform([where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(), {
-            href:
-              entry.kind === "project"
-                ? projectPath(id)
-                : outcome.projectId
-                  ? projectPath(outcome.projectId)
-                  : "/tasks",
-            text: t("show"),
-            here: true,
-          });
+          return tasks.undoable(
+            [where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(),
+            outcome.changeId,
+            title,
+            {
+              href:
+                entry.kind === "project"
+                  ? projectPath(id)
+                  : outcome.projectId
+                    ? projectPath(outcome.projectId)
+                    : "/tasks",
+              text: t("show"),
+              here: true,
+            },
+          );
         case "already":
           closeQuestion();
           tasks.settle(id, key);
