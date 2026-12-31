@@ -3,9 +3,8 @@
 // not wait for one. A thin adapter, the services validate the input.
 import { z } from "zod";
 
-import { readSnapshot } from "@/features/tasks/snapshot";
+import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
 import {
-  inbox,
   toProjectView,
   toTagView,
   toTaskView,
@@ -13,8 +12,8 @@ import {
   type TaskReply,
   type TaskResult,
 } from "@/features/tasks/types";
-import { isSameOrigin } from "@/server/auth/origin";
 import { protectedRoute } from "@/server/auth/protected";
+import { json, readChange } from "@/server/change-route";
 import { changedVersions } from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import type { WriteResult } from "@/server/services/results";
@@ -23,8 +22,6 @@ import * as tasks from "@/server/services/tasks";
 
 /** Far more than the longest task with its subtasks needs. */
 const MAX_BODY = 500_000;
-
-const listsSchema = z.array(z.union([z.literal(inbox), z.uuid()])).max(4);
 
 const bodySchema = z.strictObject({
   type: z.enum([
@@ -49,9 +46,6 @@ const bodySchema = z.strictObject({
   /** The lists to send back with the answer. */
   lists: listsSchema.default([]),
 });
-
-const json = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 async function answer<T>(
   write: Promise<WriteResult<T>>,
@@ -128,14 +122,8 @@ export const GET = protectedRoute(async (_session, request: Request) => {
 });
 
 export const POST = protectedRoute(async (_session, request: Request) => {
-  if (!isSameOrigin(request)) return json({ error: "forbidden" }, 403);
-  const text = await request.text();
-  let body;
-  try {
-    body = bodySchema.parse(JSON.parse(text.length > MAX_BODY ? "" : text));
-  } catch {
-    return json({ error: "invalid" }, 400);
-  }
+  const { body, refused } = await readChange(request, bodySchema, MAX_BODY);
+  if (refused) return refused;
   const result = await write(body);
   // The change is made. If the lists cannot be read now, the answer still says so.
   const snapshot = await readSnapshot(body.lists).catch(() => undefined);

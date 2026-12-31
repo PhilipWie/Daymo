@@ -1,4 +1,6 @@
 // What the parts of the provider share: the queue of changes and the messages.
+export { isUnknown } from "@/lib/request";
+
 import type { Outcome, TaskRequest } from "./api";
 import type { Change } from "./state";
 import type { ListKey, State } from "./types";
@@ -35,7 +37,3 @@ export type Core = {
   /** A dialog that comes back is not covered by older errors. */
   hush: () => void;
 };
-
-/** The change may have been made, although there is no answer that says so. */
-export const isUnknown = ({ status }: Outcome) =>
-  status === "offline" || status === "timeout" || status === "server_error";

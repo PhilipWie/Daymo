@@ -31,6 +31,9 @@ export function sendQueue(timeout = SEND_TIMEOUT) {
   };
 }
 
+/** The one queue of the browser tab, so that all changes keep their order. */
+export const sharedQueue = sendQueue();
+
 const MAX_PAUSE = 30_000;
 
 /**

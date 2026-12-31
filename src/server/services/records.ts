@@ -1,6 +1,15 @@
 // Reads projects, tasks and tags. An item as returned here is also what the
 // audit log stores, so it must be complete enough to restore it.
-import { and, getTableColumns, isNull, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  isNull,
+  ne,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { AuditedEntity } from "../../lib/task-values";
@@ -22,6 +31,15 @@ export type Items = { task: Task; project: Project; tag: Tag };
 
 /** The one condition that keeps the trash out of normal queries. */
 export const notTrashed = (table: typeof tasks | typeof projects) => isNull(table.deletedAt);
+
+/** The list of a task: the subtasks of its parent, else a project or the Inbox. */
+export function taskList(parentId: string | null, projectId: string | null) {
+  if (parentId) return eq(tasks.parentId, parentId);
+  return and(
+    isNull(tasks.parentId),
+    projectId ? eq(tasks.projectId, projectId) : isNull(tasks.projectId),
+  );
+}
 
 /**
  * Whether the column is one of the IDs. They are one array parameter, because a

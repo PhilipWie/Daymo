@@ -18,6 +18,10 @@ export type InvalidReason =
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"
+  /** Only what is in the trash can be deleted for good. */
+  | "not_in_trash"
+  /** It went into the trash with another item and is deleted with that one. */
+  | "part_of_another_entry"
   /** `existingId` is the tag that has this name. */
   | "tag_exists";
 
@@ -30,6 +34,9 @@ export type Invalid = {
 };
 /** The item changed since the version that the caller expected. */
 export type Conflict<T> = { status: "conflict"; current: T };
+
+/** This actor is not allowed to do it. */
+export type Forbidden = { status: "forbidden" };
 
 export type ReadResult<T> = { status: "ok"; value: T } | NotFound | Invalid;
 

@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { EmptyState } from "@/components/ui/empty-state";
 
 import { ColorDot } from "./color-dot";
+import { trashPath } from "./lists-nav";
 import { TaskList } from "./task-list";
 import { useTaskState, useTasks } from "./tasks-provider";
 import { inbox, type Snapshot } from "./types";
@@ -46,9 +47,14 @@ export function ProjectNotFound() {
         title={t("notFoundTitle")}
         description={t("notFoundDescription")}
         action={
-          <Link href="/tasks" className={buttonClass()}>
-            {t("backToInbox")}
-          </Link>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/tasks" className={buttonClass()}>
+              {t("backToInbox")}
+            </Link>
+            <Link href={trashPath} className={buttonClass("secondary")}>
+              {t("toTrash")}
+            </Link>
+          </div>
         }
       />
     </>

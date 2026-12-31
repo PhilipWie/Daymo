@@ -17,16 +17,17 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { Notification, type NotificationMessage } from "@/components/ui/notification";
 import { useAnnouncement } from "@/components/ui/use-announcement";
+import { SEND_TIMEOUT, sharedQueue as enqueue } from "@/lib/changes/send-queue";
+import { useBackCloses } from "@/lib/changes/use-back-closes";
+import { useReload } from "@/lib/changes/use-reload";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
 import { NameDialog } from "./name-dialog";
 import { ownVersions } from "./own-versions";
-import { retryUntilDone, SEND_TIMEOUT, sendQueue } from "./send-queue";
 import { emptyStore, findTask, merge, view, type Change, type Store } from "./state";
 import { TaskDialog } from "./task-dialog";
 import { inbox, listKey, type ListKey, type Snapshot, type State, type TaskView } from "./types";
-import { useBackCloses } from "./use-back-closes";
 import { useNameEditor } from "./use-name-editor";
 import { useSubtaskAdds } from "./use-subtask-adds";
 import { useTaskEditors } from "./use-task-editors";
@@ -56,6 +57,21 @@ type Tasks = {
   openTag: (id: string) => void;
   archive: (id: string, archived: boolean) => void;
   reorderProject: (id: string, after: string | null) => void;
+  /** The lists to ask for: the one on screen, and these. */
+  lists: (affected?: ListKey[]) => ListKey[];
+  /** Loads the shown lists, and these, until the server answers. */
+  reload: (affected?: ListKey[]) => Promise<void>;
+  /** An error for the one notification of the app. It stays until dismissed. */
+  report: (text: string, about?: number, entry?: string, signedOut?: boolean) => void;
+  /** Takes back the errors about `entry` up to the change `key`. */
+  settle: (entry: string, key: number) => void;
+  /** A key for a change, newer than all before it. */
+  stamp: () => number;
+  /** Takes back an error that turned out to be wrong. */
+  withdraw: (about: number) => void;
+  inform: (text: string, link?: NotificationMessage["link"]) => void;
+  /** For a dialog elsewhere: what is shown already would cover its buttons. */
+  cover: (open: boolean) => void;
 };
 
 const Context = createContext<Tasks | null>(null);
@@ -139,7 +155,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
   const [versions] = useState(ownVersions);
-  const [enqueue] = useState(() => sendQueue());
   // The unanswered requests, to end those of an item before its next one.
   const [requests] = useState(() => new Set<Sent>());
   const state = view(
@@ -165,25 +180,47 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   });
   // Lists of changes with an unknown outcome.
   const [unsure] = useState(() => new Set<ListKey>());
-  /** Loads the lists until the server answers, after a change with an unknown outcome. */
-  const [reload] = useState(() =>
-    retryUntilDone(async () => {
-      const lists = [...new Set([onScreen.get(), ...unsure])].slice(0, 4);
-      const loaded = await loadSnapshot(lists, SEND_TIMEOUT);
-      if ("status" in loaded) return loaded.status === "signed_out";
-      for (const list of lists) unsure.delete(list);
-      receive(loaded);
-      return true;
-    }),
-  );
-  // Ends a pause between two attempts.
-  useEffect(() => {
-    const online = () => void reload();
-    window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
-  }, [reload]);
+  // After a change with an unknown outcome.
+  const load = useReload(async () => {
+    const lists = [...new Set([onScreen.get(), ...unsure])].slice(0, 4);
+    const loaded = await loadSnapshot(lists, SEND_TIMEOUT);
+    if ("status" in loaded) return loaded.status === "signed_out";
+    for (const list of lists) unsure.delete(list);
+    receive(loaded);
+    return true;
+  });
+  const listsFor = (affected: ListKey[] = []) =>
+    [...new Set([onScreen.get(), ...affected])].slice(0, 4);
+  function reload(affected: ListKey[] = []) {
+    for (const list of affected) unsure.add(list);
+    return load();
+  }
 
   const announce = (text: string) => setSaid({ id: nextKey(), text });
+  function report(text: string, about = nextKey(), item?: string, signedOut = false) {
+    setProblems((all) => [...all, { about, item, order: nextKey(), text, signedOut }]);
+  }
+  const withdraw = (about: number) =>
+    setProblems((all) => all.filter((problem) => problem.about !== about));
+  /** A success settles what went wrong with this item up to the change `key`. */
+  const settle = (item: string, key: number) =>
+    setProblems((all) => all.filter((p) => p.item !== item || p.about > key));
+  function inform(text: string, link?: NotificationMessage["link"]) {
+    setInfo({ id: nextKey(), text, link });
+    // It waits behind the errors, so say it now.
+    if (problemCount.current > 0) announce(text);
+  }
+  // A dialog of another part of the app is open.
+  const [covered, setCovered] = useState(false);
+  function cover(open: boolean) {
+    setCovered(open);
+    if (open) quiet();
+  }
+  /** A dialog covers the messages of before. */
+  function quiet() {
+    setQuietUntil(nextKey());
+    setInfo(undefined);
+  }
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
 
@@ -196,12 +233,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       change.type === "create"
         ? change.task.parentId
         : findTask(latest.current.lists, item)?.parent?.id;
-    // A success settles what went wrong with this item up to this change.
-    const settle = ({ status }: Outcome) => {
-      if (status !== "ok") return;
-      setProblems((all) => all.filter((p) => p.item !== item || p.about > key));
+    const succeeded = ({ status }: Outcome) => {
+      if (status === "ok") settle(item, key);
     };
-    const touched = () => [...new Set([onScreen.get(), ...lists])].slice(0, 4);
+    const touched = () => listsFor(lists);
     const attempt = async (): Promise<Answer> => {
       // An earlier change that got no answer must not arrive after this one: of
       // this item, or of its parent or subtasks, which change each other.
@@ -235,7 +270,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return answer;
     };
     const arrivedLate = ({ outcome, snapshot }: Answer) => {
-      settle(outcome);
+      succeeded(outcome);
       // Its lists are of the time after the change, whenever that was.
       if (snapshot) receive(snapshot);
       void reload();
@@ -248,11 +283,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           store: snapshot ? merge(data.store, snapshot) : data.store,
           pending: data.pending.filter((other) => other.key !== key),
         }));
-        settle(outcome);
+        succeeded(outcome);
         done(outcome);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
-          for (const list of lists) unsure.add(list);
-          void reload();
+          void reload(lists);
         }
       },
     );
@@ -265,16 +299,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     latestVersion: versions.latest,
     state: () => latest.current,
     announce,
-    inform(text) {
-      setInfo({ id: nextKey(), text });
-      // It waits behind the errors, so say it now.
-      if (problemCount.current > 0) announce(text);
+    inform,
+    report(outcome, title, about, item) {
+      report(explain(outcome, title), about, item, outcome.status === "signed_out");
     },
-    report(outcome, title, about = nextKey(), item) {
-      const problem = { about, item, order: nextKey(), text: explain(outcome, title) };
-      setProblems((all) => [...all, { ...problem, signedOut: outcome.status === "signed_out" }]);
-    },
-    dismiss: (about) => setProblems((all) => all.filter((problem) => problem.about !== about)),
+    dismiss: withdraw,
     explain,
     hush: () => setQuietUntil(nextKey()),
   };
@@ -378,18 +407,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  /** A dialog covers the messages of before. */
-  function quiet() {
-    setQuietUntil(nextKey());
-    setInfo(undefined);
-  }
-
   const { editor } = tasks;
   const nameEditor = names.editor;
   const open = !!editor || !!nameEditor;
   useBackCloses(open && !onLogin, nameEditor ? names.close : tasks.close);
 
-  const shown = open ? problems.filter((problem) => problem.order > quietUntil) : problems;
+  const shown = open || covered ? problems.filter((problem) => problem.order > quietUntil) : problems;
   const lines = shown.slice(-SHOWN_PROBLEMS).map((problem) => problem.text);
   if (shown.length > SHOWN_PROBLEMS) {
     lines.push(t("notice.more", { count: shown.length - SHOWN_PROBLEMS }));
@@ -433,6 +456,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     archive,
     reorderProject,
+    lists: listsFor,
+    reload,
+    report,
+    settle,
+    stamp: nextKey,
+    withdraw,
+    inform,
+    cover,
   };
 
   return (

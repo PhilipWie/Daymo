@@ -2,6 +2,7 @@
 // so these run one after the other, see `playwright.config.ts`. Dates are far in
 // the past or the future, so that the day of the run does not matter.
 import { query } from "./support/database";
+import { submitLogin } from "./support/login";
 import {
   button,
   changes,
@@ -10,6 +11,7 @@ import {
   loseAnswer,
   measure,
   open,
+  toList,
   violations,
   warnsOnClose,
 } from "./support/task-views";
@@ -777,6 +779,77 @@ test("a move into a project that fails is undone", async ({ page }) => {
   await expect(openList(page)).toHaveCount(0);
 });
 
+for (const kind of ["project", "tag"] as const) {
+  test(`the input of the ${kind} dialog survives the login`, async ({ page, context }) => {
+    if (kind === "project") await seedProject("Alt");
+    else await seedTag("Alt");
+    await open(page, kind === "tag" ? "/tasks/tags" : "/tasks");
+    if (kind === "project") {
+      await showLists(page);
+      await button(lists(page), "Neues Projekt").click();
+    } else {
+      await button(page, "Tag „Alt“ bearbeiten").click();
+    }
+    await dialog(page).getByLabel("Name").fill("Überlebt");
+    await context.clearCookies();
+    await save(page).click();
+    await expect(dialog(page).getByRole("alert")).toContainText("Deine Sitzung ist abgelaufen");
+
+    // A dialog is modal, so the app has to lead to the login by itself.
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(path: string): void } } }).next.router.push(
+        "/calendar",
+      ),
+    );
+    await expect(page).toHaveURL(/\/login/);
+    await expect(dialog(page)).toBeHidden();
+    expect(await warnsOnClose(page)).toBe(true);
+
+    await submitLogin(page);
+    await expect(dialog(page).getByLabel("Name")).toHaveValue("Überlebt");
+    await save(page).click();
+    await expect(dialog(page)).toBeHidden();
+    const table = kind === "project" ? "projects" : "tags";
+    await expect
+      .poll(() => query(`select name from ${table} order by name`))
+      .toContainEqual({ name: "Überlebt" });
+  });
+}
+
+test("the trash and the lists show what was trashed and restored", async ({ page }) => {
+  const garden = await seedProject("Garten");
+  await seed("Beet", { project: garden });
+  await open(page, `/tasks/projects/${garden}`);
+  await button(page, "Bearbeiten").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await button(dialog(page), "In den Papierkorb").click();
+
+  // The page of the trashed project leads to the trash, which has it.
+  await main(page).getByRole("link", { name: "Zum Papierkorb" }).click();
+  await expect(page).toHaveURL("/trash");
+  await expect(nav(page, "Aufgaben")).toHaveAttribute("aria-current", "true");
+  await button(page, "Wiederherstellen: Garten").click();
+
+  await showLists(page);
+  await expect(listLink(page, "Garten")).toHaveAccessibleName("Garten , 1 offene Aufgabe");
+  await page.getByRole("link", { name: "Anzeigen" }).click();
+  await expect(page).toHaveURL(`/tasks/projects/${garden}`);
+  await expect.poll(() => titles(openList(page))).toEqual(["Beet"]);
+  await expect(page.getByRole("link", { name: "Anzeigen" })).toHaveCount(0);
+
+  // A task comes back into its list, and its count with it.
+  await button(page, "Beet").click();
+  await button(dialog(page), "In den Papierkorb").click();
+  await expect(openList(page)).toHaveCount(0);
+  await toList(page, "Papierkorb");
+  await button(page, "Wiederherstellen: Beet").click();
+  await showLists(page);
+  await expect(listLink(page, "Garten")).toHaveAccessibleName("Garten , 1 offene Aufgabe");
+  // Without loading a page again.
+  await listLink(page, "Garten").click();
+  await expect.poll(() => titles(openList(page))).toEqual(["Beet"]);
+});
+
 test("projects and tags work in English", async ({ page }) => {
   await query("update users set locale = 'en'");
   const garden = await seedProject("Garden");
@@ -848,6 +921,9 @@ for (const theme of ["light", "dark"]) {
     await check();
 
     await open(page, "/tasks/projects/nope");
+    await check();
+
+    await open(page, "/trash");
     await check();
   });
 }

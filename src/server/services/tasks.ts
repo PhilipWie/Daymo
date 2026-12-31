@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, or } from "drizzle-orm";
 
 import {
   createTaskSchema,
@@ -22,6 +22,7 @@ import {
   loadItems,
   notTrashed,
   selectTasks,
+  taskList as list,
   type Reader,
   type Task,
 } from "./records";
@@ -34,15 +35,6 @@ import {
   type ReadResult,
   type WriteResult,
 } from "./results";
-
-/** The list of a task: the subtasks of its parent, else a project or the Inbox. */
-function list(parentId: string | null, projectId: string | null) {
-  if (parentId) return eq(tasks.parentId, parentId);
-  return and(
-    isNull(tasks.parentId),
-    projectId ? eq(tasks.projectId, projectId) : isNull(tasks.projectId),
-  );
-}
 
 const ids = async (read: Reader, where: ReturnType<typeof and>) =>
   (await read.select({ id: tasks.id }).from(tasks).where(where)).map((row) => row.id);

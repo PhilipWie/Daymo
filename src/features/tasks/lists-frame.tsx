@@ -7,7 +7,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { ListsNav, projectPath, tagsPath } from "./lists-nav";
+import { ListsNav, projectPath, tagsPath, trashPath } from "./lists-nav";
 import { useTaskState } from "./tasks-provider";
 import type { Snapshot } from "./types";
 
@@ -23,10 +23,13 @@ export function ListsFrame({ snapshot, children }: { snapshot: Snapshot; childre
   // Closes by itself on another page.
   const [openOn, setOpenOn] = useState<string>();
   const open = openOn === pathname;
+  const project = meta.projects.find((other) => pathname === projectPath(other.id));
   const current =
     pathname === tagsPath
       ? t("tags")
-      : (meta.projects.find((project) => pathname === projectPath(project.id))?.name ?? t("inbox"));
+      : pathname === trashPath
+        ? t("trashList")
+        : (project?.name ?? t("inbox"));
 
   return (
     <div data-wide className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">

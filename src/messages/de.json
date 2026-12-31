@@ -158,6 +158,82 @@
     "retry": "Erneut versuchen",
     "orphan": "„{parent}“ ist nicht mehr in dieser Liste. Das ist noch nicht gespeichert:"
   },
+  "Trash": {
+    "title": "Papierkorb",
+    "intro": "Nichts wird automatisch gelöscht.",
+    "list": "Einträge im Papierkorb",
+    "emptyTitle": "Der Papierkorb ist leer",
+    "emptyDescription": "Was du in den Papierkorb legst, erscheint hier und lässt sich wiederherstellen.",
+    "kind": {
+      "task": "Aufgabe",
+      "project": "Projekt"
+    },
+    "along": "mit {count, plural, one {# Aufgabe} other {# Aufgaben}}",
+    "deleted": "Gelöscht am {date}",
+    "from": {
+      "inbox": "War im Eingang",
+      "project": "War im Projekt „{name}“",
+      "parent": "War Unteraufgabe von „{title}“"
+    },
+    "restore": "Wiederherstellen",
+    "restoreLabel": "Wiederherstellen: {title}",
+    "delete": "Endgültig löschen",
+    "deleteLabel": "Endgültig löschen: {title}",
+    "empty": "Papierkorb leeren",
+    "more": "Ältere anzeigen",
+    "confirm": {
+      "taskTitle": "Aufgabe endgültig löschen?",
+      "projectTitle": "Projekt endgültig löschen?",
+      "emptyTitle": "Papierkorb leeren?",
+      "task": "„{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # weiteren Aufgabe} other {, zusammen mit # weiteren Aufgaben}}, auch der Inhalt im Verlauf.",
+      "project": "Das Projekt „{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # Aufgabe} other {, zusammen mit # Aufgaben}}, auch der Inhalt im Verlauf.",
+      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}} und {tasks, plural, one {# Aufgabe} other {# Aufgaben}}.",
+      "final": "Das lässt sich nicht rückgängig machen.",
+      "rest": "Was du schon vorher einzeln in den Papierkorb gelegt hast, bleibt dort.",
+      "cancel": "Abbrechen"
+    },
+    "restored": {
+      "project": "Das Projekt „{title}“ ist wiederhergestellt{count, plural, =0 {} one {, mit # Aufgabe} other {, mit # Aufgaben}}.",
+      "subtask": "„{title}“ ist wieder Unteraufgabe von „{parent}“.",
+      "back": "„{title}“ ist wieder {home, select, inbox {im Eingang} project {im Projekt „{name}“} other {da}}.",
+      "withoutParent": "Die übergeordnete Aufgabe von „{title}“ ist nicht mehr da. Sie ist jetzt eine normale Aufgabe{home, select, inbox { im Eingang} project { im Projekt „{name}“} other {}}.",
+      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang."
+    },
+    "notice": {
+      "already": "„{title}“ war schon wiederhergestellt.",
+      "changed": "„{title}“ wurde woanders geändert und nicht wiederhergestellt. Prüfe den Eintrag und versuche es erneut.",
+      "gone": "„{title}“ gibt es nicht mehr. Es wurde woanders endgültig gelöscht.",
+      "rejected": "„{title}“ konnte nicht wiederhergestellt werden.",
+      "deleted": "„{title}“ wurde endgültig gelöscht.",
+      "emptied": "Der Papierkorb wurde geleert.",
+      "deleteChanged": "Der Papierkorb hat sich inzwischen geändert. Nichts wurde gelöscht. Prüfe die Liste und versuche es erneut.",
+      "deleteRestored": "„{title}“ wurde inzwischen wiederhergestellt. Nichts wurde gelöscht.",
+      "deleteGone": "„{title}“ wurde schon woanders gelöscht.",
+      "deleteRejected": "Daymo hat das Löschen abgelehnt. Nichts wurde gelöscht. Lade die Seite neu.",
+      "restore": {
+        "offline": "„{title}“ wurde vielleicht nicht wiederhergestellt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "„{title}“ wurde vielleicht nicht wiederhergestellt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "„{title}“ wurde vielleicht nicht wiederhergestellt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "„{title}“ wurde nicht wiederhergestellt: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
+      },
+      "delete": {
+        "offline": "Ob „{title}“ gelöscht wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "Ob „{title}“ gelöscht wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "Ob „{title}“ gelöscht wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
+      },
+      "empty": {
+        "offline": "Ob der Papierkorb geleert wurde, ist unbekannt: Daymo ist nicht erreichbar. Prüfe die Verbindung.",
+        "timeout": "Ob der Papierkorb geleert wurde, ist unbekannt: Daymo hat nicht rechtzeitig geantwortet.",
+        "serverError": "Ob der Papierkorb geleert wurde, ist unbekannt: In Daymo ist ein Fehler aufgetreten.",
+        "signedOut": "Nichts wurde gelöscht: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal."
+      },
+      "afterUnknown": "Der Papierkorb hat sich geändert, vielleicht durch deinen ersten Versuch. Diesmal wurde nichts gelöscht. Prüfe die Liste.",
+      "notInTrash": "„{title}“ ist nicht mehr im Papierkorb.",
+      "isEmpty": "Der Papierkorb ist jetzt leer."
+    },
+    "show": "Anzeigen"
+  },
   "Calendar": {
     "title": "Kalender",
     "emptyTitle": "Der Kalender kommt noch",
@@ -292,6 +368,8 @@
     "notFoundDescription": "Dieses Projekt gibt es nicht, oder es liegt im Papierkorb.",
     "backToInbox": "Zum Eingang",
     "noTags": "Noch keine Tags",
-    "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an."
+    "noTagsDescription": "Tags legst du beim Bearbeiten einer Aufgabe an.",
+    "trashList": "Papierkorb",
+    "toTrash": "Zum Papierkorb"
   }
 }

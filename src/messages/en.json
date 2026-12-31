@@ -158,6 +158,82 @@
     "retry": "Try again",
     "orphan": "“{parent}” is not in this list anymore. This is not saved yet:"
   },
+  "Trash": {
+    "title": "Trash",
+    "intro": "Nothing is deleted automatically.",
+    "list": "Entries in the trash",
+    "emptyTitle": "The trash is empty",
+    "emptyDescription": "What you move to the trash shows up here and can be restored.",
+    "kind": {
+      "task": "Task",
+      "project": "Project"
+    },
+    "along": "with {count, plural, one {# task} other {# tasks}}",
+    "deleted": "Deleted {date}",
+    "from": {
+      "inbox": "Was in the Inbox",
+      "project": "Was in project “{name}”",
+      "parent": "Was a subtask of “{title}”"
+    },
+    "restore": "Restore",
+    "restoreLabel": "Restore: {title}",
+    "delete": "Delete forever",
+    "deleteLabel": "Delete forever: {title}",
+    "empty": "Empty trash",
+    "more": "Show older entries",
+    "confirm": {
+      "taskTitle": "Delete this task forever?",
+      "projectTitle": "Delete this project forever?",
+      "emptyTitle": "Empty the trash?",
+      "task": "“{title}” will be deleted{count, plural, =0 {} one {, together with # more task} other {, together with # more tasks}}, also its content in the history.",
+      "project": "The project “{title}” will be deleted{count, plural, =0 {} one {, together with # task} other {, together with # tasks}}, also its content in the history.",
+      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}} and {tasks, plural, one {# task} other {# tasks}}.",
+      "final": "This cannot be undone.",
+      "rest": "What you moved to the trash on its own earlier stays there.",
+      "cancel": "Cancel"
+    },
+    "restored": {
+      "project": "The project “{title}” is restored{count, plural, =0 {} one {, with # task} other {, with # tasks}}.",
+      "subtask": "“{title}” is a subtask of “{parent}” again.",
+      "back": "“{title}” is {home, select, inbox {in the Inbox} project {in project “{name}”} other {back}} again.",
+      "withoutParent": "The parent of “{title}” is gone. It is now a normal task{home, select, inbox { in the Inbox} project { in project “{name}”} other {}}.",
+      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox."
+    },
+    "notice": {
+      "already": "“{title}” was already restored.",
+      "changed": "“{title}” was changed elsewhere and was not restored. Check the entry and try again.",
+      "gone": "“{title}” no longer exists. It was deleted forever elsewhere.",
+      "rejected": "“{title}” could not be restored.",
+      "deleted": "“{title}” was deleted forever.",
+      "emptied": "The trash was emptied.",
+      "deleteChanged": "The trash has changed in the meantime. Nothing was deleted. Check the list and try again.",
+      "deleteRestored": "“{title}” has been restored in the meantime. Nothing was deleted.",
+      "deleteGone": "“{title}” was already deleted elsewhere.",
+      "deleteRejected": "Daymo refused to delete. Nothing was deleted. Reload the page.",
+      "restore": {
+        "offline": "“{title}” may not have been restored: Daymo cannot be reached. Check your connection.",
+        "timeout": "“{title}” may not have been restored: Daymo did not answer in time.",
+        "serverError": "“{title}” may not have been restored: something went wrong in Daymo.",
+        "signedOut": "“{title}” was not restored: your session has ended. Log in in a new tab and try again here."
+      },
+      "delete": {
+        "offline": "It is unknown whether “{title}” was deleted: Daymo cannot be reached. Check your connection.",
+        "timeout": "It is unknown whether “{title}” was deleted: Daymo did not answer in time.",
+        "serverError": "It is unknown whether “{title}” was deleted: something went wrong in Daymo.",
+        "signedOut": "Nothing was deleted: your session has ended. Log in in a new tab and try again here."
+      },
+      "empty": {
+        "offline": "It is unknown whether the trash was emptied: Daymo cannot be reached. Check your connection.",
+        "timeout": "It is unknown whether the trash was emptied: Daymo did not answer in time.",
+        "serverError": "It is unknown whether the trash was emptied: something went wrong in Daymo.",
+        "signedOut": "Nothing was deleted: your session has ended. Log in in a new tab and try again here."
+      },
+      "afterUnknown": "The trash has changed, perhaps by your first attempt. Nothing was deleted this time. Check the list.",
+      "notInTrash": "“{title}” is no longer in the trash.",
+      "isEmpty": "The trash is empty now."
+    },
+    "show": "Show"
+  },
   "Calendar": {
     "title": "Calendar",
     "emptyTitle": "The calendar is on the way",
@@ -292,6 +368,8 @@
     "notFoundDescription": "This project does not exist, or it is in the trash.",
     "backToInbox": "Go to the Inbox",
     "noTags": "No tags yet",
-    "noTagsDescription": "You create tags while editing a task."
+    "noTagsDescription": "You create tags while editing a task.",
+    "trashList": "Trash",
+    "toTrash": "Go to the trash"
   }
 }

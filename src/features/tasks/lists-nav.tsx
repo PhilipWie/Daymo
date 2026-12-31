@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArrowUpDown, Inbox, Plus, Tags } from "lucide-react";
+import { Archive, ArrowUpDown, Inbox, Plus, Tags, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -17,6 +17,7 @@ import type { Meta, ProjectView } from "./types";
 
 export const projectPath = (id: string) => `/tasks/projects/${id}` as const;
 export const tagsPath = "/tasks/tags";
+export const trashPath = "/trash";
 
 const linkClass =
   "flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-1 hover:bg-accent-soft aria-[current]:bg-accent-soft aria-[current]:font-semibold";
@@ -50,7 +51,7 @@ function ListLink({ href, icon, name, count, onNavigate }: ItemProps) {
   );
 }
 
-/** The Inbox, the projects and the tags: the way around the tasks. */
+/** The Inbox, the projects, the tags and the trash: the way around the tasks. */
 export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => void }) {
   const t = useTranslations("Projects");
   const { openProject, reorderProject, announce } = useTasks();
@@ -150,6 +151,14 @@ export function ListsNav({ meta, onNavigate }: { meta: Meta; onNavigate?: () => 
             href={tagsPath}
             icon={<Tags aria-hidden="true" className="size-4 shrink-0" />}
             name={t("tags")}
+            onNavigate={onNavigate}
+          />
+        </li>
+        <li className="flex">
+          <ListLink
+            href={trashPath}
+            icon={<Trash2 aria-hidden="true" className="size-4 shrink-0" />}
+            name={t("trashList")}
             onNavigate={onNavigate}
           />
         </li>

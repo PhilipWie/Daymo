@@ -1,4 +1,6 @@
 // The task lists as the browser gets them, only on the server.
+import { z } from "zod";
+
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
 import { countInbox, listTasksByStatus } from "@/server/services/tasks";
@@ -32,6 +34,9 @@ async function readList(key: ListKey): Promise<TaskLists> {
     );
   return { open: views(open), completed: views(completed), completedTotal };
 }
+
+/** The lists that a change asks to have back with its answer. */
+export const listsSchema = z.array(z.union([z.literal(inbox), z.uuid()])).max(4);
 
 /** The projects, tags and counts, and the lists with these keys. */
 export async function readSnapshot(keys: ListKey[]): Promise<Snapshot> {

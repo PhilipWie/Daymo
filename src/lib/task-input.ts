@@ -135,3 +135,10 @@ export const listProjectsSchema = z.strictObject({
 export const createTagSchema = z.strictObject({ name: tagName });
 export const renameTagSchema = z.strictObject({ name: tagName, expectedVersion });
 export const assignTagsSchema = z.strictObject({ tagIds, expectedVersion });
+
+/** The newest entries of the trash, `limit` of them. */
+export const listTrashSchema = z.strictObject({
+  limit: z.int().min(1).max(10_000).default(50),
+});
+/** `mark` is what the user saw, from the list of the trash. */
+export const deleteForGoodSchema = z.strictObject({ mark: z.string().regex(/^[0-9a-f]{64}$/) });
