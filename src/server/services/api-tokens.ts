@@ -173,13 +173,16 @@ function refuse(): TokenCheck {
 
 /**
  * Who a token belongs to and what it may do. A valid one always works, also
- * while the limit of failed attempts is reached.
+ * while the limit of failed attempts is reached. `again` is for a second look at
+ * a token within one request: it counts no failed attempt and notes no use.
  */
 export async function authenticateToken(
   token: string | undefined,
   db: Database = getDb(),
+  { again = false } = {},
 ): Promise<TokenCheck> {
-  if (!token || !TOKEN_PATTERN.test(token)) return refuse();
+  const refused = (): TokenCheck => (again ? { status: "invalid" } : refuse());
+  if (!token || !TOKEN_PATTERN.test(token)) return refused();
 
   const found = await withoutQueryDetails(async () => {
     const [row] = await db
@@ -188,7 +191,8 @@ export async function authenticateToken(
       .where(and(eq(apiTokens.tokenHash, hashToken(token)), isNull(apiTokens.revokedAt)));
     return row;
   });
-  if (!found) return refuse();
+  if (!found) return refused();
+  if (again) return { status: "ok", ...found };
 
   try {
     await db

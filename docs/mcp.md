@@ -155,6 +155,7 @@ If the agent gives the `version` of an item, Daymo refuses a change that is base
 - Begin with **Read only**, and allow writing when you need it.
 - Use one token per agent, so that the history tells them apart and you can revoke one alone.
 - To revoke a token, choose **Revoke** next to it under **Access for agents**. It loses its access at once.
+- Over all your tokens, Daymo works on at most 4 requests at once, lets 20 more wait for up to 10 seconds and takes at most 300 requests per minute. Whatever is above gets `429`.
 - After 20 failed attempts within 15 minutes, further wrong or missing tokens are answered with `429` until that time is over. Valid tokens keep working.
 - Titles, notes and names reach the agent and the model provider behind it. So they **may leave your tailnet**, even though Daymo itself does not.
 - Text in tasks and events that comes from others, for example copied from an e-mail, can try to give the agent instructions. The agent should treat it as data, not as instructions. Daymo tells it so, but cannot enforce it. A **Read only** token prevents changes, and [asking before changes](#ask-before-changes) makes them less likely.
@@ -164,7 +165,7 @@ If the agent gives the `version` of an item, Daymo refuses a change that is base
 | What you see | Cause and remedy |
 |---|---|
 | `401`, in Hermes "credentials rejected" | The token is missing, mistyped or revoked. Correct `~/.hermes/.env`, then `/reload mcp`. A browser always gets this answer, as it sends no token. |
-| `429` | Too many failed attempts. A correct token works at once. Otherwise wait 15 minutes. |
+| `429` | Wait as long as the `Retry-After` header says. Either the agent asks too much at once or too often, or there were too many failed attempts: then a correct token works at once. |
 | `403` | The request has an `Origin` header of another address. Agents normally send none. |
 | `413` | The request is larger than 200,000 bytes. Send shorter text. |
 | `303` to `/login`, or `308` | Wrong address. It ends in `/mcp`, without a slash after it. |
