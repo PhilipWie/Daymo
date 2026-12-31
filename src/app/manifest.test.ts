@@ -26,8 +26,8 @@ describe("manifest", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
-      background_color: themeColors.light,
-      theme_color: themeColors.light,
+      background_color: themeColors.green.light,
+      theme_color: themeColors.green.light,
     });
   });
 

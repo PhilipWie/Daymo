@@ -727,6 +727,16 @@
     "dark": "Dunkel",
     "system": "System"
   },
+  "ColorSwitch": {
+    "label": "Farbe",
+    "hint": "Gilt nur auf diesem Gerät.",
+    "green": "Grün",
+    "blue": "Blau",
+    "purple": "Lila",
+    "red": "Rot",
+    "orange": "Orange",
+    "grey": "Grau"
+  },
   "TimeZone": {
     "label": "Zeitzone",
     "hint": "Danach richtet sich, was heute und was überfällig ist.",

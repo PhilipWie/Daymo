@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
+import { ColorSwitch } from "@/components/color-switch";
 import { LanguageSwitch } from "@/components/language-switch";
 import { PageHeader } from "@/components/page-header";
 import { RecordLinks } from "@/components/record-links";
@@ -15,7 +16,7 @@ import { appName } from "@/lib/app";
 import { timeZoneOptions } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
 import { getUserTimeZone } from "@/server/services/user-settings";
-import { getUserTheme } from "@/theme/theme";
+import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
 import { setTimeZone } from "./actions";
 
@@ -46,6 +47,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <div className="flex flex-col gap-8">
         <Section title={t("appearance")}>
           <ThemeSwitch current={await getUserTheme()} />
+          <ColorSwitch current={await getUserColorSet()} />
           <LanguageSwitch />
           <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>

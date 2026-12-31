@@ -14,7 +14,7 @@ type PageHeaderProps = ComponentProps<"h1"> & {
 };
 
 /**
- * The title of a page. On phones it is a header in the green of the navigation,
+ * The title of a page. On phones it is a header in the colour of the navigation,
  * across the whole width, with room at its end for the menu button of the shell.
  */
 export function PageHeader({ back, actions, subtitle, children, ...title }: PageHeaderProps) {
