@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. The database is backed up daily, but restoring a backup is not documented yet, so do not keep anything important in it.
+**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. The database is backed up daily, on the same machine only, so keep a copy of the [backups](#backups) elsewhere.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 
@@ -28,10 +28,6 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 - An MCP endpoint for AI agents, see [Connecting an AI agent](docs/mcp.md)
 - Trash, history and undo
 - Login, light and dark mode, German and English, installable as an app
-
-## Planned for version 1
-
-- A tested restore of the daily backups
 
 Daymo runs with Docker Compose and is meant to be reachable only inside a private Tailscale network.
 
@@ -95,11 +91,31 @@ The `backup` service writes a copy of the database to `./backups` when it starts
 docker compose exec backup sh /scripts/backup.sh now
 ```
 
-Only the owner of the directory can read the files. Create it yourself with `mkdir -m 700 backups` before the service first starts, also on an existing installation: if Docker creates it, it and the backups belong to root. Keep the files private, as they hold everything, including the hashes of your password and tokens. A copy on the same machine does not protect against losing it, so copy them to another one too. How to restore a backup follows with [#138](../../issues/138).
+Only the owner of the directory can read the files. Create it yourself with `mkdir -m 700 backups` before the service first starts, also on an existing installation: if Docker creates it, it and the backups belong to root. Keep the files private, as they hold everything, including the hashes of your password and tokens. A copy on the same machine does not protect against losing it, so copy them to another one too.
 
 `docker compose ps` shows the service as unhealthy when the last backup is older than 26 hours, and `docker compose logs backup` says why. Nothing else reports it.
 
 Before you go back to a version of Daymo without this service, remove its container with `docker compose rm --stop --force backup`. The backups stay.
+
+### Restoring
+
+```bash
+scripts/restore.sh                                      # list the backups
+scripts/restore.sh daymo-20270101T030000Z.dump          # restore one of them
+```
+
+Run it on the machine of Daymo, in its directory, with the name of a file in the backup directory. It needs Bash. It checks the file, says what will happen and waits for `yes`; `--yes` skips the question. It restores into a new database while Daymo keeps running, then stops Daymo, saves the present state as a backup and puts the new database in its place. If a step before that fails, your data stays as it was. A backup of an older version is migrated. For one of a newer version, update Daymo first.
+
+Afterwards:
+
+- Everything is as it was at the time of the backup. A focus session that was running then is running again.
+- All devices are signed out, and all tokens of agents are revoked, so that no access returns that you had taken away. Create new [tokens](docs/mcp.md) for your agents.
+- The password is the one of that time.
+- The script names the backup of the state from before. Restoring that one takes you back.
+
+If the present database is too broken to be saved, the script stops and names `--without-backup`. The old database is then kept as `daymo_replaced`, and the script tells you how to remove it. A later restore does not start while such a database may hold the only copy of its data.
+
+On a new machine, get the code, create `.env` with a new `POSTGRES_PASSWORD` (no `DAYMO_INITIAL_PASSWORD` is needed), create the backup directory with `mkdir -m 700 backups`, put your backup file into it and run `scripts/restore.sh` with its name. It builds the images and starts Daymo.
 
 ### Trash
 

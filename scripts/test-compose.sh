@@ -298,6 +298,44 @@ restore_backups() {
 }
 mkdir "$work/aside"
 
+# scripts/restore.sh on this project, and never on another one.
+restore() {
+  COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$work/context/compose.yaml" \
+    COMPOSE_ENV_FILES="$env_file" "$work/context/scripts/restore.sh" "$@"
+}
+# All that a user sees of their data, as one checksum.
+data() {
+  psql "select md5(string_agg(line, chr(10) order by line)) from (
+    select t::text as line from tasks t union all select e::text from events e
+    union all select f::text from focus_sessions f union all select u::text from users u
+    union all select a::text from audit_log a) lines"
+}
+databases() { psql "select string_agg(datname, ' ') from pg_database where datname like 'daymo%'"; }
+# The status of a page with a session, and of /mcp with a token.
+session_status() {
+  curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --header "cookie: __Host-daymo-session=$1" "http://127.0.0.1:$port/settings"
+}
+token_status() {
+  curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --header "authorization: Bearer $1" --header 'content-type: application/json' \
+    --header 'accept: application/json, text/event-stream' \
+    --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+    "http://127.0.0.1:$port/mcp"
+}
+# refused <message> <file>: the restore fails and leaves the running app as it is.
+refused() {
+  local message=$1 before after containers output
+  before=$(data) && containers=$(compose ps --quiet app db) || fail "could not look before a restore"
+  if output=$(restore "$2" --yes 2>&1); then fail "$2 was restored"; fi
+  [[ $output == *"$message"* ]] || fail "unclear message: $output"
+  after=$(data) || fail "could not read the data"
+  expect "data after a refused restore" "$after" "$before"
+  check "containers after a refused restore" "$containers" compose ps --quiet app db
+  check "databases after a refused restore" daymo databases
+  app_is_healthy
+}
+
 # The situation on a server: the same references, old content. Before anything is
 # built or started.
 if "$stale"; then
@@ -635,6 +673,37 @@ compose build
 compose up --detach
 app_is_healthy
 check "previous version" old marker
+
+# For the restore below: data and backups of the previous version.
+psql "with task as (
+    insert into tasks (title, position) values ('smoke task', 1) returning id),
+  calendar as (
+    insert into calendars (name, color) values ('smoke', '#000000') returning id),
+  event as (
+    insert into events (calendar_id, title, all_day, start_date, end_date)
+    select id, 'smoke event', true, '2030-01-01', '2030-01-01' from calendar),
+  focus as (
+    insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
+    select id, 'focus', 'completed', 1500, now() - interval '1 hour', now() from task)
+  insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+  select uuidv7(), 'ui', 'create', 'task', id, '{}' from task" >/dev/null
+psql "update users set focus_minutes = 40" >/dev/null
+agent_token="daymo_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+token_hash=$(printf '%s' "$agent_token" | openssl dgst -sha256 -r)
+psql "insert into api_tokens (user_id, name, token_hash, scope)
+  select id, 'smoke', '${token_hash%% *}', 'read' from users" >/dev/null
+result=$(login "$password") || fail "the login did not run"
+session=${result#ok }
+check "session before the backup" 200 session_status "$session"
+check "token before the backup" 200 token_status "$agent_token"
+old_data=$(data) || fail "could not read the data"
+old_backup=$(backup now 2>/dev/null) || fail "a backup at once failed"
+# With this table already there, the migration of the new version fails.
+psql 'create table smoke_update (id integer)' >/dev/null
+unmigratable=$(backup now 2>/dev/null) || fail "a backup at once failed"
+psql 'drop table smoke_update' >/dev/null
+old_migrate=$(docker image inspect --format '{{.Id}}' "$project-migrate") || fail "no migrate image"
+
 echo 'create table smoke_update (id integer);' >"$work/new/drizzle/9999_smoke.sql"
 compose_new build
 compose_new up --detach
@@ -642,6 +711,63 @@ app_is_healthy
 check "version after the update" new marker
 check "stored user" "$username" psql 'select username from users'
 check "table of the repaired migration" smoke_update psql "select to_regclass('public.smoke_update')"
+
+step "A broken file or a failed step leaves everything as it was"
+listed=$(restore 2>/dev/null) || fail "could not list the backups"
+[[ $listed == *"$old_backup "*UTC* ]] || fail "the backup is not listed: $listed"
+head -c 2000 "$work/backups/$old_backup" >"$work/backups/daymo-20200101T000000Z.dump"
+refused "cannot be read completely" daymo-20200101T000000Z.dump
+compose exec -T db pg_dump --username=daymo --format=custom template1 \
+  >"$work/backups/daymo-20200102T000000Z.dump"
+refused "not a backup of Daymo" daymo-20200102T000000Z.dump
+refused "plain name of a backup" "../backups/$old_backup"
+refused "Migration failed" "$unmigratable"
+rm "$work/backups"/daymo-2020010[12]T000000Z.dump
+
+step "A backup of the previous version is restored and migrated"
+psql "update tasks set title = 'changed'; delete from events; delete from focus_sessions;
+  update users set focus_minutes = 10; delete from audit_log" >/dev/null
+# A backup at once would remove these.
+# shellcheck disable=SC2086
+invent $old_backups
+before=$(backups) || fail "could not list the backups"
+output=$(restore "$old_backup" --yes 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "restored data" "$old_data" data
+check "table of the migration" smoke_update psql "select to_regclass('public.smoke_update')"
+check "databases after the restore" daymo databases
+check "session of the backup" 307 session_status "$session"
+check "token of the backup" 401 token_status "$agent_token"
+result=$(login "$password") || fail "the login did not run"
+expect "login after the restore" "${result%% *}" ok
+after=$(backups) || fail "could not list the backups"
+added=$(comm -13 <(sort <<<"$before") <(sort <<<"$after"))
+[[ $added =~ ^daymo-[0-9]{8}T[0-9]{6}Z\.dump$ ]] || fail "expected one safety backup, got: $added"
+[[ $output == *"scripts/restore.sh $added"* ]] || fail "the safety backup is not named"
+check "backups removed by the restore" "" comm -23 <(sort <<<"$before") <(sort <<<"$after")
+for name in $old_backups; do rm "$work/backups/$name"; done
+
+step "A backup of a newer version is refused"
+new_backup=$(backup now 2>/dev/null) || fail "a backup at once failed"
+new_migrate=$(docker image inspect --format '{{.Id}}' "$project-migrate") || fail "no migrate image"
+# The previous image again, without a build.
+docker tag "$old_migrate" "$project-migrate"
+refused "newer version of Daymo" "$new_backup"
+docker tag "$new_migrate" "$project-migrate"
+
+step "A restore on a new machine needs only the backup and a new password"
+compose down --volumes
+hide_backups
+cp "$work/aside/$new_backup" "$work/backups/"
+db_password="$(openssl rand -hex 24)@:/?#%&\$x"
+printf "POSTGRES_PASSWORD='%s'\n" "$db_password" >>"$env_file"
+output=$(restore "$new_backup" --yes 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "restored data" "$old_data" data
+check "databases after the restore" daymo databases
+result=$(login "$password") || fail "the login did not run"
+expect "login on the new machine" "${result%% *}" ok
+restore_backups
 
 step "The app stops on SIGTERM"
 compose stop app
