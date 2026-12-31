@@ -164,11 +164,11 @@ Check once more with a new login. From now on, SSH needs Tailscale on your compu
 
 ## 4. Daymo
 
-As `you`, on the server. The repository's address is shown under **Code** on its web page. `main` holds the accepted versions.
+As `you`, on the server. `main` holds the accepted versions.
 
 ```bash
 cd ~
-git clone --branch main <repository-url> Daymo
+git clone --branch main https://github.com/PhilipWie/Daymo.git Daymo
 cd Daymo
 cp .env.example .env
 chmod 600 .env
