@@ -542,11 +542,48 @@ It removes the untagged images of Daymo that no container uses, the previous ver
 |---|---|
 | Another machine in the tailnet | `https://daymo.example.ts.net/mcp` |
 | The same server, without a container | the same, or `http://127.0.0.1:3000/mcp`, which stays on the server |
-| The same server, in a container | as above, with the container on the host's network |
+| The same server, in a container | `http://daymo-app-1:3000/mcp`, over a shared Docker network, see below |
 
-Inside a container, `127.0.0.1` is the container itself, not the server. Start it with [`--network host`](https://hermesagent.com/docs/user-guide/docker) instead of published ports; it then reaches the server's loopback. Whatever Hermes listens on is then opened on the server directly, so repeat the [check](#6-check-that-nothing-is-open). The files that [mcp.md](mcp.md) names are in the data directory that you mount into the container, and `hermes` commands run through `docker exec`.
+**On the same server, give Hermes its own user, without `sudo` and outside the `docker` group**, or run it in a container. An agent that can run commands as `you` controls Daymo, including the database and the backups, whatever the rights of its token. The same goes for a container with the Docker socket, or one that mounts your home directory or that of Daymo.
 
-**On the same server, give Hermes its own user, without `sudo` and outside the `docker` group.** An agent that can run commands as `you` controls Daymo, including the database and the backups, whatever the rights of its token. The same goes for a container with the Docker socket.
+### Hermes in a container
+
+Inside a container, `127.0.0.1` is the container itself, and the address in the tailnet may not be reachable, as the server's firewall drops what comes from containers. So let Hermes join the network of Daymo's app. This assumes that Hermes runs with Compose, that its service is called `hermes`, and that its container is `hermes-hermes-1` (`docker ps` shows the name).
+
+1. In the directory of Hermes, create `compose.override.yaml`, which Compose reads in addition to `compose.yaml`. If the service already names networks there, add those to the list too.
+
+   ```yaml
+   services:
+     hermes:
+       networks: [default, daymo_frontend]
+   networks:
+     daymo_frontend:
+       external: true
+   ```
+
+2. Start it and check the way to Daymo. Without a token, `401` is the right answer:
+
+   ```bash
+   docker compose up -d
+   docker exec hermes-hermes-1 curl -sS -m 10 -o /dev/null -w '%{http_code}\n' http://daymo-app-1:3000/mcp
+   ```
+
+3. Follow [mcp.md](mcp.md) with the address `http://daymo-app-1:3000/mcp`. The files `.env` and `config.yaml` that it names are in the data directory that you mount into the container; this shows which one that is:
+
+   ```bash
+   docker inspect hermes-hermes-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
+   ```
+
+   Edit the existing files and keep their owner, so that Hermes can still read them.
+
+4. Restart Hermes and test. `hermes` commands run through `docker exec`:
+
+   ```bash
+   docker compose restart
+   docker exec hermes-hermes-1 hermes mcp test daymo
+   ```
+
+Hermes then reaches the app, with the rights of its token, but not the database, which is in another network. The connection is not encrypted, but it does not leave the server. Before `docker compose down` in the directory of Daymo, stop Hermes, or the shared network stays; updating Daymo needs no such step.
 
 ## Problems
 

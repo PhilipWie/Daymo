@@ -7,7 +7,7 @@ Daymo has an MCP endpoint at `/mcp` (Streamable HTTP). Through it an agent reads
 - A running Daymo that is reachable over HTTPS in your tailnet, for example through [`tailscale serve`](https://tailscale.com/kb/1242/tailscale-serve). The [deployment guide](deployment.md) covers the whole setup.
 - Hermes Agent on a machine in the same tailnet, or on the server of Daymo. The deployment guide says [which address to use](deployment.md#connecting-an-agent).
 
-The examples use `https://daymo.example.ts.net/mcp`. Put the address of your Daymo there.
+The examples use `https://daymo.example.ts.net/mcp`. Put the address of your Daymo there. For Hermes in a container on the server of Daymo, first follow [Hermes in a container](deployment.md#hermes-in-a-container).
 
 ## 1. Create a token
 
