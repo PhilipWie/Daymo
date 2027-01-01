@@ -3,7 +3,8 @@
 # build arguments.
 
 FROM node:24-alpine AS base
-# On every stage, so that `docker image prune` can be limited to Daymo, see README.
+# On every stage, so that `docker image prune` can be limited to Daymo, see
+# docs/deployment.md.
 LABEL org.opencontainers.image.title=daymo
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app

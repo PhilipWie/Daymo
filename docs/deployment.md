@@ -428,7 +428,7 @@ Afterwards:
 - The password is the one of that time.
 - The script names the backup of the state from before. Restoring that one takes you back.
 
-If the present database is too broken to be saved, the script stops and names `--without-backup`. The old database is then kept as `daymo_replaced`, and the script tells you how to remove it. A later restore does not start while such a database may hold the only copy of its data.
+If the present database is too broken to be saved, the script stops and names `--without-backup`. The old database is then kept as `daymo_replaced`, and the script tells you how to save and remove it. A later restore does not start while such a database may hold the only copy of its data.
 
 ### On a new server
 
@@ -501,9 +501,9 @@ The script saves the present state, and all that [Restoring](#restoring) says ap
 **If it has not**, do it by hand. Have these lines open elsewhere, as the checkout removes this file too. Go on only after each command succeeded:
 
 ```bash
+docker compose stop app
 docker compose exec backup sh /scripts/backup.sh now     # the present state; must print a file name
 docker compose rm --stop --force backup                  # before the checkout; the backups stay
-docker compose stop app
 git checkout <version-from-before>
 docker compose build
 docker compose up -d --wait db
