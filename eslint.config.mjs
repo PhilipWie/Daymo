@@ -227,6 +227,12 @@ export default defineConfig([
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", textRule, styleRule, selectRule] },
   },
+  {
+    // Pages and features also run on the server, whose log must not hold what
+    // tasks and events say. CI relies on this, see `scripts/stack-affected.sh`.
+    files: ["src/{features,components}/**/*.{ts,tsx}", "src/app/**/*.tsx"],
+    rules: { "no-console": "error" },
+  },
   // A later `no-restricted-imports` replaces an earlier one, so each repeats the
   // formatter paths.
   { rules: restrictImports() },

@@ -68,6 +68,7 @@ describe("the check of the Compose stack", () => {
     write("docs/spec.md");
     commit();
     expect(answer("main")).toBe("affected=true");
+    expect(answer("other")).toBe("affected=true");
   });
 
   it.each([
@@ -80,6 +81,12 @@ describe("the check of the Compose stack", () => {
     "src/app/api/health/route.ts",
     "src/server/db/client.ts",
     "src/lib/env.ts",
+    "src/features/tasks/snapshot.ts",
+    "src/app/login/actions.ts",
+    "src/app/api/x/route.tsx",
+    "src/featuresX/a.ts",
+    "docs.sh",
+    "README.md.sh",
     ".github/workflows/ci.yml",
     "docs/ä.md",
   ])("runs for %s", (path) => {
