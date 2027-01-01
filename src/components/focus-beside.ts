@@ -9,7 +9,7 @@ export function focusFirst(root: ParentNode, selector: string): boolean {
   return false;
 }
 
-/** The title that opens the lists on phones, as the last place of all. */
+/** The title that opens the lists, as the last place of all. */
 export const titleButton = "[data-lists-title]";
 
 /**

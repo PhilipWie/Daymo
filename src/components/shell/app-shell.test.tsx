@@ -91,7 +91,7 @@ describe("the bar", () => {
     expect(document.activeElement).toBe(more());
   });
 
-  it("closes More for a followed link and for a press outside", () => {
+  it("closes More for a followed link, a press outside and a second press", () => {
     show("/");
     fireEvent.click(more());
     const link = menu().getByRole("link", { name: "Verlauf" });
@@ -103,6 +103,10 @@ describe("the bar", () => {
 
     fireEvent.click(more());
     fireEvent.click(document.querySelector("[data-menu-backdrop]")!);
+    expect(isOpen()).toBe(false);
+
+    fireEvent.click(more());
+    fireEvent.click(more());
     expect(isOpen()).toBe(false);
   });
 

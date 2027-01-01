@@ -128,7 +128,8 @@ export function AppShell({ children, openTasks, lists, onCover, names }: AppShel
           <MoreMenu className={barItem} />
         </nav>
       </div>
-      <div className="relative min-w-0 flex-1">
+      {/* Its layers stay below the menu of the bar. Phones have menus above the tab bar. */}
+      <div className="relative min-w-0 flex-1 md:isolate">
         <MenuSheet
           onCover={onCover}
           menu={
