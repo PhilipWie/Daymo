@@ -1,6 +1,6 @@
 "use client";
 
-// One event or due task, as a button that opens it or as a link.
+// One event or due task, as a button that opens it or as a link, on one line.
 import { CalendarRange, ListTodo, Repeat } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -19,17 +19,18 @@ export type OpenEvent = (event: EventView) => void;
 type Props = {
   item: AgendaItem;
   onOpen: OpenEvent;
-  /** `chip` has one line, `row` shows the time too. */
-  variant: "chip" | "row";
   className?: string;
 };
 
-const variants = {
-  chip: "min-h-11 px-2 text-sm md:min-h-7",
-  row: "min-h-13 px-3 py-2",
-};
+/** The colour of its project, and without one by what it is. */
+export function entryColors(item: AgendaItem): string {
+  if (item.kind === "task") return softClasses[colorName(item.task.projectColor ?? "")];
+  const { block } = item.event;
+  if (block) return softClasses[colorName(block.projectColor ?? "")];
+  return item.kind === "bar" ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
+}
 
-export function Entry({ item, onOpen, variant, className = "" }: Props) {
+export function Entry({ item, onOpen, className = "" }: Props) {
   const t = useTranslations("Calendar");
   const planning = useTranslations("Planning");
   const { press } = useDrag();
@@ -38,26 +39,21 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
     press && item.kind !== "task" && !item.event.pending
       ? (pointer: PointerEvent<HTMLElement>) => press({ type: "days", event: item.event }, pointer)
       : undefined;
-  const row = variant === "row";
-  const base = `select-none [-webkit-touch-callout:none] flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 ${variants[variant]} ${className}`;
+  const base = `select-none [-webkit-touch-callout:none] flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 min-h-11 px-2 text-sm md:min-h-7 ${className}`;
   const title = item.kind === "task" ? item.task.title : item.event.title;
   const text = (
     <span className="min-w-0 flex-1">
-      <span className={row ? "block break-words" : "block truncate"}>{title}</span>
-      {row ? (
-        <span className="block text-sm font-normal">{item.time ?? t(item.kind === "task" ? "due" : "allDay")}</span>
-      ) : (
-        item.time && <span className="sr-only"> {item.time}</span>
-      )}
+      <span className="block truncate">{title}</span>
+      {item.time && <span className="sr-only"> {item.time}</span>}
     </span>
   );
 
   if (item.kind === "task") {
-    const { projectId, projectColor, projectName } = item.task;
+    const { projectId, projectName } = item.task;
     return (
       <Link
         href={projectId ? projectPath(projectId) : inboxPath}
-        className={`${base} ${softClasses[colorName(projectColor ?? "")]} ${item.task.pending ? "opacity-60" : ""}`}
+        className={`${base} ${entryColors(item)} ${item.task.pending ? "opacity-60" : ""}`}
       >
         <ListTodo aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="sr-only">{t("task")}: </span>
@@ -78,7 +74,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
         onClick={() => {
           if (!item.event.pending) onOpen(item.event);
         }}
-        className={`${base} ${softClasses[colorName(block.projectColor ?? "")]} ${block.completed ? "line-through" : ""} aria-disabled:cursor-default aria-disabled:opacity-60`}
+        className={`${base} ${entryColors(item)} ${block.completed ? "line-through" : ""} aria-disabled:cursor-default aria-disabled:opacity-60`}
       >
         <CalendarRange aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="sr-only">{planning("plannedTask")}: </span>
@@ -88,7 +84,6 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
       </button>
     );
   }
-  const colors = item.kind === "bar" ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
   return (
     <button
       type="button"
@@ -100,7 +95,7 @@ export function Entry({ item, onOpen, variant, className = "" }: Props) {
       onClick={() => {
         if (!item.event.pending) onOpen(item.event);
       }}
-      className={`${base} ${colors} aria-disabled:cursor-default aria-disabled:opacity-60`}
+      className={`${base} ${entryColors(item)} aria-disabled:cursor-default aria-disabled:opacity-60`}
     >
       {item.event.occurrenceDate && (
         <>

@@ -7,7 +7,7 @@ import { renderWithMessages } from "@/test/render";
 
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
-import { allDay, timed } from "./test-events";
+import { allDay, dueTask, timed } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -257,14 +257,108 @@ describe("three days", () => {
   });
 });
 
+function touch(target: Element, from: number, to: number, fingers = 1) {
+  const at = (clientX: number) => ({ clientX, clientY: 300 });
+  const touches = Array.from({ length: fingers }, () => at(from));
+  fireEvent.touchStart(target, { touches, changedTouches: [at(from)] });
+  fireEvent.touchMove(target, { touches, changedTouches: [at(to)] });
+  fireEvent.touchEnd(target, { touches: [], changedTouches: [at(to)] });
+}
+
+describe("the month of a phone", () => {
+  const month = () => document.querySelector<HTMLElement>("[data-phone-month]")!;
+  const day = (name: RegExp) => within(month()).getByRole("link", { name });
+  const texts = (link: HTMLElement) =>
+    [...link.querySelectorAll("[data-entry]")].map((entry) => entry.textContent);
+
+  const data = snapshot({
+    events: [
+      timed("Zahnarzt", "2026-12-08T09:00", "2026-12-08T10:00"),
+      allDay("Silvester", "2026-12-31"),
+      timed("Früh", "2026-12-31T09:00", "2026-12-31T10:00"),
+      timed("Spät", "2026-12-31T18:00", "2026-12-31T19:00"),
+    ],
+    tasks: [{ ...dueTask("Müll", "2026-12-08"), projectColor: "#a8601a" }],
+  });
+
+  it("has one link to each day, which says how many entries it has", () => {
+    show("month", "2026-12-31", data);
+    expect(within(month()).getAllByRole("link")).toHaveLength(5 * 7);
+    expect(within(month()).queryByRole("button")).toBeNull();
+    const eighth = day(/^Dienstag, 8. Dezember, 2 Einträge$/);
+    expect(eighth.getAttribute("href")).toBe("/calendar?view=day&date=2026-12-08");
+    expect(eighth.firstElementChild!.getAttribute("aria-hidden")).toBe("true");
+    expect(day(/^Mittwoch, 9. Dezember, keine Einträge$/).querySelector("[data-entry]")).toBeNull();
+  });
+
+  it("shows the entries in the colour of their project or of their kind", () => {
+    show("month", "2026-12-31", data);
+    const blocks = [...day(/^Dienstag, 8. Dezember/).querySelectorAll("[data-entry]")];
+    expect(blocks.map((block) => block.textContent)).toEqual(["Zahnarzt", "Müll"]);
+    expect(blocks[0]!.className).toContain("bg-accent-soft");
+    expect(blocks[1]!.className).toContain("bg-project-orange-soft");
+    expect(blocks[0]!.querySelector("svg")).toBeNull();
+  });
+
+  it("counts what does not fit", () => {
+    show("month", "2026-12-31", data);
+    const last = day(/^Donnerstag, 31. Dezember, 3 Einträge$/);
+    expect(texts(last)).toEqual(["Silvester"]);
+    expect(within(last).getByText("+2")).toBeTruthy();
+  });
+
+  it("gives the entries the lines of a higher week", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(101);
+    show("month", "2026-12-31", data);
+    const lines = (link: HTMLElement) =>
+      [...link.querySelectorAll("[data-entry] > span")].map((text) => text.className.split(" ")[0]);
+    // 100 px are 6.25 rem.
+    expect(lines(day(/^Dienstag, 8. Dezember/))).toEqual(["line-clamp-3", "line-clamp-2"]);
+    expect(lines(day(/^Donnerstag, 31. Dezember/))).toEqual([
+      "line-clamp-2",
+      "line-clamp-2",
+      // One line, which ends with "…".
+      "block",
+    ]);
+  });
+
+  it("marks today, and has quieter numbers for other months", () => {
+    show("month", "2026-12-31", data);
+    const today = day(/^Donnerstag, 31. Dezember/);
+    expect(today.getAttribute("aria-current")).toBe("date");
+    expect(today.querySelector("[data-number]")!.className).toContain("bg-accent ");
+    const next = day(/^Freitag, 1. Januar/);
+    expect(next.getAttribute("aria-current")).toBeNull();
+    expect(next.querySelector("[data-number]")!.className).toContain("text-muted");
+  });
+
+  it.each([
+    ["2027-02-10", 4],
+    ["2026-12-10", 5],
+    ["2026-08-10", 6],
+  ])("has the weeks of %s", (date, weeks) => {
+    show("month", date);
+    expect(month().querySelectorAll("[data-week]")).toHaveLength(weeks);
+    expect(within(month()).getAllByRole("link")).toHaveLength(weeks * 7);
+  });
+
+  it("goes on to the next and previous month by a swipe", () => {
+    show("month", "2026-12-15");
+    expect(month().hasAttribute("data-swipes")).toBe(true);
+    touch(month(), 300, 100);
+    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=month&date=2027-01-15");
+    touch(month(), 100, 300);
+    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=month&date=2026-12-15");
+  });
+
+  it("does not go past the last day", () => {
+    show("month", "2999-12-31");
+    touch(month(), 300, 100);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
 describe("swiping", () => {
-  function touch(target: Element, from: number, to: number, fingers = 1) {
-    const at = (clientX: number) => ({ clientX, clientY: 300 });
-    const touches = Array.from({ length: fingers }, () => at(from));
-    fireEvent.touchStart(target, { touches, changedTouches: [at(from)] });
-    fireEvent.touchMove(target, { touches, changedTouches: [at(to)] });
-    fireEvent.touchEnd(target, { touches: [], changedTouches: [at(to)] });
-  }
   const grid = () => screen.getByRole("group", { name: "Zeitplan" });
 
   it("goes on by the days of the view, and by a week on the strip", () => {

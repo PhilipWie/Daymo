@@ -410,8 +410,8 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     // Without its series, a change would hit all occurrences.
     if (series && !snapshot.series[source.event.id]) return;
     const box = element.closest<HTMLElement>("[data-drag-box]") ?? element;
-    const grabbed = element.closest<HTMLElement>("[data-drop-day], [data-grab-day]")?.dataset;
-    const grabbedDay = grabbed?.dropDay ?? grabbed?.grabDay;
+    const grabbed = element.closest<HTMLElement>("[data-drop-day]")?.dataset;
+    const grabbedDay = grabbed?.dropDay;
     let grab: Spot | null = null;
     let proposal: Proposal = null;
     let focused = false;

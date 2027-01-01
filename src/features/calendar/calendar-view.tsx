@@ -11,13 +11,14 @@ import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
-import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
+import { viewDays, type CalendarAddress } from "./address";
 import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
 import { useCalendarContext } from "./calendar-provider";
 import { DropQuestionDialog } from "./drop-question";
 import { MonthView } from "./month-view";
 import { newEventAt, openingHour } from "./opening";
+import { PhoneMonth } from "./phone-month";
 import { TimeGrid } from "./time-grid";
 import { Unplanned } from "./unplanned";
 import { UnplannedSheet } from "./unplanned-sheet";
@@ -26,7 +27,7 @@ import { useCalendar } from "./use-calendar";
 import { DragContext, useCalendarDrag } from "./use-drag";
 import { useFollowToday } from "./use-follow-today";
 import { useShortcuts } from "./use-shortcuts";
-import { useSteps } from "./use-steps";
+import { stepBy, useSteps } from "./use-steps";
 import { WeekStrip } from "./week-strip";
 
 type Props = {
@@ -78,16 +79,6 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const hint = (shown: View, className = "") =>
     isEmpty(shown) && !snapshot.tooMany && <p className={`mb-2 text-muted ${className}`}>{t(`empty.${shown}`)}</p>;
 
-  /** By the days of the view. */
-  function swipe(shown: "day" | "3days", direction: -1 | 1) {
-    const { from, go } = steps;
-    const to = { view: from.view, date: stepDate(shown, from.date, direction) };
-    // At the first or last day that there is.
-    if (to.date === from.date) return;
-    go(to);
-    router.push(calendarAddress(to));
-  }
-
   function grid(shown: "day" | "3days" | "week", className: string) {
     const days = viewDays(shown, date);
     return (
@@ -103,7 +94,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         openAt={openingHour(events, days, timeZone, now)}
         onOpen={open}
         onNew={editing.openNew}
-        onSwipe={shown === "week" ? undefined : (direction) => swipe(shown, direction)}
+        // By the days of the view.
+        onSwipe={shown === "week" ? undefined : (direction) => stepBy(shown, direction, steps, router)}
         className={className}
       />
     );
@@ -116,6 +108,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const planDay =
     view === "week" || view === "month" || (!view && followsToday) ? undefined : date;
 
+  const monthDays = view === "month" ? agenda(viewDays("month", date)) : [];
+
   /** Below the grid, from `md` up. */
   const unplanned = () =>
     snapshot.unplanned && (
@@ -126,7 +120,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   // On a phone, what is left above the tab bar.
   const narrowHeight = "min-h-80 max-md:h-0 max-md:grow md:h-[calc(100dvh-15rem)]";
   const narrow = view === "3days" ? "3days" : "day";
-  const fills = view !== "week" && view !== "month";
+  const fills = view !== "week";
 
   return (
     <DragContext value={drag}>
@@ -156,12 +150,13 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         <>
           {hint("month")}
           <MonthView
-            days={agenda(viewDays("month", date))}
+            days={monthDays}
             date={date}
             today={current}
             onOpen={open}
             onNew={editing.openNew}
           />
+          <PhoneMonth days={monthDays} date={date} today={current} steps={steps} />
         </>
       ) : view === "week" ? (
         <>
