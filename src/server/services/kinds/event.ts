@@ -141,7 +141,8 @@ function settle(item: Planned, event: Parameters<typeof seriesStart>[0]) {
   // Of a single event that is a series by now.
   const ofEvent = !item.current.completedAt && !!item.values.completedAt;
   if (rule && wasSeries && !shape.some((name) => changes(item, name))) {
-    const back = ofEvent ? { [start]: completedAt!, ...returning } : returning;
+    // A completion of the first date that is there by now is the later one.
+    const back = ofEvent ? { [start]: completedAt!, ...planned, ...returning } : returning;
     const before = datesOfCancelled((item.current.exceptions ?? {}) as EventExceptions);
     const cancelled = datesOfCancelled(exceptions).filter((date) => !before.includes(date));
     if (
@@ -158,21 +159,23 @@ function settle(item: Planned, event: Parameters<typeof seriesStart>[0]) {
     return;
   }
 
+  // Only an older version of the app ends a repetition without knowing of the
+  // completions: its entry has none, and the rows are still those of the series.
+  const keptRows = !!item.before?.recurrenceRule && !("completions" in item.before);
+  const ofSeries = keptRows
+    ? { ...planned, ...(completedAt && { [start]: completedAt }) }
+    : planned;
   const settled = settledCompletions({
     recurrenceRule: rule,
     start,
     exceptions,
     completedAt,
-    // Rows of a single event are leftovers, which say nothing.
-    completions: wasSeries ? planned : returning,
+    // Else rows of a single event are leftovers, which say nothing.
+    completions: wasSeries || keptRows ? ofSeries : returning,
   });
-  // The start date of a series that is a single event again.
-  const becomesEvent = (date: string) => !rule && date === start;
   if (
-    Object.keys(returning).some(
-      (date) => !(date in settled.completions) && !becomesEvent(date),
-    ) ||
-    (!!rule && ofEvent && !(start in settled.completions))
+    Object.keys(returning).some((date) => !(date in settled.completions)) ||
+    (ofEvent && !(start in settled.completions))
   ) {
     refuse("event_completion_without_occurrence");
   }

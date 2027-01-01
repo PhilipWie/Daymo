@@ -291,6 +291,59 @@ describe("a change of the repetition", () => {
   });
 });
 
+describe("undo of a reopening, after the completion moved to the other place", () => {
+  it("completes the event that the series of the occurrence became", async () => {
+    const event = await series();
+    await completeOn(event.id, "2026-03-16");
+    const opened = await reopenOn(event.id, "2026-03-16");
+    await update(event.id, { recurrenceRule: null });
+    await undone(opened.changeId);
+    expect(await isCompleted(event.id)).toBe(true);
+    expect(await completedDates(event.id)).toEqual([]);
+
+    const other = await series();
+    await completeOn(other.id, "2026-03-23");
+    const later = await reopenOn(other.id, "2026-03-23");
+    await update(other.id, { recurrenceRule: null });
+    expect(await undo(later.changeId)).toMatchObject({
+      status: "refused",
+      reason: "event_completion_without_occurrence",
+    });
+  });
+
+  it("completes the first occurrence of the series that the event became", async () => {
+    const event = await single();
+    await complete(event.id);
+    const opened = await reopen(event.id);
+    await update(event.id, { recurrenceRule: "FREQ=WEEKLY" });
+    await undone(opened.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-16"]);
+    expect(await isCompleted(event.id)).toBe(false);
+
+    const other = await single();
+    await complete(other.id);
+    const later = await reopen(other.id);
+    await update(other.id, { recurrenceRule: "FREQ=WEEKLY" });
+    await cancel(other.id, "2026-03-16");
+    expect(await undo(later.changeId)).toMatchObject({
+      status: "refused",
+      reason: "event_completion_without_occurrence",
+    });
+  });
+
+  it("keeps the later time of the first occurrence", async () => {
+    const event = await single();
+    await complete(event.id);
+    const opened = await reopen(event.id);
+    await update(event.id, { recurrenceRule: "FREQ=WEEKLY" });
+    await completeOn(event.id, "2026-03-16");
+    const later = (await stored(event.id)).completions;
+    // There is nothing to write, as the occurrence is completed.
+    expect(await undo(opened.changeId)).toMatchObject({ status: "ok", changeId: null });
+    expect((await stored(event.id)).completions).toEqual(later);
+  });
+});
+
 describe("two requests at once", () => {
   it("complete a date once, and two dates both", async () => {
     const event = await series();
@@ -390,6 +443,19 @@ describe("what an older version of the app leaves behind", () => {
     await update(event.id, { recurrenceRule: null });
     expect(await isCompleted(event.id)).toBe(false);
     expect(await query("select completed_at from events")).toEqual([{ completed_at: null }]);
+  });
+
+  it("keeps the completions of a series whose repetition it ended, on undo", async () => {
+    const event = await series();
+    await completeOn(event.id, "2026-03-23");
+    const ended = await update(event.id, { recurrenceRule: null });
+    // As the older version does it: the rows stay, and its entry knows of none.
+    await asBefore(ended.changeId);
+    await leftover(event.id, "2026-03-23");
+
+    await undone(ended.changeId);
+
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
   });
 
   it("does not complete a single event by rows of the series that it was", async () => {
