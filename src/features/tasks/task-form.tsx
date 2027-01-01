@@ -170,9 +170,9 @@ export function TaskForm(props: TaskFormProps) {
 
   /** Closes the dialog on the way to the timer or to tomorrow, unless input would be lost. */
   function leave() {
-    if (editor.confirming || !show(halfFilled())) return false;
     // The input of the panel goes on in a dialog when its page is left.
-    if (panel) return true;
+    if (panel) return show(halfFilled());
+    if (editor.confirming || !show(halfFilled())) return false;
     const clean = editor.saving || !isUnsaved(editor);
     onClose();
     return clean;

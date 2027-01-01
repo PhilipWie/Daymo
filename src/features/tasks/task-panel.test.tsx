@@ -352,6 +352,22 @@ describe.each([
     expect(dialogTitle()).toBe("Neu");
   });
 
+  it.each([
+    ["conflict", { current: { ...first, title: "Anders", version: 2 } }, /woanders geändert/],
+    ["not_found", {}, /Als neue Aufgabe speichern/],
+  ])("shows the dialog for a late %s", async (status, more, text) => {
+    let answer: (value: unknown) => void = () => {};
+    api.sendChange.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    show();
+    choose("Erste");
+    type("Neu");
+    save();
+    go();
+    await act(async () => answer({ outcome: { status, ...more } }));
+    expect(dialogTitle()).toBe("Neu");
+    expect(dialog()!.textContent).toMatch(text);
+  });
+
   it("puts a conflict into a dialog", async () => {
     const current = { ...first, title: "Anders", version: 2 };
     api.sendChange.mockResolvedValue({ outcome: { status: "conflict", current } });
@@ -483,7 +499,12 @@ it("lets input stay open on the way to the timer, which a dialog then has", () =
   type("Neu");
 
   // True if nothing held the link back.
-  expect(fireEvent.click(panel().querySelector("a[data-focus-task]")!)).toBe(true);
+  const toTimer = () => fireEvent.click(panel().querySelector("a[data-focus-task]")!);
+  expect(toTimer()).toBe(true);
+  // Nor does the question about the input.
+  escape();
+  expect(question()).toBeTruthy();
+  expect(toTimer()).toBe(true);
   act(() => leave());
   expect(dialogTitle()).toBe("Neu");
 });
