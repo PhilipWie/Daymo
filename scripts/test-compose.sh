@@ -39,7 +39,7 @@ stale_node=24.23.0
 
 # Variables from the shell take precedence over an env file, so drop them.
 unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL DAYMO_USERNAME DAYMO_INITIAL_PASSWORD
-unset DAYMO_BACKUP_DIR DAYMO_BACKUP_DAYS
+unset DAYMO_BACKUP_DIR DAYMO_BACKUP_DAYS DAYMO_VERSION
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 docker info >/dev/null 2>&1 || {
@@ -65,6 +65,19 @@ compose_from() {
 compose() { compose_from "$work/context" "$@"; }
 # With the images built from the context of the new version.
 compose_new() { compose_from "$work/new" "$@"; }
+# The names of compose.images.yaml, with a tag that no registry has: the built
+# images get them for a while, and nothing can be fetched in their place.
+published_app=ghcr.io/philipwie/daymo-app:$project
+published_migrate=ghcr.io/philipwie/daymo-migrate:$project
+compose_published() {
+  DAYMO_VERSION=$project "${compose_command[@]}" --project-name "$project" --env-file "$env_file" \
+    --file "$work/context/compose.yaml" --file "$work/context/compose.images.yaml" "$@"
+}
+# As an installation chooses the images: by COMPOSE_FILE in the file of settings.
+compose_chosen() {
+  (cd "$work/context" &&
+    "${compose_command[@]}" --project-name "$project" --env-file "$work/images.env" "$@")
+}
 
 # With the classic builder, every step of a build leaves an image, and a failed or
 # interrupted step also a container. Both inherit the label.
@@ -134,6 +147,8 @@ cleanup() {
       echo "FAILED: cleanup. Remove the Compose project $project by hand." >&2
       if [ "$status" -eq 0 ]; then status=1; fi
     fi
+    # Only the names that this run gave to its own images.
+    docker image rm --no-prune "$published_app" "$published_migrate" >/dev/null 2>&1 || true
     if remove_built && left=$(labelled_images) && [ -z "$left" ]; then
       echo "No image with the label $label is left."
     else
@@ -379,6 +394,11 @@ awk -v label="$label" '
   echo "docker/Dockerfile: every FROM but 'FROM node:24-alpine AS base' must name an earlier stage." >&2
   exit 1
 }
+# Files that must stay out of the images, as .dockerignore says.
+mkdir -p "$work/context/public"
+for file in .env .env.local public/.env src/lib/.env drizzle/.env; do
+  echo '# must not be in an image' >"$work/context/$file"
+done
 
 step "Compose refuses to start without POSTGRES_PASSWORD"
 printf 'POSTGRES_PASSWORD=\n' >"$env_file"
@@ -399,6 +419,29 @@ mkdir "$work/backups"
   printf 'DAYMO_PORT=%s\n' "$port"
   printf 'DATABASE_URL=postgres://leak:leak@leak.invalid:5432/leak\n'
 } >"$env_file"
+
+step "compose.images.yaml replaces the builds by images and changes nothing else"
+{
+  cat "$env_file"
+  echo 'COMPOSE_FILE=compose.yaml:compose.images.yaml'
+} >"$work/images.env"
+# The whole configuration holds the password, so it is never printed.
+built=$(compose config | awk '
+  /^    build:$/ { build = 1; builds++; next }
+  build && /^      / { next }
+  { build = 0; print }
+  END { exit builds != 2 }') || fail "compose.yaml does not build exactly two images"
+chosen=$(compose_chosen config | sed '/^    image: ghcr\.io\//d') || fail "no configuration with the images"
+[ "$chosen" = "$built" ] || fail "compose.images.yaml changes more than the builds and the images"
+images() { compose_chosen config --images | sort; }
+expected_images() {
+  printf '%s\n' "ghcr.io/philipwie/daymo-app:$1" "ghcr.io/philipwie/daymo-migrate:$1" \
+    postgres:18-alpine postgres:18-alpine
+}
+expected=$(expected_images main)
+check "published images by default" "$expected" images
+expected=$(expected_images some-version)
+DAYMO_VERSION=some-version check "published images of a version" "$expected" images
 
 step "The app does not start without an initial password"
 started=true
@@ -423,6 +466,13 @@ check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
 for service in app migrate; do
   check "label of the $service image" "$project" \
     docker image inspect --format '{{index .Config.Labels "daymo.test-run"}}' "$project-$service"
+done
+
+step "Neither image holds an .env file"
+for service in app migrate; do
+  found=$(docker run --rm --pull never --network none --entrypoint find "$project-$service" \
+    /app -name '.env*') || fail "could not search the $service image"
+  expect ".env files in the $service image" "$found" ""
 done
 
 step "A backup appears by itself and holds the user"
@@ -630,6 +680,48 @@ compose down
 compose up --detach
 app_is_healthy
 check "stored user" "$username" psql 'select username from users'
+
+step "The stack and a restore work with images under the published names"
+docker tag "$project-app" "$published_app"
+docker tag "$project-migrate" "$published_migrate"
+compose_published up --detach --pull never --no-build
+app_is_healthy
+check "image of app" "$published_app" inspect app '{{.Config.Image}}'
+check "image of migrate" "$published_migrate" inspect migrate '{{.Config.Image}}'
+check "migrate exit code" 0 inspect migrate '{{.State.ExitCode}}'
+check "stored user" "$username" psql 'select username from users'
+made=$(backup now 2>/dev/null) || fail "a backup at once failed"
+# restore_published <version> <arguments of restore.sh...>
+restore_published() {
+  local version=$1
+  shift
+  COMPOSE_PROJECT_NAME="$project" COMPOSE_ENV_FILES="$env_file" DAYMO_VERSION="$version" \
+    COMPOSE_FILE="$work/context/compose.yaml:$work/context/compose.images.yaml" \
+    "$work/context/scripts/restore.sh" "$@"
+}
+# A `docker` that fetches nothing, to see what the script would fetch.
+mkdir "$work/stub"
+printf '#!/bin/sh\n[ "$1" != pull ] || { echo "no fetching of $2" >&2; exit 1; }\nexec "%s" "$@"\n' \
+  "$(command -v docker)" >"$work/stub/docker"
+chmod +x "$work/stub/docker"
+running_app=$(since app) || fail "could not look before a restore"
+if output=$(PATH="$work/stub:$PATH" restore_published "$project-absent" "$made" --yes 2>&1); then
+  fail "restored without the images"
+fi
+[[ $output == *"no fetching of ghcr.io/philipwie/daymo-"*"Nothing was restored"* ]] ||
+  fail "unclear message: $output"
+[[ $output != *"==> Stop Daymo"* ]] || fail "Daymo was stopped before the images were there"
+check "app after missing images" "$running_app" since app
+lock_gone
+output=$(restore_published "$project" "$made" --yes 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "image of app after the restore" "$published_app" inspect app '{{.Config.Image}}'
+check "stored user" "$username" psql 'select username from users'
+# Back to the built images.
+compose up --detach
+app_is_healthy
+check "image of app" "$project-app" inspect app '{{.Config.Image}}'
+docker image rm --no-prune "$published_app" "$published_migrate" >/dev/null
 
 step "The database log holds no content of a rejected row"
 # Built by the database, so that the logged statement does not hold it either.

@@ -191,15 +191,24 @@ if ! take_lock 2>/dev/null; then
 fi
 docker rm --force --volumes "$work" >/dev/null 2>&1 || true
 
-# Before anything is stopped, as this can take long or fail.
+# Before anything is stopped, as this can take long or fail. A name with a slash
+# is a published image, see compose.images.yaml. The others are built here.
 images=$(compose config --images)
+build=false
 for image in $images; do
-  if ! docker image inspect "$image" >/dev/null 2>&1; then
-    step "Build the missing images"
-    compose build
-    break
-  fi
+  if docker image inspect "$image" >/dev/null 2>&1; then continue; fi
+  case $image in
+    */*)
+      step "Fetch $image"
+      docker pull "$image"
+      ;;
+    *) build=true ;;
+  esac
 done
+if "$build"; then
+  step "Build the missing images"
+  compose build
+fi
 
 running=$(compose ps --quiet --status running --status restarting app backup)
 
