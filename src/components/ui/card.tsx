@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from "react";
 
-/** The white box of the design, around rows or a state. */
-export const cardClass = "rounded-card bg-surface p-1.5 shadow-card";
+/** The white box of the design, around rows or a state. Phones have a white page, so a border. */
+export const cardClass =
+  "rounded-card bg-surface p-1.5 shadow-card max-md:border max-md:border-border";
 
 /** A setting with its name at the start and its controls at the end, in a card. */
 export const settingClass =

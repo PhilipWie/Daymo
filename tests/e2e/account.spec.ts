@@ -22,7 +22,8 @@ test("logging in leads back to the requested page", async ({ page }) => {
   await submitLogin(page);
 
   await expect(page).toHaveURL("/tasks");
-  await expect(heading(page)).toHaveText("Aufgaben");
+  // The text that is seen: the title of phones is there too.
+  await expect(heading(page)).toHaveText("Aufgaben", { useInnerText: true });
   expect(await sessionCookie(page)).toMatchObject({
     domain: "127.0.0.1",
     path: "/",

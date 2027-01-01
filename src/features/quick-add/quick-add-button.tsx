@@ -12,18 +12,23 @@ import { visibleInlineField } from "./inline-field";
 import { loadParser } from "./load-parser";
 import { isShortcut, shortcutKey, useShortcut } from "./shortcut";
 
-/** The button on every page with the navigation, and its key. */
-export function QuickAddButton() {
-  const t = useTranslations("QuickAdd");
+/** Opens quick add, on the page of a project with that project. */
+export function useOpenQuickAdd() {
   const { openQuickAdd } = useTasks();
   const pathname = usePathname();
-  const shortcut = useShortcut();
-  function open() {
+  return () => {
     // The tasks page has its own field, which phones do not show.
     const inline = visibleInlineField();
     if (inline) return inline.focus();
     openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
-  }
+  };
+}
+
+/** The button in the sidebar, and the key for quick add. Also mounted on phones. */
+export function QuickAddButton() {
+  const t = useTranslations("QuickAdd");
+  const shortcut = useShortcut();
+  const open = useOpenQuickAdd();
   const openByKey = useEffectEvent((event: KeyboardEvent) => {
     if (!isShortcut(event)) return;
     // Else the key lands in the field that gets the focus.
@@ -48,11 +53,10 @@ export function QuickAddButton() {
       onClick={open}
       aria-keyshortcuts={shortcut ? shortcutKey : undefined}
       title={shortcut ? t("openWithKey", { key: shortcutKey.toUpperCase() }) : undefined}
-      className="size-15 rounded-panel! px-0! shadow-raised md:size-auto md:w-full md:justify-start md:rounded-control! md:px-3! md:shadow-none"
+      className="w-full justify-start! px-3!"
     >
-      <Plus aria-hidden="true" className="size-6 shrink-0 md:size-5" />
-      {/* The name of the button, also where only the plus is seen. */}
-      <span className="sr-only md:not-sr-only">{t("open")}</span>
+      <Plus aria-hidden="true" className="size-5 shrink-0" />
+      <span>{t("open")}</span>
       {shortcut && (
         <kbd
           aria-hidden="true"

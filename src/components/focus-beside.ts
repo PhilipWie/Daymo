@@ -1,5 +1,17 @@
 // Where the focus goes before the element that has it leaves the page.
 
+/** Focuses the first match that takes the focus, which a hidden one does not. */
+export function focusFirst(root: ParentNode, selector: string): boolean {
+  for (const target of root.querySelectorAll<HTMLElement>(selector)) {
+    target.focus();
+    if (document.activeElement === target) return true;
+  }
+  return false;
+}
+
+/** The title that opens the lists on phones, as the last place of all. */
+export const titleButton = "[data-lists-title]";
+
 /**
  * To the entry of a list next to the one around `control`, else to the first
  * element on the page that matches `otherwise`.
@@ -7,8 +19,9 @@
 export function focusBeside(control: HTMLElement, otherwise: string) {
   const entry = control.closest("li");
   const beside = entry?.nextElementSibling ?? entry?.previousElementSibling;
-  const target =
-    beside?.querySelector<HTMLElement>("button") ??
-    (control.closest("dialog") ?? document).querySelector<HTMLElement>(otherwise);
-  target?.focus();
+  const next = beside?.querySelector<HTMLElement>("button");
+  if (next) return next.focus();
+  if (!focusFirst(control.closest("dialog") ?? document, otherwise)) {
+    focusFirst(document, titleButton);
+  }
 }

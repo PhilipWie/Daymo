@@ -24,7 +24,10 @@
     "focus": "Fokus",
     "settings": "Einstellungen",
     "menu": "Menü",
-    "home": "{name}, zu Heute"
+    "home": "{name}, zu Heute",
+    "allTasks": "Alle Aufgaben",
+    "search": "Suche",
+    "listsOf": "{name}, Listen öffnen"
   },
   "Common": {
     "close": "Schließen",
@@ -65,6 +68,7 @@
     "completedList": "Erledigte Aufgaben",
     "emptyTitle": "Noch keine Aufgaben",
     "emptyDescription": "Leg mit „Neue Aufgabe“ deine erste Aufgabe an.",
+    "emptyDescriptionPhone": "Leg mit dem Plus oben deine erste Aufgabe an.",
     "allDone": "Alles erledigt.",
     "completed": "Erledigt ({count})",
     "completedLimit": "Nur die {count} zuletzt erledigten Aufgaben werden angezeigt.",
@@ -187,6 +191,7 @@
     "loginAgain": "In neuem Tab anmelden",
     "inbox": "Eingang",
     "emptyProject": "Lege die erste Aufgabe dieses Projekts mit „Neue Aufgabe“ an.",
+    "emptyProjectPhone": "Lege die erste Aufgabe dieses Projekts mit dem Plus oben an.",
     "editSubtask": "Unteraufgabe bearbeiten",
     "subtaskOf": "Unteraufgabe",
     "unknownProject": "Unbekanntes Projekt",

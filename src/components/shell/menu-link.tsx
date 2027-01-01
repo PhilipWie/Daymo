@@ -37,11 +37,14 @@ type MenuLinkProps = {
   count?: number;
   /** The count in words, for screen readers. */
   countText?: string;
+  /** Current only on its own page, not on those below it. */
+  exact?: boolean;
 };
 
-export function MenuLink({ href, icon, name, count, countText }: MenuLinkProps) {
+export function MenuLink({ href, icon, name, count, countText, exact }: MenuLinkProps) {
   const locale = useLocale();
-  const current = currentOf(href, usePathname());
+  const pathname = usePathname();
+  const current = exact && pathname !== href ? undefined : currentOf(href, pathname);
 
   return (
     <Link

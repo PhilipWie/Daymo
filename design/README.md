@@ -42,7 +42,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
 - One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header. Today and the calendar are the exceptions, see below.
+- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar. There is no menu button and no round add button. Every page is white with a plain header and has its own button to add. On the task pages the title is a button that opens a sheet with all tasks, search, the inbox, projects, tags and the settings, and through those trash and history stay reachable. Today has a button to the settings. The reference pages do not show this yet.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
@@ -68,15 +68,16 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Quick add shows what it recognised while the user types. The recognised row is hidden when the field is empty.
 - Groups: today including overdue, upcoming, no date. Empty groups are hidden.
 - The play button starts a focus session for that task. The task in focus has a highlighted row.
+- Below 768 px the list of all tasks has no cards and one line for each task, as on Today: check box, title, and the time of today or else the date, overdue in the danger colour. The dialog has the rest. The inbox and the projects keep their rows, as tasks are moved there by hand.
 - The day panel shows time blocks and events. A task can be dragged into a free slot.
 
 **Today** (`M-TODAY-*`)
 - The ribbon shows the whole day with a marker for the current time.
 - "Auf morgen" moves the due date by one day and can be undone. It is also in the dialog of a task that is opened from Today.
-- Below 768 px there is no ribbon and no card. The page is white and the header plain, with the date below the title and a button to the settings in place of the menu. Below it: a quick add field in place of the round button, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
+- Below 768 px there is no ribbon and no card. The date is below the title, with a button to the settings beside it. Below it: a quick add field, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
 
 **Calendar** (`M-CAL-*`)
-- Below 768 px the page is white and the header plain: the name of the month, which opens a menu, and a button for a new entry, without the round quick add button. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add. The settings are reached from Today, and projects and tags from the tasks.
+- Below 768 px the header has the name of the month, which opens a menu, and a button for a new entry. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add.
 - Below it a strip of the week, with the days on screen as one band and a line below today. Day and three days have no card, no zoom buttons and no check box in the narrow columns, and a swipe to the side goes on. The reference pages do not show this yet.
 - Below 768 px the month has no strip and no card. It fills the screen above the tab bar with weeks of equal height, each below a thin line, and scrolls on a very low screen. A day is one link to that day; its name says how many entries it has. Today’s number is filled with the accent, the days of other months are quieter. The entries are small blocks in the colour of their project, without icons, completed ones struck through. As many lines as fit are shared out among them, and the last line says how many are left out. Words are hyphenated or end with “…”, never cut within a letter. A swipe goes to the next or previous month. Nothing is dragged here. The reference pages do not show this yet.
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.

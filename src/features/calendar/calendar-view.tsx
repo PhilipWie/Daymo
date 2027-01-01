@@ -126,7 +126,6 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     <DragContext value={drag}>
     <div
       data-wide
-      data-plain-page
       className={
         fills
           ? "max-md:-mb-8 max-md:flex max-md:min-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:flex-col"

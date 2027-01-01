@@ -57,6 +57,8 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
     <div ref={container} className="mt-6">
       <Button
         data-add
+        // Phones have the plus of the header.
+        className="max-md:hidden"
         onClick={() => {
           stay();
           openNew(list === inbox ? null : list);
@@ -74,10 +76,19 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
         <EmptyState
           icon={ListTodo}
           title={t("emptyTitle")}
-          description={t(list === inbox ? "emptyDescription" : "emptyProject")}
+          description={
+            <>
+              <span className="max-md:hidden">
+                {t(list === inbox ? "emptyDescription" : "emptyProject")}
+              </span>
+              <span className="md:hidden">
+                {t(list === inbox ? "emptyDescriptionPhone" : "emptyProjectPhone")}
+              </span>
+            </>
+          }
         />
       ) : (
-        <div className="mt-4">
+        <div className="md:mt-4">
           {lists.open.length > 0 ? (
             section("open")
           ) : (

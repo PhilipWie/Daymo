@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { PageHeader } from "@/components/page-header";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { readTrashSnapshot } from "@/features/trash/snapshot";
 import { TrashList } from "@/features/trash/trash-list";
 import { parsePages } from "@/features/trash/types";
@@ -24,6 +25,7 @@ export default async function TrashPage({ searchParams }: PageProps<"/trash">) {
       <PageHeader
         data-after-entries
         tabIndex={-1}
+        actions={<HeaderQuickAdd />}
         back={{ href: "/settings", text: settings("back") }}
         subtitle={t("intro")}
       >

@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
+import { focusFirst, titleButton } from "@/components/focus-beside";
 import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
@@ -55,9 +56,10 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
     const focused = document.activeElement;
     if (focused && focused !== document.body && focused.tagName !== "MAIN") return;
     for (const selector of move.then) {
-      const next = root.querySelector<HTMLElement>(selector);
-      if (next) return next.focus();
+      if (focusFirst(root, selector)) return;
     }
+    // A filter can stand outside of the list, and phones hide the button to add.
+    if (!focusFirst(document, lastResort)) focusFirst(document, titleButton);
   });
 
   /** Where the focus goes when a task leaves its place. */

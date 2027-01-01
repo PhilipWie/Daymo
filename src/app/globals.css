@@ -138,8 +138,6 @@
     0 8px 24px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
-  /* What the quick add button covers above the bar, see below. */
-  --quick-add-space: 0px;
   /* What a message covers, set by `notification.tsx`. */
   --message-space: 0px;
   /* The height of an hour on the time axis of the calendar. */
@@ -415,13 +413,6 @@
   }
 }
 
-/* Only on phones, and only on pages that have the button. */
-@media (width < 48rem) {
-  :root:has([data-quick-add]) {
-    --quick-add-space: 4.5rem;
-  }
-}
-
 :root[data-theme="light"] {
   color-scheme: light;
 }
@@ -434,8 +425,7 @@
   html {
     /* Keeps focused elements above the bottom bar. */
     scroll-padding-bottom: calc(
-      var(--bottom-bar-height) + var(--quick-add-space) + var(--message-space) +
-        env(safe-area-inset-bottom) + 1rem
+      var(--bottom-bar-height) + var(--message-space) + env(safe-area-inset-bottom) + 1rem
     );
   }
 
@@ -450,7 +440,7 @@
     color: var(--text);
   }
 
-  /* Pages with a plain header are white on phones. Same as in `theme.ts`. */
+  /* The pages in the frame of the app are white on phones. Same as in `theme.ts`. */
   @media (width < 48rem) {
     body:has([data-plain-page]) {
       background-color: light-dark(#ffffff, var(--background));

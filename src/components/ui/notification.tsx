@@ -118,7 +118,7 @@ export function Notification({
   if (!target) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
+    <div className="pointer-events-none fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+1rem)] left-[calc(1rem+env(safe-area-inset-left))] z-20 flex justify-center md:bottom-4 md:left-auto">
       <p role="status" className="sr-only">
         {announcement}
       </p>
