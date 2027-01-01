@@ -182,6 +182,25 @@ describe("events in the history", () => {
     }
   });
 
+  it("names the one occurrence in the headline, also when cancelling drops its tick", async () => {
+    const ticked = { "2026-03-16": "2026-03-16T10:00:00.000Z" };
+    const completions = { field: "completions", before: ticked, after: {} };
+    const exceptions = (date: string) => ({
+      field: "exceptions",
+      before: {},
+      after: { [date]: { cancelled: true } },
+    });
+    const headline = async (...fields: Change[]) => {
+      await shown("update", fields);
+      const { entries } = await readHistorySnapshot(session, 1);
+      return entries[0]!.text;
+    };
+
+    expect(await headline(exceptions("2026-03-16"), completions)).toBe("didOccurrence");
+    expect(await headline(completions)).toBe("didOccurrence");
+    expect(await headline(exceptions("2026-03-23"), completions)).toBe("did");
+  });
+
   it("says the lines of a conflict in the same words", async () => {
     const view = await undoView(session, {
       status: "conflict",

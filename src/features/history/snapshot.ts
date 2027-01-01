@@ -340,18 +340,21 @@ function sentence({ t, date }: Words, item: HistoryItem, items: HistoryItem[]): 
       : t("untitled", { kind, action: what });
   }
   // Only one occurrence of a series changed: say which and how.
-  const [only, ...more] = item.fields;
-  if (kind === "event" && only?.field === "completions" && !more.length) {
-    const [one, ...others] = datesOf(only.before, only.after);
-    if (one && !others.length) {
-      const done = !!(only.after as Record<string, string> | null)?.[one];
-      return t("didOccurrence", { title, date: date(one), what: done ? "completed" : "reopened" });
-    }
-  }
-  if (kind === "event" && action === "update" && only?.field === "exceptions" && !more.length) {
-    const [one, ...others] = occurrencesOf(only.before, only.after);
-    if (one && !others.length) {
-      return t("didOccurrence", { title, date: date(one.date), what: one.what });
+  const only = (field: string) => item.fields.find((one) => one.field === field);
+  const [exceptions, completions] = [only("exceptions"), only("completions")];
+  const byDate = [exceptions, completions].filter(Boolean).length;
+  if (kind === "event" && byDate > 0 && byDate === item.fields.length) {
+    const ticked = completions ? datesOf(completions.before, completions.after) : [];
+    if (exceptions) {
+      const [one, ...others] = occurrencesOf(exceptions.before, exceptions.after);
+      // Cancelling an occurrence takes its completion along.
+      if (action === "update" && one && !others.length && ticked.every((on) => on === one.date)) {
+        return t("didOccurrence", { title, date: date(one.date), what: one.what });
+      }
+    } else if (ticked.length === 1) {
+      const done = !!(completions!.after as Record<string, string> | null)?.[ticked[0]!];
+      const what = done ? "completed" : "reopened";
+      return t("didOccurrence", { title, date: date(ticked[0]!), what });
     }
   }
   return t("did", { kind, action: what, title });

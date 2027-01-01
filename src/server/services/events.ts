@@ -271,15 +271,18 @@ export async function updateEvent(
     }
 
     // Dates without an occurrence lose their completion, which undo brings back.
-    const settled = reshaped
-      ? settledCompletions({
-          recurrenceRule: rule,
-          start: seriesStart(next),
-          exceptions,
-          completedAt: event.completedAt?.toISOString() ?? null,
-          completions: stored.completions,
-        })
-      : null;
+    // A single event that stays one has nothing to settle. Rows by date on it are
+    // leftovers of an older version of the app, which say nothing about it.
+    const settled =
+      reshaped && (rule || event.recurrenceRule)
+        ? settledCompletions({
+            recurrenceRule: rule,
+            start: seriesStart(next),
+            exceptions,
+            completedAt: event.completedAt?.toISOString() ?? null,
+            completions: event.recurrenceRule ? stored.completions : {},
+          })
+        : null;
     await change.update("update", "event", [event.id], {
       title,
       notes,

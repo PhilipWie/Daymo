@@ -88,41 +88,96 @@ function checkSeries(event: Snapshot, toCheck: EventExceptions) {
   }
 }
 
+const datesOfCancelled = (exceptions: EventExceptions) =>
+  Object.keys(exceptions).filter((date) => exceptions[date]!.cancelled);
+
+function putCompletions(item: Planned, completions: EventCompletions) {
+  const count = Object.keys(completions).length;
+  const present = Object.keys((item.current.completions ?? {}) as EventCompletions).length;
+  if (count > maxCompletions && count > present) refuse("event_too_many_completions");
+  item.values.completions = completions;
+}
+
 /**
- * Puts into the plan what is completed afterwards, as when a series is changed
- * directly. What the undo brings back must not get lost by that.
+ * Puts into the plan what is completed afterwards. Only a change of the series
+ * itself looks at all completions, as a direct one does. Else only those that
+ * the undo brings back and the dates that it cancels count: what is there
+ * already stays as it is. What comes back must not get lost.
  */
 function settle(item: Planned, event: Parameters<typeof seriesStart>[0]) {
-  const touched = [...shape, "exceptions", "completions", "completedAt"];
-  if (!touched.some((name) => changes(item, name))) return;
   const next = after(item);
   const rule = next.recurrenceRule as string | null;
+  const wasSeries = !!item.current.recurrenceRule;
   const start = seriesStart(event);
+  const exceptions = (next.exceptions ?? {}) as EventExceptions;
+  const planned = (next.completions ?? {}) as EventCompletions;
+  const present = (item.current.completions ?? {}) as EventCompletions;
+  const returning = Object.fromEntries(
+    Object.entries((item.values.completions ?? {}) as EventCompletions).filter(
+      ([date]) => !(date in present),
+    ),
+  );
+  const completedAt = (next.completedAt ?? null) as string | null;
+
+  // Back to how it was as a single event: rows by date are leftovers of an older
+  // version of the app there, and come back as they were, without meaning.
+  if (!rule && item.before && !item.before.recurrenceRule) {
+    if (!wasSeries) return;
+    const ticked = start in returning ? null : (planned[start] ?? null);
+    item.values.completedAt = completedAt ?? ticked;
+    putCompletions(item, returning);
+    return;
+  }
+  // Of an occurrence, whose series is a single event by now.
+  if (!rule && !wasSeries) {
+    const dates = Object.keys(returning);
+    if (dates.length === 0) return;
+    if (dates.some((date) => date !== start)) refuse("event_completion_without_occurrence");
+    item.values.completedAt = completedAt ?? returning[start]!;
+    item.values.completions = present;
+    return;
+  }
+
+  // Of a single event that is a series by now.
+  const ofEvent = !item.current.completedAt && !!item.values.completedAt;
+  if (rule && wasSeries && !shape.some((name) => changes(item, name))) {
+    const back = ofEvent ? { [start]: completedAt!, ...returning } : returning;
+    const before = datesOfCancelled((item.current.exceptions ?? {}) as EventExceptions);
+    const cancelled = datesOfCancelled(exceptions).filter((date) => !before.includes(date));
+    if (
+      datesWithoutOccurrence(rule, start, back).length > 0 ||
+      Object.keys(back).some((date) => exceptions[date]?.cancelled)
+    ) {
+      refuse("event_completion_without_occurrence");
+    }
+    if (ofEvent) item.values.completedAt = null;
+    if (Object.keys(back).length === 0 && cancelled.length === 0) return;
+    const completions = { ...planned, ...back };
+    for (const date of cancelled) delete completions[date];
+    putCompletions(item, completions);
+    return;
+  }
+
   const settled = settledCompletions({
     recurrenceRule: rule,
     start,
-    exceptions: (next.exceptions ?? {}) as EventExceptions,
-    completedAt: (next.completedAt ?? null) as string | null,
-    completions: (next.completions ?? {}) as EventCompletions,
+    exceptions,
+    completedAt,
+    // Rows of a single event are leftovers, which say nothing.
+    completions: wasSeries ? planned : returning,
   });
-  const present = (item.current.completions ?? {}) as EventCompletions;
-  const returning = Object.keys((item.values.completions ?? {}) as EventCompletions).filter(
-    (date) => !(date in present),
-  );
-  // Of a single event again, if the repetition is gone meanwhile.
+  // The start date of a series that is a single event again.
   const becomesEvent = (date: string) => !rule && date === start;
-  const ofEvent = !!rule && !!item.values.completedAt && !item.current.completedAt;
   if (
-    returning.some((date) => !(date in settled.completions) && !becomesEvent(date)) ||
-    (ofEvent && !(start in settled.completions))
+    Object.keys(returning).some(
+      (date) => !(date in settled.completions) && !becomesEvent(date),
+    ) ||
+    (!!rule && ofEvent && !(start in settled.completions))
   ) {
     refuse("event_completion_without_occurrence");
   }
-  const count = Object.keys(settled.completions).length;
-  if (count > maxCompletions && count > Object.keys(present).length) {
-    refuse("event_too_many_completions");
-  }
-  Object.assign(item.values, settled);
+  item.values.completedAt = settled.completedAt;
+  putCompletions(item, settled.completions);
 }
 
 // A field that another change wrote later stays, and may not fit what comes back.

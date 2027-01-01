@@ -33,7 +33,7 @@ export const dataPaths = [
 
 export async function clearData() {
   await query(
-    "truncate focus_sessions, time_blocks, event_exceptions, events, projects, tasks, tags, task_tags, audit_log, api_tokens",
+    "truncate focus_sessions, time_blocks, event_exceptions, event_completions, events, projects, tasks, tags, task_tags, audit_log, api_tokens",
   );
   await query("update users set timezone = 'Europe/Berlin', locale = 'de'");
 }

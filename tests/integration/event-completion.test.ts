@@ -291,6 +291,125 @@ describe("a change of the repetition", () => {
   });
 });
 
+describe("two requests at once", () => {
+  it("complete a date once, and two dates both", async () => {
+    const event = await series();
+    const mark = (date: string) => events.completeOccurrence(ui, event.id, date, {}, db());
+
+    const same = await Promise.all([mark("2026-03-23"), mark("2026-03-23")]);
+    expect(same.map((result) => result.status)).toEqual(["ok", "ok"]);
+    expect(same.filter((result) => result.status === "ok" && result.changeId)).toHaveLength(1);
+
+    await Promise.all([mark("2026-03-30"), mark("2026-04-06")]);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23", "2026-03-30", "2026-04-06"]);
+  });
+});
+
+describe("other changes of a series with completions", () => {
+  it("are undone with later completions, and the undo can be undone", async () => {
+    const event = await series();
+    await completeOn(event.id, "2026-03-23");
+    const changed = await update(event.id, { recurrenceRule: "FREQ=DAILY" });
+    await completeOn(event.id, "2026-03-24");
+    await completeOn(event.id, "2026-03-30");
+
+    const back = await undone(changed.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23", "2026-03-30"]);
+    await undone(back.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23", "2026-03-24", "2026-03-30"]);
+  });
+
+  it("keep the other completions in a zone that the server does not know", async () => {
+    const event = await series({ start: "2026-03-16T00:30", end: "2026-03-16T01:00" });
+    await query(`update events set timezone = 'Mars/Olympus_Mons' where id = '${event.id}'`);
+    await completeOn(event.id, "2026-03-23");
+    await completeOn(event.id, "2026-03-30");
+    const opened = await reopenOn(event.id, "2026-03-30");
+    const renamed = await update(event.id, { title: "Seminar" });
+    const last = await completeOn(event.id, "2026-04-06");
+    // There the series counts from a Sunday, so no Monday is a date of it.
+    await query(`update users set timezone = 'America/New_York'`);
+
+    await undone(last.changeId);
+    await undone(renamed.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+    // A date that would come back has to be one of the series.
+    expect(await undo(opened.changeId)).toMatchObject({
+      status: "refused",
+      reason: "event_completion_without_occurrence",
+    });
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+  });
+
+  it("keep them between timed and all-day on the same days", async () => {
+    const event = await series();
+    await completeOn(event.id, "2026-03-23");
+    await update(event.id, { startDate: "2026-03-16", endDate: "2026-03-16" });
+    expect(await states("2026-03-23", "2026-03-23")).toEqual([["2026-03-23", true]]);
+    await update(event.id, hours);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+  });
+
+  it("drop them when another zone moves the start date, which undo brings back", async () => {
+    const event = await series({ start: "2026-03-16T23:00", end: "2026-03-16T23:30" });
+    await completeOn(event.id, "2026-03-23");
+    const moved = await update(event.id, { timeZone: "Pacific/Auckland" });
+    // It is Tuesday there.
+    expect(await completedDates(event.id)).toEqual([]);
+    await undone(moved.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+  });
+
+  it("drop those after the end of a COUNT", async () => {
+    const event = await series({ recurrenceRule: "FREQ=WEEKLY;COUNT=3" });
+    await completeOn(event.id, "2026-03-23");
+    await completeOn(event.id, "2026-03-30");
+    const after = events.completeOccurrence(ui, event.id, "2026-04-06", {}, db());
+    expect(await after).toMatchObject({ reason: "not_an_occurrence" });
+
+    const shorter = await update(event.id, { recurrenceRule: "FREQ=WEEKLY;COUNT=2" });
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+    await undone(shorter.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23", "2026-03-30"]);
+  });
+});
+
+describe("what an older version of the app leaves behind", () => {
+  const leftover = (id: string, date: string) =>
+    query(
+      `insert into event_completions (event_id, occurrence_date, completed_at)
+       values ('${id}', '${date}', now())`,
+    );
+
+  it("does not count completed_at of a series", async () => {
+    const event = await series();
+    await query(`update events set completed_at = now() where id = '${event.id}'`);
+    expect((await stored(event.id)).completedAt).toBeNull();
+    expect(await states("2026-03-16", "2026-03-16")).toEqual([["2026-03-16", false]]);
+
+    await update(event.id, { recurrenceRule: null });
+    expect(await isCompleted(event.id)).toBe(false);
+    expect(await query("select completed_at from events")).toEqual([{ completed_at: null }]);
+  });
+
+  it("does not complete a single event by rows of the series that it was", async () => {
+    const event = await single();
+    await leftover(event.id, "2026-03-23");
+    const times = { start: "2026-03-23T09:00", end: "2026-03-23T10:00" };
+    const moved = await update(event.id, times);
+    expect(await isCompleted(event.id)).toBe(false);
+    await undone(moved.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+
+    // Becoming a series removes them, and undo puts them back as they were.
+    const repeated = await update(event.id, { ...times, recurrenceRule: "FREQ=WEEKLY" });
+    expect(await completedDates(event.id)).toEqual([]);
+    await undone(repeated.changeId);
+    expect(await completedDates(event.id)).toEqual(["2026-03-23"]);
+    expect(await isCompleted(event.id)).toBe(false);
+  });
+});
+
 describe("undo of an entry from before completions", () => {
   it("leaves a later completion as it is", async () => {
     const event = await single();
