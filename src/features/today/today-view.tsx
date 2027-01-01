@@ -10,7 +10,6 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { inkClasses } from "@/components/ui/color-dot";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -33,7 +32,7 @@ import { colorName } from "@/lib/project-colors";
 import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
-import { postponementOf, todayRows, type TodayRow } from "./model";
+import { phoneEntries, postponementOf, todayRows, type TodayRow } from "./model";
 import { PhoneToday } from "./phone-today";
 import { Ribbon } from "./ribbon";
 import { TodayFocus } from "./today-focus";
@@ -91,10 +90,13 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const blocks = events.flatMap((event) => event.block ?? []);
   const list = listOf(state, todayList);
   const rows = todayRows(list, blocks, { now, timeZone });
+  const entries = phoneEntries(rows.open, events, { now, timeZone });
   // The dialog of a task outlives this render, so "tomorrow" in it looks again.
-  const latest = useRef({ rows: rows.open, now, day, postpone });
+  // Phones list subtasks that have no row of their own elsewhere.
+  const all = [...rows.open, ...entries.flatMap((entry) => (entry.kind === "task" ? entry.row : []))];
+  const latest = useRef({ rows: all, now, day, postpone });
   useEffect(() => {
-    latest.current = { rows: rows.open, now, day, postpone };
+    latest.current = { rows: all, now, day, postpone };
   });
   const tomorrow = (id: string) => {
     const { rows, now, day, postpone } = latest.current;
@@ -195,7 +197,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
             <Link
               href="/settings"
               aria-label={shell("settings")}
-              className={`${buttonClass("icon")} size-12 md:hidden`}
+              className="inline-flex size-12 shrink-0 items-center justify-center rounded-control bg-control-soft text-text-strong hover:brightness-95 md:hidden"
             >
               <Settings aria-hidden="true" className="size-5" />
             </Link>
@@ -217,8 +219,8 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         <p className="mb-4">{text("unknownZone", { zone: tasks.meta.timeZone })}</p>
       )}
       <PhoneToday
-        rows={rows}
-        events={events}
+        entries={entries}
+        done={rows.done}
         state={state}
         focus={focus}
         now={now}

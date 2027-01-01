@@ -9,6 +9,7 @@ import { formatPlainDate, formatPlainTime } from "@/lib/format";
 import type { QuickAddRemoval } from "@/lib/quick-add";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import { maxLength, maxTagsPerTask } from "@/lib/task-input";
+import { useNow } from "@/lib/use-now";
 
 import { loadParser, type Parser } from "./load-parser";
 import { preview, previewRows, type Preview, type Row } from "./preview";
@@ -120,7 +121,10 @@ export function useQuickAddForm(
   const text = quickAdd?.text ?? "";
   const typed = !!text.trim();
 
-  const found =
+  // Moves on while the text stays, for the default date only: what the text
+  // names stays as it was typed.
+  const now = useNow(quickAdd?.at ?? 0);
+  const read = (present: Date) =>
     quickAdd && parser.parse && meta
       ? preview(quickAdd, {
           parse: parser.parse,
@@ -128,9 +132,10 @@ export function useQuickAddForm(
           projects: meta.projects,
           tags: meta.tags,
           openProject: quickAdd.openProject,
-          dueToday: props.dueToday,
+          dueOn: props.dueToday ? present : undefined,
         })
       : undefined;
+  const found = read(now);
   const rows = useRows(found, meta);
   const problem = found?.error;
   // A blank field is only an error once the user has tried to save it.
@@ -151,8 +156,10 @@ export function useQuickAddForm(
   function submit(event: FormEvent) {
     event.preventDefault();
     setTried(text);
-    if (!found || found.error) return field.current?.focus();
-    props.onSubmit(found.draft);
+    // The day of now, also if it has changed since this was shown.
+    const sent = read(new Date());
+    if (!sent || sent.error) return field.current?.focus();
+    props.onSubmit(sent.draft);
     setTried(undefined);
     field.current?.focus();
   }
@@ -173,7 +180,10 @@ export function useQuickAddForm(
   /** The error of an attempt to save goes away until the next one. */
   const forget = () => setTried(undefined);
 
-  return { parser, typed, found, rows, spoken, errorText, waiting, submit, retry, forget };
+  /** For "Details", as it would be sent now. */
+  const draft = () => read(new Date())?.draft;
+
+  return { parser, typed, found, draft, rows, spoken, errorText, waiting, submit, retry, forget };
 }
 
 export type QuickAddFormState = ReturnType<typeof useQuickAddForm>;

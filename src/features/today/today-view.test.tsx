@@ -21,7 +21,8 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, sendEvent, loadSnapshot, loadCalendar, sendUndo } = vi.hoisted(() => ({
+const { sendTask, sendEvent, loadSnapshot, loadCalendar, sendUndo, sendFocus } = vi.hoisted(() => ({
+  sendFocus: vi.fn(),
   sendTask: vi.fn(),
   sendEvent: vi.fn(),
   loadSnapshot: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("@/features/planning/api", () => ({
 vi.mock("@/features/focus/api", () => ({
   loadFocus: vi.fn(async () => ({ status: "offline" })),
   loadTotal: vi.fn(async () => ({ total: 0 })),
-  sendFocus: vi.fn(),
+  sendFocus,
 }));
 vi.mock("@/components/changes/api", () => ({ sendUndo }));
 
@@ -166,15 +167,15 @@ afterEach(async () => {
 async function show(tasks: Snapshot, entries: CalendarSnapshot) {
   renderWithMessages(
     <ChangesProvider>
-      <PlanningProvider>
-        <TasksProvider>
-          <CalendarProvider>
-            <FocusProvider>
+      <FocusProvider>
+        <PlanningProvider>
+          <TasksProvider>
+            <CalendarProvider>
               <TodayView tasks={tasks} calendar={entries} focus={focus} now={now} />
-            </FocusProvider>
-          </CalendarProvider>
-        </TasksProvider>
-      </PlanningProvider>
+            </CalendarProvider>
+          </TasksProvider>
+        </PlanningProvider>
+      </FocusProvider>
     </ChangesProvider>,
   );
   await act(async () => {});
@@ -482,15 +483,15 @@ describe("TodayView on phones", () => {
     const running = { ...focus, state: { ...focus.state, session: { ...session, ...values } } };
     renderWithMessages(
       <ChangesProvider>
-        <PlanningProvider>
-          <TasksProvider>
-            <CalendarProvider>
-              <FocusProvider>
+        <FocusProvider>
+          <PlanningProvider>
+            <TasksProvider>
+              <CalendarProvider>
                 <TodayView tasks={snapshot([])} calendar={calendar()} focus={running} now={now} />
-              </FocusProvider>
-            </CalendarProvider>
-          </TasksProvider>
-        </PlanningProvider>
+              </CalendarProvider>
+            </TasksProvider>
+          </PlanningProvider>
+        </FocusProvider>
       </ChangesProvider>,
     );
     await act(async () => {});
@@ -653,7 +654,7 @@ describe("TodayView on phones", () => {
     expect(sendUndo).toHaveBeenCalled();
   });
 
-  it("asks about unsaved input instead of closing", async () => {
+  it("asks about unsaved input, and moves nothing until that is decided", async () => {
     await show(snapshot([task("One")]), calendar());
 
     const dialog = openTask("One");
@@ -663,9 +664,128 @@ describe("TodayView on phones", () => {
 
     expect(screen.getByText("Deine Eingaben verwerfen?")).toBeTruthy();
     expect(dialog.getByLabelText<HTMLInputElement>("Titel").value).toBe("Changed");
-    expect(sendTask).toHaveBeenCalledTimes(1);
-    // Moved already, so there is nothing left to move.
-    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+    expect(sendTask).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Verwerfen" }));
+    await act(async () => {});
+    expect(sendTask).not.toHaveBeenCalled();
+    fireEvent.click(openTask("One").getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "postpone", id: "One" });
+  });
+
+  it("starts a focus session from the dialog", async () => {
+    // Never answered: the session is shown at once.
+    sendFocus.mockImplementation(() => new Promise(() => {}));
+    await show(snapshot([task("One")]), calendar());
+
+    const dialog = openTask("One");
+    fireEvent.click(dialog.getByRole("button", { name: "Fokus starten: One" }));
+    await act(async () => {});
+
+    expect(sendFocus.mock.calls[0]![0]).toMatchObject({ type: "start", input: { taskId: "One" } });
+    expect(phone().getByRole("link", { name: /Zum Timer/ }).textContent).toContain("One");
+    expect(dialog.getByRole("link", { name: /One/ }).getAttribute("href")).toBe("/focus");
+  });
+
+  const child = (title: string, values: Partial<TaskView> = {}) =>
+    task(title, { parentId: "Parent", dueDate: null, ...values });
+
+  it("lists subtasks of a listed task, which can be completed and moved", async () => {
+    const parent = task("Parent", {
+      subtasks: [
+        child("Planned task"),
+        child("Due", { dueDate: day }),
+        child("Late", { dueDate: "2027-05-02" }),
+      ],
+    });
+    await show(snapshot([parent]), calendar([], [block]));
+
+    expect(rows()).toEqual([
+      "Late Teil von „Parent“, Überfällig: Gestern",
+      "Parent",
+      "Due Teil von „Parent“",
+      "Planned task Teil von „Parent“ 14:00",
+    ]);
+    fireEvent.click(agenda().getByRole("checkbox", { name: "Erledigt: Due" }));
+    await act(async () => {});
+    expect(rows()).toHaveLength(3);
+
+    fireEvent.click(openTask("Planned task").getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("does not open an event that is still being saved", async () => {
+    const saving = { ...event("Dinner", "19:00", "20:00"), pending: true };
+    await show(snapshot([]), calendar([saving]));
+
+    const button = agenda().getByRole("button", { name: /Dinner/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says that nothing is open when only done tasks are left", async () => {
+    await show(snapshot([], [task("Done", { status: "completed" })]), calendar());
+
+    expect(agenda().getByText("Alles erledigt.")).toBeTruthy();
+  });
+
+  it("is due on the day of sending, after midnight", async () => {
+    vi.setSystemTime(Date.parse(at("23:59")));
+    await show(snapshot([]), calendar());
+    await add("Blumen");
+    const preview = await phone().findByRole("region", { name: "So wird gespeichert" });
+    expect(preview.textContent).toContain("3. Mai 2027");
+
+    vi.setSystemTime(Date.parse(at("23:59")) + 120_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(preview.textContent).toContain("4. Mai 2027");
+    vi.setSystemTime(Date.parse(at("23:59")) + 86_520_000);
+    // Sent before the preview has caught up.
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({ input: { dueDate: "2027-05-05" } });
+  });
+
+  /** As a field that is, or is not, seen at this width. */
+  const seen = (visible: () => boolean) => {
+    Element.prototype.checkVisibility = visible;
+    return () => delete (Element.prototype as Partial<Element>).checkVisibility;
+  };
+
+  it("offers the list in a message if the field is gone when the answer comes", async () => {
+    let visible = true;
+    const restore = seen(() => visible);
+    let answer: (reply: unknown) => void = () => {};
+    sendTask.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await show(snapshot([]), calendar());
+    await add("Blumen");
+    await phone().findByRole("region", { name: "So wird gespeichert" });
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    visible = false;
+    const item = task("Blumen");
+    await act(async () =>
+      answer({ outcome: { status: "ok", item, changed: true, changeId: "c", versions: [] } }),
+    );
+
+    expect(screen.getByRole("link", { name: "Liste ansehen" })).toBeTruthy();
+    restore();
+  });
+
+  it("loads nothing for a hidden field until it gets the focus", async () => {
+    const restore = seen(() => false);
+    await show(snapshot([]), calendar());
+    const forField = () => loadSnapshot.mock.calls.filter(([lists]) => lists.length === 0);
+
+    expect(forField()).toHaveLength(0);
+    fireEvent.focus(field());
+    expect(forField()).toHaveLength(1);
+    restore();
   });
 
   it("offers tomorrow also in the dialog of the other layout, but not for a done task", async () => {

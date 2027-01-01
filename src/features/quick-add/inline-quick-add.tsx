@@ -24,9 +24,10 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
 
   const chip = forToday ? "bg-surface" : "bg-control-soft";
 
-  // It is always open: also again after its text was discarded.
+  // It is always open where it is seen: also again after its text was discarded.
+  // A hidden one loads nothing, until it gets the focus.
   const start = useEffectEvent(() => {
-    if (!quickAdd) open();
+    if (!quickAdd && (field.current?.checkVisibility?.() ?? true)) open();
   });
   useEffect(() => start(), [quickAdd]);
   const leave = useEffectEvent(onLeave);
@@ -55,6 +56,9 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
           onChange={(event) => {
             form.forget();
             actions.onType(event.target.value, parser.remaining);
+          }}
+          onFocus={() => {
+            if (!quickAdd) open();
           }}
           onBlur={form.forget}
           className="min-h-12 min-w-0 flex-1 rounded-chip bg-transparent px-2 text-lg font-medium placeholder:text-muted"
@@ -107,7 +111,7 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
                 )}
               </span>
             ))}
-            <Button variant="quiet" onClick={() => actions.onDetails(found.draft)}>
+            <Button variant="quiet" onClick={() => actions.onDetails(form.draft()!)}>
               {t("details")}
             </Button>
           </div>

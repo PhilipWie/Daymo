@@ -45,8 +45,8 @@ type Context = {
   tags: TagView[];
   /** The project that was open when quick add was, or `null` for the Inbox. */
   openProject: string | null;
-  /** A task without a date is due today, as on the Today view. */
-  dueToday?: boolean;
+  /** The present, for the Today view: a task without a date is due on that day. */
+  dueOn?: Date;
 };
 
 export function preview({ text, removed, at }: Typed, context: Context): Preview {
@@ -72,7 +72,7 @@ export function preview({ text, removed, at }: Typed, context: Context): Preview
     ...emptyDraft,
     title: result.title,
     priority: result.priority,
-    dueDate: result.dueDate ?? (context.dueToday ? today(input.now, timeZone) : ""),
+    dueDate: result.dueDate ?? (context.dueOn ? today(context.dueOn, timeZone) : ""),
     dueTime: result.dueTime ?? "",
     repeat: repeatFrom(result.recurrenceRule),
     projectId,

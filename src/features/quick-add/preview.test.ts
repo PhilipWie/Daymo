@@ -34,8 +34,8 @@ const read = (text: string, openProject: string | null = null) =>
   preview(typed(text), { ...context, openProject });
 
 describe("quick add for today", () => {
-  const forToday = (text: string, timeZone = context.timeZone) =>
-    preview(typed(text), { ...context, timeZone, dueToday: true });
+  const forToday = (text: string, timeZone = context.timeZone, dueOn = new Date(at)) =>
+    preview(typed(text), { ...context, timeZone, dueOn });
 
   it("is due today without a date, in the zone of the user", () => {
     expect(forToday("Blumen").draft.dueDate).toBe("2026-12-31");
@@ -51,6 +51,13 @@ describe("quick add for today", () => {
   it("keeps the date that the text names", () => {
     expect(forToday("Zahnarzt morgen").draft.dueDate).toBe("2027-01-01");
     expect(forToday("Zahnarzt 5.3.").draft.dueDate).toBe("2027-03-05");
+  });
+
+  it("is due on the present day, while a named one stays", () => {
+    const later = new Date(at + 2 * 60_000);
+    expect(forToday("Blumen", context.timeZone, later).draft.dueDate).toBe("2027-01-01");
+    expect(forToday("Blumen morgen", context.timeZone, later).draft.dueDate).toBe("2027-01-01");
+    expect(forToday("Blumen heute", context.timeZone, later).draft.dueDate).toBe("2026-12-31");
   });
 
   it("is not for the other fields", () => {

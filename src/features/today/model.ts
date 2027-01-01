@@ -7,6 +7,7 @@ import { instantOf, isOverdue, today } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { blocksToMove } from "@/lib/postpone";
 import { addDays } from "@/lib/recurrence/dates";
+import { taskPriorities } from "@/lib/task-values";
 import type { TodayRow as Row } from "@/lib/today";
 
 export { todayRows } from "@/lib/today";
@@ -22,14 +23,43 @@ export type PhoneEntry =
       /** The date that an overdue task was due, if that was before today. */
       since?: PlainDate;
       at?: number;
+      /** The end of a block that began on an earlier day. */
+      until?: number;
     }
   | { kind: "event"; event: EventView; at?: number; until?: number };
 
+type Day = { now: Date; timeZone: string; first: number; tomorrow: number };
+
+/**
+ * The open subtasks of the listed tasks that have a line of their own on phones,
+ * which have no other place for them: those with a block today that is not over,
+ * and those due today or overdue. A row of `todayRows` that is a subtask has no
+ * subtasks, so none is listed twice.
+ */
+function subtaskRows(rows: TodayRow[], blocks: BlockView[], { now, timeZone }: Day): TodayRow[] {
+  const day = today(now, timeZone);
+  return rows.flatMap(({ task: parent }) =>
+    parent.subtasks.flatMap((task) => {
+      if (task.status !== "open") return [];
+      const own = blocks
+        .filter((block) => block.taskId === task.id)
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      const ahead = own.find(({ endsAt }) => Date.parse(endsAt) > now.getTime());
+      if (!ahead && !(task.dueDate !== null && task.dueDate <= day)) return [];
+      const block = ahead ?? own.at(-1);
+      if (!block) return { task, parent, blocks: own };
+      const { id: blockId, startsAt, endsAt, version } = block;
+      const planned = { blockId, startsAt, endsAt, version, more: 0 };
+      return { task: { ...task, planned }, parent, blocks: own };
+    }),
+  );
+}
+
 /**
  * Tasks and events in one list: overdue tasks, then all-day events and tasks
- * without a time, then the rest by time. `rows` are the open ones of `todayRows`,
- * whose order decides between equals. Events that are over are left out, and so
- * are time blocks, which belong to the row of their task.
+ * without a time, then the rest by time. `rows` are the open ones of `todayRows`.
+ * Events that are over are left out, and time blocks, which belong to the row of
+ * their task.
  */
 export function phoneEntries(
   rows: TodayRow[],
@@ -40,25 +70,45 @@ export function phoneEntries(
   const midnight = (date: PlainDate) => instantOf(date, "00:00", timeZone).getTime();
   const first = midnight(day);
   const tomorrow = midnight(addDays(day, 1)!);
+  const blocks = events
+    .flatMap((event) => event.block ?? [])
+    .filter((block) => Date.parse(block.startsAt) < tomorrow && Date.parse(block.endsAt) > first);
   const overdue: PhoneEntry[] = [];
   const untimed: PhoneEntry[] = [];
-  const timed: (PhoneEntry & { at: number })[] = [];
   const untimedTasks: PhoneEntry[] = [];
+  const timed: (PhoneEntry & { at: number })[] = [];
 
-  for (const row of rows) {
-    const { task, blocks } = row;
-    const block = blocks.find(({ endsAt }) => Date.parse(endsAt) > now.getTime());
-    const at = block
-      ? Date.parse(block.startsAt)
-      : task.dueTime && task.dueDate === day
+  // As `todayRows` orders them: by when they were due, then priority and age.
+  const due = ({ task }: TodayRow) =>
+    isOverdue(task, now, timeZone)
+      ? instantOf(task.dueDate!, task.dueTime ?? "00:00", timeZone).getTime()
+      : 0;
+  const rank = ({ task }: TodayRow) => taskPriorities.indexOf(task.priority);
+  const all = [...rows, ...subtaskRows(rows, blocks, { now, timeZone, first, tomorrow })].sort(
+    (a, b) =>
+      due(a) - due(b) || rank(b) - rank(a) || a.task.createdAt.localeCompare(b.task.createdAt),
+  );
+
+  for (const row of all) {
+    const { task } = row;
+    const block = row.blocks.find(({ endsAt }) => Date.parse(endsAt) > now.getTime());
+    const dueAt =
+      task.dueTime && task.dueDate === day
         ? instantOf(day, task.dueTime, timeZone).getTime()
         : undefined;
     const entry = { kind: "task" as const, row, overdue: false };
     if (isOverdue(task, now, timeZone)) {
+      // Says when it was due, not when it is planned.
       const since = task.dueDate! < day ? task.dueDate! : undefined;
-      overdue.push({ ...entry, overdue: true, since, at });
-    } else if (at === undefined) untimedTasks.push(entry);
-    else timed.push({ ...entry, at });
+      overdue.push({ ...entry, overdue: true, since, at: dueAt });
+    } else if (block && Date.parse(block.startsAt) < first) {
+      const end = Date.parse(block.endsAt);
+      untimedTasks.push({ ...entry, until: end < tomorrow ? end : undefined });
+    } else {
+      const at = block ? Date.parse(block.startsAt) : dueAt;
+      if (at === undefined) untimedTasks.push(entry);
+      else timed.push({ ...entry, at });
+    }
   }
 
   for (const event of events) {

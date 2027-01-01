@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
+import { Spinner } from "@/components/ui/spinner";
 import { eventKey, type EventView } from "@/features/calendar/types";
 import { useFocus } from "@/features/focus/focus-provider";
 import { clockText, focusSeconds, type FocusSnapshot } from "@/features/focus/state";
@@ -19,11 +20,12 @@ import { today } from "@/lib/due-date";
 import { formatPlainDate, formatTime, type PlainDate } from "@/lib/format";
 import { addDays } from "@/lib/recurrence/dates";
 
-import { phoneEntries, type PhoneEntry, type TodayRow } from "./model";
+import type { PhoneEntry, TodayRow } from "./model";
 
 type Props = {
-  rows: { open: TodayRow[]; done: TodayRow[] };
-  events: EventView[];
+  /** Of `phoneEntries`. */
+  entries: PhoneEntry[];
+  done: TodayRow[];
   state: State;
   focus: FocusSnapshot;
   now: Date;
@@ -40,21 +42,23 @@ const rowClass = "flex min-h-14 items-center gap-1";
 const openClass =
   "flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control px-2 text-left hover:bg-surface-hover aria-disabled:cursor-default";
 
-export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Props) {
+export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Props) {
   const t = useTranslations("Today");
+  const text = useTranslations("Tasks");
+  const common = useTranslations("Common");
   const locale = useLocale();
   const { snapshot = props.focus } = useFocus(props.focus);
   const { container, props: row } = useTaskRows({
     shown: {
-      open: rows.open.map(({ task }) => task),
-      completed: rows.done.map(({ task }) => task),
+      // In the order of the screen, for the focus.
+      open: entries.flatMap((entry) => (entry.kind === "task" ? entry.row.task : [])),
+      completed: done.map(({ task }) => task),
     },
     state,
     now,
     timeZone,
     tomorrow: props.tomorrow,
   });
-  const entries = phoneEntries(rows.open, events, { now, timeZone });
   const day = today(now, timeZone);
   const time = (at: number) => formatTime(new Date(at), { locale, timeZone });
 
@@ -64,6 +68,9 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
     const year = date.slice(0, 4) === day.slice(0, 4) ? undefined : "numeric";
     return formatPlainDate(date, { locale, options: { day: "numeric", month: "short", year } });
   }
+
+  const when = (at?: number, until?: number) =>
+    at !== undefined ? time(at) : until !== undefined ? t("until", { time: time(until) }) : null;
 
   function checkbox(task: TaskView) {
     const project = state.meta.projects.find((other) => other.id === task.projectId);
@@ -77,7 +84,7 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
     );
   }
 
-  function title(task: TaskView, end?: ReactNode) {
+  function title({ task, parent }: TodayRow, end?: ReactNode) {
     const done = task.status === "completed";
     return (
       <button
@@ -89,8 +96,18 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
         }}
         className={openClass}
       >
-        <span className={`min-w-0 flex-1 truncate font-medium ${done ? "text-muted line-through" : ""}`}>
-          {task.title}
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate font-medium ${done ? "text-muted line-through" : ""}`}>
+            {task.title}
+          </span>
+          {parent && (
+            <>
+              {" "}
+              <span className="block truncate text-sm text-muted">
+                {t("partOf", { title: parent.title })}
+              </span>
+            </>
+          )}
         </span>
         {end}
       </button>
@@ -105,32 +122,37 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
           <span aria-hidden="true" className="flex w-11 shrink-0 justify-center">
             <span className="h-7 w-1.5 rounded-chip bg-accent-ink" />
           </span>
-          <button type="button" onClick={() => props.onOpenEvent(event)} className={openClass}>
+          <button
+            type="button"
+            aria-disabled={event.pending || undefined}
+            onClick={() => {
+              if (!event.pending) props.onOpenEvent(event);
+            }}
+            className={`${openClass} aria-disabled:opacity-60`}
+          >
             <span className="min-w-0 flex-1 truncate font-medium">{event.title}</span>
             <span className="sr-only">, {t("event")}, </span>
-            {(at ?? until) !== undefined && (
-              <span className="shrink-0 text-sm text-muted tabular-nums">
-                {at !== undefined ? time(at) : t("until", { time: time(until!) })}
-              </span>
+            {when(at, until) && (
+              <span className="shrink-0 text-sm text-muted tabular-nums">{when(at, until)}</span>
             )}
           </button>
         </li>
       );
     }
     const { task } = item.row;
-    const text = item.since ? dueText(item.since) : item.at !== undefined && time(item.at);
+    const end = item.since ? dueText(item.since) : when(item.at, item.until);
     return (
       <li key={task.id} data-task={task.id} className={rowClass}>
         {checkbox(task)}
         {title(
-          task,
-          text && (
+          item.row,
+          end && (
             <>
               {item.overdue && <span className="sr-only">, {t("overdue")}: </span>}{" "}
               <span
                 className={`shrink-0 text-sm tabular-nums ${item.overdue ? "font-medium text-danger-ink" : "text-muted"}`}
               >
-                {text}
+                {end}
               </span>
             </>
           ),
@@ -139,7 +161,7 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
     );
   }
 
-  const nothing = entries.length === 0 && rows.done.length === 0;
+  const nothing = entries.length === 0 && done.length === 0;
 
   return (
     <div ref={container} data-phone className="flex flex-col gap-3 md:hidden">
@@ -151,15 +173,26 @@ export function PhoneToday({ rows, events, state, now, timeZone, ...props }: Pro
         ) : nothing ? (
           <EmptyState icon={Sun} title={t("emptyTitle")} description={t("emptyDescription")} />
         ) : (
-          <ul data-section="open">{entries.map(entry)}</ul>
+          <>
+            {props.loading && (
+              <p role="status" className="flex items-center gap-2 px-2 py-2 text-muted">
+                <Spinner />
+                {common("loading")}
+              </p>
+            )}
+            {entries.length === 0 && !props.loading && (
+              <p className="px-2 py-2 text-muted">{text("allDone")}</p>
+            )}
+            <ul data-section="open">{entries.map(entry)}</ul>
+          </>
         )}
         {props.limit}
-        <CompletedSection total={rows.done.length} shown={rows.done.length}>
+        <CompletedSection total={done.length} shown={done.length}>
           <ul data-section="completed">
-            {rows.done.map(({ task }) => (
-              <li key={task.id} data-task={task.id} className={rowClass}>
-                {checkbox(task)}
-                {title(task)}
+            {done.map((row) => (
+              <li key={row.task.id} data-task={row.task.id} className={rowClass}>
+                {checkbox(row.task)}
+                {title(row)}
               </li>
             ))}
           </ul>

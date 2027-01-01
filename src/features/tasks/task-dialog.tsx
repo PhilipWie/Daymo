@@ -372,13 +372,13 @@ function TaskForm(props: TaskFormProps) {
           <FocusTotal task={task} />
           {task.status === "open" && !task.pending && (
             <span className="ml-auto flex flex-wrap justify-end gap-2">
-              {editor.tomorrow && isOfToday(task, meta.timeZone) && (
+              {editor.tomorrow && (
                 <Button
                   variant="secondary"
                   aria-disabled={saving}
+                  // Not while input would stay open with the old date.
                   onClick={() => {
-                    editor.tomorrow!();
-                    leave();
+                    if (leave()) editor.tomorrow!();
                   }}
                 >
                   {t("tomorrow")}
@@ -448,13 +448,6 @@ function TaskForm(props: TaskFormProps) {
       )}
     </form>
   );
-}
-
-/** Due today or overdue, or planned today. Only then is there something to move. */
-function isOfToday({ dueDate, planned, postponed }: TaskView, timeZone: string) {
-  const day = today(new Date(), timeZone);
-  if (dueDate !== null && dueDate <= day) return true;
-  return !!planned && !postponed && today(new Date(planned.startsAt), timeZone) <= day;
 }
 
 /** When the task is planned, and the way to plan it. Its input stays meanwhile. */

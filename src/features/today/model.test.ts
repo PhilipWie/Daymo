@@ -177,8 +177,13 @@ describe("phoneEntries", () => {
     ({ id, allDay: false, startsAt: at(start, date), endsAt: at(end) }) as EventView;
   const allDay = (id: string, startDate: string, endDate: string) =>
     ({ id, allDay: true, startDate, endDate }) as EventView;
+  // As the calendar has them: a block also as an entry among the events.
   const entries = (open: TaskView[], events: EventView[], blocks: BlockView[] = []) =>
-    phoneEntries(rows(open, blocks).open, events, { now, timeZone: zone });
+    phoneEntries(
+      rows(open, blocks).open,
+      [...events, ...blocks.map((block) => ({ id: block.id, block }) as EventView)],
+      { now, timeZone: zone },
+    );
   const names = (list: ReturnType<typeof entries>) =>
     list.map((item) => (item.kind === "task" ? item.row.task.id : item.event.id));
 
@@ -242,5 +247,99 @@ describe("phoneEntries", () => {
 
     expect(names(list)).toEqual(["since-yesterday", "running"]);
     expect(list[0]).toMatchObject({ until: Date.parse(at("13:00")) });
+  });
+});
+
+describe("subtasks in phoneEntries", () => {
+  const sub = (id: string, values: Partial<TaskView> = {}) =>
+    task(id, { parentId: "parent", ...values });
+  const list = (subtasks: TaskView[], blocks: BlockView[]) => {
+    const parent = task("parent", { dueDate: day, subtasks });
+    const events = blocks.map((block) => ({ id: block.id, block }) as EventView);
+    return phoneEntries(rows([parent], blocks).open, events, { now, timeZone: zone }).flatMap(
+      (item) => (item.kind === "task" ? item : []),
+    );
+  };
+
+  it("gives a planned, a due and an overdue one their own line, each once", () => {
+    const found = list(
+      [
+        sub("planned"),
+        sub("due", { dueDate: day }),
+        sub("overdue", { dueDate: "2027-05-02" }),
+        sub("later", { dueDate: "2027-05-09" }),
+        sub("ended"),
+        sub("done", { dueDate: day, status: "completed" }),
+      ],
+      [
+        block("planned", "14:00", "15:00"),
+        block("planned", "16:00", "17:00"),
+        block("ended", "08:00", "09:00"),
+      ],
+    );
+
+    expect(found.map(({ row }) => row.task.id)).toEqual(["overdue", "parent", "due", "planned"]);
+    expect(found.map(({ row }) => row.parent?.id)).toEqual(["parent", undefined, "parent", "parent"]);
+    expect(found[3]).toMatchObject({ at: Date.parse(at("14:00")) });
+    expect(found[3]!.row.blocks).toHaveLength(2);
+    expect(found[3]!.row.task.planned?.startsAt).toBe(at("14:00"));
+  });
+
+  it("lists one of an unlisted parent once", () => {
+    const parent = task("parent", { subtasks: [sub("own", { dueDate: day })] });
+    const found = phoneEntries(rows([parent]).open, [], { now, timeZone: zone });
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ row: { task: { id: "own" }, parent: { id: "parent" } } });
+  });
+});
+
+describe("times in phoneEntries", () => {
+  const one = (item: TaskView, blocks: BlockView[], when = now) =>
+    phoneEntries(
+      todayRows({ open: [item], completed: [] }, blocks, { now: when, timeZone: zone }).open,
+      blocks.map((block) => ({ id: block.id, block }) as EventView),
+      { now: when, timeZone: zone },
+    )[0];
+
+  it("says when an overdue task was due, not when it is planned", () => {
+    const late = task("late", { dueDate: day, dueTime: "09:00" });
+    expect(one(late, [block("late", "14:00", "15:00")])).toMatchObject({
+      overdue: true,
+      at: Date.parse(at("09:00")),
+    });
+  });
+
+  it("says until when a block of yesterday runs", () => {
+    const night = { ...block("night", "23:00", "13:00"), startsAt: at("23:00", "2027-05-02") };
+    const found = one(task("night"), [night]);
+    expect(found).toMatchObject({ until: Date.parse(at("13:00")) });
+    expect(found).not.toHaveProperty("at");
+  });
+
+  it("orders by the clock on a day with a daylight saving change", () => {
+    // 2027-03-28: 02:00 is followed by 03:00 in Berlin.
+    const date = "2027-03-28";
+    const when = instantOf(date, "00:30", zone);
+    const event = (id: string, start: string, end: string) =>
+      ({ id, allDay: false, startsAt: at(start, date), endsAt: at(end, date) }) as EventView;
+    const found = phoneEntries(
+      todayRows(
+        { open: [task("due", { dueDate: date, dueTime: "03:30" })], completed: [] },
+        [],
+        { now: when, timeZone: zone },
+      ).open,
+      [event("after", "04:00", "05:00"), event("before", "01:30", "03:15"), event("last", "23:30", "23:45")],
+      { now: when, timeZone: zone },
+    );
+
+    expect(found.map((item) => (item.kind === "task" ? item.row.task.id : item.event.id))).toEqual([
+      "before",
+      "due",
+      "after",
+      "last",
+    ]);
+    // Two hours after midnight, not three.
+    expect(found[1]).toMatchObject({ at: Date.parse("2027-03-28T01:30:00Z") });
   });
 });
