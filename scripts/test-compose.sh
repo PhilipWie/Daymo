@@ -797,6 +797,7 @@ cat >"$work/stub/docker" <<STUB
 if [ "\$1" = pull ]; then
   case \${PULL:-there} in
     there) exit 0 ;;
+    other) case \$3 in ghcr.io/*) exit 0 ;; *) echo "no such host" >&2 ;; esac ;;
     edit) echo "by hand" >>"$work/server/README.md"; exit 0 ;;
     absent) echo "failed to resolve reference \"\$3\": \$3: not found" >&2 ;;
     *) echo "Error response from daemon: Get https://ghcr.io/v2/: dial tcp: no such host" >&2 ;;
@@ -1010,6 +1011,24 @@ app_is_healthy
 [[ $output == *"from ${fourth:0:12} to ${fifth:0:12}. Backup from before: daymo-"* ]] || fail "unclear message: $output"
 [[ $output != *daymo-20200101T000000Z.dump* ]] || fail "an old backup is named: $output"
 check "image of the version from before" yes image_there "$fourth"
+
+step "A failed update that works after all is not done again, also while it starts"
+for arguments in "" --timer; do
+  echo "$fifth $fourth daymo-20200101T000000Z.dump" >"$work/server/.git/daymo-update-failed"
+  compose_server restart app
+  message="Nothing new"
+  [ -z "$arguments" ] || message=""
+  # shellcheck disable=SC2086
+  unchanged success "$message" $arguments
+  [ ! -e "$work/server/.git/daymo-update-failed" ] || fail "the failure is still remembered"
+  check "image of the version from before" yes image_there "$fourth"
+done
+
+step "An image of another service that cannot be fetched changes nothing"
+sed 's/postgres:18-alpine/postgres:0-absent/' "$work/source/compose.yaml" >"$work/edited"
+cat "$work/edited" >"$work/source/compose.yaml"
+commit >/dev/null || fail "could not make a commit"
+PULL=other unchanged failure "Could not fetch postgres:0-absent" --timer
 
 step "An app that was built here is not updated"
 compose up --detach

@@ -268,6 +268,15 @@ If you are sure that none is, remove its lock: docker rm $lock"
 
   revision=$(app_revision) || fail "Could not look at the app."
   state=$(app_state) || fail "Could not look at the app."
+  # The failed version can work after all, for example after a repair by hand.
+  # Right after a start, wait to see that.
+  if [ -n "$failed" ] && [ "$revision" = "$failed" ]; then
+    for _ in $(seq 1 60); do
+      [ "$state" = "running starting" ] || break
+      sleep 2
+      state=$(app_state) || fail "Could not look at the app."
+    done
+  fi
   if [ "$revision" = "$new" ] && [ "$head" = "$new" ]; then
     # With the timer, an app that was stopped by hand stays stopped.
     if [ "$state" = "running healthy" ] ||
@@ -283,16 +292,8 @@ If you are sure that none is, remove its lock: docker rm $lock"
       exit 0
     fi
   fi
-  # The failed version works after all, for example after a repair by hand. Right
-  # after a start of the server, wait to see that.
-  if [ -n "$failed" ] && [ "$revision" = "$failed" ]; then
-    for _ in $(seq 1 60); do
-      [ "$state" = "running starting" ] || break
-      sleep 2
-      state=$(app_state) || fail "Could not look at the app."
-    done
-    [ "$state" != "running healthy" ] || failed=""
-  fi
+  # An update to a newer commit does not go back to before a failure that is over.
+  if [ "$revision" = "$failed" ] && [ "$state" = "running healthy" ]; then failed=""; fi
   if "$timer" && [ "$failed" = "$new" ]; then
     fail "The update to ${new:0:12} failed and is not tried again by itself. Run: scripts/update.sh"
   fi
