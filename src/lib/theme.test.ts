@@ -104,10 +104,16 @@ describe("theme", () => {
     ]);
   });
 
-  it("keeps the page background on phones for a page with a plain header", () => {
-    expect(themeColorEntries("dark", "green", { plain: true })).toEqual([
-      { media: "all", color: themeColors.green.dark },
+  it("gives phones the background of a page with a plain header", () => {
+    const phone = "(max-width: 47.99rem)";
+    expect(themeColorEntries("light", "green", { plain: true })).toEqual([
+      { media: phone, color: "#ffffff" },
+      { media: "all", color: themeColors.green.light },
     ]);
+    expect(themeColorEntries("dark", "green", { plain: true })[0]).toEqual({
+      media: phone,
+      color: themeColors.green.dark,
+    });
   });
 
   it("follows the theme of the system", () => {

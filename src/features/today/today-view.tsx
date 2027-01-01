@@ -177,7 +177,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   }
 
   return (
-    <div data-wide>
+    <div data-wide data-plain-page>
       <PageHeader
         plain
         subtitle={

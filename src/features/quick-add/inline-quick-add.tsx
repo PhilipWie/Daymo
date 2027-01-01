@@ -22,6 +22,8 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
   const form = useQuickAddForm({ ...actions, quickAdd, field, dueToday: forToday });
   const { typed, found, rows, spoken, errorText, parser } = form;
 
+  const chip = forToday ? "bg-surface" : "bg-control-soft";
+
   // It is always open: also again after its text was discarded.
   const start = useEffectEvent(() => {
     if (!quickAdd) open();
@@ -34,7 +36,7 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
     <form
       onSubmit={form.submit}
       noValidate
-      className={`flex-col gap-2 rounded-card bg-surface p-3 shadow-raised ${forToday ? "flex" : "hidden md:flex"}`}
+      className={`flex-col gap-2 rounded-card p-3 ${forToday ? "flex bg-control-soft" : "hidden bg-surface shadow-raised md:flex"}`}
     >
       <div className="flex items-center gap-3">
         <label htmlFor={id} className="sr-only">
@@ -75,14 +77,14 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">{t("found")}</span>
             {found.result.title && (
-              <span className="min-w-0 rounded-chip bg-control-soft px-2.5 py-1 font-medium break-words">
+              <span className={`min-w-0 rounded-chip px-2.5 py-1 font-medium break-words ${chip}`}>
                 {found.result.title}
               </span>
             )}
             {rows.map((row, index) => (
               <span
                 key={`${row.kind} ${index}`}
-                className={`inline-flex min-h-11 min-w-0 items-center gap-1 rounded-chip px-2.5 font-medium ${row.kind === "date" || row.kind === "time" ? "bg-accent-soft text-accent-soft-ink" : "bg-control-soft"}`}
+                className={`inline-flex min-h-11 min-w-0 items-center gap-1 rounded-chip px-2.5 font-medium ${row.kind === "date" || row.kind === "time" ? "bg-accent-soft text-accent-soft-ink" : chip}`}
               >
                 <span className="min-w-0 break-words">
                   <span className="sr-only">{row.label} </span>

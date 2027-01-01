@@ -73,7 +73,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Today** (`M-TODAY-*`)
 - The ribbon shows the whole day with a marker for the current time.
 - "Auf morgen" moves the due date by one day and can be undone. It is also in the dialog of a task that is opened from Today.
-- Below 768 px there is no ribbon and no card. The header is plain, on the page background, with the date below the title and a button to the settings in place of the menu. Below it: a quick add field in place of the round button, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
+- Below 768 px there is no ribbon and no card. The page is white and the header plain, with the date below the title and a button to the settings in place of the menu. Below it: a quick add field in place of the round button, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
 
 **Calendar** (`M-CAL-*`)
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.

@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title") };
 }
 
-// Without a coloured header on phones, so the browser keeps the page background.
+// Without a coloured header on phones, where the page is white.
 export async function generateViewport(): Promise<Viewport> {
   await requireSession();
   const [theme, color] = [await getUserTheme(), await getUserColorSet()];

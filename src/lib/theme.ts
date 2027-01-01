@@ -40,18 +40,19 @@ export const navColors: Record<ColorSet, SchemeColors> = {
 
 /**
  * The colour of the browser's own UI, such as the status bar. On phones it
- * continues the header of the pages, unless that one is `plain`. The browser
- * takes the first that matches.
+ * continues the header of the pages, or the white page if that one is `plain`.
+ * The browser takes the first that matches.
  */
 export function themeColorEntries(theme: Theme, color: ColorSet, { plain = false } = {}) {
   const phone = "(max-width: 47.99rem)";
+  const plainColors = { light: "#ffffff", dark: themeColors[color].dark };
   const of = (scheme: "light" | "dark", colors: SchemeColors, media = "") =>
     theme === "system"
       ? { media: `${media && `${media} and `}(prefers-color-scheme: ${scheme})`, color: colors[scheme] }
       : { media: media || "all", color: colors[theme] };
   const schemes = theme === "system" ? (["light", "dark"] as const) : ([theme] as const);
   return [
-    ...(plain ? [] : schemes.map((scheme) => of(scheme, navColors[color], phone))),
+    ...schemes.map((scheme) => of(scheme, plain ? plainColors : navColors[color], phone)),
     ...schemes.map((scheme) => of(scheme, themeColors[color])),
   ];
 }
