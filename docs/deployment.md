@@ -233,12 +233,17 @@ You still need the clone: Compose reads its files, and the backup and restore sc
 ```bash
 cd ~/Daymo
 git rev-parse HEAD      # note the version, in case you go back
-git pull                # brings the script
+git pull
+git rev-parse HEAD      # the version to change to
 nano .env               # add COMPOSE_FILE=compose.yaml:compose.images.yaml
-scripts/update.sh       # fetches the images, makes a backup and starts them
+                        # and DAYMO_VERSION=<the version to change to>
+docker compose exec backup sh /scripts/backup.sh now    # must print a file name
+docker compose pull app migrate
+docker compose up -d
+docker compose ps       # healthy again
 ```
 
-If it says that the images are not there yet, run it again some minutes later. Until it has run through, do not run `docker compose up -d`.
+If `pull` does not find the images, they are not there yet: repeat it some minutes later, and do not go on before it works. From then on, `scripts/update.sh` updates. It cannot do this first change itself, as it does not know which version a build on the server is from.
 
 ## 5. HTTPS and the first login
 
@@ -488,7 +493,9 @@ scripts/update.sh
 
 Run it as `you`, or with `sudo`. On the branch `main` or `develop`, it gets the newest commit and the [published images](#published-images) of exactly that commit while Daymo keeps running, makes a backup, and starts the new version. It sets `DAYMO_VERSION` in `.env` to that commit, so that `docker compose up -d` by hand runs the same. Then it says from which to which commit it went and names the backup. It keeps the images of the version from before and removes older ones.
 
-It changes nothing if there is nothing new, if the images are not there yet (they never appear for a commit whose checks failed), if the network or the backup fails, if files of the clone were changed by hand, or while a restore runs. If the new version does not start, Daymo can stay down: the script then says how to look, and names the commit and the backup to [go back](#going-back) to. A run by hand tries again.
+It changes nothing if there is nothing new, if the images are not there yet (they never appear for a commit whose checks failed), if the network or the backup fails, if files of the clone were changed by hand, if the Compose files of the new version do not work with your `.env`, or while a restore runs. It also refuses if the branch does not contain the version that runs, as an older version must not work on newer data: for example on `main` while a newer one of `develop` runs. To change branches, check out the other one and run the script: it goes ahead if that branch holds the version that runs, for `main` once a release holds it. It does not know the version of an app that was built on the server, or that has no container: then start Daymo first.
+
+If the new version does not start, Daymo can stay down: the script then says how to look, and names the commit and the backup to [go back](#going-back) to. A run by hand tries again.
 
 ### Updating by itself
 
@@ -515,10 +522,11 @@ systemctl status daymo-update.service           # the last run
 journalctl -u daymo-update.service --since today
 ```
 
-To turn it off:
+To turn it off, and to wait for a run that is going:
 
 ```bash
 sudo systemctl disable --now daymo-update.timer
+sudo systemctl stop daymo-update.service        # returns once no run is left
 ```
 
 The service runs as root and runs `git` as the owner of the directory. Nobody needs to reach the server from outside for it.
@@ -561,7 +569,7 @@ Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the
 
 ### Going back
 
-**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. If it says that the version from before was built on this machine, remove `COMPOSE_FILE` from `.env` and build. Once a fixed version is there: `git checkout` of the branch that you use, `scripts/update.sh`, and turn the timer on again.
+**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`, then `sudo systemctl stop daymo-update.service`, which waits for a run that is going. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. If it says that the version from before was built on this machine, remove `COMPOSE_FILE` from `.env` and build. Once a fixed version is there: `git checkout` of the branch that you use, `scripts/update.sh`, and turn the timer on again.
 
 If the migration failed, the data is unchanged:
 
@@ -608,6 +616,8 @@ git checkout main
 docker compose build
 docker compose up -d
 ```
+
+With published images, set `DAYMO_VERSION` in `.env` back to the full SHA of the new version **before** any `up -d`, else the old one starts: after `git checkout` of your branch, `git rev-parse HEAD` prints it. Use `docker compose pull app migrate` instead of `build`.
 
 ### Freeing disk space
 

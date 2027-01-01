@@ -35,7 +35,14 @@ take_lock() {
   pid=$(lock_label "$other" pid)
   start=$(lock_label "$other" started)
   now=$(process_start "$pid" 2>/dev/null) || now=""
-  if [ -n "$now" ] && [ "$now" = "$start" ]; then return 1; fi
+  if [ -n "$now" ]; then
+    [ "$now" != "$start" ] || return 1
+  else
+    # It can be there and hidden from this user, as with `hidepid` for /proc.
+    case $(LC_ALL=C kill -0 "$pid" 2>&1) in
+      "" | *"not permitted"*) return 1 ;;
+    esac
+  fi
   # Left by a run that was killed. By its ID, so that no newer lock goes.
   docker rm --volumes "$other" >/dev/null
   create_lock "$1"

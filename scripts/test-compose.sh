@@ -759,6 +759,21 @@ commit() {
     tgit -C "$work/source" push --quiet origin main &&
     tgit -C "$work/source" rev-parse HEAD
 }
+# release: a commit that arrives by a merge commit, like a release on `main`. Sets
+# `side` to the commit that was merged.
+release() {
+  tgit -C "$work/source" switch --quiet --create side &&
+    echo side >>"$work/source/README.md" &&
+    tgit -C "$work/source" commit --quiet --all --message side &&
+    side=$(tgit -C "$work/source" rev-parse HEAD) &&
+    tgit -C "$work/source" switch --quiet main &&
+    tgit -C "$work/source" merge --quiet --no-ff --message release side &&
+    tgit -C "$work/source" push --quiet origin main
+}
+# edit <file of the repository> <awk program>: for the next commit.
+edit() {
+  awk "$2" "$work/source/$1" >"$work/edited" && cat "$work/edited" >"$work/source/$1"
+}
 # publish <sha> [<command of migrate>]: the images of a commit, as GitHub makes
 # them, from the built ones and without a build.
 publish() {
@@ -782,7 +797,7 @@ cat >"$work/stub/docker" <<STUB
 if [ "\$1" = pull ]; then
   case \${PULL:-there} in
     there) exit 0 ;;
-    absent) echo "Error response from daemon: manifest unknown" >&2 ;;
+    absent) echo "failed to resolve reference \"\$3\": \$3: not found" >&2 ;;
     *) echo "Error response from daemon: Get https://ghcr.io/v2/: dial tcp: no such host" >&2 ;;
   esac
   exit 1
@@ -843,9 +858,13 @@ second=$(commit) || fail "could not make a commit"
 PULL=absent unchanged success "are not there yet" --timer
 PULL=network unchanged failure "Could not fetch ghcr.io/philipwie/daymo-migrate:$second" --timer
 publish "$second"
+# The stopped service: a container of its own makes the backup, which this
+# setting lets fail.
 compose_server stop backup
-# Not `since`: the stopped service has the start time from before.
+echo 'DAYMO_BACKUP_DAYS=0' >>"$work/server/.env"
 unchanged failure "No backup, so no update"
+grep -v '^DAYMO_BACKUP_DAYS=0$' "$work/server/.env" >"$work/edited"
+cat "$work/edited" >"$work/server/.env"
 compose_server start backup
 backup_sleeps_now
 echo changed >>"$work/server/README.md"
@@ -889,7 +908,32 @@ check "files of another user in the clone" "" find "$work/server" ! -user "$(id 
 prefix=()
 lock_gone
 
+step "An older version is never started on the data of a newer one"
+tgit -C "$work/source" push --quiet origin "$first:refs/heads/develop"
+tgit -C "$work/server" switch --quiet --force-create develop "$first"
+unchanged failure "does not contain"
+tgit -C "$work/server" switch --quiet main
+
+step "A stopped app stays stopped, and a version left from going back is corrected"
+compose_server stop app
+unchanged success "" --timer
+compose_server start app
+app_is_healthy
+echo "DAYMO_VERSION=$first" >>"$work/server/.env"
+output=$(update 2>&1) || fail "the update failed: $output"
+[[ $output == *"now names the one that runs"*"Nothing new"* ]] || fail "unclear message: $output"
+check "version in the settings" "DAYMO_VERSION=$second" grep '^DAYMO_VERSION=' "$work/server/.env"
+
+step "A commit whose Compose files do not fit the settings changes nothing"
+cp "$work/source/compose.yaml" "$work/compose.kept"
+edit compose.yaml '{ print } /^x-database-environment:/ { print "  DAYMO_NEW: ${DAYMO_NEW:?Set DAYMO_NEW}" }'
+unfit=$(commit) || fail "could not make a commit"
+unchanged failure "do not work with the settings here" --timer
+
 step "A failed start is reported, not tried again by the timer, and tried by hand"
+# The repair, which also changes the backup service: it then waits for `migrate`.
+cp "$work/compose.kept" "$work/source/compose.yaml"
+edit compose.yaml '{ print } / DAYMO_BACKUP_DAYS: / { print "      SMOKE_CHANGED: \"1\"" }'
 third=$(commit) || fail "could not make a commit"
 publish "$third" '["false"]'
 before_data=$(data) || fail "could not read the data"
@@ -898,25 +942,64 @@ if output=$(update --timer 2>&1); then fail "an update that cannot start succeed
   fail "unclear message: $output"
 kept=$(sed -n 's/.*Backup from before: //p' <<<"$output")
 [ -f "$work/backups/$kept" ] || fail "the named backup does not exist"
+check "state of the changed backup service" created inspect backup '{{.State.Status}}'
 check "version in the settings" "DAYMO_VERSION=$third" grep '^DAYMO_VERSION=' "$work/server/.env"
 unchanged failure "is not tried again by itself" --timer
 if output=$(update 2>&1); then fail "an update that cannot start succeeded"; fi
-[[ $output == *"==> Start ${third:0:12}"*"Backup from before: $kept"* ]] ||
+[[ $output == *"==> Start ${third:0:12}"*"Backup from before: $kept"*"Backup from just now: daymo-"* ]] ||
   fail "not tried again by hand: $output"
-publish "$third"
-output=$(update 2>&1) || fail "the update failed: $output"
+
+step "A repaired commit gets out of a failed update"
+release || fail "could not make a release"
+fourth=$(tgit -C "$work/source" rev-parse HEAD) || fail "no commit"
+PULL=absent unchanged failure "is still down after the failed update" --timer
+publish "$fourth"
+output=$(update --timer 2>&1) || fail "the update failed: $output"
 app_is_healthy
-[[ $output == *"from ${second:0:12} to ${third:0:12}. Backup from before: $kept"* ]] ||
+[[ $output == *"from ${second:0:12} to ${fourth:0:12}. Backup from before: $kept"*"Backup from just now: daymo-"* ]] ||
   fail "unclear message: $output"
 check "data after the update" "$before_data" data
+check "state of the backup service" running inspect backup '{{.State.Status}}'
 [ ! -e "$work/server/.git/daymo-update-failed" ] || fail "the failure is still remembered"
 # The version from before last is gone, the one from before stays.
 image_there() { if docker image inspect "ghcr.io/philipwie/daymo-app:$1" >/dev/null 2>&1; then echo yes; else echo no; fi; }
 check "image of the oldest version" no image_there "$first"
 check "image of the version from before" yes image_there "$second"
-# Back to the built images.
+
+step "From a release, the branch develop can be chosen"
+tgit -C "$work/source" switch --quiet side
+echo next >>"$work/source/README.md"
+tgit -C "$work/source" commit --quiet --all --message next
+tgit -C "$work/source" push --quiet origin side:develop
+tgit -C "$work/source" switch --quiet main
+tgit -C "$work/server" switch --quiet --force-create develop "$side"
+PULL=absent unchanged success "are not there yet"
+tgit -C "$work/server" switch --quiet main
+
+step "A merge that fails is undone, and the timer tries it once"
+echo new >"$work/source/added-file"
+echo next >>"$work/source/docs/deployment.md"
+tgit -C "$work/source" add added-file
+fifth=$(commit) || fail "could not make a commit"
+publish "$fifth"
+count=$(backup_count) || fail "could not count the backups"
+# git can write the other files, but not this one.
+chmod a-w "$work/server/docs"
+result=success
+output=$(update --timer 2>&1) || result=failure
+chmod u+w "$work/server/docs"
+expect "update with a failing merge" "$result" failure
+[[ $output == *"Could not update the code. Nothing was changed."* ]] || fail "unclear message: $output"
+check "commit of the clone" "$fourth" tgit -C "$work/server" rev-parse HEAD
+check "files of the clone" "" tgit -C "$work/server" status --porcelain --untracked-files=normal
+unchanged failure "is not tried again by itself" --timer
+check "backups after two runs of the timer" $((count + 1)) backup_count
+app_is_healthy
+
+step "An app that was built here is not updated"
 compose up --detach
 app_is_healthy
+unchanged failure "It is not known which version"
 
 step "The database log holds no content of a rejected row"
 # Built by the database, so that the logged statement does not hold it either.
