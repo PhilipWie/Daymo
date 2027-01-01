@@ -334,11 +334,13 @@ export function TimeGrid({
       // the place itself. Where a swipe changes the days, the browser must not take
       // the movement to the side.
       data-flat-grid={flat || undefined}
+      // Without a card, in the colour of the page, from `md` up.
+      data-open-grid={!plain || undefined}
       className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
         plain
           ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
             "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"
-          : "rounded-panel shadow-card md:border md:border-border"
+          : "rounded-panel shadow-card md:rounded-none md:shadow-none"
       } ${
         flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
       } ${className}`}
@@ -400,14 +402,21 @@ export function TimeGrid({
                 id={heading}
                 // One day is seen in the strip above it, so it is only read out.
                 className={`sticky top-0 z-20 flex items-center bg-(--grid-background,var(--surface)) text-[0.9375rem] text-muted ${headClass} ${
-                  plain ? "overflow-hidden" : "gap-2 px-2"
+                  plain
+                    ? "overflow-hidden"
+                    : `gap-2 px-2 md:px-1 ${single ? "" : "md:justify-center"}`
                 } ${
                   single ? "max-md:overflow-hidden max-md:p-0" : three ? "max-md:justify-center max-md:gap-1 max-md:px-0" : ""
                 }`}
               >
                 <span className="sr-only">{current ? `${long}, ${t("today")}` : long}</span>
                 {!plain && (
-                  <>
+                  // From `md` up in one piece, which marks today.
+                  <span
+                    className={`contents md:flex md:items-baseline md:justify-center md:gap-2 md:rounded-card md:py-2 ${
+                      single ? "md:px-4" : "md:w-full"
+                    } ${current ? "md:bg-accent-soft md:font-semibold md:text-accent-soft-ink" : ""}`}
+                  >
                     <span
                       aria-hidden="true"
                       className={single ? "max-md:hidden" : three ? "max-md:font-bold max-md:text-text" : ""}
@@ -416,8 +425,8 @@ export function TimeGrid({
                     </span>
                     <span
                       aria-hidden="true"
-                      className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold ${
-                        current ? "bg-accent text-on-accent" : "text-text"
+                      className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold md:h-auto md:min-w-0 ${
+                        current ? "bg-accent text-on-accent md:bg-transparent md:text-accent-soft-ink" : "text-text"
                       } ${
                         single
                           ? "max-md:hidden"
@@ -433,7 +442,7 @@ export function TimeGrid({
                     >
                       {Number(date.slice(8))}
                     </span>
-                  </>
+                  </span>
                 )}
               </h2>
               <div
@@ -481,7 +490,10 @@ export function TimeGrid({
                 // A plain grid is today alone, which needs no tint to say so.
                 className={`relative mt-2 rounded-control ${current && !plain ? "bg-surface-active" : ""} ${
                   flat ? "max-md:rounded-none max-md:bg-transparent" : ""
-                } ${three ? "max-md:border-l max-md:border-border" : ""}`}
+                } ${three ? "max-md:border-l max-md:border-border" : ""} ${
+                  // Without a card, lines part the days.
+                  plain ? "" : "md:rounded-none md:border-l md:border-border md:bg-transparent"
+                }`}
                 onPick={(minute) => onNew({ day: date, minute })}
                 day={date}
               >

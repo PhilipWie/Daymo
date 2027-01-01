@@ -82,6 +82,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - "Auf morgen" moves the due date by one day and can be undone. It is in the dialog of a task that is opened from Today, as is the start of a focus session.
 
 **Calendar** (`M-CAL-*`)
+- From 768 px up the header is one line: the name of the month (with the year if it is another one) opens the same menu as on phones, with links for before and after beside it, and at the end the button "n nicht eingeplant" and a plus for a new entry. The menu has day, week and month, today, larger, smaller and original size (not in the month) and quick add. There is no second plus for quick add. This replaces `calendar.html`.
+- From 768 px up the grid has no card, border or shadow, is white like the page and fills the window down to its lower edge, as does the month, whose weeks share the height. The days are one line above the grid, short weekday and number side by side, today on a soft accent surface. A very low window keeps a small height for the grid and scrolls.
 - Below 768 px the header has the name of the month, which opens a menu, and a button for a new entry. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add.
 - Below it a strip of the week, with the days on screen as one band and a line below today. Day and three days have no card, no zoom buttons and no check box in the narrow columns, and a swipe to the side goes on. The reference pages do not show this yet.
 - Below 768 px the month has no strip and no card. It fills the screen above the tab bar with weeks of equal height, each below a thin line, and scrolls on a very low screen. A day is one link to that day; its name says how many entries it has. Today’s number is filled with the accent, the days of other months are quieter. The entries are small blocks in the colour of their project, without icons, completed ones struck through. As many lines as fit are shared out among them, and the last line says how many are left out. Words are hyphenated or end with “…”, never cut within a letter. A swipe goes to the next or previous month. Nothing is dragged here. The reference pages do not show this yet.
@@ -90,8 +92,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
-- "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative.
-- From 768 px up, month cells show up to three entries. With more than three, show two and a "weitere" link to the day.
+- "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative. From 768 px up the button in the header shows and hides the list as a column beside the grid, closed at first, with its own scrolling and a button to close it. Phones have it in a sheet.
+- From 768 px up, month cells show up to three entries, fewer in a lower window. If there are more than fit, the last line is a "weitere" link to the day.
 
 **Focus** (`M-FOCUS-*`)
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.

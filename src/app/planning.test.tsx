@@ -149,8 +149,8 @@ function show(children: React.ReactNode) {
     </ChangesProvider>,
   );
 }
-const showCalendar = (data = calendar()) =>
-  show(
+const showCalendar = (data = calendar()) => {
+  const view = show(
     <CalendarView
       snapshot={data}
       address={{ view: "week", date: "2026-12-31" }}
@@ -158,6 +158,10 @@ const showCalendar = (data = calendar()) =>
       now={now}
     />,
   );
+  // The tasks that are not planned are in a list, which is closed at first.
+  fireEvent.click(screen.getByRole("button", { name: /Liste ein- oder ausblenden/ }));
+  return view;
+};
 
 const dialog = () => screen.getByRole("dialog");
 const button = (name: string) => within(dialog()).getByRole("button", { name });

@@ -123,7 +123,15 @@ const show = (zoom?: number, view: View = "day") =>
   );
 
 const size = () => Number(scroller().dataset.zoom);
-const larger = () => screen.getByRole("button", { name: "Vergrößern" });
+/** The buttons are in the menu of the month, which stays open while they are used. */
+const openMenu = () => {
+  const month = screen.getByRole("button", { name: "Dezember" });
+  if (month.getAttribute("aria-expanded") !== "true") fireEvent.click(month);
+};
+const larger = () => {
+  openMenu();
+  return screen.getByRole("button", { name: "Vergrößern" });
+};
 const smaller = () => screen.getByRole("button", { name: "Verkleinern" });
 const entry = () => document.querySelector<HTMLElement>('[data-event="Kurz"]')!;
 const key = (name: string, more: KeyboardEventInit = {}, target: Element | Window = window) =>
@@ -174,6 +182,7 @@ describe("the buttons", () => {
 
   it("are a named group, and name their keys only while these are on", () => {
     show();
+    openMenu();
     expect(screen.getByRole("group", { name: "Größe der Stunden" }).contains(larger())).toBe(true);
     expect(larger().getAttribute("aria-keyshortcuts")).toBe("Plus");
     expect(smaller().getAttribute("aria-keyshortcuts")).toBe("-");
@@ -195,6 +204,7 @@ describe("the buttons", () => {
 
   it("are not there for the month", () => {
     show(0, "month");
+    openMenu();
     expect(screen.queryByRole("button", { name: "Vergrößern" })).toBeNull();
   });
 

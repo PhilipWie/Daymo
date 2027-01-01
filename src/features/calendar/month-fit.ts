@@ -35,3 +35,19 @@ export function fitLines(count: number, lines: number): { shown: number[]; more:
   );
   return { shown, more: 0 };
 }
+
+// In rem, as in the classes of `month-view.tsx`: an entry and the gap above it.
+const ENTRY = 1.5;
+const BETWEEN = 0.125;
+
+/** A cell of the month of a wide screen has no more lines than this. */
+export const CELL_LINES = 3;
+
+/**
+ * How many lines a cell of a wide screen has in `height` rem, at least the one
+ * that says how many are left out.
+ */
+export function cellLines(height: number): number {
+  const lines = Math.floor((height + BETWEEN + 0.001) / (ENTRY + BETWEEN));
+  return Math.min(CELL_LINES, Math.max(1, lines));
+}

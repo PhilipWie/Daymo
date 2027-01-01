@@ -3,6 +3,7 @@
 // The whole weeks of a month, from `md` up. A phone has `phone-month.tsx`.
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
@@ -11,10 +12,8 @@ import type { AgendaItem } from "./agenda";
 import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { useFreePlace } from "./free-place";
+import { CELL_LINES, cellLines } from "./month-fit";
 import { useDrag } from "./use-drag";
-
-/** A cell has room for this many lines. With more items, the last one counts the rest. */
-const LINES = 3;
 
 type Props = {
   days: { date: PlainDate; items: AgendaItem[] }[];
@@ -34,27 +33,47 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
   const long = (date: PlainDate) =>
     formatPlainDate(date, { locale, options: { weekday: "long", day: "numeric", month: "long" } });
 
+  // The weeks share the height of the window, so a lower one has fewer lines.
+  // All cells are equally high, so the first one stands for all.
+  const room = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState(CELL_LINES);
+  const first = days[0]?.date;
+  useLayoutEffect(() => {
+    const element = room.current!;
+    const measure = () => {
+      // Not while hidden, on a phone.
+      if (!element.clientHeight) return;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setLines(cellLines(element.clientHeight / rem));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [first]);
+
   return (
-    <div className="bg-surface shadow-card max-md:hidden md:rounded-panel md:border md:border-border md:p-4">
-      <div aria-hidden="true" className="grid grid-cols-7 md:gap-1.5">
+    <div className="pb-3 max-md:hidden md:flex md:grow md:flex-col">
+      <div aria-hidden="true" className="grid grid-cols-7 md:gap-1 lg:gap-1.5">
         {days.slice(0, 7).map(({ date }) => (
-          <div key={date} className="py-1 text-center text-muted md:px-2.5 md:text-left">
+          <div key={date} className="py-1 text-center text-muted md:px-2 md:text-left">
             {formatPlainDate(date, { locale, options: { weekday: "short" } })}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 md:gap-1.5">
+      <div className="grid grow auto-rows-fr grid-cols-7 md:gap-1 lg:gap-1.5">
         {days.map(({ date, items }) => {
           const current = date === today;
           const outside = date.slice(0, 7) !== chosen.slice(0, 7);
-          const number = `grid h-7 min-w-7.5 place-items-center rounded-item px-1 ${
+          const number = `grid h-6 min-w-7.5 place-items-center rounded-item px-1 ${
             current
               ? "bg-accent font-semibold text-on-accent"
               : outside
                 ? "text-muted"
                 : "font-semibold"
           }`;
-          const shown = items.length > LINES ? items.slice(0, LINES - 1) : items;
+          const shown = items.length > lines ? items.slice(0, lines - 1) : items;
           const more = items.length - shown.length;
           const over = preview?.type === "days" && preview.days.includes(date);
           return (
@@ -64,7 +83,7 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
               data-drop-over={over || undefined}
               aria-labelledby={`month-${date}`}
               {...free(() => onNew({ day: date }))}
-              className={`flex min-w-0 flex-col gap-1 rounded-control md:min-h-32 md:p-2 ${
+              className={`flex min-w-0 flex-col gap-0.5 rounded-control md:min-h-15 md:p-1 lg:p-1.5 ${
                 current ? "bg-surface-active" : outside ? "" : "md:bg-background"
               }`}
             >
@@ -78,31 +97,41 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
                   <span className={number}>{Number(date.slice(8))}</span>
                 </Link>
               </h2>
-              {over && preview.days[0] === date && (
-                <p aria-hidden="true" data-preview className="truncate text-sm font-semibold">
-                  {preview.text}
-                </p>
-              )}
-              {items.length > 0 && (
-                <ul aria-label={t("itemList")} className="flex flex-col gap-1">
-                  {shown.map((item) => (
-                    <li key={itemKey(item)} className="min-w-0">
-                      <Entry item={item} onOpen={onOpen} />
-                    </li>
-                  ))}
-                  {more > 0 && (
-                    <li>
-                      <Link
-                        href={calendarAddress({ view: "day", date })}
-                        className="flex min-h-7 items-center px-2 text-sm font-semibold underline"
-                      >
-                        <span aria-hidden="true">{t("more", { count: more })}</span>
-                        <span className="sr-only">{t("moreLabel", { count: more, day: long(date) })}</span>
-                      </Link>
-                    </li>
+              {/* Out of the flow, so that the entries have no say in the height of the week. */}
+              <div ref={date === first ? room : undefined} className="relative min-h-6 flex-1">
+                <div className="absolute inset-0">
+                  {over && preview.days[0] === date && (
+                    <p
+                      aria-hidden="true"
+                      data-preview
+                      className="absolute inset-x-0 top-0 z-10 truncate rounded-chip bg-surface text-sm font-semibold"
+                    >
+                      {preview.text}
+                    </p>
                   )}
-                </ul>
-              )}
+                  {items.length > 0 && (
+                    <ul aria-label={t("itemList")} className="flex flex-col gap-0.5">
+                      {shown.map((item) => (
+                        <li key={itemKey(item)} className="min-w-0">
+                          {/* Lower than elsewhere, so that a low window has two lines. */}
+                              <Entry item={item} onOpen={onOpen} className="md:min-h-6!" />
+                        </li>
+                      ))}
+                      {more > 0 && (
+                        <li>
+                          <Link
+                            href={calendarAddress({ view: "day", date })}
+                            className="flex min-h-6 items-center px-2 text-sm font-semibold underline"
+                          >
+                            <span aria-hidden="true">{t("more", { count: more })}</span>
+                            <span className="sr-only">{t("moreLabel", { count: more, day: long(date) })}</span>
+                          </Link>
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              </div>
             </section>
           );
         })}

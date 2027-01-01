@@ -452,6 +452,13 @@
     }
   }
 
+  @media (width >= 48rem) {
+    /* On a computer, the grid of the calendar page has no card. */
+    [data-open-grid] {
+      --grid-background: light-dark(#ffffff, var(--background));
+    }
+  }
+
   time {
     font-variant-numeric: tabular-nums;
   }
