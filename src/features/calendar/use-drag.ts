@@ -19,7 +19,7 @@ import { useTasks } from "@/features/tasks/tasks-provider";
 import { maxBlockMinutes, suggestedBlockMinutes } from "@/lib/block-length";
 import { instantOf } from "@/lib/due-date";
 import { eventTimeText } from "@/lib/event-time";
-import { formatTime, type PlainDate } from "@/lib/format";
+import { formatPlainTime, formatTime, type PlainDate } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 import { edgeStep, prepareTouchDrag, startPointerDrag, type Point } from "@/lib/pointer-drag";
 import { addDays, daysBetween } from "@/lib/recurrence/dates";
@@ -34,12 +34,14 @@ import {
   carried,
   draftTimes,
   instantAt,
+  markedRange,
   movedStart,
   plannedStart,
   resized,
   sentStart,
   shiftDays,
   shifted,
+  stepMinutes,
   wallOf,
   withLength,
   type Times,
@@ -53,6 +55,7 @@ import {
   type EventView,
   type TimedEventView,
 } from "./types";
+import { isFree } from "./free-place";
 import { useZoom } from "./use-zoom";
 import { minPieceMinutes } from "./zoom";
 
@@ -71,6 +74,8 @@ export type DragPreview =
 
 type Drag = {
   press?: (source: DragSource, event: PointerEvent<HTMLElement>) => void;
+  /** On the free axis of `day`: dragging marks the time of a new entry. */
+  mark?: (day: PlainDate, event: PointerEvent<HTMLElement>) => void;
   preview: DragPreview | null;
 };
 
@@ -194,6 +199,9 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const { events: editing } = useCalendarContext();
   const zoom = useZoom();
   const [preview, setPreview] = useState<DragPreview | null>(null);
+  // What was marked stays behind the form that it opened.
+  const [marked, setMarked] = useState<DragPreview | null>(null);
+  if (marked && !editing.editor) setMarked(null);
   const [question, setQuestion] = useState<DropQuestion | null>(null);
   const running = useRef<(() => void) | null>(null);
   const { timeZone } = snapshot;
@@ -546,8 +554,56 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     if (cancel) running.current = cancel;
   }
 
+  function mark(day: PlainDate, event: PointerEvent<HTMLElement>) {
+    const element = event.currentTarget;
+    if (!isFree(event.target)) return;
+    const minuteAt = ({ y }: Point) => {
+      const box = element.getBoundingClientRect();
+      return axisMinute(y, box.top, box.height);
+    };
+    // Times of the clock, which are what is saved, also on days with a change.
+    const clock = (minute: number) => {
+      const pad = (value: number) => String(value).padStart(2, "0");
+      const time = `${pad(Math.floor(minute / 60) % 24)}:${pad(minute % 60)}`;
+      return formatPlainTime(time, { locale });
+    };
+    let anchor = 0;
+    let range = { start: 0, end: 0 };
+    let shown: DragPreview | null = null;
+    const move = (point: Point) => {
+      range = markedRange(anchor, minuteAt(point));
+      const { start, end } = range;
+      const text = `${clock(start)} – ${clock(end)}`;
+      shown = { type: "axis", text, parts: [{ day, top: start, height: end - start }] };
+      setPreview(shown);
+    };
+    const cancel = startPointerDrag(event, {
+      element,
+      longPress: true,
+      scroll: edgeScroller(true),
+      onStart: (start) => {
+        const step = Math.floor(minuteAt(start) / stepMinutes) * stepMinutes;
+        anchor = Math.min(step, dayMinutes - stepMinutes);
+        document.documentElement.setAttribute("data-dragging-entry", "");
+        move(start);
+      },
+      onMove: move,
+      onEnd: (drop) => {
+        running.current = null;
+        document.documentElement.removeAttribute("data-dragging-entry");
+        setPreview(null);
+        if (!drop) return;
+        setMarked(shown);
+        editing.openNew({ day, minute: range.start, minutes: range.end - range.start });
+      },
+    });
+    if (cancel) running.current = cancel;
+  }
+
+  const kept = editing.editor && !editing.editor.base ? marked : null;
+
   return {
-    drag: { press, preview },
+    drag: { press, mark, preview: preview ?? kept },
     question,
     closeQuestion: () => setQuestion(null),
   };

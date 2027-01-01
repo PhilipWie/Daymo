@@ -19,7 +19,7 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn(), sendChange: vi.fn() }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
-vi.mock("@/features/tasks/tasks-provider", () => ({ useTasks: () => ({ pending: [], watch: () => () => {} }) }));
+vi.mock("@/features/tasks/tasks-provider", () => ({ useTasks: () => ({ pending: [], watch: () => () => {}, loadMeta: async () => {} }) }));
 
 // Thursday, 31 December 2026, 14:00 in Berlin.
 const now = Date.parse("2026-12-31T13:00:00Z");
@@ -213,6 +213,7 @@ describe("events in the calendar", () => {
     show("week");
     activate(newButton());
     type("Titel", "Planung");
+    type("Letzter Tag", "2027-01-01");
     fireEvent.click(within(dialog()).getByRole("button", { name: "Speichern" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Schließen" }));
     const event = within(region()).getByRole("button", { name: /Planung/ });
@@ -231,6 +232,7 @@ describe("events in the calendar", () => {
 
     activate(newButton());
     type("Titel", "Planung");
+    type("Letzter Tag", "2027-01-01");
     await press("Speichern");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(event(/Planung/).getAttribute("aria-disabled")).toBeNull();
@@ -295,8 +297,8 @@ const scenarios = [
     title: /Treffen/,
     before: meeting,
     moved: { ...timed("Treffen", "2026-12-31T14:00", "2026-12-31T15:00"), version: 2 },
-    move: ["Beginn, Uhrzeit", "14:00"],
-    end: ["Ende, Uhrzeit", "16:00"],
+    move: ["Beginn", "14:00"],
+    end: ["Ende", "16:00"],
     sent: { start: "2026-12-31T10:00", end: "2026-12-31T16:00" },
     sentAfterUndo: { start: "2026-12-31T14:00", end: "2026-12-31T16:00" },
   },
@@ -305,7 +307,7 @@ const scenarios = [
     title: /Reise/,
     before: trip,
     moved: { ...allDay("Reise", "2027-01-01", "2027-01-02"), version: 2 },
-    move: ["Beginn", "2027-01-01"],
+    move: ["Tag", "2027-01-01"],
     end: ["Letzter Tag", "2027-01-03"],
     sent: { startDate: "2026-12-29", endDate: "2027-01-03" },
     sentAfterUndo: { startDate: "2027-01-01", endDate: "2027-01-03" },
@@ -401,6 +403,7 @@ describe("after a reload", () => {
     await answered();
     click(axis(), { y: quarterToEleven });
     type("Titel", "Anruf");
+    type("Letzter Tag", "2027-01-01");
     await press("Speichern");
     expect(vi.mocked(sendChange).mock.calls[0]![0]).toMatchObject({
       input: { timeZone: "America/New_York" },

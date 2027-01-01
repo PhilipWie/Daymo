@@ -1042,6 +1042,10 @@ describe("new entries in the schedule", () => {
     await show(snapshot([]), calendar());
 
     click(axis());
+    // Only an entry of several days is an event.
+    fireEvent.change(within(dialog()).getByLabelText("Letzter Tag"), {
+      target: { value: "2027-05-04" },
+    });
     await save("Lunch");
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1053,7 +1057,6 @@ describe("new entries in the schedule", () => {
     await show(snapshot([]), calendar());
 
     click(axis());
-    fireEvent.click(within(dialog()).getByRole("radio", { name: "Aufgabe" }));
     await save("Report");
 
     expect(

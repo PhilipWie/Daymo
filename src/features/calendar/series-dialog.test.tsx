@@ -22,6 +22,11 @@ vi.mock("./api", () => ({
   loadCalendar: vi.fn(async () => ({ status: "offline" })),
 }));
 
+// A new entry also asks for the projects, which these events have nothing to do with.
+vi.mock("@/features/tasks/tasks-provider", () => ({
+  useTasks: () => ({ pending: [], watch: () => () => {}, loadMeta: async () => {} }),
+}));
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -107,13 +112,13 @@ describe("the dialog of an occurrence", () => {
     expect(field("Nur dieser Termin").checked).toBe(true);
     expect(within(dialog()).queryByLabelText("Wiederholen")).toBeNull();
     expect(screen.queryByRole("button", { name: "Auf die Serie zurücksetzen" })).toBeNull();
-    expect(field("Beginn").value).toBe("2026-12-31");
+    expect(field("Tag").value).toBe("2026-12-31");
   });
 
   it("shows the series with its own start and rule", () => {
     start();
     choose("Ganze Serie");
-    expect(field("Beginn").value).toBe("2026-12-24");
+    expect(field("Tag").value).toBe("2026-12-24");
     expect(field("Wiederholen").value).toBe("weekly");
     expect(within(dialog()).getByText("Wöchentlich am Donnerstag")).toBeDefined();
   });
@@ -121,24 +126,24 @@ describe("the dialog of an occurrence", () => {
   it("keeps what was typed when switching", () => {
     start();
     type("Titel", "Neu");
-    type("Beginn, Uhrzeit", "14:00");
+    type("Beginn", "14:00");
     choose("Ganze Serie");
     expect(field("Titel").value).toBe("Neu");
-    expect(field("Beginn").value).toBe("2026-12-24");
-    expect(field("Beginn, Uhrzeit").value).toBe("14:00");
-    expect(field("Ende, Uhrzeit").value).toBe("15:00");
+    expect(field("Tag").value).toBe("2026-12-24");
+    expect(field("Beginn").value).toBe("14:00");
+    expect(field("Ende").value).toBe("15:00");
     expect(within(dialog()).queryByText(/wurde nicht übernommen/)).toBeNull();
   });
 
   it("says that a typed day stays behind and brings it back", () => {
     start();
-    type("Beginn", "2027-01-02");
+    type("Tag", "2027-01-02");
     choose("Ganze Serie");
-    expect(field("Beginn").value).toBe("2026-12-24");
+    expect(field("Tag").value).toBe("2026-12-24");
     expect(within(dialog()).getByText(/wurde nicht übernommen/)).toBeDefined();
     choose("Nur dieser Termin");
-    expect(field("Beginn").value).toBe("2027-01-02");
-    expect(field("Ende").value).toBe("2027-01-02");
+    expect(field("Tag").value).toBe("2027-01-02");
+    expect(field("Letzter Tag").value).toBe("2027-01-02");
   });
 
   it("changes one occurrence at once and rolls back a refusal", async () => {
@@ -217,7 +222,7 @@ describe("the dialog of an occurrence", () => {
     answer(ok);
     start();
     choose("Ganze Serie");
-    type("Beginn", "2026-12-25");
+    type("Tag", "2026-12-25");
     await press("Speichern");
     expect(within(dialog()).getByText(/05\.01\.2027 und 2 weitere/)).toBeDefined();
     await press("Änderungen entfernen und speichern");
@@ -271,19 +276,19 @@ describe("the dialog of an occurrence, at its edges", () => {
   it("switches the scope with a cleared start date, both ways", () => {
     start();
     choose("Ganze Serie");
-    type("Beginn", "");
+    type("Tag", "");
     choose("Nur dieser Termin");
     expect(field("Nur dieser Termin").checked).toBe(true);
-    expect(field("Beginn").value).toBe("2026-12-31");
+    expect(field("Tag").value).toBe("2026-12-31");
     choose("Ganze Serie");
     expect(field("Ganze Serie").checked).toBe(true);
-    expect(field("Beginn").value).toBe("");
+    expect(field("Tag").value).toBe("");
 
     choose("Nur dieser Termin");
-    type("Beginn", "");
+    type("Tag", "");
     choose("Ganze Serie");
     choose("Nur dieser Termin");
-    expect(field("Beginn").value).toBe("");
+    expect(field("Tag").value).toBe("");
   });
 
   it("keeps a title that the other one has already", () => {
@@ -364,11 +369,11 @@ describe("the dialog of an occurrence, at its edges", () => {
   it("keeps the length of a series whose start was cleared before switching", () => {
     start();
     choose("Ganze Serie");
-    type("Beginn", "");
+    type("Tag", "");
     choose("Nur dieser Termin");
     choose("Ganze Serie");
-    type("Beginn", "2026-12-26");
-    expect(field("Ende").value).toBe("2026-12-26");
+    type("Tag", "2026-12-26");
+    expect(field("Letzter Tag").value).toBe("2026-12-26");
   });
 
   it("goes back from an open question on Escape, without any input", async () => {

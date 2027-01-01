@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEven
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { More } from "@/components/ui/more";
 import { ColorDot } from "@/components/ui/color-dot";
 import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
@@ -45,6 +46,9 @@ export type TaskFormProps = {
 };
 
 const noChanges = () => () => {};
+
+/** What the short form shows without "More". */
+const shortFields = ["title", "projectId", "dueDate", "dueTime", "estimateMinutes"];
 
 const inputClass =
   "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
@@ -274,9 +278,8 @@ export function TaskForm(props: TaskFormProps) {
       onChange={(projectId) => set({ projectId })}
     />
   );
-  const otherFields = (
-    <>
-      <Select<TaskPriority>
+  const priorityField = (
+    <Select<TaskPriority>
         name="priority"
         label={t("field.priority")}
         value={draft.priority}
@@ -286,8 +289,11 @@ export function TaskForm(props: TaskFormProps) {
           label: t(`priority.${priority}`),
         }))}
         onChange={(priority) => set({ priority })}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    />
+  );
+  const dueFields = (
+    <>
+      <div className={`grid gap-4 ${editor.short ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2"}`}>
         <TextField
           ref={dateField}
           type="date"
@@ -349,7 +355,10 @@ export function TaskForm(props: TaskFormProps) {
           {t("removeDate")}
         </Button>
       )}
-
+    </>
+  );
+  const repeatFields = (
+    <>
       {parentId ? (
         <p className="text-sm text-muted">{t("repeat.notForSubtasks")}</p>
       ) : (
@@ -363,15 +372,24 @@ export function TaskForm(props: TaskFormProps) {
           onRestart={(restart) => set({ restart })}
         />
       )}
-
-      <TagField
+    </>
+  );
+  const tagField = (
+    <TagField
         tags={draft.tags}
         text={draft.tagText}
         known={meta.tags}
         error={message("tags")}
         readOnly={saving}
         onChange={(tags, tagText) => set({ tags, tagText })}
-      />
+    />
+  );
+  const otherFields = (
+    <>
+      {priorityField}
+      {dueFields}
+      {repeatFields}
+      {tagField}
     </>
   );
   const planningRow = task && !gone && (
@@ -491,7 +509,27 @@ export function TaskForm(props: TaskFormProps) {
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       {top}
-      {panel ? (
+      {editor.short && !panel ? (
+        <>
+          {projectField}
+          {dueFields}
+          {doneRow}
+          <More
+            initially={!!task && !!(task.notes || task.recurrenceRule || task.subtasks.length)}
+            force={Object.keys(errors).some((field) => !shortFields.includes(field))}
+          >
+            {notesField}
+            {priorityField}
+            {repeatFields}
+            {tagField}
+            {planningRow}
+            {focusRow}
+            {subtaskList}
+          </More>
+          {problems}
+          {footer}
+        </>
+      ) : panel ? (
         <>
           {planningRow}
           {projectField}

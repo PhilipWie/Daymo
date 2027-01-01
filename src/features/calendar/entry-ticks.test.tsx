@@ -262,6 +262,52 @@ describe("a due task", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it("opens in the short form, with the rest under More", async () => {
+    const item: TaskView = {
+        id: "Bericht",
+        title: "Bericht",
+        notes: "",
+        priority: "none",
+        status: "open",
+        dueDate: "2026-12-29",
+        dueTime: "17:00",
+        estimateMinutes: 60,
+        recurrenceRule: null,
+        recurrenceStart: null,
+        projectId: null,
+        parentId: null,
+        tags: [],
+        subtasks: [],
+        position: 1,
+        createdAt: "2026-12-01T00:00:00Z",
+        version: 4,
+    };
+    // As the server answers, with the list that has the task.
+    loadBlockTask.mockResolvedValue({
+      task: item,
+      snapshot: {
+        readAt: now + 1,
+        meta: { projects: [], tags: [], inboxOpen: 0, timeZone: "Europe/Berlin" },
+        lists: { inbox: { open: [item], completed: [], completedTotal: 0 } },
+      },
+    });
+    show();
+    fireEvent.click(entry("Bericht"));
+    await settle();
+    const dialog = screen.getByRole("dialog");
+    const field = (name: string) => dialog.querySelector(`[name="${name}"]`)!;
+    for (const name of ["title", "projectId", "dueDate", "dueTime", "estimateMinutes"]) {
+      expect(field(name).closest("[hidden]")).toBeNull();
+    }
+    for (const name of ["notes", "priority"]) expect(field(name).closest("[hidden]")).not.toBeNull();
+    const more = within(dialog).getByRole("button", { name: "Mehr" });
+    fireEvent.click(more);
+    expect(field("notes").closest("[hidden]")).toBeNull();
+    for (const name of ["Als erledigt markieren", "In den Papierkorb", "Speichern"]) {
+      expect(within(dialog).getByRole("button", { name })).toBeTruthy();
+    }
+  });
+
   it("gets another date and time by moving, and never restarts its series", async () => {
     show();
     await drag(entry("Bericht"), spot("2026-12-29", 17), spot("2026-12-30", 9));

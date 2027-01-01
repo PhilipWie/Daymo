@@ -76,8 +76,11 @@ export function draftOf(event: EventView, userZone: string): EventDraft {
   };
 }
 
-/** A day is all day, a minute of it is an hour from there, `now` the next full hour. */
-export type NewAt = { day: PlainDate; minute?: number } | "now";
+/**
+ * A day is all day, a minute of it starts `minutes` from there, else an hour,
+ * and `now` is the next full hour.
+ */
+export type NewAt = { day: PlainDate; minute?: number; minutes?: number } | "now";
 
 /** Local times as if they were UTC, to count with them. */
 const wall = (date: string, time: string) => Date.parse(`${date}T${time}:00Z`);
@@ -101,7 +104,8 @@ export function newDraft(at: NewAt, userZone: string, now = new Date()): EventDr
     from = wall(at.day, "00:00") + at.minute! * MINUTE;
   }
   const start = atWall(from);
-  const end = atWall(from + HOUR);
+  const length = at !== "now" && at.minutes ? at.minutes * MINUTE : HOUR;
+  const end = atWall(from + length);
   return {
     ...empty,
     allDay: false,

@@ -223,6 +223,51 @@ export function createInput(draft: Draft, known: TagView[]) {
   };
 }
 
+/** A new task as it is shown until the server has it. */
+export function pendingTask(
+  input: ReturnType<typeof createInput> & { id: string },
+  draft: Draft,
+  known: TagView[],
+): TaskView {
+  const { id, notes, priority, dueDate, dueTime, projectId, estimateMinutes } = input;
+  const view: TaskView = {
+    id,
+    title: input.title.trim(),
+    notes,
+    priority,
+    dueDate,
+    dueTime,
+    estimateMinutes,
+    recurrenceRule: input.recurrenceRule,
+    recurrenceStart: input.recurrenceRule && dueDate,
+    projectId,
+    parentId: null,
+    tags: resolveTags(draft.tags, known),
+    status: "open",
+    position: Number.MAX_SAFE_INTEGER,
+    createdAt: new Date().toISOString(),
+    version: 1,
+    pending: true,
+    subtasks: [],
+  };
+  view.subtasks = draft.subtasks.map((subtask, index) => ({
+    ...view,
+    ...subtask,
+    notes: "",
+    priority: "none",
+    dueDate: null,
+    dueTime: null,
+    estimateMinutes: null,
+    recurrenceRule: null,
+    recurrenceStart: null,
+    tags: [],
+    parentId: id,
+    position: index + 1,
+    subtasks: [],
+  }));
+  return view;
+}
+
 /** Checks with the schema that the service uses. `from` is the saved task. */
 export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): DraftErrors {
   const errors: DraftErrors = {};

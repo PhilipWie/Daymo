@@ -34,7 +34,8 @@
     "close": "Schließen",
     "dismiss": "Hinweis schließen",
     "loading": "Wird geladen …",
-    "pending": "Wird ausgeführt …"
+    "pending": "Wird ausgeführt …",
+    "more": "Mehr"
   },
   "Today": {
     "title": "Heute",
@@ -490,21 +491,20 @@
     },
     "notes": "Notizen",
     "field": {
+      "day": "Tag",
       "start": "Beginn",
-      "startTime": "Beginn, Uhrzeit",
       "end": "Ende",
-      "endTime": "Ende, Uhrzeit",
       "lastDay": "Letzter Tag"
     },
     "form": {
-      "new": "Neuer Termin",
+      "new": "Neuer Eintrag",
       "edit": "Termin bearbeiten",
       "timesIn": "Zeiten in {zone}",
       "gone": "Diesen Termin gibt es nicht mehr: Er wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
       "saveAsNew": "Als neuen Termin speichern",
       "reset": "Auf die Serie zurücksetzen",
       "unsupportedRule": "Dieser Termin hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
-      "newTask": "Neue Aufgabe"
+      "endsOn": "Endet am {date}"
     },
     "conflict": {
       "title": "Dieser Termin wurde woanders geändert",
@@ -533,7 +533,6 @@
       "resized": "Dauer von „{title}“ geändert: {when}",
       "seriesMoved": "Serie „{title}“ verschoben",
       "seriesResized": "Dauer der Serie „{title}“ geändert",
-      "plannedTask": "„{title}“ als Aufgabe eingeplant",
       "completed": "„{title}“ ist erledigt.",
       "reopened": "„{title}“ ist wieder offen."
     },
@@ -545,7 +544,6 @@
       "rejected": "Diese Eingabe wurde abgelehnt.",
       "ruleEndsBeforeStart": "Die Wiederholung endet vor dem Beginn.",
       "seriesTooLong": "Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
-      "invalidLength": "Gib eine Dauer von 1 bis 1440 Minuten ein.",
       "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
     },
     "stepping": "Wird geladen …",
@@ -591,11 +589,6 @@
     },
     "newEntry": "Neuer Eintrag",
     "entry": {
-      "legend": "Art des Eintrags",
-      "event": "Termin",
-      "task": "Aufgabe",
-      "noTime": "Ohne Uhrzeit",
-      "dueDay": "Fällig am",
       "projectsLoading": "Projekte werden geladen …",
       "projectsFailed": "Die Projekte konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
@@ -603,7 +596,9 @@
       "maybeEvent": "Der Termin wurde vielleicht schon gespeichert. Schau vor dem Speichern im Kalender nach.",
       "maybeTask": "Die Aufgabe wurde vielleicht schon gespeichert. Schau vor dem Speichern in deinen Aufgaben nach.",
       "savedEvent": "Der Termin wurde gespeichert.",
-      "savedTask": "Die Aufgabe wurde gespeichert."
+      "savedTask": "Die Aufgabe wurde gespeichert.",
+      "eventOnly": "Wiederholt oder mehrtägig wird es ein Termin: ohne Projekt, Priorität, Tags und Unteraufgaben.",
+      "saveAnyway": "Trotzdem speichern"
     }
   },
   "Focus": {

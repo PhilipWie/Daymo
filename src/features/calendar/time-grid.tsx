@@ -192,7 +192,7 @@ export function TimeGrid({
   className = "",
 }: Props) {
   const free = useFreePlace();
-  const { preview } = useDrag();
+  const { preview, mark } = useDrag();
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const scroller = useRef<HTMLDivElement>(null);
@@ -466,6 +466,7 @@ export function TimeGrid({
                   plain ? "" : "md:rounded-none md:border-l md:border-border md:bg-transparent"
                 }`}
                 onPick={(minute) => onNew({ day: date, minute })}
+                onMark={mark && ((event) => mark(date, event))}
                 day={date}
               >
                 {Array.from({ length: 24 }, (_, hour) => (

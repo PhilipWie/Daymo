@@ -213,3 +213,16 @@ describe("an event in a zone that this browser does not know", () => {
     });
   });
 });
+
+describe("a new entry with a length", () => {
+  it("ends that much later on the clock, also past midnight", () => {
+    const draft = newDraft({ day: "2027-03-28", minute: 60, minutes: 180 }, "Europe/Berlin");
+    expect([draft.startTime, draft.endDate, draft.endTime]).toEqual([
+      "01:00",
+      "2027-03-28",
+      "04:00",
+    ]);
+    const late = newDraft({ day: "2026-12-31", minute: 1380, minutes: 60 }, "Europe/Berlin");
+    expect([late.endDate, late.endTime]).toEqual(["2027-01-01", "00:00"]);
+  });
+});

@@ -50,19 +50,29 @@ type Props = {
   className: string;
   day: string;
   onPick: (minute: number) => void;
+  /** A press that may become a drag, which marks the time. */
+  onMark?: (event: PointerEvent<HTMLDivElement>) => void;
   children: ReactNode;
 };
 
 /** The time axis of one day, with a hint of the half hour under the mouse. */
-export function TimeAxis({ className, day, onPick, children }: Props) {
+export function TimeAxis({ className, day, onPick, onMark, children }: Props) {
   const free = useFreePlace();
   const [hint, setHint] = useState<number>();
+  const pick = free((event) => onPick(halfHour(event)));
   return (
     <div
       data-axis
       data-day={day}
-      className={className}
-      {...free((event) => onPick(halfHour(event)))}
+      // Nothing gets selected by the drag, and iOS shows no menu for the press.
+      className={`select-none [-webkit-touch-callout:none] ${className}`}
+      onClick={pick.onClick}
+      onPointerDown={(event) => {
+        pick.onPointerDown(event);
+        if (!onMark) return;
+        setHint(undefined);
+        onMark(event);
+      }}
       onPointerMove={(event) =>
         // Not while something is dragged over it.
         setHint(

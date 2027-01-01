@@ -34,7 +34,7 @@ import {
 } from "@/components/changes/changes-provider";
 import { useTaskFocus } from "@/features/focus/task-focus";
 import { loadBlockTask } from "@/features/planning/api";
-import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
+import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
@@ -251,16 +251,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // When each next occurrence appeared.
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
-  const planning = usePlanning();
   const taskFocus = useTaskFocus();
-  const coming: Change[] = [
-    ...planning.pending.flatMap(({ change }) =>
-      change.type === "create" && change.created
-        ? { type: "create" as const, task: change.created.task }
-        : [],
-    ),
-    ...pending.map(({ change }) => change),
-  ];
+  const coming = pending.map(({ change }) => change);
   const state = view(store, null, coming);
   const latest = useRef(state);
   useEffect(() => {
@@ -429,9 +421,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // Planning a task changes its planned time, and can open it from its block.
   usePlanningParticipant({
     // Also the list of the task in the dialog, which may not be the one on screen.
-    ask: (change) => {
-      const made = change.type === "create" ? change.created?.task : undefined;
-      const also = [tasks.editor?.base, panelEditor?.base, made].flatMap((task) =>
+    ask: () => {
+      const also = [tasks.editor?.base, panelEditor?.base].flatMap((task) =>
         task ? listKey(task.projectId) : [],
       );
       return { lists: listsFor(also) };
@@ -556,7 +547,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     loading.delete(id);
     if ("status" in reply) return core.report(reply as Outcome, title);
     receive(reply.snapshot);
-    tasks.openTask(reply.task);
+    tasks.openTask(reply.task, undefined, true);
   }
 
   function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {

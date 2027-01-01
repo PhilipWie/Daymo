@@ -34,7 +34,8 @@
     "close": "Close",
     "dismiss": "Dismiss notification",
     "loading": "Loading …",
-    "pending": "Working …"
+    "pending": "Working …",
+    "more": "More"
   },
   "Today": {
     "title": "Today",
@@ -490,21 +491,20 @@
     },
     "notes": "Notes",
     "field": {
+      "day": "Day",
       "start": "Start",
-      "startTime": "Start time",
       "end": "End",
-      "endTime": "End time",
       "lastDay": "Last day"
     },
     "form": {
-      "new": "New event",
+      "new": "New entry",
       "edit": "Edit event",
       "timesIn": "Times in {zone}",
       "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
       "saveAsNew": "Save as a new event",
       "reset": "Reset to the series",
       "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
-      "newTask": "New task"
+      "endsOn": "Ends on {date}"
     },
     "conflict": {
       "title": "This event was changed elsewhere",
@@ -533,7 +533,6 @@
       "resized": "Length of “{title}” changed: {when}",
       "seriesMoved": "Series “{title}” moved",
       "seriesResized": "Length of series “{title}” changed",
-      "plannedTask": "“{title}” planned as a task",
       "completed": "“{title}” is done.",
       "reopened": "“{title}” is open again."
     },
@@ -545,7 +544,6 @@
       "rejected": "This input was not accepted.",
       "ruleEndsBeforeStart": "The repetition ends before the start.",
       "seriesTooLong": "An event of a series may end at most 31 days after it starts.",
-      "invalidLength": "Enter a length from 1 to 1440 minutes.",
       "projectGone": "This project no longer exists. Choose another one."
     },
     "stepping": "Loading …",
@@ -591,11 +589,6 @@
     },
     "newEntry": "New entry",
     "entry": {
-      "legend": "Kind of entry",
-      "event": "Event",
-      "task": "Task",
-      "noTime": "Without a time",
-      "dueDay": "Due on",
       "projectsLoading": "Loading projects …",
       "projectsFailed": "The projects could not be loaded.",
       "retry": "Try again",
@@ -603,7 +596,9 @@
       "maybeEvent": "The event may already have been saved. Check the calendar before saving.",
       "maybeTask": "The task may already have been saved. Check your tasks before saving.",
       "savedEvent": "The event was saved.",
-      "savedTask": "The task was saved."
+      "savedTask": "The task was saved.",
+      "eventOnly": "Repeating or lasting several days, it is an event: without project, priority, tags and subtasks.",
+      "saveAnyway": "Save anyway"
     }
   },
   "Focus": {

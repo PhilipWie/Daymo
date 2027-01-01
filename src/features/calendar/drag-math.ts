@@ -179,3 +179,13 @@ export function carried(
     endTime: at(to).slice(11, 16),
   };
 }
+
+/**
+ * What is marked on the axis of a day, from the step that the press was in to
+ * where the pointer is, up or down. At least one step.
+ */
+export function markedRange(anchor: number, minute: number): { start: number; end: number } {
+  const at = Math.round(minute / stepMinutes) * stepMinutes;
+  if (at < anchor) return { start: at, end: anchor };
+  return { start: anchor, end: Math.min(Math.max(at, anchor + stepMinutes), dayMinutes) };
+}
