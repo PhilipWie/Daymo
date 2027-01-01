@@ -32,7 +32,7 @@ export function WeekStrip({ view, date: chosen, today, steps }: Props) {
   });
 
   return (
-    <nav ref={nav} aria-label={t("weekStrip")} className="-mx-4 touch-pan-y md:hidden">
+    <nav ref={nav} aria-label={t("weekStrip")} className="-mx-4 data-swipes:[touch-action:pan-y_pinch-zoom] md:hidden">
       <ul className="grid grid-cols-7">
         {viewDays("week", chosen).map((date, index) => {
           const on = shown.includes(date);

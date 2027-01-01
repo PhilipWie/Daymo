@@ -424,7 +424,7 @@ export function TimeGrid({
                 // They stick, so there is nothing to scroll to from above.
                 className={`sticky top-14 z-20 min-h-12 min-w-0 border-b border-border bg-(--grid-background,var(--surface)) px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${headTop} ${
                   flat ? "max-md:min-h-7" : ""
-                } ${single ? "max-h-40 overflow-y-auto max-md:border-b-0" : ""}`}
+                } ${single ? "max-h-40 overflow-y-auto max-md:border-b-0 max-md:in-data-swipes:[touch-action:pan-y]" : ""}`}
               >
                 {over && preview.days[0] === date && (
                   <p aria-hidden="true" data-preview className="truncate text-sm font-semibold">

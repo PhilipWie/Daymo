@@ -19,6 +19,7 @@ const running = "/focus?running";
 export const dataPaths = [
   ...paths,
   "/calendar?view=day",
+  "/calendar?view=3days",
   "/calendar?view=week",
   "/calendar?view=month",
   "/tasks/tags",

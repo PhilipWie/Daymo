@@ -6,7 +6,9 @@ import { LATE_CLICK, swallowClick } from "@/lib/pointer-drag";
 
 import { endSwipe, moveSwipe, startSwipe, type Swipe, type Touched } from "./swipe";
 
-const scrollsSideways = (element: Element) => element.scrollWidth > element.clientWidth;
+/** The area can move sideways, or the page can, as it is enlarged with two fingers. */
+const scrollsSideways = (element: Element) =>
+  element.scrollWidth > element.clientWidth || (window.visualViewport?.scale ?? 1) > 1.01;
 
 /**
  * On `area`, below `md`. While the area has nothing to scroll sideways, it has
@@ -26,8 +28,13 @@ export function useSwipe(
   // After each render, as entries can make it wider, and when the width changes.
   useLayoutEffect(() => mark());
   useEffect(() => {
+    const page = window.visualViewport;
     window.addEventListener("resize", mark);
-    return () => window.removeEventListener("resize", mark);
+    page?.addEventListener("resize", mark);
+    return () => {
+      window.removeEventListener("resize", mark);
+      page?.removeEventListener("resize", mark);
+    };
   }, []);
 
   useEffect(() => {

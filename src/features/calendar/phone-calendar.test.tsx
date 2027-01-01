@@ -287,6 +287,14 @@ describe("swiping", () => {
     expect(grid().hasAttribute("data-swipes")).toBe(true);
   });
 
+  it("leaves the movement to the browser while the page is enlarged", () => {
+    vi.stubGlobal("visualViewport", Object.assign(new EventTarget(), { scale: 2 }));
+    show("day");
+    expect(grid().hasAttribute("data-swipes")).toBe(false);
+    touch(grid(), 300, 100);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("does not open what is under the finger on release", () => {
     show("day", "2026-12-31", snapshot({ events: [timed("A", "2026-12-31T09:00", "2026-12-31T10:00")] }));
     const entry = screen.getAllByRole("button", { name: /^A/ })[0]!;
