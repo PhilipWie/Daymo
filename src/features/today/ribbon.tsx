@@ -77,10 +77,23 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen, onNew }: P
     element.style.setProperty("min-width", `${hours * 4.5}rem`);
     element.style.setProperty("height", `${Math.max(9, 1.75 + lanes * 4)}rem`);
     if (scrolled.current) return;
-    scrolled.current = true;
-    // Where it does not fit, as on a phone, it starts at the present time.
-    const at = Math.min(Math.max(minute - from, 0), length);
-    scroller.current!.scrollLeft = (at / length) * element.offsetWidth - 32;
+    // Where it does not fit, it starts at the present time.
+    // Disconnected after the first scroll that works.
+    let observer: ResizeObserver | undefined = undefined;
+    const scroll = () => {
+      // Hidden at this width, as on a phone, so it cannot scroll yet.
+      if (scrolled.current) return;
+      if (!scroller.current!.clientWidth && typeof ResizeObserver !== "undefined") return;
+      scrolled.current = true;
+      const at = Math.min(Math.max(minute - from, 0), length);
+      scroller.current!.scrollLeft = (at / length) * element.offsetWidth - 32;
+      observer?.disconnect();
+    };
+    scroll();
+    if (scrolled.current) return;
+    observer = new ResizeObserver(scroll);
+    observer.observe(scroller.current!);
+    return () => observer?.disconnect();
   }, [hours, lanes, minute, from, length]);
 
   /** The half hour under the pointer. */

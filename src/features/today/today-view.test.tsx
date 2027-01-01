@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // The Today view with the providers of the app and a mocked server.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
@@ -13,6 +16,8 @@ import type { BlockView } from "@/features/planning/types";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot, TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
+import type { ListedSessionView } from "@/lib/focus";
+import messages from "@/messages/de.json";
 import { renderWithMessages } from "@/test/render";
 
 import { TodayView } from "./today-view";
@@ -20,11 +25,13 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, sendEvent, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
+const { sendTask, sendEvent, loadSnapshot, loadCalendar, sendUndo, sendFocus } = vi.hoisted(() => ({
+  sendFocus: vi.fn(),
   sendTask: vi.fn(),
   sendEvent: vi.fn(),
   loadSnapshot: vi.fn(),
   loadCalendar: vi.fn(),
+  sendUndo: vi.fn(),
 }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/features/calendar/api", () => ({
@@ -39,9 +46,9 @@ vi.mock("@/features/planning/api", () => ({
 vi.mock("@/features/focus/api", () => ({
   loadFocus: vi.fn(async () => ({ status: "offline" })),
   loadTotal: vi.fn(async () => ({ total: 0 })),
-  sendFocus: vi.fn(),
+  sendFocus,
 }));
-vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
+vi.mock("@/components/changes/api", () => ({ sendUndo }));
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -161,20 +168,25 @@ afterEach(async () => {
   loadCalendar.mockResolvedValue({ status: "offline" });
 });
 
-async function show(tasks: Snapshot, entries: CalendarSnapshot) {
-  renderWithMessages(
+function app(tasks: Snapshot, entries: CalendarSnapshot) {
+  // As in the root layout: the dialog of a task is inside the providers of focus.
+  return (
     <ChangesProvider>
-      <PlanningProvider>
-        <TasksProvider>
-          <CalendarProvider>
-            <FocusProvider>
+      <FocusProvider>
+        <PlanningProvider>
+          <TasksProvider>
+            <CalendarProvider>
               <TodayView tasks={tasks} calendar={entries} focus={focus} now={now} />
-            </FocusProvider>
-          </CalendarProvider>
-        </TasksProvider>
-      </PlanningProvider>
-    </ChangesProvider>,
+            </CalendarProvider>
+          </TasksProvider>
+        </PlanningProvider>
+      </FocusProvider>
+    </ChangesProvider>
   );
+}
+
+async function show(tasks: Snapshot, entries: CalendarSnapshot) {
+  renderWithMessages(app(tasks, entries));
   await act(async () => {});
 }
 
@@ -254,7 +266,8 @@ describe("TodayView", () => {
     cleanup();
 
     await show(snapshot([]), calendar());
-    expect(screen.getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
+    // Also the list of phones says it.
+    expect(screen.getAllByRole("heading", { name: "Für heute steht nichts an" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Fokus starten" })).toBeTruthy();
   });
 
@@ -307,7 +320,7 @@ describe("TodayView", () => {
   it("completes and reopens a task within the list of today", async () => {
     await show(snapshot([task("One"), task("Two")]), calendar());
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /One/ }));
+    fireEvent.click(within(openList()).getByRole("checkbox", { name: /One/ }));
     await act(async () => {});
     const done = () => screen.getByRole("list", { name: "Heute erledigt" });
     expect(within(done()).getByRole("button", { name: "One" })).toBeTruthy();
@@ -451,6 +464,455 @@ describe("TodayView", () => {
   });
 });
 
+describe("TodayView on phones", () => {
+  const phone = () => within(document.querySelector<HTMLElement>("[data-phone]")!);
+  const agenda = () => within(phone().getByRole("region", { name: "Heute anstehend" }));
+  const rows = () =>
+    [...document.querySelectorAll("[data-phone] [data-section=open] > li")].map((item) =>
+      item.querySelector("button:not([role])")!.textContent!.replace(/\s+/g, " "),
+    );
+  const done = () => document.querySelector<HTMLDetailsElement>("[data-phone] details");
+  const session = {
+    id: "session",
+    taskId: "One",
+    kind: "focus",
+    status: "running",
+    plannedSeconds: 1500,
+    startedAt: new Date(now - 1_021_000).toISOString(),
+    pausedAt: null,
+    pausedMs: 0,
+    endedAt: null,
+    version: 1,
+    title: "Write",
+    projectColor: null,
+    taskInTrash: false,
+  } as ListedSessionView;
+
+  async function showWith(values: Partial<ListedSessionView>) {
+    const running = { ...focus, state: { ...focus.state, session: { ...session, ...values } } };
+    renderWithMessages(
+      <ChangesProvider>
+        <FocusProvider>
+          <PlanningProvider>
+            <TasksProvider>
+              <CalendarProvider>
+                <TodayView tasks={snapshot([])} calendar={calendar()} focus={running} now={now} />
+              </CalendarProvider>
+            </TasksProvider>
+          </PlanningProvider>
+        </FocusProvider>
+      </ChangesProvider>,
+    );
+    await act(async () => {});
+  }
+
+  it("has a plain header with the settings, and one list in order", async () => {
+    const inProject = task("Report", { projectId: "p", dueTime: "16:00" });
+    const tasks = snapshot([
+      inProject,
+      task("Meter", { dueDate: "2027-05-02" }),
+      task("Old", { dueDate: "2027-04-20" }),
+      task("Planned task"),
+    ]);
+    tasks.meta.projects = [
+      { id: "p", name: "Haushalt", color: "#64748b", archived: false } as never,
+    ];
+    await show(
+      tasks,
+      calendar([event("Over", "09:00", "10:00"), event("Dinner", "19:00", "20:00")], [block]),
+    );
+
+    expect(screen.getByRole("link", { name: "Einstellungen" }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    expect(rows()).toEqual([
+      "Old, Überfällig: 20. Apr.",
+      "Meter, Überfällig: Gestern",
+      "Planned task 14:00",
+      "Report 16:00",
+      "Dinner, Termin, 19:00",
+    ]);
+    expect(
+      agenda().getByRole("checkbox", { name: "Erledigt: Report, Projekt: Haushalt" }),
+    ).toBeTruthy();
+    expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
+  });
+
+  it("opens an event", async () => {
+    await show(snapshot([]), calendar([event("Dinner", "19:00", "20:00")]));
+
+    fireEvent.click(agenda().getByRole("button", { name: /Dinner/ }));
+
+    expect(within(screen.getByRole("dialog")).getByRole("heading").textContent).toBe(
+      "Termin bearbeiten",
+    );
+  });
+
+  it("folds done tasks away, and completes and reopens", async () => {
+    await show(snapshot([task("One"), task("Two")]), calendar());
+    expect(done()).toBeNull();
+
+    const box = agenda().getByRole("checkbox", { name: "Erledigt: One" });
+    box.focus();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(done()!.open).toBe(false);
+    expect(done()!.querySelector("summary")!.textContent).toBe("Erledigt (1)");
+    expect(rows()).toEqual(["Two"]);
+    // The focus stays in this list.
+    expect(document.activeElement?.closest("[data-phone]")).toBeTruthy();
+    fireEvent.click(within(done()!).getByRole("checkbox", { name: "Erledigt: One", hidden: true }));
+    await act(async () => {});
+    expect(rows()).toContain("One");
+    expect(done()).toBeNull();
+  });
+
+  it("says the focus time, and has no focus line without a session", async () => {
+    await show(snapshot([]), calendar());
+
+    expect(phone().getByText("0 Minuten Fokus heute")).toBeTruthy();
+    expect(phone().queryByRole("link", { name: /Zum Timer/ })).toBeNull();
+    expect(agenda().getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
+  });
+
+  it.each([
+    [{}, "Zum Timer: Write 07:59"],
+    [
+      { status: "paused", pausedAt: new Date(now - 60_000).toISOString() },
+      "Zum Timer: WritePausiert 08:59",
+    ],
+    [{ kind: "short_break", taskId: null, title: null }, "Zum Timer: Kurze Pause 07:59"],
+  ] as const)("leads from the line of a session to the timer: %o", async (values, text) => {
+    await showWith(values);
+
+    const link = phone().getByRole("link", { name: /Zum Timer/ });
+    expect(link.getAttribute("href")).toBe("/focus");
+    expect(link.textContent).toBe(text);
+  });
+
+  const field = () => phone().getByRole<HTMLInputElement>("textbox", { name: "Neue Aufgabe" });
+  async function add(text: string) {
+    fireEvent.change(field(), { target: { value: text } });
+    await act(() => vi.dynamicImportSettled());
+  }
+
+  it.each([
+    ["Blumen", "Mo., 3. Mai 2027", "2027-05-03"],
+    ["Blumen morgen", "Di., 4. Mai 2027", "2027-05-04"],
+  ])("adds %s as due on the day that the preview says", async (text, shown, date) => {
+    await show(snapshot([]), calendar());
+    expect(field().placeholder).toBe("Was steht an?");
+    expect(phone().queryByRole("region", { name: "So wird gespeichert" })).toBeNull();
+
+    await add(text);
+    const preview = await phone().findByRole("region", { name: "So wird gespeichert" });
+    expect(preview.textContent).toContain(shown);
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({
+      type: "create",
+      input: { title: "Blumen", dueDate: date },
+    });
+    expect(field().value).toBe("");
+  });
+
+  it("hands the date of today to the details", async () => {
+    await show(snapshot([]), calendar());
+
+    await add("Blumen");
+    fireEvent.click(await phone().findByRole("button", { name: "Mehr Angaben" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector<HTMLInputElement>('[name="dueDate"]')!.value).toBe(day);
+  });
+
+  const openTask = (name: string) => {
+    fireEvent.click(agenda().getByRole("button", { name: new RegExp(`^${name}`) }));
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("moves a task to tomorrow from its dialog, with undo", async () => {
+    let answer: (reply: unknown) => void = () => {};
+    sendTask.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    sendUndo.mockResolvedValue({ outcome: { status: "offline" } });
+    await show(
+      snapshot([task("Planned task"), task("Stays")]),
+      calendar([], [block]),
+    );
+
+    const dialog = openTask("Planned task");
+    fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendTask.mock.calls[0]![0]).toEqual({
+      type: "postpone",
+      id: "Planned task",
+      input: { to: "2027-05-04", expectedVersion: 1, blocks: [{ id: "block", version: 1 }] },
+    });
+    expect(rows()).toEqual(["Stays"]);
+
+    const item = task("Planned task", { dueDate: "2027-05-04", version: 2 });
+    await act(async () =>
+      answer({ outcome: { status: "ok", item, changed: true, changeId: "change", versions: [] } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
+    await act(async () => {});
+    expect(sendUndo).toHaveBeenCalled();
+  });
+
+  it("asks about unsaved input, and moves nothing until that is decided", async () => {
+    await show(snapshot([task("One")]), calendar());
+
+    const dialog = openTask("One");
+    fireEvent.change(dialog.getByLabelText("Titel"), { target: { value: "Changed" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+
+    expect(screen.getByText("Deine Eingaben verwerfen?")).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>("Titel").value).toBe("Changed");
+    expect(sendTask).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Verwerfen" }));
+    await act(async () => {});
+    expect(sendTask).not.toHaveBeenCalled();
+    fireEvent.click(openTask("One").getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "postpone", id: "One" });
+  });
+
+  it("starts a focus session from the dialog", async () => {
+    // Never answered: the session is shown at once.
+    sendFocus.mockImplementation(() => new Promise(() => {}));
+    await show(snapshot([task("One")]), calendar());
+
+    const dialog = openTask("One");
+    fireEvent.click(dialog.getByRole("button", { name: "Fokus starten: One" }));
+    await act(async () => {});
+
+    expect(sendFocus.mock.calls[0]![0]).toMatchObject({ type: "start", input: { taskId: "One" } });
+    expect(phone().getByRole("link", { name: /Zum Timer/ }).textContent).toContain("One");
+    expect(dialog.getByRole("link", { name: /One/ }).getAttribute("href")).toBe("/focus");
+  });
+
+  const child = (title: string, values: Partial<TaskView> = {}) =>
+    task(title, { parentId: "Parent", dueDate: null, ...values });
+
+  it("lists subtasks of a listed task, which can be completed and moved", async () => {
+    const parent = task("Parent", {
+      subtasks: [
+        child("Planned task"),
+        child("Due", { dueDate: day }),
+        child("Late", { dueDate: "2027-05-02" }),
+      ],
+    });
+    await show(snapshot([parent]), calendar([], [block]));
+
+    expect(rows()).toEqual([
+      "Late Teil von „Parent“, Überfällig: Gestern",
+      "Parent",
+      "Due Teil von „Parent“",
+      "Planned task Teil von „Parent“ 14:00",
+    ]);
+    fireEvent.click(agenda().getByRole("checkbox", { name: "Erledigt: Due" }));
+    await act(async () => {});
+    expect(rows()).toHaveLength(3);
+
+    fireEvent.click(openTask("Planned task").getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("keeps a completed subtask among the done ones, reopens it and takes it back", async () => {
+    const family = (status: "open" | "completed", readAt: number) => {
+      const due = child("Due", { dueDate: day, status, completedAt: undefined });
+      const parent = task("Parent", { subtasks: [due] });
+      return { ...snapshot([parent, task("Next")]), readAt };
+    };
+    let reads = now;
+    sendTask.mockImplementation(async ({ type }) => ({
+      outcome: { status: "ok", changed: true, changeId: type, versions: [] },
+      snapshot: family(type === "complete" ? "completed" : "open", ++reads),
+    }));
+    await show(family("open", now), calendar());
+    const names = () => rows().map((name) => name.trim().split(" ")[0]);
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+
+    const order = names();
+    const neighbour = order[order.indexOf("Due") + 1] ?? order[order.indexOf("Due") - 1];
+    const box = agenda().getByRole("checkbox", { name: "Erledigt: Due" });
+    box.focus();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(focused()).toBe(`Erledigt: ${neighbour}`);
+    expect(names()).not.toContain("Due");
+    expect(done()!.querySelector("summary")!.textContent).toBe("Erledigt (1)");
+    expect(done()!.textContent).toContain("Teil von „Parent“");
+
+    sendUndo.mockResolvedValue({
+      outcome: { status: "ok", changeId: "undo", versions: [] },
+      parts: { tasks: family("open", now + 10) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
+    await act(async () => {});
+    expect(names()).toContain("Due");
+    expect(done()).toBeNull();
+
+    reads = now + 20;
+    fireEvent.click(agenda().getByRole("checkbox", { name: "Erledigt: Due" }));
+    await act(async () => {});
+    fireEvent.click(within(done()!).getByRole("checkbox", { name: "Erledigt: Due", hidden: true }));
+    await act(async () => {});
+    expect(names()).toContain("Due");
+    expect(done()).toBeNull();
+    expect(sendTask.mock.lastCall![0]).toMatchObject({ type: "reopen", id: "Due" });
+  });
+
+  it("takes the button for tomorrow away once the task has left the day", async () => {
+    await show(snapshot([task("One")]), calendar());
+    const dialog = openTask("One");
+    expect(dialog.getByRole("button", { name: "Auf morgen" })).toBeTruthy();
+
+    const moved = snapshot([task("One", { dueDate: "2027-05-10", version: 2 })]);
+    loadSnapshot.mockResolvedValue({ ...moved, readAt: now + 1 });
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+
+    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+  });
+
+  it("keeps the dialog open if nothing is left to move at the press", async () => {
+    const planned = task("Planned task", { dueDate: null });
+    await show(snapshot([planned]), calendar([], [block]));
+    const dialog = openTask("Planned task");
+    const button = dialog.getByRole("button", { name: "Auf morgen" });
+
+    // The next day, on which the block is over and the task not of today.
+    vi.setSystemTime(now + 86_400_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    fireEvent.click(button);
+    await act(async () => {});
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was typed before the page was ready", async () => {
+    const page = (
+      <NextIntlClientProvider locale="de" messages={messages} timeZone={zone}>
+        {app(snapshot([]), calendar())}
+      </NextIntlClientProvider>
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(page);
+    const input = () => container.querySelector<HTMLInputElement>("[data-quick-inline]")!;
+    input().value = "Milch";
+
+    let root: ReturnType<typeof hydrateRoot>;
+    await act(async () => void (root = hydrateRoot(container, page)));
+    await act(() => vi.dynamicImportSettled());
+
+    expect(input().value).toBe("Milch");
+    expect(phone().getByRole("button", { name: "Mehr Angaben" })).toBeTruthy();
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it("does not open an event that is still being saved", async () => {
+    const saving = { ...event("Dinner", "19:00", "20:00"), pending: true };
+    await show(snapshot([]), calendar([saving]));
+
+    const button = agenda().getByRole("button", { name: /Dinner/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says that nothing is open when only done tasks are left", async () => {
+    await show(snapshot([], [task("Done", { status: "completed" })]), calendar());
+
+    expect(agenda().getByText("Alles erledigt.")).toBeTruthy();
+  });
+
+  it("is due on the day of sending, after midnight", async () => {
+    vi.setSystemTime(Date.parse(at("23:59")));
+    await show(snapshot([]), calendar());
+    await add("Blumen");
+    const preview = await phone().findByRole("region", { name: "So wird gespeichert" });
+    expect(preview.textContent).toContain("3. Mai 2027");
+
+    vi.setSystemTime(Date.parse(at("23:59")) + 120_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(preview.textContent).toContain("4. Mai 2027");
+    vi.setSystemTime(Date.parse(at("23:59")) + 86_520_000);
+    // Sent before the preview has caught up.
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({ input: { dueDate: "2027-05-05" } });
+  });
+
+  /** As a field that is, or is not, seen at this width. */
+  const seen = (visible: () => boolean) => {
+    Element.prototype.checkVisibility = visible;
+    return () => delete (Element.prototype as Partial<Element>).checkVisibility;
+  };
+
+  it("offers the list in a message if the field is gone when the answer comes", async () => {
+    let visible = true;
+    const restore = seen(() => visible);
+    let answer: (reply: unknown) => void = () => {};
+    sendTask.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await show(snapshot([]), calendar());
+    await add("Blumen");
+    await phone().findByRole("region", { name: "So wird gespeichert" });
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    visible = false;
+    const item = task("Blumen");
+    await act(async () =>
+      answer({ outcome: { status: "ok", item, changed: true, changeId: "c", versions: [] } }),
+    );
+
+    expect(screen.getByRole("link", { name: "Liste ansehen" })).toBeTruthy();
+    // Nor does the field still say that it is being saved.
+    expect(phone().queryByText(/wird gespeichert …/)).toBeNull();
+    restore();
+  });
+
+  it("loads nothing for a hidden field until it gets the focus", async () => {
+    const restore = seen(() => false);
+    await show(snapshot([]), calendar());
+    const forField = () => loadSnapshot.mock.calls.filter(([lists]) => lists.length === 0);
+
+    expect(forField()).toHaveLength(0);
+    fireEvent.focus(field());
+    expect(forField()).toHaveLength(1);
+    restore();
+  });
+
+  it("offers tomorrow also in the dialog of the other layout, but not for a done task", async () => {
+    await show(snapshot([task("One")], [task("Done", { status: "completed" })]), calendar());
+
+    fireEvent.click(within(openList()).getByRole("button", { name: "One" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Auf morgen" }),
+    ).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Schließen" }));
+    await act(async () => {});
+
+    fireEvent.click(within(done()!).getByRole("button", { name: "Done", hidden: true }));
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", { name: "Auf morgen" }),
+    ).toBeNull();
+  });
+});
+
+// Last, as its blocks and events are never answered, which holds up the queue.
 describe("new entries in the band", () => {
   const scroller = () => document.querySelector<HTMLElement>("[data-ribbon]")!;
   /** From 8 to 21 at 100 px an hour, scrolled 100 px to the right. */

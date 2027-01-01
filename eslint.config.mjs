@@ -165,8 +165,9 @@ const composed = {
   today: [
     "calendar/(agenda|entry|free-place|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
     "focus/(focus-panel|focus-provider|state|use-remaining)",
+    "quick-add/inline-quick-add",
     "search/types",
-    "tasks/(state|task-row|use-task-rows)",
+    "tasks/(check-button|state|task-row|use-task-rows)",
   ],
 };
 

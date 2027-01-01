@@ -450,6 +450,13 @@
     color: var(--text);
   }
 
+  /* Pages with a plain header are white on phones. Same as in `theme.ts`. */
+  @media (width < 48rem) {
+    body:has([data-plain-page]) {
+      background-color: light-dark(#ffffff, var(--background));
+    }
+  }
+
   time {
     font-variant-numeric: tabular-nums;
   }

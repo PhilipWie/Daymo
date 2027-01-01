@@ -8,6 +8,7 @@ import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
 import type { State, TaskView } from "./types";
+import type { Tomorrow } from "./use-task-editors";
 
 type Options = {
   /** The tasks of each section, in the order of the screen. */
@@ -15,6 +16,8 @@ type Options = {
   state: State;
   now: Date;
   timeZone: string;
+  /** Of the Today view: how to move the task with this ID to tomorrow. */
+  tomorrow?: (id: string) => ReturnType<Tomorrow>;
 };
 
 /** Which element gets the focus once another one has left the page. */
@@ -29,7 +32,7 @@ const lastResort = "[data-add], [data-home]";
 /** Above this number, the subtasks of a task start collapsed. */
 const SHOWN_SUBTASKS = 5;
 
-export function useTaskRows({ shown, state, now, timeZone }: Options) {
+export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) {
   const { toggle, openTask, reorder, subtasks } = useTasks();
   const { announce } = useChanges();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -111,7 +114,8 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
   function openRow(task: TaskView) {
     // In case it goes to the trash in the dialog.
     moveFocus(task, "[data-title]", lastResort, true);
-    openTask(task);
+    const open = task.status === "open" && !task.pending;
+    openTask(task, tomorrow && open ? () => tomorrow(task.id) : undefined);
   }
 
   /** Before the button `control` of a row takes its task away. */

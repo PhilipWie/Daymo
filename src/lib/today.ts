@@ -74,46 +74,80 @@ function place<Task extends TodayTask<Task>, Block>(
   return [2, 0];
 }
 
+/** Not those of yesterday, just after midnight, or one on its way to another day. */
+function blocksOfToday<Block extends TodayBlock>(given: Block[], { now, timeZone }: Settings) {
+  const day = today(now, timeZone);
+  const tomorrow = instantOf(addDays(day, 1)!, "00:00", timeZone).getTime();
+  const first = instantOf(day, "00:00", timeZone).getTime();
+  return given.filter((block) => startOf(block) < tomorrow && Date.parse(block.endsAt) > first);
+}
+
+/**
+ * Whether an open task is of today, as `listToday` has it. The task is as listed,
+ * so `planned` can be of another day.
+ */
+function belongs<Task extends TodayTask<Task>>(
+  task: Task,
+  { blocks }: TodayRow<Task, TodayBlock>,
+  { now, timeZone }: Settings,
+) {
+  const day = today(now, timeZone);
+  if (task.dueDate !== null && task.dueDate <= day) return true;
+  if (blocks.some(({ endsAt }) => Date.parse(endsAt) > now.getTime())) return true;
+  // Only blocks that have ended: nothing later may be arranged.
+  const tomorrow = instantOf(addDays(day, 1)!, "00:00", timeZone).getTime();
+  const later = task.postponed || (task.planned && startOf(task.planned) >= tomorrow);
+  return blocks.length > 0 && task.dueDate === null && !later;
+}
+
+/** Without a time it was completed just now, and the server has not said so yet. */
+const doneToday = ({ completedAt }: { completedAt?: string }, { now, timeZone }: Settings) =>
+  !completedAt || today(new Date(completedAt), timeZone) === today(now, timeZone);
+
+/**
+ * The subtasks of today of these listed tasks, as rows of their own: open ones
+ * and those completed today. For the list on phones, where a listed task cannot
+ * be expanded. A row that is a subtask has none, so none is listed twice.
+ */
+export function subtaskRows<Task extends TodayTask<Task>, Block extends TodayBlock>(
+  parents: TodayRow<Task, Block>[],
+  given: Block[],
+  settings: Settings,
+): { open: TodayRow<Task, Block>[]; done: TodayRow<Task, Block>[] } {
+  const blocks = blocksOfToday(given, settings);
+  const open: TodayRow<Task, Block>[] = [];
+  const done: TodayRow<Task, Block>[] = [];
+  for (const { task: parent } of parents) {
+    for (const subtask of parent.subtasks) {
+      const row = rowOf(subtask, blocks, settings.now, parent);
+      if (subtask.status === "open") {
+        if (belongs(subtask, row, settings)) open.push(row);
+      } else if (doneToday(subtask, settings)) done.push(row);
+    }
+  }
+  return { open, done };
+}
+
 export function todayRows<Task extends TodayTask<Task>, Block extends TodayBlock>(
   list: { open: Task[]; completed: Task[] },
   given: Block[],
   settings: Settings,
 ): { open: TodayRow<Task, Block>[]; done: TodayRow<Task, Block>[] } {
-  const { now, timeZone } = settings;
-  const day = today(now, timeZone);
-  const tomorrow = instantOf(addDays(day, 1)!, "00:00", timeZone).getTime();
-  const first = instantOf(day, "00:00", timeZone).getTime();
-  // Not those of yesterday, just after midnight, or one on its way to another day.
-  const blocks = given.filter(
-    (block) => startOf(block) < tomorrow && Date.parse(block.endsAt) > first,
-  );
+  const { now } = settings;
+  const blocks = blocksOfToday(given, settings);
   const open: TodayRow<Task, Block>[] = [];
   const done: TodayRow<Task, Block>[] = [];
-  // As `listToday` has it. `task` is as listed, so `planned` can be of another day.
-  const belongs = (task: Task, { blocks }: TodayRow<Task, Block>) => {
-    if (task.dueDate !== null && task.dueDate <= day) return true;
-    if (blocks.some(({ endsAt }) => Date.parse(endsAt) > now.getTime())) return true;
-    // Only blocks that have ended: nothing later may be arranged.
-    const later = task.postponed || (task.planned && startOf(task.planned) >= tomorrow);
-    return blocks.length > 0 && task.dueDate === null && !later;
-  };
-  // Without a time it was completed just now, and the server has not said so yet.
-  const doneToday = ({ completedAt }: Task) =>
-    !completedAt || today(new Date(completedAt), timeZone) === day;
 
   for (const task of [...list.open, ...list.completed]) {
     const row = rowOf(task, blocks, now);
     if (task.status === "completed") {
-      if (doneToday(task)) done.push(row);
-    } else if (belongs(task, row)) open.push(row);
+      if (doneToday(task, settings)) done.push(row);
+    } else if (belongs(task, row, settings)) open.push(row);
     else {
       // Only its subtasks belong to today.
-      for (const subtask of task.subtasks) {
-        const own = rowOf(subtask, blocks, now, task);
-        if (subtask.status === "open") {
-          if (belongs(subtask, own)) open.push(own);
-        } else if (doneToday(subtask)) done.push(own);
-      }
+      const own = subtaskRows([row], blocks, settings);
+      open.push(...own.open);
+      done.push(...own.done);
     }
   }
 

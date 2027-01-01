@@ -51,7 +51,12 @@
     "now": "Now: {time}",
     "focus": "Focus",
     "focusStart": "Start focus",
-    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}"
+    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}",
+    "agenda": "Coming up today",
+    "yesterday": "Yesterday",
+    "overdue": "Overdue",
+    "event": "Event",
+    "until": "until {time}"
   },
   "Tasks": {
     "title": "Tasks",
@@ -264,7 +269,9 @@
       "upcoming": "Upcoming",
       "none": "No date"
     },
-    "openAtLeast": "at least {count} open"
+    "openAtLeast": "at least {count} open",
+    "doneIn": "Done: {title}, project: {project}",
+    "tomorrow": "Tomorrow"
   },
   "Trash": {
     "title": "Trash",
@@ -1189,7 +1196,8 @@
     "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
     "showFailure": "Show",
     "placeholder": "What is on your mind? For example: Dentist tomorrow 2pm",
-    "found": "Recognised:"
+    "found": "Recognised:",
+    "todayPlaceholder": "What is on?"
   },
   "ApiTokens": {
     "title": "Access for agents",

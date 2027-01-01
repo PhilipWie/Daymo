@@ -58,7 +58,7 @@ import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type 
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
-import { useTaskEditors, type Editor } from "./use-task-editors";
+import { useTaskEditors, type Editor, type Tomorrow } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
 export type Watcher = (change: Change, outcome: Outcome) => void;
@@ -96,7 +96,8 @@ type Tasks = {
   toggle: (task: TaskView) => void;
   /** Moves a task to tomorrow. */
   postpone: (task: TaskView, move: Postponement) => void;
-  openTask: (task: TaskView) => void;
+  /** With `tomorrow`, the dialog offers to move the task there. */
+  openTask: (task: TaskView, tomorrow?: Tomorrow) => void;
   /** A new task in this project, or in the Inbox. */
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
   /** `projectId` is the project that is open, if one is. */
@@ -583,9 +584,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     watch,
     toggle,
     postpone,
-    openTask: (task) => {
+    openTask: (task, tomorrow) => {
       quiet();
-      tasks.openTask(task);
+      tasks.openTask(task, tomorrow);
     },
     openNew: (projectId, input) => {
       quiet();

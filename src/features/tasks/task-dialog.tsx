@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,8 @@ type TaskDialogProps = {
   onDiscard: (editor: Editor) => void;
   onSaveAsNew: (editor: Editor) => void;
 };
+
+const noChanges = () => () => {};
 
 const inputClass =
   "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
@@ -86,6 +88,15 @@ function TaskForm(props: TaskFormProps) {
   const conflictBox = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const { draft, errors, saving, confirming, conflict, failure, gone } = editor;
+
+  // Whether there is something to move. Read like a store, which React asks again
+  // after the commit, when the view that answers is up to date.
+  const movable = useSyncExternalStore(
+    noChanges,
+    () => !!editor.tomorrow?.(),
+    () => false,
+  );
+  const [, lookAgain] = useState(0);
 
   // The repetition that went with an emptied date, for when a date returns.
   const removed = useRef<Repeat>(null);
@@ -178,7 +189,7 @@ function TaskForm(props: TaskFormProps) {
     return false;
   }
 
-  /** Closes the dialog on the way to the timer, unless input would be lost. */
+  /** Closes the dialog on the way to the timer or to tomorrow, unless input would be lost. */
   function leave() {
     if (editor.confirming || !show(halfFilled())) return false;
     const clean = editor.saving || !isUnsaved(editor);
@@ -371,7 +382,22 @@ function TaskForm(props: TaskFormProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FocusTotal task={task} />
           {task.status === "open" && !task.pending && (
-            <span className="ml-auto">
+            <span className="ml-auto flex flex-wrap justify-end gap-2">
+              {movable && (
+                <Button
+                  variant="secondary"
+                  aria-disabled={saving}
+                  // Not while input would stay open with the old date.
+                  onClick={() => {
+                    // It may have left the Today view since it was offered.
+                    const move = editor.tomorrow?.();
+                    if (!move) return lookAgain((count) => count + 1);
+                    if (leave()) move();
+                  }}
+                >
+                  {t("tomorrow")}
+                </Button>
+              )}
               <FocusButton task={task} leave={leave} labelled />
             </span>
           )}
