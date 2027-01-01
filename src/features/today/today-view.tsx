@@ -32,7 +32,7 @@ import { colorName } from "@/lib/project-colors";
 import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
-import { phoneEntries, postponementOf, todayRows, type TodayRow } from "./model";
+import { phoneDone, phoneEntries, postponementOf, todayRows, type TodayRow } from "./model";
 import { PhoneToday } from "./phone-today";
 import { Ribbon } from "./ribbon";
 import { TodayFocus } from "./today-focus";
@@ -98,10 +98,11 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   useEffect(() => {
     latest.current = { rows: all, now, day, postpone };
   });
+  // Nothing, if there is no row to move anymore.
   const tomorrow = (id: string) => {
     const { rows, now, day, postpone } = latest.current;
     const entry = rows.find(({ task }) => task.id === id);
-    if (entry) postpone(entry.task, postponementOf(entry, now, day));
+    return entry && (() => postpone(entry.task, postponementOf(entry, now, day)));
   };
   const { container, leave, expanded, props } = useTaskRows({
     shown: {
@@ -220,7 +221,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
       )}
       <PhoneToday
         entries={entries}
-        done={rows.done}
+        done={phoneDone(rows, events, { now, timeZone })}
         state={state}
         focus={focus}
         now={now}

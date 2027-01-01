@@ -27,7 +27,12 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
   // It is always open where it is seen: also again after its text was discarded.
   // A hidden one loads nothing, until it gets the focus.
   const start = useEffectEvent(() => {
-    if (!quickAdd && (field.current?.checkVisibility?.() ?? true)) open();
+    const input = field.current!;
+    if (quickAdd || !(input.checkVisibility?.() ?? true)) return;
+    // What was typed before the page was ready is in the field alone.
+    const held = input.value;
+    open();
+    if (held) actions.onType(held);
   });
   useEffect(() => start(), [quickAdd]);
   const leave = useEffectEvent(onLeave);

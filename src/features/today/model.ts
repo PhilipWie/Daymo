@@ -8,7 +8,7 @@ import type { PlainDate } from "@/lib/format";
 import { blocksToMove } from "@/lib/postpone";
 import { addDays } from "@/lib/recurrence/dates";
 import { taskPriorities } from "@/lib/task-values";
-import type { TodayRow as Row } from "@/lib/today";
+import { subtaskRows, type TodayRow as Row } from "@/lib/today";
 
 export { todayRows } from "@/lib/today";
 
@@ -28,31 +28,17 @@ export type PhoneEntry =
     }
   | { kind: "event"; event: EventView; at?: number; until?: number };
 
-type Day = { now: Date; timeZone: string; first: number; tomorrow: number };
+/** The blocks, which the calendar has among its events. */
+const blocksOf = (events: EventView[]) => events.flatMap((event) => event.block ?? []);
 
-/**
- * The open subtasks of the listed tasks that have a line of their own on phones,
- * which have no other place for them: those with a block today that is not over,
- * and those due today or overdue. A row of `todayRows` that is a subtask has no
- * subtasks, so none is listed twice.
- */
-function subtaskRows(rows: TodayRow[], blocks: BlockView[], { now, timeZone }: Day): TodayRow[] {
-  const day = today(now, timeZone);
-  return rows.flatMap(({ task: parent }) =>
-    parent.subtasks.flatMap((task) => {
-      if (task.status !== "open") return [];
-      const own = blocks
-        .filter((block) => block.taskId === task.id)
-        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-      const ahead = own.find(({ endsAt }) => Date.parse(endsAt) > now.getTime());
-      if (!ahead && !(task.dueDate !== null && task.dueDate <= day)) return [];
-      const block = ahead ?? own.at(-1);
-      if (!block) return { task, parent, blocks: own };
-      const { id: blockId, startsAt, endsAt, version } = block;
-      const planned = { blockId, startsAt, endsAt, version, more: 0 };
-      return { task: { ...task, planned }, parent, blocks: own };
-    }),
-  );
+/** The done tasks of the list on phones, with the subtasks of the listed ones. */
+export function phoneDone(
+  rows: { open: TodayRow[]; done: TodayRow[] },
+  events: EventView[],
+  settings: { now: Date; timeZone: string },
+): TodayRow[] {
+  const listed = [...rows.open, ...rows.done];
+  return [...rows.done, ...subtaskRows(listed, blocksOf(events), settings).done];
 }
 
 /**
@@ -70,9 +56,6 @@ export function phoneEntries(
   const midnight = (date: PlainDate) => instantOf(date, "00:00", timeZone).getTime();
   const first = midnight(day);
   const tomorrow = midnight(addDays(day, 1)!);
-  const blocks = events
-    .flatMap((event) => event.block ?? [])
-    .filter((block) => Date.parse(block.startsAt) < tomorrow && Date.parse(block.endsAt) > first);
   const overdue: PhoneEntry[] = [];
   const untimed: PhoneEntry[] = [];
   const untimedTasks: PhoneEntry[] = [];
@@ -84,7 +67,8 @@ export function phoneEntries(
       ? instantOf(task.dueDate!, task.dueTime ?? "00:00", timeZone).getTime()
       : 0;
   const rank = ({ task }: TodayRow) => taskPriorities.indexOf(task.priority);
-  const all = [...rows, ...subtaskRows(rows, blocks, { now, timeZone, first, tomorrow })].sort(
+  const subtasks = subtaskRows(rows, blocksOf(events), { now, timeZone }).open;
+  const all = [...rows, ...subtasks].sort(
     (a, b) =>
       due(a) - due(b) || rank(b) - rank(a) || a.task.createdAt.localeCompare(b.task.createdAt),
   );

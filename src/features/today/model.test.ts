@@ -5,7 +5,7 @@ import type { BlockView } from "@/features/planning/types";
 import type { TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 
-import { halfHourAt, phoneEntries, postponementOf, todayRows } from "./model";
+import { halfHourAt, phoneDone, phoneEntries, postponementOf, todayRows } from "./model";
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -269,20 +269,58 @@ describe("subtasks in phoneEntries", () => {
         sub("overdue", { dueDate: "2027-05-02" }),
         sub("later", { dueDate: "2027-05-09" }),
         sub("ended"),
+        sub("ended-later", { dueDate: "2027-05-09" }),
         sub("done", { dueDate: day, status: "completed" }),
       ],
       [
         block("planned", "14:00", "15:00"),
         block("planned", "16:00", "17:00"),
         block("ended", "08:00", "09:00"),
+        block("ended-later", "08:00", "09:00"),
       ],
     );
 
-    expect(found.map(({ row }) => row.task.id)).toEqual(["overdue", "parent", "due", "planned"]);
-    expect(found.map(({ row }) => row.parent?.id)).toEqual(["parent", undefined, "parent", "parent"]);
-    expect(found[3]).toMatchObject({ at: Date.parse(at("14:00")) });
-    expect(found[3]!.row.blocks).toHaveLength(2);
-    expect(found[3]!.row.task.planned?.startsAt).toBe(at("14:00"));
+    // A block that is over keeps it, without a time.
+    expect(found.map(({ row }) => row.task.id)).toEqual([
+      "overdue",
+      "parent",
+      "due",
+      "ended",
+      "planned",
+    ]);
+    expect(found.map(({ row }) => row.parent?.id)).toEqual([
+      "parent",
+      undefined,
+      "parent",
+      "parent",
+      "parent",
+    ]);
+    expect(found[3]).not.toHaveProperty("at");
+    expect(found[4]).toMatchObject({ at: Date.parse(at("14:00")) });
+    expect(found[4]!.row.blocks).toHaveLength(2);
+    expect(found[4]!.row.task.planned?.startsAt).toBe(at("14:00"));
+  });
+
+  it("takes those completed today to the done ones, each once", () => {
+    const done = (id: string, completedAt?: string) =>
+      sub(id, { status: "completed", completedAt });
+    const open = task("parent", {
+      dueDate: day,
+      subtasks: [done("today", at("09:00")), done("before", at("09:00", "2027-05-02"))],
+    });
+    const closed = task("closed", {
+      status: "completed",
+      subtasks: [done("with-it")],
+    });
+    const other = task("other", { subtasks: [done("alone")] });
+    const list = rows([open, other], [], [closed]);
+
+    expect(phoneDone(list, [], { now, timeZone: zone }).map(({ task }) => task.id)).toEqual([
+      "alone",
+      "closed",
+      "today",
+      "with-it",
+    ]);
   });
 
   it("lists one of an unlisted parent once", () => {

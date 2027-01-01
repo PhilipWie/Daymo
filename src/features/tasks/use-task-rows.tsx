@@ -8,6 +8,7 @@ import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
 import type { State, TaskView } from "./types";
+import type { Tomorrow } from "./use-task-editors";
 
 type Options = {
   /** The tasks of each section, in the order of the screen. */
@@ -15,8 +16,8 @@ type Options = {
   state: State;
   now: Date;
   timeZone: string;
-  /** Of the Today view: moves the task with this ID to tomorrow. */
-  tomorrow?: (id: string) => void;
+  /** Of the Today view: how to move the task with this ID to tomorrow. */
+  tomorrow?: (id: string) => ReturnType<Tomorrow>;
 };
 
 /** Which element gets the focus once another one has left the page. */

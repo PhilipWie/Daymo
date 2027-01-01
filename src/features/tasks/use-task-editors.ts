@@ -23,6 +23,9 @@ import { fieldOfProblem } from "@/lib/recurrence/repeat";
 import { followTask, type Change } from "./state";
 import { listKey, type TagView, type TaskView } from "./types";
 
+/** How to move the task to tomorrow, asked anew each time. Nothing if it cannot. */
+export type Tomorrow = () => (() => void) | undefined;
+
 export type Editor = {
   key: number;
   /** Of all waiting dialogs, task or name, the lowest is shown. */
@@ -43,7 +46,7 @@ export type Editor = {
   /** The series was to start again when the task turned out to differ. */
   restarting?: boolean;
   /** Moves the task to tomorrow, for one that was opened from the Today view. */
-  tomorrow?: () => void;
+  tomorrow?: Tomorrow;
   /** The task was moved to the trash elsewhere. */
   gone?: boolean;
   /** Why the last attempt to save failed. */
@@ -121,7 +124,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     setEditors((all) => [editor, ...all]);
   }
 
-  function openTask(task: TaskView, tomorrow?: () => void) {
+  function openTask(task: TaskView, tomorrow?: Tomorrow) {
     setOpened((all) => ({ ...all, [task.id]: task }));
     show({ ...editorFor(task, toDraft(task)), tomorrow });
   }

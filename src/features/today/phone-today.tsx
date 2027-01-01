@@ -35,7 +35,7 @@ type Props = {
   /** Says that not all open tasks are listed. */
   limit: ReactNode;
   onOpenEvent: (event: EventView) => void;
-  tomorrow: (id: string) => void;
+  tomorrow: (id: string) => (() => void) | undefined;
 };
 
 const rowClass = "flex min-h-14 items-center gap-1";

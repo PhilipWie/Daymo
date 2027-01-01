@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // The Today view with the providers of the app and a mocked server.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
@@ -14,6 +17,7 @@ import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot, TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 import type { ListedSessionView } from "@/lib/focus";
+import messages from "@/messages/de.json";
 import { renderWithMessages } from "@/test/render";
 
 import { TodayView } from "./today-view";
@@ -164,8 +168,9 @@ afterEach(async () => {
   loadCalendar.mockResolvedValue({ status: "offline" });
 });
 
-async function show(tasks: Snapshot, entries: CalendarSnapshot) {
-  renderWithMessages(
+function app(tasks: Snapshot, entries: CalendarSnapshot) {
+  // As in the root layout: the dialog of a task is inside the providers of focus.
+  return (
     <ChangesProvider>
       <FocusProvider>
         <PlanningProvider>
@@ -176,8 +181,12 @@ async function show(tasks: Snapshot, entries: CalendarSnapshot) {
           </TasksProvider>
         </PlanningProvider>
       </FocusProvider>
-    </ChangesProvider>,
+    </ChangesProvider>
   );
+}
+
+async function show(tasks: Snapshot, entries: CalendarSnapshot) {
+  renderWithMessages(app(tasks, entries));
   await act(async () => {});
 }
 
@@ -716,6 +725,102 @@ describe("TodayView on phones", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it("keeps a completed subtask among the done ones, reopens it and takes it back", async () => {
+    const family = (status: "open" | "completed", readAt: number) => {
+      const due = child("Due", { dueDate: day, status, completedAt: undefined });
+      const parent = task("Parent", { subtasks: [due] });
+      return { ...snapshot([parent, task("Next")]), readAt };
+    };
+    let reads = now;
+    sendTask.mockImplementation(async ({ type }) => ({
+      outcome: { status: "ok", changed: true, changeId: type, versions: [] },
+      snapshot: family(type === "complete" ? "completed" : "open", ++reads),
+    }));
+    await show(family("open", now), calendar());
+    const names = () => rows().map((name) => name.trim().split(" ")[0]);
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+
+    const order = names();
+    const neighbour = order[order.indexOf("Due") + 1] ?? order[order.indexOf("Due") - 1];
+    const box = agenda().getByRole("checkbox", { name: "Erledigt: Due" });
+    box.focus();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(focused()).toBe(`Erledigt: ${neighbour}`);
+    expect(names()).not.toContain("Due");
+    expect(done()!.querySelector("summary")!.textContent).toBe("Erledigt (1)");
+    expect(done()!.textContent).toContain("Teil von „Parent“");
+
+    sendUndo.mockResolvedValue({
+      outcome: { status: "ok", changeId: "undo", versions: [] },
+      parts: { tasks: family("open", now + 10) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
+    await act(async () => {});
+    expect(names()).toContain("Due");
+    expect(done()).toBeNull();
+
+    reads = now + 20;
+    fireEvent.click(agenda().getByRole("checkbox", { name: "Erledigt: Due" }));
+    await act(async () => {});
+    fireEvent.click(within(done()!).getByRole("checkbox", { name: "Erledigt: Due", hidden: true }));
+    await act(async () => {});
+    expect(names()).toContain("Due");
+    expect(done()).toBeNull();
+    expect(sendTask.mock.lastCall![0]).toMatchObject({ type: "reopen", id: "Due" });
+  });
+
+  it("takes the button for tomorrow away once the task has left the day", async () => {
+    await show(snapshot([task("One")]), calendar());
+    const dialog = openTask("One");
+    expect(dialog.getByRole("button", { name: "Auf morgen" })).toBeTruthy();
+
+    const moved = snapshot([task("One", { dueDate: "2027-05-10", version: 2 })]);
+    loadSnapshot.mockResolvedValue({ ...moved, readAt: now + 1 });
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+
+    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+  });
+
+  it("keeps the dialog open if nothing is left to move at the press", async () => {
+    const planned = task("Planned task", { dueDate: null });
+    await show(snapshot([planned]), calendar([], [block]));
+    const dialog = openTask("Planned task");
+    const button = dialog.getByRole("button", { name: "Auf morgen" });
+
+    // The next day, on which the block is over and the task not of today.
+    vi.setSystemTime(now + 86_400_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    fireEvent.click(button);
+    await act(async () => {});
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was typed before the page was ready", async () => {
+    const page = (
+      <NextIntlClientProvider locale="de" messages={messages} timeZone={zone}>
+        {app(snapshot([]), calendar())}
+      </NextIntlClientProvider>
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(page);
+    const input = () => container.querySelector<HTMLInputElement>("[data-quick-inline]")!;
+    input().value = "Milch";
+
+    let root: ReturnType<typeof hydrateRoot>;
+    await act(async () => void (root = hydrateRoot(container, page)));
+    await act(() => vi.dynamicImportSettled());
+
+    expect(input().value).toBe("Milch");
+    expect(phone().getByRole("button", { name: "Mehr Angaben" })).toBeTruthy();
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   it("does not open an event that is still being saved", async () => {
     const saving = { ...event("Dinner", "19:00", "20:00"), pending: true };
     await show(snapshot([]), calendar([saving]));
@@ -774,6 +879,8 @@ describe("TodayView on phones", () => {
     );
 
     expect(screen.getByRole("link", { name: "Liste ansehen" })).toBeTruthy();
+    // Nor does the field still say that it is being saved.
+    expect(phone().queryByText(/wird gespeichert …/)).toBeNull();
     restore();
   });
 
