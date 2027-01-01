@@ -170,7 +170,7 @@ docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait   # Postg
 docker compose pull db && docker compose build --pull && docker compose up -d   # build, update and start the deployment stack
 docker compose exec backup sh /scripts/backup.sh now   # back up the database at once
 scripts/restore.sh  # list the backups, or restore the one that is named
-docker compose pull && docker compose up -d   # update a stack with published images (COMPOSE_FILE in .env)
+scripts/update.sh   # update a stack with published images (COMPOSE_FILE in .env), with a backup
 bash scripts/test-compose.sh   # check the deployment stack as a throwaway project
 ```
 

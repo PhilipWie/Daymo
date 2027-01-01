@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and starts the Compose stack as its own throwaway project and checks it.
 # It never reads `.env` and never touches the project `daymo`.
-# Needs Docker Engine 28 or later with Compose, curl and openssl. Set DAYMO_TEST_PORT to choose the port.
+# Needs Docker Engine 28 or later with Compose, curl, git and openssl. Set DAYMO_TEST_PORT to choose the port.
 # Every image and build stage gets a label with the project name. At the end, also
 # after a failure or an interruption, exactly these are removed.
 # DAYMO_TEST_STALE_IMAGES=1 also tests the update from older base images. It moves
@@ -149,6 +149,9 @@ cleanup() {
     fi
     # Only the names that this run gave to its own images.
     docker image rm --no-prune "$published_app" "$published_migrate" >/dev/null 2>&1 || true
+    for name in $(docker images --filter "label=$label" --format '{{.Repository}}:{{.Tag}}' | grep '^ghcr\.io/'); do
+      docker image rm --no-prune "$name" >/dev/null 2>&1 || true
+    done
     if remove_built && left=$(labelled_images) && [ -z "$left" ]; then
       echo "No image with the label $label is left."
     else
@@ -332,6 +335,8 @@ databases() {
 }
 # Which containers run and since when, so that a short stop shows.
 since() { inspect "$1" '{{.Id}} {{.State.StartedAt}}'; }
+# As restore.sh and update.sh find it out.
+eval "$(sed -n '/^process_start() {/,/^}/p' scripts/lock.sh)"
 lock_gone() { ! docker inspect "$project-restore-lock" >/dev/null 2>&1 || fail "the lock is left"; }
 # make_lock <start time>: the lock of a restore by the process of this script.
 make_lock() {
@@ -399,6 +404,16 @@ mkdir -p "$work/context/public"
 for file in .env .env.local public/.env src/lib/.env drizzle/.env; do
   echo '# must not be in an image' >"$work/context/$file"
 done
+
+# Only where systemd is there anyway, as on the runners of GitHub.
+if command -v systemd-analyze >/dev/null; then
+  step "The units of the update timer are valid"
+  mkdir "$work/units"
+  for unit in docker/systemd/daymo-update.{service,timer}; do
+    sed "s|@DAYMO_DIR@|$PWD|g" "$unit" >"$work/units/${unit##*/}"
+  done
+  systemd-analyze verify "$work/units"/* || fail "systemd refuses the units"
+fi
 
 step "Compose refuses to start without POSTGRES_PASSWORD"
 printf 'POSTGRES_PASSWORD=\n' >"$env_file"
@@ -723,6 +738,186 @@ app_is_healthy
 check "image of app" "$project-app" inspect app '{{.Config.Image}}'
 docker image rm --no-prune "$published_app" "$published_migrate" >/dev/null
 
+step "An installation with published images, cloned from a repository"
+# A repository and a clone of it as on a server, without the settings of the user.
+git_settings=(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+  GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid)
+tgit() { env "${git_settings[@]}" git "$@"; }
+mkdir "$work/source"
+tar -C "$work/context" -cf - . | tar -C "$work/source" -xf -
+tgit -C "$work/source" init --quiet --initial-branch=main
+tgit -C "$work/source" add --all
+tgit -C "$work/source" commit --quiet --message first
+tgit clone --quiet --bare "$work/source" "$work/remote.git"
+tgit -C "$work/source" remote add origin "$work/remote.git"
+tgit clone --quiet "$work/remote.git" "$work/server"
+# commit: a new commit on the branch. Prints its SHA.
+commit() {
+  echo "$RANDOM" >>"$work/source/README.md" &&
+    tgit -C "$work/source" commit --quiet --all --message next &&
+    tgit -C "$work/source" push --quiet origin main &&
+    tgit -C "$work/source" rev-parse HEAD
+}
+# publish <sha> [<command of migrate>]: the images of a commit, as GitHub makes
+# them, from the built ones and without a build.
+publish() {
+  local target id change
+  for target in app migrate; do
+    change=(--change "LABEL org.opencontainers.image.revision=$1")
+    if [ "$target" = migrate ] && [ $# -gt 1 ]; then change+=(--change "CMD $2"); fi
+    id=$(docker create --network none "$project-$target") &&
+      docker commit "${change[@]}" "$id" "ghcr.io/philipwie/daymo-$target:$1" >/dev/null &&
+      docker rm --volumes "$id" >/dev/null || fail "could not make the image of $target"
+  done
+}
+server_files="$work/server/compose.yaml:$work/server/compose.images.yaml"
+compose_server() {
+  "${compose_command[@]}" --project-name "$project" --env-file "$work/server/.env" \
+    --file "$work/server/compose.yaml" --file "$work/server/compose.images.yaml" "$@"
+}
+# A `docker` whose `pull` finds the images, does not find them, or has no network.
+cat >"$work/stub/docker" <<STUB
+#!/bin/sh
+if [ "\$1" = pull ]; then
+  case \${PULL:-there} in
+    there) exit 0 ;;
+    absent) echo "Error response from daemon: manifest unknown" >&2 ;;
+    *) echo "Error response from daemon: Get https://ghcr.io/v2/: dial tcp: no such host" >&2 ;;
+  esac
+  exit 1
+fi
+exec "$(command -v docker)" "\$@"
+STUB
+chmod +x "$work/stub/docker"
+# update <arguments of update.sh...>: PULL says what fetching does, and `prefix`
+# runs it as another user.
+prefix=()
+update() {
+  ${prefix[@]+"${prefix[@]}"} env "${git_settings[@]}" PATH="$work/stub:$PATH" PULL="${PULL:-there}" \
+    COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$server_files" \
+    COMPOSE_ENV_FILES="$work/server/.env" "$work/server/scripts/update.sh" "$@"
+}
+first=$(tgit -C "$work/server" rev-parse HEAD) || fail "the clone has no commit"
+publish "$first"
+{
+  cat "$env_file"
+  echo 'COMPOSE_FILE=compose.yaml:compose.images.yaml'
+  echo "DAYMO_VERSION=$first"
+} >"$work/server/.env"
+# Not the mode of a new temporary file, to see that it is kept.
+chmod 640 "$work/server/.env"
+compose_server up --detach --pull never --no-build
+app_is_healthy
+backup_sleeps_now() { wait_for "the backup service sleeps" 1 backup_sleeps; }
+backup_sleeps_now
+
+# All that an update without success must leave as it is.
+installation() {
+  since app && since db && since backup && backup_count &&
+    tgit -C "$work/server" rev-parse HEAD && cat "$work/server/.env"
+}
+# unchanged <success or failure> <message> <arguments of update.sh...>
+unchanged() {
+  local expected=$1 message=$2 before after output result=success
+  shift 2
+  before=$(installation) || fail "could not look before an update"
+  output=$(update "$@" 2>&1) || result=failure
+  [ "$result" = "$expected" ] || fail "update that changes nothing ($message): $result: $output"
+  [[ $output == *"$message"* ]] || fail "unclear message: $output"
+  [[ $output != *"$db_password"* ]] || {
+    dump_logs=false
+    fail "the output of the update holds the database password"
+  }
+  after=$(installation) || fail "could not look after an update"
+  [ "$after" = "$before" ] || fail "the installation changed: $output"
+  lock_gone
+}
+
+step "Nothing new changes nothing"
+unchanged success "Nothing new"
+unchanged success "" --timer
+
+step "Without images, network, backup, a clean clone or the lock, nothing changes"
+second=$(commit) || fail "could not make a commit"
+PULL=absent unchanged success "are not there yet" --timer
+PULL=network unchanged failure "Could not fetch ghcr.io/philipwie/daymo-migrate:$second" --timer
+publish "$second"
+compose_server stop backup
+# Not `since`: the stopped service has the start time from before.
+unchanged failure "No backup, so no update"
+compose_server start backup
+backup_sleeps_now
+echo changed >>"$work/server/README.md"
+unchanged failure "were changed by hand"
+tgit -C "$work/server" checkout --quiet README.md
+make_lock "$(process_start $$)"
+# `unchanged` expects that no lock is left.
+for arguments in "" --timer; do
+  before=$(installation) || fail "could not look before an update"
+  result=success
+  # shellcheck disable=SC2086
+  output=$(update $arguments 2>&1) || result=failure
+  [[ $output == *"Another update or restore"* ]] || fail "unclear message: $output"
+  expect "update while locked $arguments" "$result" "$([ -n "$arguments" ] && echo success || echo failure)"
+  after=$(installation) || fail "could not look after an update"
+  [ "$after" = "$before" ] || fail "a locked update changed the installation"
+done
+docker rm "$project-restore-lock" >/dev/null || fail "the lock of another run was removed"
+
+step "An update keeps the data, makes a backup and sets the version"
+# In CI as root, as the timer runs: git then runs as the owner of the clone.
+if [ "${CI:-}" = true ] && sudo -n true 2>/dev/null; then prefix=(sudo -n env HOME=/root); fi
+env_listing() { ls -ln "$work/server/.env" | awk '{ print $1, $3, $4 }'; }
+other_settings() { grep -v '^DAYMO_VERSION=' "$work/server/.env"; }
+listing=$(env_listing)
+settings=$(other_settings)
+before_data=$(data) || fail "could not read the data"
+count=$(backup_count) || fail "could not count the backups"
+output=$(update 2>&1) || fail "the update failed: $output"
+app_is_healthy
+[[ $output == *"from ${first:0:12} to ${second:0:12}. Backup from before: daymo-"* ]] ||
+  fail "unclear message: $output"
+check "commit of the clone" "$second" tgit -C "$work/server" rev-parse HEAD
+check "image of app" "ghcr.io/philipwie/daymo-app:$second" inspect app '{{.Config.Image}}'
+check "data after the update" "$before_data" data
+check "backups after the update" $((count + 1)) backup_count
+check "version in the settings" "DAYMO_VERSION=$second" grep '^DAYMO_VERSION=' "$work/server/.env"
+check "mode and owner of the settings" "$listing" env_listing
+check "other settings" "$settings" other_settings
+check "files of another user in the clone" "" find "$work/server" ! -user "$(id -u)"
+prefix=()
+lock_gone
+
+step "A failed start is reported, not tried again by the timer, and tried by hand"
+third=$(commit) || fail "could not make a commit"
+publish "$third" '["false"]'
+before_data=$(data) || fail "could not read the data"
+if output=$(update --timer 2>&1); then fail "an update that cannot start succeeded"; fi
+[[ $output == *"is not complete"*"Version from before: $second"*"Backup from before: daymo-"* ]] ||
+  fail "unclear message: $output"
+kept=$(sed -n 's/.*Backup from before: //p' <<<"$output")
+[ -f "$work/backups/$kept" ] || fail "the named backup does not exist"
+check "version in the settings" "DAYMO_VERSION=$third" grep '^DAYMO_VERSION=' "$work/server/.env"
+unchanged failure "is not tried again by itself" --timer
+if output=$(update 2>&1); then fail "an update that cannot start succeeded"; fi
+[[ $output == *"==> Start ${third:0:12}"*"Backup from before: $kept"* ]] ||
+  fail "not tried again by hand: $output"
+publish "$third"
+output=$(update 2>&1) || fail "the update failed: $output"
+app_is_healthy
+[[ $output == *"from ${second:0:12} to ${third:0:12}. Backup from before: $kept"* ]] ||
+  fail "unclear message: $output"
+check "data after the update" "$before_data" data
+[ ! -e "$work/server/.git/daymo-update-failed" ] || fail "the failure is still remembered"
+# The version from before last is gone, the one from before stays.
+image_there() { if docker image inspect "ghcr.io/philipwie/daymo-app:$1" >/dev/null 2>&1; then echo yes; else echo no; fi; }
+check "image of the oldest version" no image_there "$first"
+check "image of the version from before" yes image_there "$second"
+# Back to the built images.
+compose up --detach
+app_is_healthy
+
 step "The database log holds no content of a rejected row"
 # Built by the database, so that the logged statement does not hold it either.
 marker=rejected-row-marker
@@ -843,8 +1038,6 @@ check "databases after a failed safety backup" daymo databases
 lock_gone
 
 step "A lock is taken over when its process is gone, and only then"
-# As restore.sh finds it out.
-eval "$(sed -n '/^process_start() {/,/^}/p' scripts/restore.sh)"
 # It fails once it has the lock, as there is no such file.
 missing=daymo-19990101T000000Z.dump
 started_at=$(process_start $$) || fail "could not find the start of this script"

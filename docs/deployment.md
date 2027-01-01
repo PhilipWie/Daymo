@@ -222,13 +222,23 @@ COMPOSE_FILE=compose.yaml:compose.images.yaml
 You still need the clone: Compose reads its files, and the backup and restore scripts come from it. The commands of this guide change as follows:
 
 - To start for the first time: as above, `docker compose up -d` fetches the images.
-- To update: `git pull`, `docker compose pull`, `docker compose up -d`. `pull` also gets new patches of PostgreSQL. The images of a commit appear only some minutes after it reached the branch. This prints the commit of the fetched app, which should be the one of `git rev-parse HEAD`; if not, wait, then pull again before `up -d`:
+- To update: `scripts/update.sh`, see [Updating](#updating). The images of a commit appear only some minutes after it reached the branch.
+- New patches of PostgreSQL, from time to time: `docker compose pull db`, then `docker compose up -d`.
 
-  ```bash
-  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/philipwie/daymo-app:main
-  ```
+**An installation that was built on the server** changes over once by hand. It keeps its data, its volume and its backups:
 
-- [Going back](#going-back): **first** set `DAYMO_VERSION` in `.env` to the full SHA of the version from before (`git rev-parse <version-from-before>`), else the new images keep running. Then use `docker compose pull app migrate` wherever it says `docker compose build`. To return to the new version, remove `DAYMO_VERSION` again. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
+```bash
+cd ~/Daymo
+git rev-parse HEAD      # note the version, in case you go back
+git checkout main
+git pull                # brings the script
+nano .env               # add COMPOSE_FILE=compose.yaml:compose.images.yaml
+scripts/update.sh       # fetches the images, makes a backup and starts them
+```
+
+If it says that the images are not there yet, run it again some minutes later. Until it has run through, do not run `docker compose up -d`.
+
+- [Going back](#going-back): **first** set `DAYMO_VERSION` in `.env` to the full SHA of the version from before (`git rev-parse <version-from-before>`), else the new images keep running. Then use `docker compose pull app migrate` wherever it says `docker compose build`. To return to the new version, run `git checkout main` and `scripts/update.sh`. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
 
 ## 5. HTTPS and the first login
 
@@ -469,6 +479,56 @@ If the present database is too broken to be saved, the script stops and names `-
 
 ## Updating
 
+### With published images
+
+```bash
+cd ~/Daymo
+scripts/update.sh
+```
+
+Run it as `you`, or with `sudo`. On the branch `main` or `develop`, it gets the newest commit and the [published images](#published-images) of exactly that commit while Daymo keeps running, makes a backup, and starts the new version. It sets `DAYMO_VERSION` in `.env` to that commit, so that `docker compose up -d` by hand runs the same. Then it says from which to which commit it went and names the backup. It keeps the images of the version from before and removes older ones.
+
+It changes nothing if there is nothing new, if the images are not there yet (they never appear for a commit whose checks failed), if the network or the backup fails, if files of the clone were changed by hand, or while a restore runs. If the new version does not start, Daymo can stay down: the script then says how to look, and names the commit and the backup to [go back](#going-back) to. A run by hand tries again.
+
+### Updating by itself
+
+A systemd timer can run the script every 5 minutes. It is off until you turn it on.
+
+**Know what you trust then**: whatever is merged into the branch runs on your server without another look, in effect as root. Protect the GitHub account that can merge there with two-factor authentication. The same goes for your own fork.
+
+Turn it on once, in the directory of Daymo, after `scripts/update.sh` has run through by hand:
+
+```bash
+cd ~/Daymo
+for unit in daymo-update.service daymo-update.timer; do
+  sed "s|@DAYMO_DIR@|$PWD|g" "docker/systemd/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now daymo-update.timer
+```
+
+The two files are copies: repeat this if they change, or if you move the directory. To look:
+
+```bash
+systemctl list-timers daymo-update.timer        # the next run
+systemctl status daymo-update.service           # the last run
+journalctl -u daymo-update.service --since today
+```
+
+To turn it off:
+
+```bash
+sudo systemctl disable --now daymo-update.timer
+```
+
+The service runs as root and runs `git` as the owner of the directory. Nobody needs to reach the server from outside for it.
+
+After an update that failed, it does not try that commit again, as that would stop Daymo every time. The service stays failed (`systemctl --failed`) until a newer commit or a run of `scripts/update.sh` by hand works. **Nothing else tells you**, so Daymo may stay down until you look.
+
+Turn the timer off before you want Daymo to stay stopped or on an older version: before [going back](#going-back), and before [moving](#moving-from-another-machine) away.
+
+### Building on the server
+
 First make a backup:
 
 ```bash
@@ -483,7 +543,7 @@ mkdir -p -m 700 backups
 (umask 077; docker compose exec -T db pg_dump -U daymo -Fc daymo > "backups/daymo-$(date -u +%Y%m%dT%H%M%SZ).dump") && ls -l backups
 ```
 
-Then note the present version, get the new one and build it (with [published images](#published-images), fetch it as described there):
+Then note the present version, get the new one and build it:
 
 ```bash
 git rev-parse --short HEAD                               # note the version
@@ -500,6 +560,8 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or go back.
 
 ### Going back
+
+**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. If it says that the version from before was built on this machine, remove `COMPOSE_FILE` from `.env` and build. Once a fixed version is there: `git checkout main`, `scripts/update.sh`, and turn the timer on again.
 
 If the migration failed, the data is unchanged:
 
@@ -555,7 +617,7 @@ Once the new version works:
 docker image prune --force --filter label=org.opencontainers.image.title=daymo
 ```
 
-It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build or fetch. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
+With published images, `scripts/update.sh` removes the old ones itself. This removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build or fetch. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
 
 ## Connecting an agent
 

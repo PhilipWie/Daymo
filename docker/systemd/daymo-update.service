@@ -1,0 +1,21 @@
+# Updates Daymo from its branch, see "Updating by itself" in docs/deployment.md,
+# which also says how to install this file: @DAYMO_DIR@ is the path of the clone.
+[Unit]
+Description=Update Daymo
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Runs as root. The script runs git as the owner of the clone.
+Environment=HOME=/root
+ExecStart="@DAYMO_DIR@/scripts/update.sh" --timer
+# A last limit for a run that hangs: the script limits its fetching itself. At
+# the limit, and at a shutdown, only the script is asked to end, not the programs
+# that it runs. It ignores that while it changes the installation, and gets the
+# time of TimeoutStopSec to finish.
+TimeoutStartSec=45min
+TimeoutStopSec=15min
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true

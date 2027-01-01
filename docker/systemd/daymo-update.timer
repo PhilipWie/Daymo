@@ -1,0 +1,11 @@
+# Off until enabled, see "Updating by itself" in docs/deployment.md.
+[Unit]
+Description=Look for a new version of Daymo every 5 minutes
+
+[Timer]
+# A run that is still going is not started a second time.
+OnCalendar=*:0/5
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target
