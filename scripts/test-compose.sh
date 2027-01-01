@@ -671,7 +671,7 @@ printf 'create table smoke_update (id integer);\n--> statement-breakpoint\nselec
   >"$work/new/drizzle/9999_smoke.sql"
 
 check "version before the update" old marker
-# Build as a separate step, like the README: after `up --build`, Compose 2.37.1 to
+# Build as a separate step, like the guide: after `up --build`, Compose 2.37.1 to
 # 2.38.2 keep the old containers.
 compose_new build
 if compose_new up --detach; then fail "up succeeded although the migration cannot"; fi

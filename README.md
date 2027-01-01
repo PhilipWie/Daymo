@@ -2,7 +2,7 @@
 
 A self-hosted productivity app for one person. It connects tasks, a calendar and a focus timer, and offers the same features to an AI agent through MCP.
 
-**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. The database is backed up daily, on the same machine only, so keep a copy of the [backups](#backups) elsewhere.
+**Status:** early development. Tasks, the calendar, the focus timer and the Today view can be used, and an AI agent can connect through MCP. The database is backed up daily, on the same machine only, so keep a [copy of the backups](docs/deployment.md#copying-backups-to-another-machine) elsewhere.
 
 ![Open tasks on the desktop in light mode, grouped into today and upcoming, with the quick add field at the top and projects and tags in the sidebar](docs/screenshots/tasks-light.png)
 
@@ -33,11 +33,9 @@ Daymo runs with Docker Compose and is meant to be reachable only inside a privat
 
 ## Deployment
 
-A full guide with updates, backups and Tailscale follows in milestone 6.
+[docs/deployment.md](docs/deployment.md) leads step by step from an empty Linux server to a running Daymo: Tailscale, the login, backups, restoring, updating and going back, and common problems.
 
-Daymo needs Docker Engine 28.0 or later and Docker Compose 2.24 or later. Engine 28 keeps the database closed to the host and loopback ports closed to the local network. Engines before 27 ignore the database isolation without any message.
-
-To start it:
+Daymo needs Docker Engine 28.0 or later and Docker Compose 2.24 or later. To start it:
 
 ```bash
 cp .env.example .env
@@ -47,9 +45,9 @@ mkdir -m 700 backups
 docker compose up -d
 ```
 
-This builds the images, which downloads packages and two fonts, applies the migrations and starts the app on `127.0.0.1:3000`, reachable only from the same machine. Set `DAYMO_PORT` in `.env` to use another port. The database publishes no port.
+The app is then on `127.0.0.1:3000`, reachable only from the same machine. Afterwards, [remove the password from `.env`](docs/deployment.md#5-https-and-the-first-login).
 
-To update, get the new code and then run these three commands:
+To update, [make a backup](docs/deployment.md#updating), get the new code and run:
 
 ```bash
 docker compose pull db
@@ -57,67 +55,13 @@ docker compose build --pull
 docker compose up -d
 ```
 
-The image tags only name the major versions of PostgreSQL and Node.js, so without the first two commands Docker keeps using its local copies, with old patches. Run all of them from time to time, even if the code has not changed. PostgreSQL restarts when its image changed. This never changes its major version.
-
-Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
-
-Make a [backup](#backups) before an update, with `docker compose exec backup sh /scripts/backup.sh now`. If the running version has no `backup` service yet, use `(umask 077; mkdir -p backups; docker compose exec -T db pg_dump -U daymo -Fc daymo > backups/daymo-$(date -u +%Y%m%dT%H%M%SZ).dump)`, with your backup directory in place of `backups`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the backup from before the update.
-
-Once the new version works, this frees the disk space of the old one:
-
-```bash
-docker image prune --force --filter label=org.opencontainers.image.title=daymo
-```
-
-It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With the classic builder, which Docker uses without the Buildx plugin, the command above also removes the build stages, so the next build starts from the base image again. With BuildKit, the build stages are not images but build cache: `docker buildx du` shows it. `docker builder prune` clears it, but for every project on the machine. With Colima, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
-
-### Login
-
-On the first start, the migration step creates the only user from `DAYMO_USERNAME` and `DAYMO_INITIAL_PASSWORD`. Without them it fails and the app does not start. Afterwards, remove the password from `.env` and run `docker compose up -d` again. Until then, the stopped `migrate` container still holds the value, visible with `docker inspect`. Both variables are ignored once the user exists. Change the password in the settings. There is no way to reset a forgotten password yet.
-
-The session cookie is `Secure`. Use Daymo over HTTPS, which `tailscale serve` provides. On `http://127.0.0.1`, Safari may not accept the cookie, so the login seems to do nothing.
-
-After 5 failed attempts within 15 minutes, further attempts are rejected until the time shown. The limit counts for everybody who can reach the app.
-
-Rejected logins, password changes and token creations (which ask for the password) show up in `docker compose logs app`, with the time and `invalid` or `limited`, and nothing about who tried. Blocked attempts and unusable input, such as a missing field, add at most one line each in 15 minutes. The app sends its own security headers, including a content security policy, so a proxy in front of it does not need to add any.
-
-The data lives in the volume `daymo_db-data`. `docker compose down` keeps it, `docker compose down -v` deletes it.
-
 ### Backups
 
-The `backup` service writes a copy of the database to `./backups` when it starts, unless the last one is less than a day old, and then every day. `DAYMO_BACKUP_DIR` in `.env` names another directory. The files are called `daymo-YYYYMMDDTHHMMSSZ.dump`, with the time in UTC, and are removed after 14 days, or as many as `DAYMO_BACKUP_DAYS` says, but the newest three always stay. For a backup at once:
-
-```bash
-docker compose exec backup sh /scripts/backup.sh now
-```
-
-Only the owner of the directory can read the files. Create it yourself with `mkdir -m 700 backups` before the service first starts, also on an existing installation: if Docker creates it, it and the backups belong to root. Keep the files private, as they hold everything, including the hashes of your password and tokens. A copy on the same machine does not protect against losing it, so copy them to another one too.
-
-`docker compose ps` shows the service as unhealthy when the last backup is older than 26 hours, and `docker compose logs backup` says why. Nothing else reports it.
-
-Before you go back to a version of Daymo without this service, remove its container with `docker compose rm --stop --force backup`. The backups stay.
+The database is backed up daily into `./backups`; at once with `docker compose exec backup sh /scripts/backup.sh now`. See [Backups](docs/deployment.md#backups).
 
 ### Restoring
 
-```bash
-scripts/restore.sh                                      # list the backups
-scripts/restore.sh daymo-20270101T030000Z.dump          # restore one of them
-```
-
-Run it on the machine of Daymo, in its directory, with the name of a file in the backup directory. It needs Bash. It checks the file, says what will happen and waits for `yes`; `--yes` skips the question. It restores into a new database while Daymo keeps running, then stops Daymo, saves the present state as a backup and puts the new database in its place. If a step before that fails, your data stays as it was. A backup of an older version is migrated. For one of a newer version, update Daymo first.
-
-Restore only files that you trust: a crafted one can run commands in the database container. The database needs room for a second copy of itself meanwhile. Do not start Daymo by hand until the script has ended. After a hard interruption, such as a restart of the machine or `kill -9`, run `docker compose up -d`, look at your data, and run the restore again if it was not done.
-
-Afterwards:
-
-- Everything is as it was at the time of the backup. A focus session that was running then is running again.
-- All devices are signed out, and all tokens of agents are revoked, so that no access returns that you had taken away. Create new [tokens](docs/mcp.md) for your agents.
-- The password is the one of that time.
-- The script names the backup of the state from before. Restoring that one takes you back.
-
-If the present database is too broken to be saved, the script stops and names `--without-backup`. The old database is then kept as `daymo_replaced`, and the script tells you how to remove it. A later restore does not start while such a database may hold the only copy of its data.
-
-On a new machine, get the code, create `.env` with a new `POSTGRES_PASSWORD` (no `DAYMO_INITIAL_PASSWORD` is needed), create the backup directory with `mkdir -m 700 backups`, put your backup file into it and run `scripts/restore.sh` with its name. It builds the images and starts Daymo.
+`scripts/restore.sh` lists the backups and restores one of them. Read [Restoring](docs/deployment.md#restoring) first.
 
 ### Trash
 
