@@ -10,6 +10,7 @@ import {
   setStart,
   viewOf,
   type EventDraft,
+  switchDraft,
 } from "./draft";
 import { isEvent, newEntry, setEnd, taskDraft } from "./task-entry";
 import { allDay, timed } from "./test-events";
@@ -289,5 +290,37 @@ describe("the next day of an end time", () => {
   ])("gives a task on %s from %s its length", (day, startTime, endTime, minutes) => {
     const draft = { ...newAt(0, 60), startDate: day, endDate: day, startTime, endTime };
     expect(taskDraft(draft, newEntry()).estimateMinutes).toBe(String(minutes));
+  });
+});
+
+describe("an event until midnight", () => {
+  const of = (start: string, end: string) =>
+    draftOf(timed("Spät", start, end), "Europe/Berlin");
+
+  it("stays on its day when it is ended earlier", () => {
+    const draft = setEnd(of("2027-01-01T22:00", "2027-01-02T00:00"), "23:00");
+    expect([draft.endDate, draft.endTime]).toEqual(["2027-01-01", "23:00"]);
+  });
+
+  it("keeps the next day if it reaches into it", () => {
+    const draft = setEnd(of("2027-01-01T22:00", "2027-01-02T01:00"), "23:00");
+    expect(draft.endDate).toBe("2027-01-02");
+  });
+});
+
+describe("the switch between an occurrence and its series", () => {
+  const from = draftOf(timed("Kurs", "2027-01-08T22:00", "2027-01-08T23:00"), "Europe/Berlin");
+  const to = draftOf(timed("Kurs", "2027-01-01T22:00", "2027-01-01T23:00"), "Europe/Berlin");
+
+  it("keeps that the next day came from the end time", () => {
+    const { draft } = switchDraft(from, setEnd(from, "01:00"), to);
+    const back = setEnd(draft, "23:30");
+    expect([back.startDate, back.endDate]).toEqual(["2027-01-01", "2027-01-01"]);
+  });
+
+  it("keeps the times from before all day", () => {
+    const { draft } = switchDraft(from, setAllDay(from, true), to);
+    const back = setAllDay(draft, false);
+    expect([back.startTime, back.endTime, back.endDate]).toEqual(["22:00", "23:00", "2027-01-01"]);
   });
 });

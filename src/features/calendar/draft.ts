@@ -65,6 +65,9 @@ export function draftOf(event: EventView, userZone: string): EventDraft {
   const timeZone = isKnownTimeZone(event.timezone) ? event.timezone : userZone;
   const start = localTimeAt(new Date(event.startsAt), timeZone);
   const end = localTimeAt(new Date(event.endsAt), timeZone);
+  // Ends with its day, which a time before the midnight keeps it on.
+  const next = addDays(start.slice(0, 10), 1);
+  const rolled = !!next && end === `${next}T00:00`;
   return {
     title,
     notes,
@@ -75,6 +78,7 @@ export function draftOf(event: EventView, userZone: string): EventDraft {
     endTime: end.slice(11),
     timeZone,
     repeat,
+    ...(rolled && { rolled }),
   };
 }
 
@@ -386,10 +390,10 @@ export function switchDraft(
     draft.allDay !== from.allDay ||
     (!draft.allDay && (draft.startTime !== from.startTime || draft.endTime !== from.endTime));
   if (retimed || longer) {
-    const { allDay, startTime, endTime } = draft;
+    const { allDay, startTime, endTime, rolled, timed } = draft;
     const days = length ?? span(to)!;
     const endDate = addDays(to.startDate, days) ?? to.endDate;
-    Object.assign(next, { allDay, startTime, endTime, endDate });
+    Object.assign(next, { allDay, startTime, endTime, endDate, rolled, timed });
   }
   const dropped =
     draft.startDate !== from.startDate || ruleOf(draft.repeat) !== ruleOf(from.repeat);

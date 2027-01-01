@@ -286,6 +286,17 @@ export function withBlocks(
       dueDate <= snapshot.to &&
       !planned.some((block) => block.taskId === id && block.first <= dueDate && block.last >= dueDate),
   );
+  // Past midnight onto the day of its block, only the block is shown there.
+  const timedDue = (task: DueTaskView) => {
+    const event = dueEvent(task, snapshot.timeZone);
+    const { first, last } = eventDays(event, snapshot.timeZone);
+    const twice = planned.some(
+      (block) => block.taskId === task.id && block.first <= last && block.last >= last,
+    );
+    if (first === last || !twice) return event;
+    const midnight = instantOf(last, "00:00", snapshot.timeZone).toISOString();
+    return { ...event, endsAt: midnight } as EventView;
+  };
   const added = new Set(changes.flatMap((change) => (change.type === "create" ? change.taskId : [])));
   const done = new Set(marks.flatMap(({ id, type }) => (type === "complete" || type === "trash" ? id : [])));
   const { unplanned } = snapshot;
@@ -296,7 +307,7 @@ export function withBlocks(
     events: [
       ...snapshot.events,
       ...blockEvents,
-      ...due.filter((task) => task.dueTime).map((task) => dueEvent(task, snapshot.timeZone)),
+      ...due.filter((task) => task.dueTime).map(timedDue),
     ],
     ...(unplanned && {
       unplanned: {

@@ -132,7 +132,9 @@ function EventForm({
   const entry = editor.base || gone ? undefined : editor.task;
   const task = entry && !isEvent(draft) ? entry : undefined;
   const other = gone ? null : otherKind(editor);
-  const multiDay = isDay(draft.endDate) && draft.endDate > draft.startDate && !pastMidnight(draft);
+  // Not while a date is typed.
+  const dated = isDay(draft.startDate) && isDay(draft.endDate);
+  const multiDay = dated && draft.endDate > draft.startDate && !pastMidnight(draft);
 
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();

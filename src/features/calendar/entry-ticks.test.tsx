@@ -529,6 +529,50 @@ describe("a due task, further", () => {
   });
 });
 
+describe("a due task past midnight", () => {
+  const night: CalendarSnapshot = {
+    ...snapshot,
+    tasks: [{ ...report, dueTime: "23:00:00", estimateMinutes: 120 }],
+  };
+  const second = () => document.querySelectorAll<HTMLElement>('[data-event="Bericht"]')[1]!;
+  const edge = () => second().closest("li")!.querySelector("[data-resize]")!;
+
+  it("is moved by its second part", async () => {
+    show(night);
+    await drag(second(), spot("2026-12-30", 0.5), spot("2026-12-30", 10.5));
+    expect(sent()).toEqual({
+      type: "update",
+      id: "Bericht",
+      input: { dueDate: "2026-12-30", dueTime: "09:00", expectedVersion: 4 },
+    });
+  });
+
+  it.each([
+    ["later", "2026-12-30", 2, 180],
+    ["back over midnight", "2026-12-29", 23.5, 30],
+  ])("is resized at its second part, %s", async (_, day, hours, estimateMinutes) => {
+    show(night);
+    await drag(edge(), spot("2026-12-30", 1), spot(day, hours));
+    expect(sent()).toEqual({
+      type: "update",
+      id: "Bericht",
+      input: { estimateMinutes, expectedVersion: 4 },
+    });
+  });
+
+  it("is moved by days from its second day in the month", async () => {
+    show({ ...night, from: "2026-11-30" }, "month");
+    const there = document.querySelector('[aria-labelledby="month-2026-12-30"]')!;
+    const part = there.querySelector('[data-event="Bericht"]')!;
+    await drag(part, inRow("2026-12-30"), inRow("2026-12-31"));
+    expect(sent()).toEqual({
+      type: "update",
+      id: "Bericht",
+      input: { dueDate: "2026-12-30", dueTime: "23:00", expectedVersion: 4 },
+    });
+  });
+});
+
 describe("opening again by the check box", () => {
   const done = <Item,>(item: Item) => ({ ...item, completed: true });
   const all: CalendarSnapshot = {

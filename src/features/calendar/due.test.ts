@@ -195,3 +195,29 @@ it("names the parent of a subtask that is made a due task", () => {
   );
   expect(made[0]!.parent?.id).toBe("top");
 });
+
+it("is cut at midnight where its block is on the second day", () => {
+  const block: BlockView = {
+    id: "block",
+    taskId: "a",
+    title: "a",
+    startsAt: "2027-01-01T09:00:00.000Z",
+    endsAt: "2027-01-01T10:00:00.000Z",
+    version: 1,
+    taskVersion: 1,
+    completed: false,
+    priority: "none",
+    parentId: null,
+    recurrenceRule: null,
+    projectId: null,
+    projectName: null,
+    projectColor: null,
+  };
+  const late = at("a", "2026-12-31", "23:00:00", { estimateMinutes: 600 });
+  const shown = withBlocks(snapshot([late], [block]), [], []);
+  const due = shown.events.find((event) => event.due)!;
+  expect(due.endsAt).toBe("2026-12-31T23:00:00.000Z");
+  expect(layoutDay(shown.events, "2027-01-01", zone).map((piece) => !!piece.event.due)).toEqual([
+    false,
+  ]);
+});
