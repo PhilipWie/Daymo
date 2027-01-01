@@ -47,7 +47,7 @@ docker compose up -d
 
 The app is then on `127.0.0.1:3000`, reachable only from the same machine. Afterwards, [remove the password from `.env`](docs/deployment.md#5-https-and-the-first-login).
 
-To update, [make a backup](docs/deployment.md#updating), get the new code and run:
+With [published images](docs/deployment.md#published-images), `scripts/update.sh` updates in one command. Else, to update, [make a backup](docs/deployment.md#updating), get the new code and run:
 
 ```bash
 docker compose pull db
