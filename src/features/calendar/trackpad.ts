@@ -27,12 +27,14 @@ export type Gesture = {
   last: number;
   x: number;
   y: number;
+  /** Events in a row of `other` that go fast and clearly to the side. */
+  run: number;
   /** Of the run-out: the fastest and, since then, the slowest event. */
   peak: number;
   low: number;
 };
 
-const start: Gesture = { phase: "start", last: -Infinity, x: 0, y: 0, peak: 0, low: Infinity };
+const start: Gesture = { phase: "start", last: -Infinity, x: 0, y: 0, run: 0, peak: 0, low: Infinity };
 
 export type Heard = {
   gesture: Gesture;
@@ -41,6 +43,9 @@ export type Heard = {
   /** The browser must not do anything with it, such as going back. */
   take: boolean;
 };
+
+/** So many of them end scrolling up and down: fewer can be its jitter. */
+const NEW_SWIPE_AFTER = 3;
 
 /** The run-out gets slower. Faster again, or the other way, is a new swipe. */
 function again({ peak, low, x }: Gesture, dx: number): boolean {
@@ -56,7 +61,15 @@ export function wheelSwipe(before: Gesture | null, wheel: Wheel): Heard {
   const sideways = Math.abs(dx) > Math.abs(dy);
   let gesture = before && time - before.last <= WHEEL_PAUSE ? before : start;
   if (gesture.phase === "over" && sideways && again(gesture, dx)) gesture = start;
+  if (gesture.phase === "other") {
+    // A new swipe to the side, without a pause after scrolling. Diagonal
+    // movements are not clear enough for it.
+    const fast = Math.abs(dx) > FASTER && Math.abs(dx) >= 3 * Math.abs(dy);
+    const run = fast ? gesture.run + 1 : 0;
+    gesture = run >= NEW_SWIPE_AFTER ? start : { ...gesture, run };
+  }
 
+  const { run } = gesture;
   let { phase, x, y, peak, low } = gesture;
   let step: Heard["step"] = 0;
   if (phase === "start" || phase === "sideways") {
@@ -81,7 +94,7 @@ export function wheelSwipe(before: Gesture | null, wheel: Wheel): Heard {
     low = Math.min(low, speed);
   }
   return {
-    gesture: { phase, last: time, x, y, peak, low },
+    gesture: { phase, last: time, x, y, run, peak, low },
     step,
     take: phase !== "other" && sideways && !scrolls,
   };

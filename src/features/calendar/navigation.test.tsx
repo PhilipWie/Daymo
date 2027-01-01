@@ -6,6 +6,7 @@ import type Link from "next/link";
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { restoreListeners } from "@/lib/changes/restored";
 import { taskListeners } from "@/features/tasks/types";
 import { request, sessionResumed } from "@/lib/request";
 import { renderWithMessages } from "@/test/render";
@@ -427,6 +428,40 @@ describe("what was done since days were read", () => {
     for (const box of screen.getAllByRole("checkbox", { name: "Müll erledigt", hidden: true })) {
       expect(box.getAttribute("aria-checked")).toBe("true");
     }
+  });
+
+  it("keeps a completed task ticked when another one is changed before the read", async () => {
+    vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
+      ...served(from, to),
+      tasks: from === "2027-01-04" ? [dueTask("Müll", "2027-01-07")] : [],
+    }));
+    await show();
+    await pass(300);
+    await step();
+    await kept();
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await done({ type: "complete", id: "Müll" });
+    await done({ type: "update", id: "x", values: {} });
+    for (const box of screen.getAllByRole("checkbox", { name: "Müll erledigt", hidden: true })) {
+      expect(box.getAttribute("aria-checked")).toBe("true");
+    }
+  });
+
+  it.each([
+    ["a project went to the trash", () => done({ type: "project-trash", id: "p" })],
+    ["a project was changed", () => done({ type: "project-update", id: "p", values: {} })],
+    [
+      "something was restored",
+      () => act(async () => restoreListeners.forEach((listener) => listener(Date.now() + 1))),
+    ],
+  ])("does not show days read before %s, and reads them again", async (_, change) => {
+    await show();
+    await pass(300);
+    vi.mocked(loadCalendar).mockClear();
+    await change();
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
   });
 
   it("does not show days that cannot be put right", async () => {

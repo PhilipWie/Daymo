@@ -22,6 +22,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { formatPlainDate } from "@/lib/format";
+import { restoreListeners } from "@/lib/changes/restored";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
 import { inboxPath, projectPath } from "@/features/tasks/paths";
 import { useTasks } from "@/features/tasks/tasks-provider";
@@ -216,11 +217,16 @@ export function TrashProvider({ children }: { children: ReactNode }) {
       void reload();
       void tasks.reload(affected);
     };
+    const restored = (outcome: Outcome, readAt?: number) => {
+      if (change.type !== "restore" || (outcome.status !== "restored" && !isUnknown(outcome))) return;
+      for (const listener of restoreListeners) listener(readAt);
+    };
     const arrivedLate = ({ outcome, snapshot, tasks: lists }: Answer) => {
       // Their state is of the time after the change, whenever that was.
       receive(snapshot);
       if (lists) tasks.receive(lists);
       loadAgain();
+      restored(outcome, snapshot?.readAt);
       late(outcome);
       resolveFrom(snapshot);
     };
@@ -240,6 +246,7 @@ export function TrashProvider({ children }: { children: ReactNode }) {
         pending: s.pending.filter((other) => other.key !== pending.key),
       }));
       if (lists) tasks.receive(lists);
+      restored(outcome, snapshot?.readAt);
       done(outcome);
       resolveFrom(snapshot);
       const answered = outcome.status !== "signed_out" && !isUnknown(outcome);

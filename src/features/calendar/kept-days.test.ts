@@ -197,6 +197,12 @@ describe("changes that are done", () => {
     expect(past.floor).toEqual({ readAt: 2, held: "shown" });
   });
 
+  it("keep what was done on the days on screen, unless it may be taken back", () => {
+    const held = `${next.from} ${next.to}`;
+    expect(outdate({ done: [done(6)] }, 7, held, true).done).toHaveLength(1);
+    expect(outdate({ done: [done(6)] }, 7, held).done).toEqual([]);
+  });
+
   it("can leave older days unshown, but for those on screen", () => {
     const store = keep({}, next);
     const week = { from: next.from, to: next.to };

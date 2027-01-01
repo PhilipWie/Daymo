@@ -26,6 +26,7 @@ import { taskListeners, type TaskView } from "@/features/tasks/types";
 import { afterDrag } from "@/lib/changes/dragging";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useUnsaved } from "@/lib/changes/unsaved";
+import { restoreListeners } from "@/lib/changes/restored";
 import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, watchWrites } from "@/lib/request";
 import { defaultTimeZone } from "@/lib/time-zone";
@@ -141,6 +142,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     let changes = 0;
     let sessions = 0;
     let waiting: Range[] = [];
+    /** All that were to be read in advance, and whether some are not shown any more. */
+    let wanted: Range[] = [];
+    let outdated = false;
     let shownRange: Range | undefined;
     let reading = false;
     /** The newest time of the server that is known here. */
@@ -209,6 +213,14 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     return {
       read,
       readOn,
+      /** What was read in advance is not shown any more. */
+      outdated: () => void (outdated = true),
+      /** After a good read of the shown days: reads the others again, if needed. */
+      readOnAgain() {
+        if (outdated) waiting = [...wanted];
+        outdated = false;
+        void readOn();
+      },
       /** A time of the server after all that has been read so far. */
       afterAll: () => latest + 1,
       /** At the login. Also what is still being read is not wanted. */
@@ -228,6 +240,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         if (!rendered) mark(snapshot);
       },
       readAhead(ranges: Range[], after?: Range) {
+        wanted = ranges;
         waiting = [...ranges];
         shownRange = after;
         void readOn();
@@ -258,7 +271,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const status = await memory.read(range);
     if (status === "ok") {
       setProblem(null);
-      void memory.readOn();
+      memory.readOnAgain();
       return true;
     }
     const signedOut = status === "signed_out";
@@ -272,8 +285,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   /** Notes a change that is done, in the same step as the caller's other ones. */
   const noted = (past: Past, entry: Done) => remember(past, entry, held());
   const note = (entry: Done) => setData((data) => ({ ...data, past: noted(data.past, entry) }));
-  const tooOld = (readAt = memory.afterAll()) =>
-    setData((data) => ({ ...data, past: outdate(data.past, readAt, held()) }));
+  const tooOld = (readAt = memory.afterAll(), undone = false) => {
+    memory.outdated();
+    setData((data) => ({ ...data, past: outdate(data.past, readAt, held(), !undone) }));
+  };
 
   // Here and not in the calendar, as a change is made on other pages too.
   const heard = useEffectEvent<Watcher>((change, outcome, readAt = memory.afterAll()) => {
@@ -282,10 +297,19 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       const what = mark.type === "complete" || mark.type === "reopen" ? "done" : mark.type;
       note({ key: `task ${mark.id} ${what}`, readAt, kind: "task", mark });
     };
-    // Reopening a repeating task can take back its next occurrence.
+    // Reopening a repeating task can take back its next occurrence. One that
+    // completing it made is only known to the next read.
     const next = outcome.nextOccurrence;
     if (change.type === "reopen" && next?.outcome === "trashed") {
       noteTask({ id: next.id, type: "trash" });
+    } else if (change.type === "complete" && next) tooOld(readAt);
+    // Also where the moved blocks and the task are now, and what a project shows.
+    if (
+      change.type === "postpone" ||
+      change.type === "project-update" ||
+      change.type === "project-trash"
+    ) {
+      tooOld(readAt);
     }
     if (change.type === "update") {
       // The whole task as the server has it. Without it, only the next read knows.
@@ -294,14 +318,24 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     }
     const mark = markOf(change);
     if (mark) noteTask(mark);
-    else if (change.type === "create" && change.task.dueDate) {
-      note({ key: `made ${change.task.id}`, readAt, kind: "made", task: change.task });
+    else if (change.type === "create") {
+      const { id, dueDate, parentId } = change.task;
+      // A new subtask reopens its parent.
+      if (parentId) noteTask({ id: parentId, type: "reopen" });
+      if (dueDate) note({ key: `made ${id}`, readAt, kind: "made", task: change.task });
     }
   });
   useEffect(() => {
     const listener: Watcher = (...args) => heard(...args);
     taskListeners.add(listener);
     return () => void taskListeners.delete(listener);
+  }, []);
+  // What was restored from the trash is not in what was read before.
+  const restored = useEffectEvent((readAt?: number) => tooOld(readAt, true));
+  useEffect(() => {
+    const listener = (readAt?: number) => restored(readAt);
+    restoreListeners.add(listener);
+    return () => void restoreListeners.delete(listener);
   }, []);
   usePlanningParticipant({
     done: (change, readAt = memory.afterAll()) =>
@@ -312,19 +346,20 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     ask: () => ({}),
     take: (parts) => {
       const { tasks } = parts as { tasks?: { readAt: number } };
-      if (tasks) tooOld(tasks.readAt);
+      if (tasks) tooOld(tasks.readAt, true);
       return true;
     },
-    reload: async () => tooOld(),
+    reload: async () => tooOld(undefined, true),
   });
+
+  const ofSeries = (change: Change) =>
+    change.type === "pending" || ("event" in change && !!change.event.recurrenceRule);
 
   /** What to keep of a change of an event that is done. */
   function ofEvent(change: Change, readAt = memory.afterAll()) {
     return (past: Past): Past => {
       // What a series shows on other days is only known to the server.
-      if (change.type === "pending" || ("event" in change && change.event.recurrenceRule)) {
-        return outdate(past, readAt, held());
-      }
+      if (ofSeries(change)) return outdate(past, readAt, held(), true);
       const id = "event" in change ? eventKey(change.event) : changedId(change);
       const key = change.type === "cancel" ? `event ${id}@${change.date}` : `event ${id}`;
       return noted(past, { key, readAt, kind: "event", change });
@@ -356,7 +391,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
           past: remembered ? remembered(data.past) : data.past,
         }));
         // After the request has aged what was read before.
-        if (snapshot) receive(snapshot);
+        if (snapshot) {
+          receive(snapshot);
+          if (remembered && ofSeries(change)) memory.outdated();
+          memory.readOnAgain();
+        }
         succeeded(outcome);
         done(outcome);
         // These answers show that the calendar is not as it is on screen.

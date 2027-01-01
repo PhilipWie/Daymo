@@ -3,7 +3,7 @@
 // only coming back asks once, as the user may have signed in elsewhere.
 import { useEffect, useEffectEvent } from "react";
 
-import { sessionOver } from "@/lib/request";
+import { sessionOver, sessionResumed } from "@/lib/request";
 
 import { isDragging } from "./dragging";
 
@@ -14,6 +14,9 @@ const MIN_PAUSE = 10_000;
 const SAME_MOMENT = 500;
 /** While something is dragged, which new entries would disturb. */
 const DRAG_PAUSE = 1_000;
+
+/** When a return to the window last let reading start again. */
+let resumed = -Infinity;
 
 const visible = () => document.visibilityState === "visible";
 
@@ -78,7 +81,15 @@ export function useRefresh(read: () => unknown, { of, readAt, onReturn }: Option
       if (!visible()) return clearTimeout(timer);
       const now = Date.now();
       const old = now >= since() + REFRESH_EVERY;
-      const wanted = onReturn || sessionOver() ? now - returned > SAME_MOMENT : old;
+      // After a session that had ended, one attempt asks. Reading goes on if
+      // that gets no answer, and stops again if it says so once more. All that
+      // hear of this return ask.
+      if (sessionOver()) {
+        resumed = now;
+        sessionResumed();
+      }
+      const ended = now >= resumed && now - resumed < SAME_MOMENT;
+      const wanted = onReturn || ended ? now - returned > SAME_MOMENT : old;
       returned = now;
       if (wanted) void attempt();
       else wait();

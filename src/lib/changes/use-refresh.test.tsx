@@ -2,6 +2,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { request } from "../request";
+
 import { useRefresh } from "./use-refresh";
 
 let visibility: DocumentVisibilityState;
@@ -86,6 +88,21 @@ describe("useRefresh", () => {
     readAt = Date.now() + 500;
     await pass(30_000);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads on after a session that had ended, if the try on coming back is offline", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
+    await request("/x", {});
+    vi.unstubAllGlobals();
+    // Gets no answer, so nothing says how it is with the session.
+    const read = vi.fn();
+    renderHook(() => useRefresh(read));
+    await pass(5 * 60_000);
+    expect(read).not.toHaveBeenCalled();
+    await focus();
+    expect(read).toHaveBeenCalledTimes(1);
+    await pass(60_000);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("waits while something is dragged", async () => {

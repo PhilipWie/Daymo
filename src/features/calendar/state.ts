@@ -168,10 +168,14 @@ export type Past = {
 /** More than these changes are not kept. What is older than a dropped one is not shown. */
 export const MAX_DONE = 50;
 
-/** Nothing that was read before `readAt` is shown again, but for the days of `held`. */
-export function outdate({ done, floor }: Past, readAt: number, held: string): Past {
+/**
+ * Nothing that was read before `readAt` is shown again, but for the days of
+ * `held`. With `stay` the changes done until then are still applied to those,
+ * else they are forgotten, as they may have been taken back.
+ */
+export function outdate({ done, floor }: Past, readAt: number, held: string, stay = false): Past {
   return {
-    done: done.filter((other) => other.readAt > readAt),
+    done: stay ? done : done.filter((other) => other.readAt > readAt),
     floor: { readAt: Math.max(floor?.readAt ?? 0, readAt), held },
   };
 }

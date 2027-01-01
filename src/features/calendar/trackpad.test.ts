@@ -62,6 +62,15 @@ describe("a swipe on a touch pad", () => {
     expect(swipes(diagonal).taken).not.toContain(true);
   });
 
+  it("steps for a fast swipe that follows scrolling without a pause", () => {
+    const vertical: Turn[] = [[0, 8], [1, 30], [0, 12], [1, 4]];
+    expect(swipes([...vertical, ...fast]).steps).toEqual([1]);
+    // Two fast events can be jitter, and diagonal ones scroll.
+    expect(swipes([...vertical, [40, 3], [90, 1], [2, 20]]).steps).toEqual([]);
+    const diagonal: Turn[] = Array.from({ length: 10 }, () => [30, 15]);
+    expect(swipes([...vertical, ...diagonal]).steps).toEqual([]);
+  });
+
   it("leaves a wheel with Shift, and a pinch, alone", () => {
     expect(swipes(slow, { modified: true })).toEqual({
       steps: [],
