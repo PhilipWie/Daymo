@@ -47,9 +47,9 @@ else
   compose_command=(docker-compose)
 fi
 compose() { "${compose_command[@]}" "$@"; }
-# Also checks that the settings are complete. Never printed: it holds the password.
-config=$(compose config) || exit 1
-project=$(sed -n 's/^name: //p' <<<"$config")
+# Also checks that the settings are complete. The whole configuration holds the
+# password, so it only goes through a pipe: a here-string can be a file.
+project=$(compose config | sed -n 's/^name: //p') || exit 1
 [ -n "$project" ] || fail "Could not find out the name of the Compose project."
 # One name for all throwaway containers, so that none can be left running.
 work=$project-restore-work
@@ -78,7 +78,7 @@ lock=$project-restore-lock
 lock_id=""
 # Services that ran before, to start them again after a failure.
 running=""
-# `preparing`, `exchanging` or `exchanged`.
+# `preparing`, `exchanging`, `exchanged` or `restored`.
 stage=preparing
 loading=false
 safety=""
@@ -92,70 +92,102 @@ go_back() {
 
 cleanup() {
   status=$?
-  # A second interruption must not stop the cleanup.
-  trap '' INT TERM HUP
+  # A second interruption must not stop the cleanup, and neither must a reader of
+  # the output that is gone, such as `tee` after Ctrl+C. So everything is put in
+  # order before anything is printed, and the programs print nothing.
+  trap '' INT TERM HUP PIPE
   trap - EXIT
   set +e
   if [ -n "$lock_id" ]; then
     # Left by an interrupted step, and possibly still at work.
     docker rm --force --volumes "$work" >/dev/null 2>&1
     if [ "$stage" = exchanging ]; then
-      case $(database exchanged) in
+      case $(database exchanged 2>/dev/null) in
         yes) stage=exchanged ;;
         no) stage=preparing ;;
       esac
     fi
     if [ "$status" -ne 0 ]; then
-      echo >&2
       case $stage in
         preparing)
-          if "$loading" && ! database discard; then
-            echo "The database daymo_restore is left. The next run removes it." >&2
-          fi
+          discarded=true started=true
+          if "$loading"; then database discard >/dev/null 2>&1 || discarded=false; fi
           # shellcheck disable=SC2086
-          if [ -n "$running" ] && ! docker start $running >/dev/null; then
-            echo "Could not start Daymo again. Run: ${compose_command[*]} up -d" >&2
-          fi
-          echo "Nothing was restored. The present data is unchanged." >&2
-          ;;
-        exchanging)
-          echo "It is not known whether the backup took the place of the present data." >&2
-          echo "Look with: ${compose_command[*]} exec db psql -U daymo -d postgres -l" >&2
-          echo "daymo_restore is there only if it did not. Then run: ${compose_command[*]} up -d" >&2
-          go_back >&2
-          ;;
-        exchanged)
-          echo "The backup is restored and in place, but Daymo is not confirmed to be healthy." >&2
-          echo "Start it with: ${compose_command[*]} up -d" >&2
-          echo "Then look at: ${compose_command[*]} logs migrate app" >&2
-          go_back >&2
+          if [ -n "$running" ]; then docker start $running >/dev/null 2>&1 || started=false; fi
           ;;
       esac
     fi
     docker rm --volumes "$lock_id" >/dev/null 2>&1
+    if [ "$status" -ne 0 ]; then report >&2; fi
   fi
   exit "$status"
+}
+# What an early end left behind.
+report() {
+  echo
+  case $stage in
+    preparing)
+      "$discarded" || echo "The database daymo_restore is left. The next run removes it."
+      "$started" || echo "Could not start Daymo again. Run: ${compose_command[*]} up -d"
+      echo "Nothing was restored. The present data is unchanged."
+      ;;
+    exchanging)
+      echo "It is not known whether the backup took the place of the present data."
+      echo "Look with: ${compose_command[*]} exec db psql -U daymo -d postgres -l"
+      echo "daymo_restore is there only if it did not. Then run: ${compose_command[*]} up -d"
+      go_back
+      ;;
+    exchanged)
+      echo "The backup is restored and in place, but Daymo is not confirmed to be healthy."
+      echo "Start it with: ${compose_command[*]} up -d"
+      echo "Then look at: ${compose_command[*]} logs migrate app"
+      go_back
+      ;;
+    restored)
+      echo "The backup is restored and Daymo runs. Only the end of the script was cut off."
+      echo "A database daymo_replaced may be left, see: ${compose_command[*]} exec db psql -U daymo -l"
+      go_back
+      ;;
+  esac
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 db_image=$(compose config --images db | grep '^postgres:' | head -n 1) || fail "Could not find the image of db."
+# When a process started. With its ID, this names one process for good: the ID
+# alone is used again, above all after a restart of the machine. Prints nothing
+# if there is no such process.
+process_start() {
+  if [ -d /proc/self ]; then
+    # Ticks since this start of the machine, which the clock does not move.
+    [ -r "/proc/$1/stat" ] &&
+      echo "$(cat /proc/sys/kernel/random/boot_id) $(sed 's/.*) //' "/proc/$1/stat" | cut -d ' ' -f 20)"
+  else
+    LC_ALL=C TZ=UTC ps -o lstart= -p "$1"
+  fi
+}
+started_at=$(process_start $$)
 take_lock() {
   # The image would otherwise bring a volume with it.
   lock_id=$(docker create --name "$lock" --label "daymo.restore.pid=$$" \
-    --tmpfs /var/lib/postgresql "$db_image")
+    --label "daymo.restore.started=$started_at" --tmpfs /var/lib/postgresql "$db_image")
 }
+lock_label() { docker inspect --format "{{index .Config.Labels \"daymo.restore.$2\"}}" "$1"; }
+locked="Another restore of $project is running. Nothing was changed.
+If you are sure that none is, remove its lock: docker rm $lock"
 if ! take_lock 2>/dev/null; then
   lock_id=""
-  other=$(docker inspect --format '{{.Id}} {{index .Config.Labels "daymo.restore.pid"}}' "$lock") || fail "Could not create the container $lock."
-  if ps -p "${other#* }" >/dev/null 2>&1; then
-    fail "Another restore of $project is running. Nothing was changed."
-  fi
+  other=$(docker inspect --format '{{.Id}}' "$lock") || fail "Could not create the container $lock."
+  pid=$(lock_label "$other" pid)
+  start=$(lock_label "$other" started)
+  now=$(process_start "$pid" 2>/dev/null) || now=""
+  if [ -n "$now" ] && [ "$now" = "$start" ]; then fail "$locked"; fi
   # Left by a run that was killed. By its ID, so that no newer lock goes.
-  docker rm --volumes "${other% *}" >/dev/null
-  take_lock || fail "Another restore of $project is running. Nothing was changed."
+  docker rm --volumes "$other" >/dev/null
+  take_lock || fail "$locked"
 fi
 docker rm --force --volumes "$work" >/dev/null 2>&1 || true
 
@@ -178,22 +210,39 @@ compose up --detach --no-recreate --wait db
 step "Check $file"
 database check "$file"
 
-state=$(database state)
-present=${state% *}
-left=${state#* }
-if [ "$left" != none ] && { [ "$left" != saved ] || [ "$present" != daymo ]; }; then
-  echo "A database daymo_replaced is left from an earlier restore. It holds the data from before" >&2
-  echo "that restore, which may be in no backup. Save it if you need it, then remove it:" >&2
-  echo "  ${compose_command[*]} exec -T db pg_dump -U daymo -Fc daymo_replaced > daymo-replaced.dump" >&2
-  echo "  ${compose_command[*]} exec db dropdb -U daymo daymo_replaced" >&2
-  exit 1
-fi
-# Whether there is something that can and should be saved.
-save=false
-if [ "$present" = daymo ] && ! "$without_backup"; then save=true; fi
-if [ "$present" = unreadable ] && ! "$without_backup"; then
-  fail "The present database cannot be read. To replace it all the same, add --without-backup."
-fi
+# Sets `present` and `save`, and refuses what would lose data. Read again once
+# Daymo is stopped: it can have been started while the question waited.
+read_state() {
+  local state left
+  state=$(database state)
+  present=${state% *}
+  left=${state#* }
+  if [ "$left" != none ] && { [ "$left" != saved ] || [ "$present" != daymo ]; }; then
+    left_over >&2
+    exit 1
+  fi
+  if [ "$present" = unreadable ] && ! "$without_backup"; then
+    fail "The present database cannot be read. To replace it all the same, add --without-backup."
+  fi
+  # Whether there is something that can and should be saved.
+  save=false
+  if [ "$present" = daymo ] && ! "$without_backup"; then save=true; fi
+}
+# How to get rid of a database that an earlier run left. Saved with backup.sh, it
+# gets a name that this script accepts. The second backup makes the present data
+# the newest one again, which the daily backup and the removal of old ones go by.
+left_over() {
+  local backup="${compose_command[*]} exec"
+  echo "A database daymo_replaced is left from an earlier restore. It holds the data from before"
+  echo "that restore, which may be in no backup. To save it in the backup directory, then a"
+  echo "backup of the present data, so that this stays the newest one:"
+  echo "  $backup -e DATABASE_URL=postgres://daymo@db:5432/daymo_replaced backup sh /scripts/backup.sh now --keep-all"
+  echo "  $backup backup sh /scripts/backup.sh now --keep-all"
+  echo "Then remove it:"
+  echo "  $backup db dropdb -U daymo daymo_replaced"
+}
+read_state
+announced=$save
 
 time="${file:6:4}-${file:10:2}-${file:12:2} ${file:15:2}:${file:17:2}:${file:19:2} UTC"
 echo
@@ -206,6 +255,7 @@ elif [ "$present" != empty ]; then
 fi
 echo "  - All devices are signed out, and all tokens of agents are revoked."
 echo "  - The password is the one of that time."
+echo "  - Do not start Daymo by hand until this script has ended."
 echo
 if ! "$yes"; then
   [ -t 0 ] || fail "There is no terminal to ask in. Add --yes to restore without the question."
@@ -240,6 +290,10 @@ database analyze
 step "Stop Daymo"
 compose stop app backup
 
+read_state
+if "$announced" && ! "$save"; then
+  fail "The present database changed while waiting. Run the restore again."
+fi
 if "$save"; then
   step "Back up the present state"
   # Removes no old backup: the chosen one could be among them.
@@ -250,6 +304,9 @@ if "$save"; then
 fi
 mark=""
 if "$save" || [ "$present" = empty ]; then mark=saved; fi
+# What the app writes from now on would be in no backup.
+started_again=$(compose ps --quiet --status running --status restarting app)
+[ -z "$started_again" ] || fail "Daymo was started while it was being restored. Run the restore again."
 
 step "Let the restored database take the place of the present one"
 stage=exchanging
@@ -272,6 +329,7 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 "$healthy" || fail "The app did not become healthy."
+stage=restored
 
 echo
 echo "Restored the backup of $time."

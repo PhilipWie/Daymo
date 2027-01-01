@@ -304,13 +304,25 @@ restore() {
     COMPOSE_ENV_FILES="$env_file" "$work/context/scripts/restore.sh" "$@"
 }
 # All that a user sees of their data, as one checksum.
+# data [<database>]
 data() {
-  psql "select md5(string_agg(line, chr(10) order by line)) from (
+  compose exec -T db psql --username=daymo --dbname="${1:-daymo}" --set=ON_ERROR_STOP=1 \
+    --tuples-only --no-align --command="select md5(string_agg(line, chr(10) order by line)) from (
     select t::text as line from tasks t union all select e::text from events e
     union all select f::text from focus_sessions f union all select u::text from users u
     union all select a::text from audit_log a) lines"
 }
-databases() { psql "select string_agg(datname, ' ') from pg_database where datname like 'daymo%'"; }
+databases() {
+  psql "select string_agg(datname, ' ' order by datname) from pg_database where datname like 'daymo%'"
+}
+# Which containers run and since when, so that a short stop shows.
+since() { inspect "$1" '{{.Id}} {{.State.StartedAt}}'; }
+lock_gone() { ! docker inspect "$project-restore-lock" >/dev/null 2>&1 || fail "the lock is left"; }
+# make_lock <start time>: the lock of a restore by the process of this script.
+make_lock() {
+  docker create --name "$project-restore-lock" --label "$label" --label "daymo.restore.pid=$$" \
+    --label "daymo.restore.started=$1" --tmpfs /var/lib/postgresql "$(inspect db '{{.Config.Image}}')" >/dev/null
+}
 # The status of a page with a session, and of /mcp with a token.
 session_status() {
   curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
@@ -325,13 +337,15 @@ token_status() {
 }
 # refused <message> <file>: the restore fails and leaves the running app as it is.
 refused() {
-  local message=$1 before after containers output
-  before=$(data) && containers=$(compose ps --quiet app db) || fail "could not look before a restore"
+  local message=$1 before after app db output
+  before=$(data) && app=$(since app) && db=$(since db) || fail "could not look before a restore"
   if output=$(restore "$2" --yes 2>&1); then fail "$2 was restored"; fi
   [[ $output == *"$message"* ]] || fail "unclear message: $output"
   after=$(data) || fail "could not read the data"
   expect "data after a refused restore" "$after" "$before"
-  check "containers after a refused restore" "$containers" compose ps --quiet app db
+  check "app after a refused restore" "$app" since app
+  check "db after a refused restore" "$db" since db
+  lock_gone
   check "databases after a refused restore" daymo databases
   app_is_healthy
 }
@@ -724,9 +738,39 @@ refused "plain name of a backup" "../backups/$old_backup"
 refused "Migration failed" "$unmigratable"
 rm "$work/backups"/daymo-2020010[12]T000000Z.dump
 
+step "A restore that fails after Daymo was stopped starts it again"
+before=$(data) || fail "could not read the data"
+# The safety backup refuses this setting at once. The running service keeps its own.
+echo 'DAYMO_BACKUP_DAYS=0' >>"$env_file"
+if output=$(restore "$old_backup" --yes 2>&1); then fail "restored without a safety backup"; fi
+echo 'DAYMO_BACKUP_DAYS=' >>"$env_file"
+[[ $output == *"==> Stop Daymo"*"could not be saved"* ]] || fail "unclear message: $output"
+app_is_healthy
+check "data after a failed safety backup" "$before" data
+check "databases after a failed safety backup" daymo databases
+lock_gone
+
+step "A lock is taken over when its process is gone, and only then"
+# As restore.sh finds it out.
+eval "$(sed -n '/^process_start() {/,/^}/p' scripts/restore.sh)"
+# It fails once it has the lock, as there is no such file.
+missing=daymo-19990101T000000Z.dump
+started_at=$(process_start $$) || fail "could not find the start of this script"
+make_lock "$started_at"
+if output=$(restore "$missing" --yes 2>&1); then fail "restored a missing file"; fi
+[[ $output == *"Another restore"*"docker rm $project-restore-lock"* ]] || fail "unclear message: $output"
+docker rm "$project-restore-lock" >/dev/null || fail "the live lock was removed"
+# The same process ID, but another process: as after a restart of the machine.
+make_lock "another start"
+if output=$(restore "$missing" --yes 2>&1); then fail "restored a missing file"; fi
+[[ $output == *"There is no file"* ]] || fail "the stale lock was not taken over: $output"
+lock_gone
+
 step "A backup of the previous version is restored and migrated"
 psql "update tasks set title = 'changed'; delete from events; delete from focus_sessions;
   update users set focus_minutes = 10; delete from audit_log" >/dev/null
+changed_data=$(data) || fail "could not read the data"
+[ "$changed_data" != "$old_data" ] || fail "the data did not change"
 # A backup at once would remove these.
 # shellcheck disable=SC2086
 invent $old_backups
@@ -746,6 +790,30 @@ added=$(comm -13 <(sort <<<"$before") <(sort <<<"$after"))
 [[ $output == *"scripts/restore.sh $added"* ]] || fail "the safety backup is not named"
 check "backups removed by the restore" "" comm -23 <(sort <<<"$before") <(sort <<<"$after")
 for name in $old_backups; do rm "$work/backups/$name"; done
+# The safety backup holds the changed data.
+compose exec -T db createdb --username=daymo smoke_safety
+compose exec -T db pg_restore --username=daymo --dbname=smoke_safety --exit-on-error \
+  <"$work/backups/$added" || fail "the safety backup cannot be restored"
+check "data of the safety backup" "$changed_data" data smoke_safety
+compose exec -T db dropdb --username=daymo smoke_safety
+
+step "Without a safety backup the old database stays, until it is saved and removed"
+before=$(backup_count) || fail "could not count the backups"
+output=$(restore "$old_backup" --yes --without-backup 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "backups without a safety backup" "$before" backup_count
+check "databases" "daymo daymo_replaced" databases
+check "mark of the old database" "" psql "select shobj_description(oid, 'pg_database')
+  from pg_database where datname = 'daymo_replaced'"
+if output=$(restore "$old_backup" --yes 2>&1); then fail "restored over an unsaved database"; fi
+for hint in "daymo_replaced backup sh /scripts/backup.sh now --keep-all" "dropdb -U daymo daymo_replaced"; do
+  [[ $output == *"$hint"* ]] || fail "the way out is not named: $output"
+done
+check "databases after the refusal" "daymo daymo_replaced" databases
+lock_gone
+compose exec -T -e DATABASE_URL=postgres://daymo@db:5432/daymo_replaced backup \
+  sh /scripts/backup.sh now --keep-all >/dev/null 2>&1 || fail "the old database cannot be saved"
+compose exec -T db dropdb --username=daymo daymo_replaced
 
 step "A backup of a newer version is refused"
 new_backup=$(backup now 2>/dev/null) || fail "a backup at once failed"

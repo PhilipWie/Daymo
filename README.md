@@ -61,7 +61,7 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or check out the previous version and run these commands again.
 
-Make a [backup](#backups) before an update, with `docker compose exec backup sh /scripts/backup.sh now`. If the running version has no `backup` service yet, use `docker compose exec -T db pg_dump -U daymo -Fc daymo > daymo.dump`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the backup from before the update.
+Make a [backup](#backups) before an update, with `docker compose exec backup sh /scripts/backup.sh now`. If the running version has no `backup` service yet, use `(umask 077; mkdir -p backups; docker compose exec -T db pg_dump -U daymo -Fc daymo > backups/daymo-$(date -u +%Y%m%dT%H%M%SZ).dump)`, with your backup directory in place of `backups`. Migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So once a new version has been used, go back only together with the backup from before the update.
 
 Once the new version works, this frees the disk space of the old one:
 
@@ -105,6 +105,8 @@ scripts/restore.sh daymo-20270101T030000Z.dump          # restore one of them
 ```
 
 Run it on the machine of Daymo, in its directory, with the name of a file in the backup directory. It needs Bash. It checks the file, says what will happen and waits for `yes`; `--yes` skips the question. It restores into a new database while Daymo keeps running, then stops Daymo, saves the present state as a backup and puts the new database in its place. If a step before that fails, your data stays as it was. A backup of an older version is migrated. For one of a newer version, update Daymo first.
+
+Restore only files that you trust: a crafted one can run commands in the database container. The database needs room for a second copy of itself meanwhile. Do not start Daymo by hand until the script has ended. After a hard interruption, such as a restart of the machine or `kill -9`, run `docker compose up -d`, look at your data, and run the restore again if it was not done.
 
 Afterwards:
 
