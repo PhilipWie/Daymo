@@ -440,7 +440,7 @@ export function TimeGrid({
                   >
                     {shown.map(({ item, row }) => (
                       <li key={itemKey(item)} className={`min-w-0 ${rowClasses[row] ?? ""}`}>
-                        <Entry item={item} onOpen={onOpen} variant="chip" />
+                        <Entry item={item} onOpen={onOpen} />
                       </li>
                     ))}
                     {more > 0 && (

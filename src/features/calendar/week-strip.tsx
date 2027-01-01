@@ -8,9 +8,9 @@ import { useRef } from "react";
 
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
-import { calendarAddress, stepDate, viewDays } from "./address";
+import { calendarAddress, viewDays } from "./address";
 import type { CalendarView } from "./types";
-import type { Steps } from "./use-steps";
+import { stepBy, type Steps } from "./use-steps";
 import { useSwipe } from "./use-swipe";
 
 type Props = { view: CalendarView | null; date: PlainDate; today: PlainDate; steps: Steps };
@@ -23,13 +23,7 @@ export function WeekStrip({ view, date: chosen, today, steps }: Props) {
   const shown = viewDays(view === "3days" ? "3days" : "day", chosen);
   const router = useRouter();
   const nav = useRef<HTMLElement>(null);
-  useSwipe(nav, (direction) => {
-    const { from, go } = steps;
-    const to = { view: from.view, date: stepDate("week", from.date, direction) };
-    if (to.date === from.date) return;
-    go(to);
-    router.push(calendarAddress(to));
-  });
+  useSwipe(nav, (direction) => stepBy("week", direction, steps, router));
 
   return (
     <nav ref={nav} aria-label={t("weekStrip")} className="-mx-4 data-swipes:[touch-action:pan-y_pinch-zoom] md:hidden">

@@ -110,7 +110,7 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen, onNew }: P
             <ul aria-label={calendar("allDayList")} className="flex flex-wrap gap-1">
               {above.map((item) => (
                 <li key={itemKey(item)} className="max-w-full min-w-0">
-                  <Entry item={item} onOpen={onOpen} variant="chip" />
+                  <Entry item={item} onOpen={onOpen} />
                 </li>
               ))}
             </ul>

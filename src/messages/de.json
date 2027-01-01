@@ -482,7 +482,6 @@
       "week": "In dieser Woche steht nichts an.",
       "month": "In diesem Monat steht nichts an."
     },
-    "dayEmpty": "An diesem Tag steht nichts an.",
     "notes": "Notizen",
     "field": {
       "start": "Beginn",
@@ -541,7 +540,6 @@
       "invalidLength": "Gib eine Dauer von 1 bis 1440 Minuten ein.",
       "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
     },
-    "due": "Fällig",
     "stepping": "Wird geladen …",
     "repeats": "Wiederholt sich",
     "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",

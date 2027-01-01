@@ -53,7 +53,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Type**
 - Bricolage Grotesque for page titles, section titles, dates and the timer. Instrument Sans for everything else.
-- Sentence case. Minimum 13 px, and 16 px for task titles.
+- Sentence case. Minimum 13 px, and 16 px for task titles. The one exception: the entries of the month below 768 px are 12 px (0.75rem) semibold, as a column is only about 50 px wide.
 - Timers and times use tabular figures.
 
 **Controls**
@@ -78,13 +78,14 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Calendar** (`M-CAL-*`)
 - Below 768 px the page is white and the header plain: the name of the month, which opens a menu, and a button for a new entry, without the round quick add button. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add. The settings are reached from Today, and projects and tags from the tasks.
 - Below it a strip of the week, with the days on screen as one band and a line below today. Day and three days have no card, no zoom buttons and no check box in the narrow columns, and a swipe to the side goes on. The reference pages do not show this yet.
+- Below 768 px the month has no strip and no card. It fills the screen above the tab bar with weeks of equal height, each below a thin line, and scrolls on a very low screen. A day is one link to that day; its name says how many entries it has. Today’s number is filled with the accent, the days of other months are quieter. The entries are small blocks in the colour of their project, without icons, completed ones struck through. As many lines as fit are shared out among them, and the last line says how many are left out. Words are hyphenated or end with “…”, never cut within a letter. A swipe goes to the next or previous month. Nothing is dragged here. The reference pages do not show this yet.
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
 - A pinch or Ctrl with the wheel moves the hours freely and then settles on a step; a button or key slides to the next one, not with reduced motion. With a mouse, the wheel over the grid never scrolls the page.
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
 - "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative.
-- Month cells show up to three entries. With more than three, show two and a "weitere" link to the day.
+- From 768 px up, month cells show up to three entries. With more than three, show two and a "weitere" link to the day.
 
 **Focus** (`M-FOCUS-*`)
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.
