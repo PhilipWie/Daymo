@@ -326,7 +326,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             />
           </div>
           {tooManyWords && (
-            <p id={`${fieldId}-words`} className="text-sm text-muted">
+            <p id={`${fieldId}-words`} role="status" className="text-sm text-muted">
               {t("tooManyWords", { count: searchLimits.words })}
             </p>
           )}

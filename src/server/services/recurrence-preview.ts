@@ -3,7 +3,7 @@ import { today } from "../../lib/due-date";
 import { nextDueDate } from "../../lib/recurrence/expand";
 import { getDb, type Database } from "../db/client";
 
-import type { Author } from "./change";
+import type { Author } from "./actor";
 import { blockedNext } from "./occurrences";
 import { loadItem } from "./records";
 import { readTimeZone } from "./user-settings";

@@ -10,6 +10,7 @@ import * as trash from "@/server/services/trash";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { mcp, ui } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
@@ -81,52 +82,52 @@ async function family(): Promise<Items> {
 
 /** Every action that changes something that exists. */
 const actions: [string, (f: Items) => Promise<{ status: string }>][] = [
-  ["updateTask", (f) => tasks.updateTask("ui", f.parent, { title: "New", notes: "n", priority: "high", dueDate: "2027-03-28", dueTime: "02:30", estimateMinutes: 5 }, db())],
-  ["completeTask with subtasks", (f) => tasks.completeTask("ui", f.parent, {}, db())],
-  ["completeTask of a subtask", (f) => tasks.completeTask("ui", f.one, {}, db())],
-  ["moveTask to a project", (f) => tasks.moveTask("ui", f.parent, { projectId: f.other }, db())],
-  ["moveTask to the Inbox", (f) => tasks.moveTask("ui", f.parent, { projectId: null }, db())],
-  ["moveTask out of the parent", (f) => tasks.moveTask("ui", f.one, { parentId: null }, db())],
-  ["moveTask within the list", (f) => tasks.moveTask("ui", f.two, { after: null }, db())],
-  ["trashTask", (f) => tasks.trashTask("ui", f.parent, {}, db())],
-  ["assignTags", (f) => tags.assignTags("ui", f.parent, { tagIds: [] }, db())],
-  ["renameTag", (f) => tags.renameTag("ui", f.label, { name: "renamed" }, db())],
-  ["deleteTag", (f) => tags.deleteTag("ui", f.label, {}, db())],
-  ["updateProject", (f) => projects.updateProject("ui", f.home, { name: "New", color: "#000000" }, db())],
-  ["archiveProject", (f) => projects.archiveProject("ui", f.home, {}, db())],
-  ["moveProject", (f) => projects.moveProject("ui", f.other, { after: null }, db())],
-  ["trashProject", (f) => projects.trashProject("ui", f.home, {}, db())],
+  ["updateTask", (f) => tasks.updateTask(ui, f.parent, { title: "New", notes: "n", priority: "high", dueDate: "2027-03-28", dueTime: "02:30", estimateMinutes: 5 }, db())],
+  ["completeTask with subtasks", (f) => tasks.completeTask(ui, f.parent, {}, db())],
+  ["completeTask of a subtask", (f) => tasks.completeTask(ui, f.one, {}, db())],
+  ["moveTask to a project", (f) => tasks.moveTask(ui, f.parent, { projectId: f.other }, db())],
+  ["moveTask to the Inbox", (f) => tasks.moveTask(ui, f.parent, { projectId: null }, db())],
+  ["moveTask out of the parent", (f) => tasks.moveTask(ui, f.one, { parentId: null }, db())],
+  ["moveTask within the list", (f) => tasks.moveTask(ui, f.two, { after: null }, db())],
+  ["trashTask", (f) => tasks.trashTask(ui, f.parent, {}, db())],
+  ["assignTags", (f) => tags.assignTags(ui, f.parent, { tagIds: [] }, db())],
+  ["renameTag", (f) => tags.renameTag(ui, f.label, { name: "renamed" }, db())],
+  ["deleteTag", (f) => tags.deleteTag(ui, f.label, {}, db())],
+  ["updateProject", (f) => projects.updateProject(ui, f.home, { name: "New", color: "#000000" }, db())],
+  ["archiveProject", (f) => projects.archiveProject(ui, f.home, {}, db())],
+  ["moveProject", (f) => projects.moveProject(ui, f.other, { after: null }, db())],
+  ["trashProject", (f) => projects.trashProject(ui, f.home, {}, db())],
 ];
 
 /** Actions that need an earlier one. */
 const second: typeof actions = [
   ["reopenTask with its parent", async (f) => {
-    await tasks.completeTask("ui", f.parent, {}, db());
-    return tasks.reopenTask("ui", f.one, {}, db());
+    await tasks.completeTask(ui, f.parent, {}, db());
+    return tasks.reopenTask(ui, f.one, {}, db());
   }],
   ["restoreTask with subtasks", async (f) => {
-    await tasks.trashTask("ui", f.parent, {}, db());
-    return tasks.restoreTask("ui", f.parent, {}, db());
+    await tasks.trashTask(ui, f.parent, {}, db());
+    return tasks.restoreTask(ui, f.parent, {}, db());
   }],
   ["restoreTask of a subtask alone, without its parent", async (f) => {
-    await tasks.trashTask("ui", f.parent, {}, db());
-    return tasks.restoreTask("ui", f.one, {}, db());
+    await tasks.trashTask(ui, f.parent, {}, db());
+    return tasks.restoreTask(ui, f.one, {}, db());
   }],
   ["restoreProject", async (f) => {
-    await projects.trashProject("ui", f.home, {}, db());
-    return projects.restoreProject("ui", f.home, {}, db());
+    await projects.trashProject(ui, f.home, {}, db());
+    return projects.restoreProject(ui, f.home, {}, db());
   }],
   ["unarchiveProject", async (f) => {
-    await projects.archiveProject("ui", f.home, {}, db());
-    return projects.unarchiveProject("ui", f.home, {}, db());
+    await projects.archiveProject(ui, f.home, {}, db());
+    return projects.unarchiveProject(ui, f.home, {}, db());
   }],
   ["moveTask under a completed task", async () => {
     const target = await task({ title: "Target" });
     const child = await task({ title: "Child" });
     const gone = await task({ title: "Gone", parentId: child.id });
-    await tasks.trashTask("ui", gone.id, {}, db());
-    await tasks.completeTask("ui", target.id, {}, db());
-    return tasks.moveTask("ui", child.id, { parentId: target.id }, db());
+    await tasks.trashTask(ui, gone.id, {}, db());
+    await tasks.completeTask(ui, target.id, {}, db());
+    return tasks.moveTask(ui, child.id, { parentId: target.id }, db());
   }],
 ];
 
@@ -159,8 +160,8 @@ describe("undoing an action", () => {
   it("records the actor, the token and the undone change", async () => {
     const tokenId = "0198a000-0000-7000-8000-000000000001";
     const one = await task();
-    const { changeId } = await done(tasks.completeTask("ui", one.id, {}, db()));
-    const result = await undone(changeId, { actor: "mcp", tokenId });
+    const { changeId } = await done(tasks.completeTask(ui, one.id, {}, db()));
+    const result = await undone(changeId, mcp(tokenId));
     expect(result.value).toEqual({ undone: changeId });
 
     const rows = await h.query(
@@ -179,7 +180,7 @@ describe("undoing a creation", () => {
   it("moves a task into the trash, and the undo of that restores it", async () => {
     const label = await tag("label");
     const made = await done<{ id: string }>(
-      tasks.createTask("ui", { title: "New", tagIds: [label.id] }, db()),
+      tasks.createTask(ui, { title: "New", tagIds: [label.id] }, db()),
     );
     const undoing = await undone(made.changeId);
     expect(await getTask(made.value.id)).toMatchObject({
@@ -193,10 +194,10 @@ describe("undoing a creation", () => {
 
   it("also completes the parent again that the creation had reopened", async () => {
     const parent = await task();
-    await tasks.completeTask("ui", parent.id, {}, db());
+    await tasks.completeTask(ui, parent.id, {}, db());
     const completed = (await getTask(parent.id)).completedAt;
     const made = await done<{ id: string }>(
-      tasks.createTask("ui", { title: "Sub", parentId: parent.id }, db()),
+      tasks.createTask(ui, { title: "Sub", parentId: parent.id }, db()),
     );
     await undone(made.changeId);
     expect(await getTask(parent.id)).toMatchObject({ status: "completed", completedAt: completed });
@@ -204,15 +205,15 @@ describe("undoing a creation", () => {
   });
 
   it("moves a project into the trash", async () => {
-    const made = await done<{ id: string }>(projects.createProject("ui", { name: "New" }, db()));
+    const made = await done<{ id: string }>(projects.createProject(ui, { name: "New" }, db()));
     await undone(made.changeId);
     expect((await getProject(made.value.id)).deletedAt).toBeInstanceOf(Date);
   });
 
   it("removes an unused tag, also from tasks in the trash, and brings it back", async () => {
-    const made = await done<{ id: string }>(tags.createTag("ui", { name: "new" }, db()));
+    const made = await done<{ id: string }>(tags.createTag(ui, { name: "new" }, db()));
     const one = await task({ tagIds: [made.value.id] });
-    await tasks.trashTask("ui", one.id, {}, db());
+    await tasks.trashTask(ui, one.id, {}, db());
 
     const undoing = await undone(made.changeId);
     expect(await getTag(made.value.id)).toBeUndefined();
@@ -224,7 +225,7 @@ describe("undoing a creation", () => {
   });
 
   it("keeps a tag that a task uses by now", async () => {
-    const made = await done<{ id: string }>(tags.createTag("ui", { name: "new" }, db()));
+    const made = await done<{ id: string }>(tags.createTag(ui, { name: "new" }, db()));
     await task({ tagIds: [made.value.id] });
     expect(await refusal(made.changeId)).toBe("tag_in_use");
   });
@@ -233,34 +234,34 @@ describe("undoing a creation", () => {
     ["the title", { title: "Changed" }, ["title"]],
     ["the notes and the date", { notes: "x", dueDate: "2027-01-01" }, ["dueDate", "notes"]],
   ])("conflicts with a later change of %s", async (_, input, fields) => {
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "New" }, db()));
-    await tasks.updateTask("ui", made.value.id, input, db());
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "New" }, db()));
+    await tasks.updateTask(ui, made.value.id, input, db());
     const title = (await getTask(made.value.id)).title;
     expect(await conflicts(made.changeId)).toEqual({ [title]: fields });
   });
 
   it("conflicts when it is in the trash already", async () => {
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "New" }, db()));
-    await tasks.trashTask("ui", made.value.id, {}, db());
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "New" }, db()));
+    await tasks.trashTask(ui, made.value.id, {}, db());
     expect(await conflicts(made.changeId)).toEqual({ New: ["deletedAt"] });
   });
 
   it("is not stopped by a changed order", async () => {
     await task();
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "New" }, db()));
-    await tasks.moveTask("ui", made.value.id, { after: null }, db());
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "New" }, db()));
+    await tasks.moveTask(ui, made.value.id, { after: null }, db());
     await undone(made.changeId);
     expect(await trashed(made.value.id)).toBe(true);
   });
 
   it("is refused for a task that has subtasks by now", async () => {
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "New" }, db()));
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "New" }, db()));
     await task({ parentId: made.value.id });
     expect(await refusal(made.changeId)).toBe("has_subtasks");
   });
 
   it("is refused for a project that has tasks by now", async () => {
-    const made = await done<{ id: string }>(projects.createProject("ui", { name: "New" }, db()));
+    const made = await done<{ id: string }>(projects.createProject(ui, { name: "New" }, db()));
     await task({ projectId: made.value.id });
     expect(await refusal(made.changeId)).toBe("project_not_empty");
   });
@@ -271,8 +272,8 @@ describe("conflicts", () => {
     const home = await project({ name: "Home" });
     const work = await project({ name: "Work" });
     const one = await task({ title: "One" });
-    const { changeId } = await done(tasks.moveTask("ui", one.id, { projectId: home.id }, db()));
-    await tasks.moveTask("ui", one.id, { projectId: work.id }, db());
+    const { changeId } = await done(tasks.moveTask(ui, one.id, { projectId: home.id }, db()));
+    await tasks.moveTask(ui, one.id, { projectId: work.id }, db());
 
     expect(await rejected(changeId)).toEqual({
       status: "conflict",
@@ -295,16 +296,16 @@ describe("conflicts", () => {
   });
 
   it.each([
-    ["updateTask", { B: ["title"] }, (f: Items) => tasks.updateTask("ui", f.parent, { title: "A" }, db()), (f: Items) => tasks.updateTask("ui", f.parent, { title: "B" }, db())],
-    ["completeTask", { Parent: ["completedAt", "status"], Two: ["completedAt", "status"] }, (f: Items) => tasks.completeTask("ui", f.parent, {}, db()), (f: Items) => tasks.reopenTask("ui", f.two, {}, db())],
-    ["reopenTask", { Two: ["completedAt", "status"] }, async (f: Items) => { await tasks.completeTask("ui", f.two, {}, db()); return tasks.reopenTask("ui", f.two, {}, db()); }, (f: Items) => tasks.completeTask("ui", f.two, {}, db())],
-    ["trashTask", { Parent: ["deletedAt"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, (f: Items) => tasks.trashTask("ui", f.parent, {}, db()), (f: Items) => tasks.restoreTask("ui", f.parent, {}, db())],
-    ["restoreTask", { Parent: ["deletedAt"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, async (f: Items) => { await tasks.trashTask("ui", f.parent, {}, db()); return tasks.restoreTask("ui", f.parent, {}, db()); }, (f: Items) => tasks.trashTask("ui", f.parent, {}, db())],
-    ["assignTags", { Parent: ["tagIds"] }, (f: Items) => tags.assignTags("ui", f.parent, { tagIds: [] }, db()), async (f: Items) => tags.assignTags("ui", f.parent, { tagIds: [(await tag("x")).id] }, db())],
-    ["renameTag", { c: ["name"] }, (f: Items) => tags.renameTag("ui", f.label, { name: "b" }, db()), (f: Items) => tags.renameTag("ui", f.label, { name: "c" }, db())],
-    ["updateProject", { C: ["name"] }, (f: Items) => projects.updateProject("ui", f.home, { name: "B" }, db()), (f: Items) => projects.updateProject("ui", f.home, { name: "C" }, db())],
-    ["archiveProject", { Home: ["archivedAt"] }, (f: Items) => projects.archiveProject("ui", f.home, {}, db()), (f: Items) => projects.unarchiveProject("ui", f.home, {}, db())],
-    ["trashProject", { Home: ["deletedAt"], Parent: ["deletedAt", "trashedWith"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, (f: Items) => projects.trashProject("ui", f.home, {}, db()), (f: Items) => projects.restoreProject("ui", f.home, {}, db())],
+    ["updateTask", { B: ["title"] }, (f: Items) => tasks.updateTask(ui, f.parent, { title: "A" }, db()), (f: Items) => tasks.updateTask(ui, f.parent, { title: "B" }, db())],
+    ["completeTask", { Parent: ["completedAt", "status"], Two: ["completedAt", "status"] }, (f: Items) => tasks.completeTask(ui, f.parent, {}, db()), (f: Items) => tasks.reopenTask(ui, f.two, {}, db())],
+    ["reopenTask", { Two: ["completedAt", "status"] }, async (f: Items) => { await tasks.completeTask(ui, f.two, {}, db()); return tasks.reopenTask(ui, f.two, {}, db()); }, (f: Items) => tasks.completeTask(ui, f.two, {}, db())],
+    ["trashTask", { Parent: ["deletedAt"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, (f: Items) => tasks.trashTask(ui, f.parent, {}, db()), (f: Items) => tasks.restoreTask(ui, f.parent, {}, db())],
+    ["restoreTask", { Parent: ["deletedAt"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, async (f: Items) => { await tasks.trashTask(ui, f.parent, {}, db()); return tasks.restoreTask(ui, f.parent, {}, db()); }, (f: Items) => tasks.trashTask(ui, f.parent, {}, db())],
+    ["assignTags", { Parent: ["tagIds"] }, (f: Items) => tags.assignTags(ui, f.parent, { tagIds: [] }, db()), async (f: Items) => tags.assignTags(ui, f.parent, { tagIds: [(await tag("x")).id] }, db())],
+    ["renameTag", { c: ["name"] }, (f: Items) => tags.renameTag(ui, f.label, { name: "b" }, db()), (f: Items) => tags.renameTag(ui, f.label, { name: "c" }, db())],
+    ["updateProject", { C: ["name"] }, (f: Items) => projects.updateProject(ui, f.home, { name: "B" }, db()), (f: Items) => projects.updateProject(ui, f.home, { name: "C" }, db())],
+    ["archiveProject", { Home: ["archivedAt"] }, (f: Items) => projects.archiveProject(ui, f.home, {}, db()), (f: Items) => projects.unarchiveProject(ui, f.home, {}, db())],
+    ["trashProject", { Home: ["deletedAt"], Parent: ["deletedAt", "trashedWith"], One: ["deletedAt", "trashedWith"], Two: ["deletedAt", "trashedWith"] }, (f: Items) => projects.trashProject(ui, f.home, {}, db()), (f: Items) => projects.restoreProject(ui, f.home, {}, db())],
   ])("stop the undo of %s after a later change of the same field", async (_, expected, action, later) => {
     const f = await family();
     const { changeId } = await done(action(f));
@@ -315,9 +316,9 @@ describe("conflicts", () => {
 
   it("leave a field alone that the change did not touch", async () => {
     const one = await task({ title: "A" });
-    const { changeId } = await done(tasks.updateTask("ui", one.id, { title: "B" }, db()));
-    await tasks.updateTask("ui", one.id, { notes: "later", priority: "low" }, db());
-    await tasks.completeTask("ui", one.id, {}, db());
+    const { changeId } = await done(tasks.updateTask(ui, one.id, { title: "B" }, db()));
+    await tasks.updateTask(ui, one.id, { notes: "later", priority: "low" }, db());
+    await tasks.completeTask(ui, one.id, {}, db());
     await undone(changeId);
     expect(await getTask(one.id)).toMatchObject({
       title: "A",
@@ -329,8 +330,8 @@ describe("conflicts", () => {
 
   it("stop the whole change for one item", async () => {
     const f = await family();
-    const { changeId } = await done(tasks.completeTask("ui", f.parent, {}, db()));
-    await tasks.reopenTask("ui", f.two, {}, db());
+    const { changeId } = await done(tasks.completeTask(ui, f.parent, {}, db()));
+    await tasks.reopenTask(ui, f.two, {}, db());
     await conflicts(changeId);
     expect((await getTask(f.one)).status).toBe("completed");
   });
@@ -338,9 +339,9 @@ describe("conflicts", () => {
   it("list a limited number of items and the total", async () => {
     const parent = await task();
     for (let i = 0; i < 55; i++) await task({ title: `Sub ${i}`, parentId: parent.id });
-    const { changeId } = await done(tasks.completeTask("ui", parent.id, {}, db()));
-    await tasks.trashTask("ui", parent.id, {}, db());
-    await tasks.restoreTask("ui", parent.id, {}, db());
+    const { changeId } = await done(tasks.completeTask(ui, parent.id, {}, db()));
+    await tasks.trashTask(ui, parent.id, {}, db());
+    await tasks.restoreTask(ui, parent.id, {}, db());
     await h.query("update tasks set completed_at = now()");
     const result = await rejected(changeId);
     expect(result).toMatchObject({ status: "conflict", total: 56 });
@@ -352,46 +353,46 @@ describe("references and rules", () => {
   it("refuses to move a task back into a project in the trash", async () => {
     const home = await project();
     const one = await task({ projectId: home.id });
-    const { changeId } = await done(tasks.moveTask("ui", one.id, { projectId: null }, db()));
-    await projects.trashProject("ui", home.id, {}, db());
+    const { changeId } = await done(tasks.moveTask(ui, one.id, { projectId: null }, db()));
+    await projects.trashProject(ui, home.id, {}, db());
     expect(await refusal(changeId)).toBe("project_in_trash");
   });
 
   it("refuses to restore a task into a project that was trashed since", async () => {
     const home = await project();
     const one = await task({ projectId: home.id });
-    const { changeId } = await done(tasks.trashTask("ui", one.id, {}, db()));
-    await projects.trashProject("ui", home.id, {}, db());
+    const { changeId } = await done(tasks.trashTask(ui, one.id, {}, db()));
+    await projects.trashProject(ui, home.id, {}, db());
     expect(await refusal(changeId)).toBe("project_in_trash");
   });
 
   it("refuses a project that was deleted for good", async () => {
     const home = await project();
     const one = await task({ projectId: home.id });
-    const { changeId } = await done(tasks.moveTask("ui", one.id, { projectId: null }, db()));
-    await projects.trashProject("ui", home.id, {}, db());
+    const { changeId } = await done(tasks.moveTask(ui, one.id, { projectId: null }, db()));
+    await projects.trashProject(ui, home.id, {}, db());
     await emptyTrash();
     expect(await refusal(changeId)).toBe("project_gone");
   });
 
   it.each([
     ["was deleted for good", "parent_gone", async (parent: string) => {
-      await tasks.trashTask("ui", parent, {}, db());
+      await tasks.trashTask(ui, parent, {}, db());
       await emptyTrash();
     }],
     ["is in the trash", "parent_in_trash", async (parent: string) => {
-      await tasks.trashTask("ui", parent, {}, db());
+      await tasks.trashTask(ui, parent, {}, db());
     }],
     ["is a subtask by now", "parent_is_subtask", async (parent: string) => {
-      await tasks.moveTask("ui", parent, { parentId: (await task()).id }, db());
+      await tasks.moveTask(ui, parent, { parentId: (await task()).id }, db());
     }],
     ["is completed", "parent_completed", async (parent: string) => {
-      await tasks.completeTask("ui", parent, {}, db());
+      await tasks.completeTask(ui, parent, {}, db());
     }],
   ])("refuses to move a subtask back under a parent that %s", async (_, reason, later) => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    const { changeId } = await done(tasks.moveTask("ui", sub.id, { parentId: null }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, sub.id, { parentId: null }, db()));
     await later(parent.id);
     expect(await refusal(changeId)).toBe(reason);
   });
@@ -399,15 +400,15 @@ describe("references and rules", () => {
   it("refuses to move a subtask back under a parent that is in another project", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    const { changeId } = await done(tasks.moveTask("ui", sub.id, { parentId: null }, db()));
-    await tasks.moveTask("ui", parent.id, { projectId: (await project()).id }, db());
+    const { changeId } = await done(tasks.moveTask(ui, sub.id, { parentId: null }, db()));
+    await tasks.moveTask(ui, parent.id, { projectId: (await project()).id }, db());
     expect(await refusal(changeId)).toBe("project_differs_from_parent");
   });
 
   it("refuses to make a task a subtask again that has subtasks by now", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    const { changeId } = await done(tasks.moveTask("ui", sub.id, { parentId: null }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, sub.id, { parentId: null }, db()));
     await task({ parentId: sub.id });
     expect(await refusal(changeId)).toBe("has_subtasks");
   });
@@ -415,9 +416,9 @@ describe("references and rules", () => {
   it("makes a trashed subtask a normal task when its parent becomes a subtask again", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    const { changeId } = await done(tasks.moveTask("ui", sub.id, { parentId: null }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, sub.id, { parentId: null }, db()));
     const child = await task({ parentId: sub.id });
-    await tasks.trashTask("ui", child.id, {}, db());
+    await tasks.trashTask(ui, child.id, {}, db());
     await undone(changeId);
     expect(await getTask(sub.id)).toMatchObject({ parentId: parent.id });
     expect(await getTask(child.id)).toMatchObject({ parentId: null });
@@ -426,10 +427,10 @@ describe("references and rules", () => {
   it("takes new subtasks along when their parent goes back into its project", async () => {
     const home = await project();
     const one = await task();
-    const { changeId } = await done(tasks.moveTask("ui", one.id, { projectId: home.id }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, one.id, { projectId: home.id }, db()));
     const sub = await task({ parentId: one.id });
     const gone = await task({ parentId: one.id });
-    await tasks.trashTask("ui", gone.id, {}, db());
+    await tasks.trashTask(ui, gone.id, {}, db());
     await undone(changeId);
     expect((await getTask(sub.id)).projectId).toBeNull();
     expect((await getTask(gone.id)).projectId).toBeNull();
@@ -437,8 +438,8 @@ describe("references and rules", () => {
 
   it("refuses to complete a task again that has a new open subtask", async () => {
     const parent = await task();
-    await tasks.completeTask("ui", parent.id, {}, db());
-    const { changeId } = await done(tasks.reopenTask("ui", parent.id, {}, db()));
+    await tasks.completeTask(ui, parent.id, {}, db());
+    const { changeId } = await done(tasks.reopenTask(ui, parent.id, {}, db()));
     await task({ parentId: parent.id });
     expect(await refusal(changeId)).toBe("open_subtask");
   });
@@ -446,23 +447,23 @@ describe("references and rules", () => {
   it("refuses to reopen a subtask alone under a parent that was completed since", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    const { changeId } = await done(tasks.completeTask("ui", sub.id, {}, db()));
-    await tasks.completeTask("ui", parent.id, {}, db());
+    const { changeId } = await done(tasks.completeTask(ui, sub.id, {}, db()));
+    await tasks.completeTask(ui, parent.id, {}, db());
     expect(await refusal(changeId)).toBe("parent_completed");
   });
 
   it("refuses to trash a restored task again that has new subtasks", async () => {
     const one = await task();
-    await tasks.trashTask("ui", one.id, {}, db());
-    const { changeId } = await done(tasks.restoreTask("ui", one.id, {}, db()));
+    await tasks.trashTask(ui, one.id, {}, db());
+    const { changeId } = await done(tasks.restoreTask(ui, one.id, {}, db()));
     await task({ parentId: one.id });
     expect(await refusal(changeId)).toBe("has_subtasks");
   });
 
   it("refuses to trash a restored project again that has new tasks", async () => {
     const home = await project();
-    await projects.trashProject("ui", home.id, {}, db());
-    const { changeId } = await done(projects.restoreProject("ui", home.id, {}, db()));
+    await projects.trashProject(ui, home.id, {}, db());
+    const { changeId } = await done(projects.restoreProject(ui, home.id, {}, db()));
     await task({ projectId: home.id });
     expect(await refusal(changeId)).toBe("project_not_empty");
   });
@@ -470,16 +471,16 @@ describe("references and rules", () => {
   it("refuses to put a task back into a trash group that is restored", async () => {
     const parent = await task();
     const sub = await task({ parentId: parent.id });
-    await tasks.trashTask("ui", parent.id, {}, db());
-    const { changeId } = await done(tasks.restoreTask("ui", sub.id, {}, db()));
-    await tasks.restoreTask("ui", parent.id, {}, db());
+    await tasks.trashTask(ui, parent.id, {}, db());
+    const { changeId } = await done(tasks.restoreTask(ui, sub.id, {}, db()));
+    await tasks.restoreTask(ui, parent.id, {}, db());
     expect(await refusal(changeId)).toBe("trash_group_changed");
   });
 
   it("refuses to remove a due date under a time that was added since", async () => {
     const one = await task();
-    const { changeId } = await done(tasks.updateTask("ui", one.id, { dueDate: "2027-01-01" }, db()));
-    await tasks.updateTask("ui", one.id, { dueTime: "10:00" }, db());
+    const { changeId } = await done(tasks.updateTask(ui, one.id, { dueDate: "2027-01-01" }, db()));
+    await tasks.updateTask(ui, one.id, { dueTime: "10:00" }, db());
     expect(await refusal(changeId)).toBe("due_time_without_date");
   });
 });
@@ -488,8 +489,8 @@ describe("tags", () => {
   it("come back with their name, creation time and assignments", async () => {
     const f = await family();
     const before = (await getTag(f.label))!;
-    await tasks.trashTask("ui", f.one, {}, db());
-    const { changeId } = await done(tags.deleteTag("ui", f.label, {}, db()));
+    await tasks.trashTask(ui, f.one, {}, db());
+    const { changeId } = await done(tags.deleteTag(ui, f.label, {}, db()));
     await undone(changeId);
     expect(await getTag(f.label)).toMatchObject({
       name: "label",
@@ -502,14 +503,14 @@ describe("tags", () => {
 
   it("do not come back while another tag has the name", async () => {
     const f = await family();
-    const { changeId } = await done(tags.deleteTag("ui", f.label, {}, db()));
+    const { changeId } = await done(tags.deleteTag(ui, f.label, {}, db()));
     await tag("LABEL");
     expect(await refusal(changeId)).toBe("tag_name_taken");
   });
 
   it("do not get their old name back while another tag has it", async () => {
     const old = await tag("old");
-    const { changeId } = await done(tags.renameTag("ui", old.id, { name: "new" }, db()));
+    const { changeId } = await done(tags.renameTag(ui, old.id, { name: "new" }, db()));
     await tag("Old");
     expect(await refusal(changeId)).toBe("tag_name_taken");
   });
@@ -517,9 +518,9 @@ describe("tags", () => {
   it("that are deleted stop undoing what refers to them", async () => {
     const label = await tag("label");
     const one = await task({ tagIds: [label.id] });
-    const assigned = await done(tags.assignTags("ui", one.id, { tagIds: [] }, db()));
-    const renamed = await done(tags.renameTag("ui", label.id, { name: "x" }, db()));
-    await tags.deleteTag("ui", label.id, {}, db());
+    const assigned = await done(tags.assignTags(ui, one.id, { tagIds: [] }, db()));
+    const renamed = await done(tags.renameTag(ui, label.id, { name: "x" }, db()));
+    await tags.deleteTag(ui, label.id, {}, db());
     expect(await refusal(assigned.changeId)).toBe("tag_deleted");
     expect(await refusal(renamed.changeId)).toBe("tag_deleted");
   });
@@ -530,16 +531,16 @@ describe("deleting for good", () => {
     const one = await task({ title: "One" });
     const two = await task({ title: "Two" });
     const sub = await task({ parentId: two.id });
-    await tasks.trashTask("ui", sub.id, {}, db());
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "Three" }, db()));
-    const completed = await done(tasks.completeTask("ui", one.id, {}, db()));
-    await tasks.trashTask("ui", one.id, {}, db());
-    await tasks.trashTask("ui", two.id, {}, db());
-    const mark = value(await trash.listTrash("ui", {}, db())).entries.find(
+    await tasks.trashTask(ui, sub.id, {}, db());
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "Three" }, db()));
+    const completed = await done(tasks.completeTask(ui, one.id, {}, db()));
+    await tasks.trashTask(ui, one.id, {}, db());
+    await tasks.trashTask(ui, two.id, {}, db());
+    const mark = value(await trash.listTrash(ui, {}, db())).entries.find(
       (entry) => entry.id === two.id,
     )!.mark;
     // With a row of the subtask that stays, next to the blank ones.
-    const deleted = await done(trash.deleteTaskForGood("ui", two.id, { mark }, db()));
+    const deleted = await done(trash.deleteTaskForGood(ui, two.id, { mark }, db()));
     const emptied = await emptyTrash();
 
     for (const changeId of [deleted.changeId, emptied.changeId, completed.changeId]) {
@@ -560,15 +561,15 @@ describe("the order of a list", () => {
 
   it("is restored, and a later reordering is no conflict", async () => {
     const [a, , c] = await three();
-    const { changeId } = await done(tasks.moveTask("ui", c.id, { after: null }, db()));
-    await tasks.moveTask("ui", c.id, { after: a.id }, db());
+    const { changeId } = await done(tasks.moveTask(ui, c.id, { after: null }, db()));
+    await tasks.moveTask(ui, c.id, { after: a.id }, db());
     await undone(changeId);
     expect(await order()).toEqual(["a", "b", "c"]);
   });
 
   it("gets the next free place if the former one is taken", async () => {
     const [, b, c] = await three();
-    const { changeId } = await done(tasks.moveTask("ui", c.id, { after: null }, db()));
+    const { changeId } = await done(tasks.moveTask(ui, c.id, { after: null }, db()));
     await h.query(`update tasks set position = 3 where id = '${b.id}'`);
     await undone(changeId);
     expect(await order()).toEqual(["a", "b", "c"]);
@@ -577,8 +578,8 @@ describe("the order of a list", () => {
 
   it("stays as it is if the task was moved to another list since", async () => {
     const [, , c] = await three();
-    const { changeId } = await done(tasks.moveTask("ui", c.id, { after: null }, db()));
-    await tasks.moveTask("ui", c.id, { projectId: (await project()).id }, db());
+    const { changeId } = await done(tasks.moveTask(ui, c.id, { after: null }, db()));
+    await tasks.moveTask(ui, c.id, { projectId: (await project()).id }, db());
     const rows = await auditCount();
     expect(await undo(changeId)).toEqual({ status: "ok", value: { undone: changeId }, changeId: null });
     expect(await auditCount()).toBe(rows);
@@ -588,7 +589,7 @@ describe("the order of a list", () => {
 describe("undoing twice", () => {
   it("does nothing the second time and says so", async () => {
     const one = await task();
-    const { changeId } = await done(tasks.completeTask("ui", one.id, {}, db()));
+    const { changeId } = await done(tasks.completeTask(ui, one.id, {}, db()));
     const first = await undone(changeId);
     expect(await rejected(changeId)).toEqual({
       status: "refused",
@@ -599,7 +600,7 @@ describe("undoing twice", () => {
 
   it("also with two requests at the same time", async () => {
     const f = await family();
-    const { changeId } = await done(tasks.completeTask("ui", f.parent, {}, db()));
+    const { changeId } = await done(tasks.completeTask(ui, f.parent, {}, db()));
     const rows = await auditCount();
     const results = await Promise.all([undo(changeId), undo(changeId)]);
     expect(results.map((result) => result.status).sort()).toEqual(["ok", "refused"]);
@@ -608,7 +609,7 @@ describe("undoing twice", () => {
 
   it("is possible again after the undo was undone", async () => {
     const one = await task();
-    const { changeId } = await done(tasks.completeTask("ui", one.id, {}, db()));
+    const { changeId } = await done(tasks.completeTask(ui, one.id, {}, db()));
     const first = await undone(changeId);
     const redo = await undone(first.changeId);
     expect(await refusal(first.changeId)).toBe("already_undone");
@@ -625,7 +626,7 @@ describe("changes of several kinds", () => {
   it("reopens a completed task and trashes what its completion created", async () => {
     const one = await task({ title: "Repeat" });
     const next = await done<string>(
-      runChange("ui", db(), async (change) => {
+      runChange(ui, db(), async (change) => {
         await change.update("complete", "task", [one.id], {
           status: "completed",
           completedAt: change.now,
@@ -640,7 +641,7 @@ describe("changes of several kinds", () => {
 
   it("puts items that were created together into the trash as one group", async () => {
     const made = await done<string[]>(
-      runChange("ui", db(), async (change) => {
+      runChange(ui, db(), async (change) => {
         const home = await change.insert("project", { name: "P", color: "#000000", position: "1" });
         const parent = await change.insert("task", { title: "a", projectId: home, position: "1" });
         const sub = await change.insert("task", { title: "b", projectId: home, parentId: parent, position: "1" });
@@ -655,8 +656,8 @@ describe("changes of several kinds", () => {
 
   it("reads a column that an older row lacks as null", async () => {
     const one = await task();
-    const made = await done<{ id: string }>(tasks.createTask("ui", { title: "New" }, db()));
-    const { changeId } = await done(tasks.updateTask("ui", one.id, { title: "B" }, db()));
+    const made = await done<{ id: string }>(tasks.createTask(ui, { title: "New" }, db()));
+    const { changeId } = await done(tasks.updateTask(ui, one.id, { title: "B" }, db()));
     await h.query(
       "update audit_log set before = before - 'estimateMinutes', after = after - 'estimateMinutes'",
     );
@@ -688,31 +689,31 @@ describe("a random sequence of actions", () => {
     const home = pick([...liveProjects, null]);
 
     const options = [
-      () => tasks.createTask("ui", { title: `t${step}`, projectId: home, tagIds: some() }, db()),
-      () => tasks.createTask("ui", { title: `s${step}`, parentId: task }, db()),
-      () => tasks.createTask("ui", { title: `r${step}`, dueDate: "2027-03-28", recurrenceRule: "FREQ=DAILY", tagNames: [`n${step}`], subtasks: [{ title: `p${step}` }] }, db()),
-      () => tasks.updateTask("ui", task, { dueDate: "2027-03-28", recurrenceRule: pick([null, "FREQ=WEEKLY", "FREQ=DAILY"]) }, db()),
-      () => tasks.completeTask("ui", task, {}, db()),
-      () => tasks.completeTask("ui", task, {}, db()),
-      () => tasks.updateTask("ui", task, { title: `u${step}`, priority: pick(["low", "high"]), dueDate: pick([null, "2027-03-28"]) }, db()),
-      () => tasks.completeTask("ui", task, {}, db()),
-      () => tasks.reopenTask("ui", task, {}, db()),
-      () => tasks.moveTask("ui", task, { projectId: home }, db()),
-      () => tasks.moveTask("ui", task, { parentId: pick([...liveTasks, null]) }, db()),
-      () => tasks.moveTask("ui", task, { after: null }, db()),
-      () => tasks.trashTask("ui", task, {}, db()),
-      () => tasks.restoreTask("ui", pick(trashedTasks), {}, db()),
-      () => projects.createProject("ui", { name: `p${step}` }, db()),
-      () => projects.updateProject("ui", pick(liveProjects), { name: `q${step}` }, db()),
-      () => projects.moveProject("ui", pick(liveProjects), { after: null }, db()),
-      () => projects.archiveProject("ui", pick(liveProjects), {}, db()),
-      () => projects.unarchiveProject("ui", pick(liveProjects), {}, db()),
-      () => projects.trashProject("ui", pick(liveProjects), {}, db()),
-      () => projects.restoreProject("ui", pick(trashedProjects), {}, db()),
-      () => tags.createTag("ui", { name: `g${step}` }, db()),
-      () => tags.renameTag("ui", pick(labels), { name: `h${step}` }, db()),
-      () => tags.deleteTag("ui", pick(labels), {}, db()),
-      () => tags.assignTags("ui", task, { tagIds: some() }, db()),
+      () => tasks.createTask(ui, { title: `t${step}`, projectId: home, tagIds: some() }, db()),
+      () => tasks.createTask(ui, { title: `s${step}`, parentId: task }, db()),
+      () => tasks.createTask(ui, { title: `r${step}`, dueDate: "2027-03-28", recurrenceRule: "FREQ=DAILY", tagNames: [`n${step}`], subtasks: [{ title: `p${step}` }] }, db()),
+      () => tasks.updateTask(ui, task, { dueDate: "2027-03-28", recurrenceRule: pick([null, "FREQ=WEEKLY", "FREQ=DAILY"]) }, db()),
+      () => tasks.completeTask(ui, task, {}, db()),
+      () => tasks.completeTask(ui, task, {}, db()),
+      () => tasks.updateTask(ui, task, { title: `u${step}`, priority: pick(["low", "high"]), dueDate: pick([null, "2027-03-28"]) }, db()),
+      () => tasks.completeTask(ui, task, {}, db()),
+      () => tasks.reopenTask(ui, task, {}, db()),
+      () => tasks.moveTask(ui, task, { projectId: home }, db()),
+      () => tasks.moveTask(ui, task, { parentId: pick([...liveTasks, null]) }, db()),
+      () => tasks.moveTask(ui, task, { after: null }, db()),
+      () => tasks.trashTask(ui, task, {}, db()),
+      () => tasks.restoreTask(ui, pick(trashedTasks), {}, db()),
+      () => projects.createProject(ui, { name: `p${step}` }, db()),
+      () => projects.updateProject(ui, pick(liveProjects), { name: `q${step}` }, db()),
+      () => projects.moveProject(ui, pick(liveProjects), { after: null }, db()),
+      () => projects.archiveProject(ui, pick(liveProjects), {}, db()),
+      () => projects.unarchiveProject(ui, pick(liveProjects), {}, db()),
+      () => projects.trashProject(ui, pick(liveProjects), {}, db()),
+      () => projects.restoreProject(ui, pick(trashedProjects), {}, db()),
+      () => tags.createTag(ui, { name: `g${step}` }, db()),
+      () => tags.renameTag(ui, pick(labels), { name: `h${step}` }, db()),
+      () => tags.deleteTag(ui, pick(labels), {}, db()),
+      () => tags.assignTags(ui, task, { tagIds: some() }, db()),
     ];
     return pick(options)();
   }

@@ -12,14 +12,14 @@ import {
   withKnownIds,
 } from "../../lib/task-search";
 import type { TaskPriority, TaskStatus } from "../../lib/task-values";
-import { defaultTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
-import { projects, searchable, tags, tasks, taskTags, users } from "../db/schema";
+import { projects, searchable, tags, tasks, taskTags } from "../db/schema";
 
-import type { Author } from "./change";
+import type { Author } from "./actor";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, notTrashed, tagIds, type Reader } from "./records";
 import { invalid, ok, parse, type ReadResult } from "./results";
+import { readTimeZone } from "./user-settings";
 
 /** A found task, without its notes. `getTask` returns all of it. */
 export type TaskHit = {
@@ -41,6 +41,8 @@ export type TaskHit = {
   /** Open and past its due date or time. */
   overdue: boolean;
   version: number;
+  /** The start of the notes, only if `ReadOptions.notesLength` asked for it. */
+  notes?: { text: string; truncated: boolean };
 };
 
 export type TaskSearchPage = {
@@ -64,6 +66,8 @@ export type ReadOptions = {
    * refusing the search. For a search from an old address.
    */
   dropUnknown?: boolean;
+  /** Give each hit this many characters of its notes. */
+  notesLength?: number;
 };
 
 const parents = alias(tasks, "parent");
@@ -185,9 +189,21 @@ async function resolve(read: Reader, search: TaskSearch, { dropUnknown }: ReadOp
 }
 
 /** The hits with these IDs, in the order of the search. */
-function selectHits(read: Reader, range: OverdueRange | null, search: TaskSearch, ids: string[]) {
-  return read
+async function selectHits(
+  read: Reader,
+  range: OverdueRange | null,
+  search: TaskSearch,
+  ids: string[],
+  { notesLength }: ReadOptions,
+): Promise<TaskHit[]> {
+  // One more than asked for shows whether something is left.
+  const start =
+    notesLength === undefined
+      ? sql<null>`null`
+      : sql<string>`left(${tasks.notes}, ${notesLength + 1}::int)`;
+  const rows = await read
     .select({
+      start,
       id: tasks.id,
       title: tasks.title,
       status: tasks.status,
@@ -207,13 +223,19 @@ function selectHits(read: Reader, range: OverdueRange | null, search: TaskSearch
     .leftJoin(parents, eq(parents.id, tasks.parentId))
     .where(and(isAnyOf(tasks.id, ids), notTrashed(tasks), notTrashed(projects)))
     .orderBy(...ordering(search));
+  return rows.map(({ start, ...hit }) => {
+    if (start === null) return hit;
+    // By characters, as the database counts them.
+    const characters = [...start];
+    const truncated = characters.length > notesLength!;
+    const text = characters.slice(0, notesLength).join("");
+    return { ...hit, notes: { text, truncated } };
+  });
 }
 
 /** The user's time zone, and what is overdue in it. */
-async function clock(read: Reader, now: Date) {
-  // Daymo has one user.
-  const [user] = await read.select({ timeZone: users.timezone }).from(users);
-  const timeZone = user?.timeZone ?? defaultTimeZone;
+async function clock(by: Author, read: Reader, now: Date) {
+  const timeZone = await readTimeZone(by, read);
   return { timeZone, range: overdueRange(now, timeZone) };
 }
 
@@ -231,7 +253,7 @@ const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } 
  * offset, avoids that.
  */
 export async function searchTasks(
-  _by: Author,
+  by: Author,
   input: unknown,
   db: Database = getDb(),
   now: Date = new Date(),
@@ -247,7 +269,7 @@ export async function searchTasks(
         const { search, dropped, refused } = await resolve(read, asked, options);
         if (refused) return refused;
 
-        const { timeZone, range } = await clock(read, now);
+        const { timeZone, range } = await clock(by, read, now);
         const where = conditions(search, range);
         const rest = exclude.length
           ? and(where, sql`not (${isAnyOf(tasks.id, exclude)})`)
@@ -277,6 +299,7 @@ export async function searchTasks(
           range,
           search,
           page.map((row) => row.id),
+          options,
         );
 
         const end = offset + items.length;
@@ -304,7 +327,7 @@ export type TaskRecheck = {
  * so that a list on screen can keep its rows and say which no longer match.
  */
 export async function recheckTasks(
-  _by: Author,
+  by: Author,
   input: unknown,
   ids: unknown,
   db: Database = getDb(),
@@ -321,7 +344,7 @@ export async function recheckTasks(
       const { search, dropped, refused } = await resolve(read, data, options);
       if (refused) return refused;
 
-      const { range } = await clock(read, now);
+      const { range } = await clock(by, read, now);
       const where = conditions(search, range);
       const matching = await read
         .select({ id: tasks.id })
@@ -334,7 +357,7 @@ export async function recheckTasks(
         .leftJoin(projects, eq(projects.id, tasks.projectId))
         .where(where);
       return ok({
-        items: await selectHits(read, range, search, asked.data),
+        items: await selectHits(read, range, search, asked.data, options),
         matching: matching.map((row) => row.id),
         total: counted!.total,
         dropped,

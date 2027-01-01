@@ -11,7 +11,8 @@ import {
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
-import { changeItem, runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange, type Change } from "./change";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import { idOfAnotherKind, loadItem, notTrashed, type Project } from "./records";

@@ -9,6 +9,7 @@ import * as trash from "@/server/services/trash";
 
 import { helpers, type ServiceDatabase } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { ui } from "./support/authors";
 
 let database: ServiceDatabase;
 beforeAll(async () => {
@@ -27,9 +28,9 @@ const { db, query, done, task, project, getTask, undo, undone, history, entry, a
 const unknownId = "0198a000-0000-7000-8000-000000000000";
 const otherId = "0198a000-0000-7000-8000-000000000001";
 
-const create = (input: object) => blocks.createBlock("ui", input, db());
-const update = (id: string, input: object) => blocks.updateBlock("ui", id, input, db());
-const remove = (id: string, input: object = {}) => blocks.removeBlock("ui", id, input, db());
+const create = (input: object) => blocks.createBlock(ui, input, db());
+const update = (id: string, input: object) => blocks.updateBlock(ui, id, input, db());
+const remove = (id: string, input: object = {}) => blocks.removeBlock(ui, id, input, db());
 
 /** An hour on 2027-05-03 from 09:00 in Berlin, unless the input says otherwise. */
 const plan = async (taskId: string, input: object = {}) =>
@@ -43,12 +44,12 @@ const times = (block: { startsAt: Date; endsAt: Date }) => [
 const stored = async (id: string) => times((await get(id))!);
 
 const listed = async (from = "2027-05-01", to = "2027-05-31", timeZone?: string) =>
-  value(await blocks.listBlocks("ui", { from, to, timeZone }, db()));
+  value(await blocks.listBlocks(ui, { from, to, timeZone }, db()));
 const listedIds = async () => (await listed()).map((block) => block.id);
 
 const before = new Date("2027-05-01T00:00:00Z");
 const unplanned = async (now = before) =>
-  value(await blocks.listUnplanned("ui", { now }, db()));
+  value(await blocks.listUnplanned(ui, { now }, db()));
 const unplannedTitles = async (now?: Date) => (await unplanned(now)).tasks.map((t) => t.title);
 
 /** The audit rows of blocks that still have content. */
@@ -57,13 +58,13 @@ const blockContent = () =>
     "select 1 from audit_log where entity_type = 'time_block' and (before is not null or after is not null)",
   );
 
-const trashTask = (id: string) => done(tasks.trashTask("ui", id, {}, db()));
-const restoreTask = (id: string) => done(tasks.restoreTask("ui", id, {}, db()));
+const trashTask = (id: string) => done(tasks.trashTask(ui, id, {}, db()));
+const restoreTask = (id: string) => done(tasks.restoreTask(ui, id, {}, db()));
 const deleteForGood = async (kind: "task" | "project", id: string) => {
-  const { entries } = value(await trash.listTrash("ui", {}, db()));
+  const { entries } = value(await trash.listTrash(ui, {}, db()));
   const { mark } = entries.find((found) => found.id === id)!;
   const run = kind === "task" ? trash.deleteTaskForGood : trash.deleteProjectForGood;
-  return done(run("ui", id, { mark }, db()));
+  return done(run(ui, id, { mark }, db()));
 };
 
 describe("createBlock", () => {
@@ -104,7 +105,7 @@ describe("createBlock", () => {
       fields: ["id"],
     });
     const block = (await plan(id)).value;
-    expect(await tasks.createTask("ui", { id: block.id, title: "T" }, db())).toMatchObject({
+    expect(await tasks.createTask(ui, { id: block.id, title: "T" }, db())).toMatchObject({
       status: "invalid",
     });
   });
@@ -117,7 +118,7 @@ describe("createBlock", () => {
     expect(await create({ ...input, taskId: unknownId })).toMatchObject({
       reason: "task_not_found",
     });
-    await done(tasks.completeTask("ui", child.id, {}, db()));
+    await done(tasks.completeTask(ui, child.id, {}, db()));
     expect(await create({ ...input, taskId: child.id })).toMatchObject({
       reason: "task_completed",
     });
@@ -215,7 +216,7 @@ describe("updateBlock", () => {
   it("works on a completed task", async () => {
     const { id } = await task();
     const block = (await plan(id)).value;
-    await done(tasks.completeTask("ui", id, {}, db()));
+    await done(tasks.completeTask(ui, id, {}, db()));
     await done(update(block.id, { minutes: 15 }));
     await done(remove(block.id));
   });
@@ -345,7 +346,7 @@ describe("the trash", () => {
     expect(await remove(block.id)).toEqual({ status: "not_found" });
     expect(await create({ id: block.id, taskId: child.id, start: "2027-05-03T09:00", minutes: 5 }))
       .toEqual({ status: "not_found" });
-    expect(value(await blocks.plannedTimes("ui", { taskIds: [child.id] }, db()))).toEqual({});
+    expect(value(await blocks.plannedTimes(ui, { taskIds: [child.id] }, db()))).toEqual({});
     await undone(trashed.changeId);
     expect(await listed()).toMatchObject([{ id: block.id, version: 1 }]);
   });
@@ -354,9 +355,9 @@ describe("the trash", () => {
     const home = await project();
     const { id } = await task({ projectId: home.id });
     const block = (await plan(id)).value;
-    await done(projects.trashProject("ui", home.id, {}, db()));
+    await done(projects.trashProject(ui, home.id, {}, db()));
     expect(await listed()).toEqual([]);
-    await done(projects.restoreProject("ui", home.id, {}, db()));
+    await done(projects.restoreProject(ui, home.id, {}, db()));
     expect(await listedIds()).toEqual([block.id]);
   });
 
@@ -374,7 +375,7 @@ describe("the trash", () => {
       const kept = await plan((await task()).id);
 
       if (how === "project") {
-        await done(projects.trashProject("ui", home.id, {}, db()));
+        await done(projects.trashProject(ui, home.id, {}, db()));
         await deleteForGood("project", home.id);
       } else {
         await trashTask(parent.id);
@@ -403,7 +404,7 @@ describe("repetition and completion", () => {
   it("keeps the blocks of the completed task and starts the next without", async () => {
     const { id } = await task({ recurrenceRule: "FREQ=DAILY", dueDate: "2027-05-03" });
     const block = (await plan(id)).value;
-    const completed = await done(tasks.completeTask("ui", id, {}, db()));
+    const completed = await done(tasks.completeTask(ui, id, {}, db()));
     expect(await listed()).toMatchObject([{ id: block.id, completed: true }]);
     expect(await query("select 1 from time_blocks")).toHaveLength(1);
     expect((await unplanned()).tasks).toHaveLength(1);
@@ -444,13 +445,13 @@ describe("listBlocks", () => {
   it("leaves out archived projects", async () => {
     const home = await project();
     await plan((await task({ projectId: home.id })).id);
-    await done(projects.archiveProject("ui", home.id, {}, db()));
+    await done(projects.archiveProject(ui, home.id, {}, db()));
     expect(await listed()).toEqual([]);
     expect(await unplanned()).toEqual({ tasks: [], total: 0 });
   });
 
   it("takes at most 100 days", async () => {
-    const list = (to: string) => blocks.listBlocks("ui", { from: "2027-01-01", to }, db());
+    const list = (to: string) => blocks.listBlocks(ui, { from: "2027-01-01", to }, db());
     expect(await list("2027-04-10")).toMatchObject({ status: "ok" });
     expect(await list("2027-04-11")).toMatchObject({ status: "invalid" });
     expect(await list("2026-12-31")).toMatchObject({ status: "invalid" });
@@ -473,7 +474,7 @@ describe("listUnplanned", () => {
 
     await done(remove(made.value.id));
     expect((await unplanned()).tasks[1]).toMatchObject({ title: "Other", estimateMinutes: 45 });
-    await done(tasks.completeTask("ui", id, {}, db()));
+    await done(tasks.completeTask(ui, id, {}, db()));
     expect(await unplannedTitles()).toEqual(["Parent"]);
     await trashTask(parent.id);
     expect(await unplanned()).toEqual({ tasks: [], total: 0 });
@@ -511,7 +512,7 @@ describe("plannedTimes", () => {
     const at = async (now: string) =>
       value(
         await blocks.plannedTimes(
-          "ui",
+          ui,
           { taskIds: [id, none.id], now: new Date(now) },
           db(),
         ),
@@ -559,7 +560,7 @@ describe("createTaskWithBlock", () => {
     block: { id: blockId, start: "2027-05-03T09:00", minutes: 45, ...more.block },
   });
   const make = (more: Parameters<typeof input>[0] = {}) =>
-    blocks.createTaskWithBlock("ui", input(more), db());
+    blocks.createTaskWithBlock(ui, input(more), db());
   const nothing = async () => {
     expect(await get(blockId)).toBeUndefined();
     expect(await loadItem(db(), "task", taskId)).toBeUndefined();

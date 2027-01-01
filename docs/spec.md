@@ -36,7 +36,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **MCP**
 
 - `M-MCP-01` MCP endpoint at `/mcp` with the tools listed under [MCP tools](#mcp-tools).
-- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, are shown once, and are stored only as hashes.
+- `M-MCP-02` Bearer token authentication. Tokens can be created, named and revoked in settings, need the current password when they are created, are shown once, and are stored only as hashes.
 - `M-MCP-03` Tokens have a `read` or `read_write` scope, enforced on the server.
 
 **Safety and history**
@@ -76,7 +76,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 ### Won't have (for now)
 
-- `W-01` Multiple users, teams or sharing.
+- `W-01` Multiple users, teams or sharing. Several users are planned later, as a milestone of their own: every item gets an owner and everyone sees only their own data, without sharing.
 - `W-02` Access from the public internet, including Tailscale Funnel.
 - `W-03` Native iOS or Android apps.
 - `W-04` A built-in AI chat or LLM calls. The agent connects from outside through MCP.
@@ -89,7 +89,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 | Table | Purpose and key fields |
 |---|---|
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
-| `api_tokens` | `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
+| `api_tokens` | `user_id`, `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
 | `projects` | `name`, `color`, `position`, `archived_at`, `version` |
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
@@ -114,18 +114,21 @@ The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 |---|---|---|
 | `get_day_overview` | Events, time blocks, due and overdue tasks, focus time for a date | read |
 | `search_tasks` | Search and filter tasks | read |
+| `get_task` | One task with its full notes, subtasks and recurrence rule | read |
 | `list_projects` | Projects and tags | read |
 | `list_events` | Events and time blocks in a date range | read |
 | `find_free_slots` | Free slots of a given minimum length within a date range and working hours | read |
+| `get_event` | One event with its full notes, recurrence rule and changed occurrences | read |
 | `get_focus_status` | Current session and remaining time | read |
 | `create_task`, `update_task`, `complete_task` | Manage tasks | read_write |
-| `create_event`, `update_event` | Manage events | read_write |
-| `schedule_task` | Plan a task as a time block | read_write |
+| `create_event`, `update_event` | Manage events: a single one, one occurrence or a series | read_write |
+| `schedule_task` | Plan a task as a time block, or move one | read_write |
 | `start_focus`, `stop_focus` | Control the focus timer | read_write |
 | `move_to_trash`, `restore_from_trash` | Reversible deletion | read_write |
 
 **Tool design**
 
+- A token belongs to one user, and it alone decides for whom a request acts. No tool takes a user.
 - Write descriptions for a model that knows nothing about the app: what the tool does, when to use it, and the expected formats.
 - Accept and return ISO 8601 dates. Results include the user's timezone.
 - Return compact structured results with IDs. Limit and paginate lists.

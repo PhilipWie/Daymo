@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { ApiTokens } from "@/components/account/api-tokens";
 import { PasswordForm } from "@/components/account/password-form";
 import { SessionActions } from "@/components/account/session-actions";
 import { ColorSwitch } from "@/components/color-switch";
@@ -13,8 +14,10 @@ import { Section } from "@/components/ui/card";
 import { LengthSettings } from "@/features/focus/length-settings";
 import { readFocusSnapshot } from "@/features/focus/snapshot";
 import { appName } from "@/lib/app";
+import { formatDateTime } from "@/lib/format";
 import { timeZoneOptions } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
+import { listApiTokens } from "@/server/services/api-tokens";
 import { getUserTimeZone } from "@/server/services/user-settings";
 import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
@@ -33,12 +36,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const focus = await readFocusSnapshot(session);
   const { logout } = await searchParams;
   const zones = await getTranslations("TimeZone");
+  const locale = await getLocale();
+  const when = (instant: Date) => formatDateTime(instant, { locale, timeZone });
+  // Formatted here, so that server and browser show the same.
+  const tokens = (await listApiTokens(session)).map((token) => ({
+    id: token.id,
+    name: token.name,
+    scope: token.scope,
+    created: when(token.createdAt),
+    lastUsed: token.lastUsedAt && when(token.lastUsedAt),
+    revoked: token.revokedAt && when(token.revokedAt),
+  }));
   // Named here, so that the offsets are the same on server and browser.
   const timeZones = timeZoneOptions(
     timeZone,
     new Date(),
     (zone) => zones(`city.${zone}`),
-    await getLocale(),
+    locale,
   );
 
   return (
@@ -52,6 +66,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>
         <LengthSettings initial={focus} />
+        <ApiTokens tokens={tokens} username={session.username} />
         <RecordLinks />
         <PasswordForm username={session.username} />
         <SessionActions failed={logout === "failed"} />

@@ -11,6 +11,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Page() {
-  await requireSession();
-  return <TagsPage snapshot={await readSnapshot([])} />;
+  const session = await requireSession();
+  return <TagsPage snapshot={await readSnapshot(session, [])} />;
 }

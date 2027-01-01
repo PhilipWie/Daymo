@@ -5,6 +5,7 @@
 import { Maximize } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
@@ -265,7 +266,8 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!usable) {
-      setInvalid(true);
+      // At once, so that the field has its error when it gets the focus.
+      flushSync(() => setInvalid(true));
       input.current?.focus();
       return;
     }
@@ -329,6 +331,7 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
         {invalid && !usable && (
           <p
             id="focus-minutes-error"
+            role="alert"
             className="self-start rounded-chip bg-danger-soft px-2.5 py-1 text-sm font-semibold text-danger-ink"
           >
             {t("minutesError", { max })}

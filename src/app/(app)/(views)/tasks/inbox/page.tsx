@@ -9,14 +9,14 @@ import { getUserTimeZone } from "@/server/services/user-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Tasks");
-  return { title: t("title") };
+  return { title: t("inbox") };
 }
 
 export default async function InboxPage() {
   const session = await requireSession();
   return (
     <InboxView
-      snapshot={await readSnapshot([inbox])}
+      snapshot={await readSnapshot(session, [inbox])}
       timeZone={await getUserTimeZone(session)}
       now={new Date().getTime()}
     />

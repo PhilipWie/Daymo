@@ -86,7 +86,7 @@ export function NewSubtasks({ draft, error, readOnly, onChange }: NewSubtasksPro
         </Button>
       </div>
       {error && (
-        <p id={`${id}-error`} className="text-sm text-danger-ink">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger-ink">
           {error}
         </p>
       )}

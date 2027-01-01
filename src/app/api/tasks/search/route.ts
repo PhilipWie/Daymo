@@ -7,6 +7,8 @@ import type { OpenReply, RecheckReply, SearchReply } from "@/features/search/typ
 import { readSnapshot } from "@/features/tasks/snapshot";
 import { listKey, toTaskView } from "@/features/tasks/types";
 import { appliedSearch, parseSearchParams, searchLimits } from "@/lib/task-search";
+import { authorOf } from "@/server/services/actor";
+import type { Session } from "@/server/services/auth";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import { recheckTasks, searchTasks } from "@/server/services/task-search";
@@ -41,32 +43,34 @@ const options = { dropUnknown: true };
 /** For the IDs of `exclude`. */
 const MAX_BODY = 500_000;
 
-async function openTask(id: string): Promise<OpenReply> {
-  const result = await getTask("ui", id);
-  if (result.status !== "ok") return { task: null, snapshot: await readSnapshot([]) };
+async function openTask(session: Session, id: string): Promise<OpenReply> {
+  const by = authorOf(session);
+  const result = await getTask(by, id);
+  if (result.status !== "ok") return { task: null, snapshot: await readSnapshot(session, []) };
   const task = result.value;
-  const subtasks = task.parentId ? [] : value(await listTasks("ui", { parentId: task.id }));
+  const subtasks = task.parentId ? [] : value(await listTasks(by, { parentId: task.id }));
   return {
     task: toTaskView(task, subtasks),
-    snapshot: await readSnapshot([listKey(task.projectId)]),
+    snapshot: await readSnapshot(session, [listKey(task.projectId)]),
   };
 }
 
-export const POST = protectedRoute(async (_session, request: Request) => {
+export const POST = protectedRoute(async (session, request: Request) => {
   const { body, refused } = await readChange(request, bodySchema, MAX_BODY);
   if (refused) return refused;
-  if (body.type === "task") return json(await openTask(body.id));
+  if (body.type === "task") return json(await openTask(session, body.id));
 
+  const by = authorOf(session);
   const search = asked(body.query);
   if (body.type === "recheck") {
     const found = value(
-      await recheckTasks("ui", search, body.ids, undefined, undefined, options),
+      await recheckTasks(by, search, body.ids, undefined, undefined, options),
     );
-    return json({ ...found, snapshot: await readSnapshot([]) } satisfies RecheckReply);
+    return json({ ...found, snapshot: await readSnapshot(session, []) } satisfies RecheckReply);
   }
   const { items, total, nextOffset, dropped } = value(
-    await searchTasks("ui", { ...search, exclude: body.shown }, undefined, undefined, options),
+    await searchTasks(by, { ...search, exclude: body.shown }, undefined, undefined, options),
   );
-  const snapshot = await readSnapshot([]);
+  const snapshot = await readSnapshot(session, []);
   return json({ items, total, nextOffset, dropped, snapshot } satisfies SearchReply);
 });

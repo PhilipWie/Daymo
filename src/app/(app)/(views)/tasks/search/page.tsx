@@ -18,7 +18,7 @@ export default async function SearchPage() {
 
   return (
     <SearchView
-      snapshot={await readSnapshot([])}
+      snapshot={await readSnapshot(session, [])}
       timeZone={await getUserTimeZone(session)}
       now={new Date().getTime()}
     />

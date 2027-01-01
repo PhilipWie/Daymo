@@ -89,6 +89,52 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # A dump of the database every day, see docker/backup/backup.sh.
+  backup:
+    <<: *hardening
+    # The image of `db`, so that the versions of the tools always match.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    init: true
+    # The image asks for SIGINT, which is meant for the database server.
+    stop_signal: SIGTERM
+    # Root, as the dumps must go to the owner of the host directory, whoever
+    # that is. CHOWN to hand them over, DAC_OVERRIDE to write there.
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    entrypoint: ["sh", "/scripts/backup.sh"]
+    command: ["loop"]
+    environment:
+      <<: *database-environment
+      DAYMO_BACKUP_DAYS: ${DAYMO_BACKUP_DAYS:-14}
+    networks: [backend]
+    volumes:
+      - type: bind
+        source: ${DAYMO_BACKUP_DIR:-./backups}
+        target: /backups
+        bind:
+          create_host_path: true
+      # The directory, not the file: an update replaces the file, and a mounted
+      # file would stay the old one.
+      - ./docker/backup:/scripts:ro
+    tmpfs:
+      - /tmp
+      # Keeps the image from creating a volume that nothing uses.
+      - /var/lib/postgresql
+    depends_on:
+      db:
+        condition: service_healthy
+      # Not before there is something to save.
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "sh", "/scripts/backup.sh", "healthy"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
+      start_interval: 5s
+
 networks:
   # Carries the database traffic. `internal` alone only cuts off the way out: the
   # Docker host still has an address on the bridge and reaches the containers.

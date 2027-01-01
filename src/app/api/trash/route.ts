@@ -11,6 +11,7 @@ import {
   type RestoreResult,
   type TrashReply,
 } from "@/features/trash/types";
+import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import * as events from "@/server/services/events";
@@ -84,15 +85,15 @@ const restorers = {
   event: events.restoreEvent,
 };
 
-async function write(body: z.output<typeof bodySchema>) {
+async function write(by: Author, body: z.output<typeof bodySchema>) {
   if (body.type === "empty") {
-    return deleted(await trash.emptyTrash("ui", { mark: body.mark }));
+    return deleted(await trash.emptyTrash(by, { mark: body.mark }));
   }
   if (body.type === "delete") {
-    return deleted(await removers[body.kind]("ui", body.id, { mark: body.mark }));
+    return deleted(await removers[body.kind](by, body.id, { mark: body.mark }));
   }
   const restore = restorers[body.kind];
-  return restored(await restore("ui", body.id, { expectedVersion: body.version }));
+  return restored(await restore(by, body.id, { expectedVersion: body.version }));
 }
 
 /** The list that the change put something into. Deleting moves what stays to the Inbox. */
@@ -111,12 +112,14 @@ export const GET = protectedRoute(async (session, request: Request) => {
 export const POST = protectedRoute(async (session, request: Request) => {
   const { body, refused } = await readChange(request, bodySchema);
   if (refused) return refused;
-  const result = await write(body);
+  const result = await write(authorOf(session), body);
   // The change is made. If a list cannot be read now, the answer still says so.
   const reply: TrashReply = {
     result,
     snapshot: await readTrashSnapshot(session, parsePages(body.pages)).catch(() => undefined),
-    tasks: await readSnapshot([...body.lists, destination(body, result)]).catch(() => undefined),
+    tasks: await readSnapshot(session, [...body.lists, destination(body, result)]).catch(
+      () => undefined,
+    ),
   };
   return json(reply);
 });

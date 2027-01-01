@@ -13,6 +13,8 @@ import { addPlanned, listsSchema, readSnapshot } from "@/features/tasks/snapshot
 import { listKey, toTaskView } from "@/features/tasks/types";
 import { listDueTasksSchema } from "@/lib/event-input";
 import { itemIdSchema } from "@/lib/task-input";
+import { authorOf, type Author } from "@/server/services/actor";
+import type { Session } from "@/server/services/auth";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import { changedVersions } from "@/server/services/history";
@@ -44,27 +46,28 @@ const bodySchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-function write(body: z.output<typeof bodySchema>) {
+function write(by: Author, body: z.output<typeof bodySchema>) {
   switch (body.type) {
     case "create":
-      return blocks.createBlock("ui", body.input);
+      return blocks.createBlock(by, body.input);
     case "createWithTask":
-      return blocks.createTaskWithBlock("ui", body.input);
+      return blocks.createTaskWithBlock(by, body.input);
     case "update":
-      return blocks.updateBlock("ui", body.id, body.input);
+      return blocks.updateBlock(by, body.id, body.input);
     case "remove":
-      return blocks.removeBlock("ui", body.id, body.input);
+      return blocks.removeBlock(by, body.id, body.input);
   }
 }
 
-async function answer(body: z.output<typeof bodySchema>): Promise<BlockResult> {
-  const result = await write(body);
+async function answer(session: Session, body: z.output<typeof bodySchema>): Promise<BlockResult> {
+  const by = authorOf(session);
+  const result = await write(by, body);
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
       // Without them the page only expects older versions, and asks the user.
       const versions = changeId
-        ? await changedVersions("ui", changeId).catch(() => undefined)
+        ? await changedVersions(by, changeId).catch(() => undefined)
         : undefined;
       return {
         status: "ok",
@@ -90,28 +93,29 @@ async function answer(body: z.output<typeof bodySchema>): Promise<BlockResult> {
  * the dialog finds them. The task itself has its planned time too, as a completed
  * one can be behind the newest, which are all that the list has.
  */
-export const GET = protectedRoute(async (_session, request: Request) => {
+export const GET = protectedRoute(async (session, request: Request) => {
+  const by = authorOf(session);
   const values = new URL(request.url).searchParams.getAll("taskId");
   const taskId = itemIdSchema.safeParse(values.length === 1 ? values[0] : undefined);
   if (!taskId.success) return json({ error: "invalid" }, 400);
-  const task = await getTask("ui", taskId.data);
+  const task = await getTask(by, taskId.data);
   if (task.status !== "ok") return json({ status: "not_found" });
-  const subtasks = await listTasks("ui", { parentId: taskId.data });
+  const subtasks = await listTasks(by, { parentId: taskId.data });
   if (subtasks.status !== "ok") throw new Error("Subtasks could not be listed");
   const view = toTaskView(task.value, subtasks.value);
-  await addPlanned([view]);
-  const snapshot = await readSnapshot([listKey(view.projectId)]);
+  await addPlanned(session, [view]);
+  const snapshot = await readSnapshot(session, [listKey(view.projectId)]);
   return json({ task: view, snapshot } satisfies BlockTaskReply);
 });
 
-export const POST = protectedRoute(async (_session, request: Request) => {
+export const POST = protectedRoute(async (session, request: Request) => {
   const { body, refused } = await readChange(request, bodySchema);
   if (refused) return refused;
-  const result = await answer(body);
+  const result = await answer(session, body);
   // The change is made. If a view cannot be read now, the answer still says so.
   const [calendar, tasks] = await Promise.all([
-    body.range && readCalendarSnapshot(body.range).catch(() => undefined),
-    body.lists && readSnapshot(body.lists).catch(() => undefined),
+    body.range && readCalendarSnapshot(session, body.range).catch(() => undefined),
+    body.lists && readSnapshot(session, body.lists).catch(() => undefined),
   ]);
   return json({ result, calendar, tasks } satisfies BlockReply);
 });

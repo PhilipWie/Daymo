@@ -8,7 +8,7 @@ export const WINDOW_MINUTES = 15;
 // Arbitrary, but it must stay the same across releases.
 const LOCK_ID = 3_270_002;
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 // Parallel attempts take turns, so none of them can get past the limit.
 const lockFailures = (tx: Transaction) => tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);

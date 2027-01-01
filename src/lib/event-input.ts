@@ -82,6 +82,8 @@ export const updateEventSchema = z
     recurrenceRule: recurrenceRuleSchema.nullable().optional(),
     /** Removes the changed occurrences that the new series no longer has. */
     dropExceptions: z.boolean().optional(),
+    /** Refuses times that move the first day of a series or change its number of days. */
+    keepDays: z.boolean().optional(),
     expectedVersion,
   })
   .superRefine(oneForm);

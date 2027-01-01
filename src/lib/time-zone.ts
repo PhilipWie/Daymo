@@ -136,6 +136,16 @@ export function localTimeAt(instant: Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 
+/** An instant as ISO 8601 with the offset that the zone has then, to the second. */
+export function isoWithOffset(instant: Date, zone: string): string {
+  // Null for an unknown zone, which callers have ruled out.
+  const offset = offsetAt(instant, zone) ?? 0;
+  const local = new Date(instant.getTime() + offset * 60_000).toISOString().slice(0, 19);
+  const size = Math.abs(offset);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${local}${offset < 0 ? "-" : "+"}${two(Math.floor(size / 60))}:${two(size % 60)}`;
+}
+
 /**
  * `timeZone` if this runtime knows it, else `fallback`, else the default zone. A
  * stored name may be unknown here, and nothing may fail on reading it.

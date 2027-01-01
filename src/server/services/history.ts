@@ -7,10 +7,9 @@ import type { FocusKind, FocusStatus } from "../../lib/focus";
 import { listHistorySchema } from "../../lib/task-input";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
-import { auditLog } from "../db/schema";
+import { apiTokens, auditLog } from "../db/schema";
 
-import type { Actor } from "./actor";
-import type { Author } from "./change";
+import type { Actor, Author } from "./actor";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf } from "./kinds";
@@ -81,12 +80,13 @@ export type UndoState =
 export type HistoryEntry = {
   changeId: string;
   actor: Actor;
-  /** The API token of an MCP change. Tokens have no names before they exist. */
+  /** The API token of an MCP change. */
   tokenId: string | null;
+  /** Its name, also if it is revoked. Null if the user has no such token. */
   tokenName: string | null;
   createdAt: Date;
   /** Set if this change is an undo. */
-  undoOf: { changeId: string; actor: Actor; createdAt: Date } | null;
+  undoOf: { changeId: string; actor: Actor; tokenName: string | null; createdAt: Date } | null;
   /**
    * Of an undo: the items of the change that was made in the first place, which
    * say what the user acted on.
@@ -253,8 +253,23 @@ function shownFields({ kind, before, after }: ChangedItem): string[] {
   );
 }
 
+/** The names of the tokens of this user. A revoked one keeps its name. */
+async function tokenNames(
+  read: Pick<Database, "select">,
+  by: Author,
+  tokenIds: (string | null)[],
+) {
+  const ids = [...new Set(tokenIds.flatMap((id) => id ?? []))];
+  if (ids.length === 0) return new Map<string, string>();
+  const found = await read
+    .select({ id: apiTokens.id, name: apiTokens.name })
+    .from(apiTokens)
+    .where(and(isAnyOf(apiTokens.id, ids), eq(apiTokens.userId, by.userId)));
+  return new Map(found.map((token) => [token.id, token.name]));
+}
+
 export async function listHistory(
-  _by: Author,
+  by: Author,
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<ReadResult<HistoryPage>> {
@@ -287,12 +302,23 @@ export async function listHistory(
               .selectDistinct({
                 changeId: auditLog.changeId,
                 actor: auditLog.actor,
+                tokenId: auditLog.tokenId,
                 createdAt: auditLog.createdAt,
               })
               .from(auditLog)
               .where(inArray(auditLog.changeId, originalIds))
           : [];
-        const original = new Map(originals.map((row) => [row.changeId, row]));
+        const tokens = await tokenNames(tx, by, [
+          ...rows.map((row) => row.token_id),
+          ...originals.map((row) => row.tokenId),
+        ]);
+        const nameOf = (tokenId: string | null) => tokens.get(tokenId ?? "") ?? null;
+        const original = new Map(
+          originals.map(({ tokenId, ...row }) => [
+            row.changeId,
+            { ...row, tokenName: nameOf(tokenId) },
+          ]),
+        );
 
         const roots = await firstChanges(tx, originalIds);
         const rootRows = originalIds.length
@@ -381,7 +407,7 @@ export async function listHistory(
             changeId,
             actor: first.actor,
             tokenId: first.token_id,
-            tokenName: null,
+            tokenName: nameOf(first.token_id),
             createdAt: new Date(first.created_at),
             undoOf: source ?? null,
             ...(source && {

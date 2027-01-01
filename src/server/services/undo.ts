@@ -7,7 +7,8 @@ import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
 import { auditLog } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf, type ItemKind } from "./kinds";
@@ -263,7 +264,7 @@ export async function undoChange(
     const plan = planOf(rows, current);
     try {
       // The kinds that are referred to first.
-      for (const kind of kindNames().reverse()) await kindOf(kind).undo?.check?.(read, plan);
+      for (const kind of kindNames().reverse()) await kindOf(kind).undo?.check?.(read, plan, by);
     } catch (error) {
       if (error instanceof Refusal) return { status: "refused", reason: error.reason };
       throw error;

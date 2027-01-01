@@ -34,6 +34,8 @@ export type InvalidReason =
    * without an occurrence. Send it again with `dropExceptions` to remove them.
    */
   | "exceptions_without_occurrence"
+  /** With `keepDays`: the new times are on other days than those of the series. */
+  | "series_days_change"
   | "too_many_exceptions"
   | "too_much_changed_text"
   /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
@@ -105,8 +107,14 @@ const MAX_FIELD_LENGTH = 50;
 
 function fieldNames(issues: z.core.$ZodIssue[]): string[] {
   return issues.flatMap((issue) => {
-    // No alternative of a union matched: the fields of all of them.
-    if (issue.code === "invalid_union") return issue.errors.flatMap(fieldNames);
+    // No alternative of a union matched: the fields of all of them, whose paths
+    // begin at the union, or the field that is the union.
+    if (issue.code === "invalid_union") {
+      const inner = issue.errors.flatMap(fieldNames);
+      return (inner.length ? inner : [""])
+        .map((name) => [...issue.path, name].filter((part) => part !== "").join("."))
+        .filter(Boolean);
+    }
     if (issue.code === "unrecognized_keys") {
       return issue.keys.map((key) => [...issue.path, key].join("."));
     }

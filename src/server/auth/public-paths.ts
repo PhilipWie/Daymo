@@ -7,6 +7,9 @@ export const publicPaths: readonly string[] = [
   // origin itself.
   "/logout",
   "/api/health",
+  // For agents, which have no session. It accepts an API token only and checks it
+  // itself, see `server/mcp/endpoint.ts`.
+  "/mcp",
   // For installing the app and for the offline page. Browsers fetch these without
   // a session, and they contain nothing about the user.
   "/manifest.webmanifest",

@@ -7,13 +7,14 @@ import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
 
 import { openServiceDatabase, value } from "./support/services";
+import { ui, userId } from "./support/authors";
 
 // The route takes the database and the session of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 vi.mock("@/server/auth/session", () => ({
-  getSession: async () => ({}),
-  requireSession: async () => ({}),
+  getSession: async () => ({ userId }),
+  requireSession: async () => ({ userId }),
 }));
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "de",
@@ -42,8 +43,8 @@ describe("/api/trash", () => {
     const { POST } = await import("@/app/api/trash/route");
     const db = database.db;
     const input = { title: "secret-title", notes: "secret-notes" };
-    const { id } = value(await tasks.createTask("ui", input, db));
-    value(await tasks.trashTask("ui", id, {}, db));
+    const { id } = value(await tasks.createTask(ui, input, db));
+    value(await tasks.trashTask(ui, id, {}, db));
     const holding = async () =>
       (
         await database.pool.query(
@@ -52,7 +53,7 @@ describe("/api/trash", () => {
         )
       ).rowCount;
     expect(await holding()).toBeGreaterThan(0);
-    const { entries } = value(await trash.listTrash("ui", {}, db));
+    const { entries } = value(await trash.listTrash(ui, {}, db));
 
     const origin = "http://daymo.test";
     const response = await POST(

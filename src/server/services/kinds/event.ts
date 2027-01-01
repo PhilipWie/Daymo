@@ -1,9 +1,9 @@
 // Events.
 import { isNotNull } from "drizzle-orm";
 
-import { eventExceptions, events, users } from "../../db/schema";
+import { eventExceptions, events } from "../../db/schema";
 
-import { defaultTimeZone } from "../../../lib/time-zone";
+import type { Author } from "../actor";
 import type { Change } from "../change";
 import { isAnyOf, selectEvents, type Reader } from "../queries";
 import {
@@ -20,6 +20,7 @@ import {
   type EventExceptions,
 } from "../series";
 import type { Snapshot } from "../snapshot";
+import { readTimeZone } from "../user-settings";
 
 import {
   after,
@@ -85,9 +86,9 @@ function checkSeries(event: Snapshot, toCheck: EventExceptions) {
 }
 
 // A field that another change wrote later stays, and may not fit what comes back.
-async function check(read: Reader, plan: Plan) {
+async function check(read: Reader, plan: Plan, by: Author) {
   if (plan.event.updates.size === 0) return;
-  const [user] = await read.select({ timeZone: users.timezone }).from(users).limit(1);
+  const timeZone = await readTimeZone(by, read);
   const textOf = (item?: Snapshot) =>
     exceptionText((item?.exceptions ?? {}) as EventExceptions);
   for (const event of plan.event.updates.values()) {
@@ -98,7 +99,7 @@ async function check(read: Reader, plan: Plan) {
     const had = Math.max(textOf(event.current), textOf(event.before));
     if (text > maxExceptionText && text > had) refuse("event_too_much_text");
     const readable = next as Snapshot & { timezone: string | null };
-    checkSeries(inKnownZones(readable, user?.timeZone ?? defaultTimeZone), datesToCheck(event));
+    checkSeries(inKnownZones(readable, timeZone), datesToCheck(event));
   }
 }
 

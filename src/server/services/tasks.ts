@@ -38,7 +38,8 @@ import { parseRule } from "../../lib/recurrence/rule";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks, timeBlocks } from "../db/schema";
 
-import { changeItem, runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange, type Change } from "./change";
 import { maxListedEntries } from "./events";
 import {
   knownNext,
@@ -53,6 +54,7 @@ import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,
+  inHistory,
   isAnyOf,
   loadItem,
   loadItems,
@@ -157,6 +159,7 @@ export async function insertTask(
   if (givenId) {
     const existing = await loadItem(change.read, "task", givenId);
     if (existing) return existing.deletedAt ? notFound : ok(existing);
+    if (await inHistory(change.read, "task", givenId)) return notFound;
   }
   const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
   if (await idOfAnotherKind(change.read, "task", newIds)) {
@@ -214,7 +217,8 @@ export async function insertTask(
 /**
  * With the `id` of a task that exists, this returns that task as it is and
  * writes nothing: it is the same request again. If that task is in the trash, it
- * is not found, like for every other action on it. Creating never restores.
+ * is not found, like for every other action on it, and so is one that was deleted
+ * for good. Creating never restores.
  */
 export async function createTask(
   by: Author,
@@ -315,14 +319,14 @@ export async function completeTask(
       status: "completed",
       completedAt: change.now,
     });
-    const repeated = await repeatTask(change, task);
+    const repeated = await repeatTask(by, change, task);
     if (typeof repeated === "string") none = repeated;
     else next = repeated;
   });
   // The same request again: what is known about the next occurrence by now.
   if (result.status === "ok" && !result.changeId) {
     next = await knownNext(db, result.value.id);
-    none = await knownNoNext(db, result.value);
+    none = await knownNoNext(by, db, result.value);
   }
   if (result.status !== "ok" || !none) return withNext(result, next);
   return none === "ended"
@@ -746,6 +750,8 @@ export type DueTask = Pick<Task, "id" | "title" | "priority" | "version" | "proj
   /** Null in the Inbox, as is the colour. */
   projectName: string | null;
   projectColor: string | null;
+  /** Only of a subtask. */
+  parent?: { id: string; title: string };
 };
 
 /**
@@ -761,10 +767,13 @@ export async function listDueTasks(
   const { data, failure } = parse(listDueTasksSchema, input);
   if (failure) return failure;
   return withoutQueryDetails(async () => {
+    const parent = alias(tasks, "parent");
     const rows = await db
       .select({
         id: tasks.id,
         title: tasks.title,
+        parentId: parent.id,
+        parentTitle: parent.title,
         dueDate: tasks.dueDate,
         dueTime: tasks.dueTime,
         projectId: tasks.projectId,
@@ -775,6 +784,7 @@ export async function listDueTasks(
       })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
+      .leftJoin(parent, and(eq(parent.id, tasks.parentId), notTrashed(parent as unknown as typeof tasks)))
       .where(
         and(
           eq(tasks.status, "open"),
@@ -790,8 +800,11 @@ export async function listDueTasks(
       // One more says that there are too many, without reading them all.
       .limit(maxListedEntries + 1);
     if (rows.length > maxListedEntries) return invalid("too_many_entries");
+    const found = rows.map(({ parentId, parentTitle, ...task }) =>
+      parentId ? { ...task, parent: { id: parentId, title: parentTitle! } } : task,
+    );
     // The range leaves out tasks without a date.
-    return ok(rows as DueTask[]);
+    return ok(found as DueTask[]);
   });
 }
 

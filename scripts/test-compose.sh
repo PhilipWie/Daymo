@@ -39,6 +39,7 @@ stale_node=24.23.0
 
 # Variables from the shell take precedence over an env file, so drop them.
 unset POSTGRES_PASSWORD DAYMO_PORT DATABASE_URL DAYMO_USERNAME DAYMO_INITIAL_PASSWORD
+unset DAYMO_BACKUP_DIR DAYMO_BACKUP_DAYS
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 docker info >/dev/null 2>&1 || {
@@ -49,8 +50,10 @@ docker info >/dev/null 2>&1 || {
 project="daymo-test-$(openssl rand -hex 4)"
 label="daymo.test-run=$project"
 env_file=$(mktemp)
-# Holds the copies of the build context that the images are built from.
-work=$(mktemp -d)
+# Holds the copies of the build context that the images are built from, and the
+# backups. With a template, so that macOS follows TMPDIR too: Docker must be able
+# to mount the directory.
+work=$(mktemp -d "${TMPDIR:-/tmp}/daymo-test.XXXXXX")
 
 # compose_from <directory> <arguments...>: with the compose.yaml of that copy of the
 # build context, so that its `context: .` means the copy.
@@ -272,6 +275,81 @@ no_secrets_in_logs() {
   done
 }
 
+# The script of the `backup` service, the files that it keeps, and one of them as
+# the container sees it.
+backup() { compose exec -T backup sh /scripts/backup.sh "$@"; }
+backups() { ls -A "$work/backups"; }
+backup_stat() { compose exec -T backup stat -c "$1" "/backups/$2"; }
+partial_backups() { backups | grep -c partial || true; }
+backup_health() { if backup healthy 2>/dev/null; then echo healthy; else echo old; fi; }
+backup_count() { backups | grep -c '^daymo-.*Z\.dump$' || true; }
+# Whether the service has looked for a backup and waits for the next time.
+backup_sleeps() { compose exec -T backup ps -o args | grep -c '^sleep' || true; }
+# Invented, and much older than any number of days that the test sets. More than
+# the three that stay in any case.
+old_backups=$(printf 'daymo-2020010%sT000000Z.dump\n' 1 2 3 4)
+invent() { for name in "$@"; do echo invented >"$work/backups/$name"; done; }
+left_over=.daymo-20200101T000000Z.partial.dump
+# Out of the way, and back.
+hide_backups() { mv "$work/backups"/daymo-*.dump "$work/aside/"; }
+restore_backups() {
+  rm -f "$work/backups"/daymo-*.dump
+  mv "$work/aside"/* "$work/backups/"
+}
+mkdir "$work/aside"
+
+# scripts/restore.sh on this project, and never on another one.
+restore() {
+  COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$work/context/compose.yaml" \
+    COMPOSE_ENV_FILES="$env_file" "$work/context/scripts/restore.sh" "$@"
+}
+# All that a user sees of their data, as one checksum.
+# data [<database>]
+data() {
+  compose exec -T db psql --username=daymo --dbname="${1:-daymo}" --set=ON_ERROR_STOP=1 \
+    --tuples-only --no-align --command="select md5(string_agg(line, chr(10) order by line)) from (
+    select t::text as line from tasks t union all select e::text from events e
+    union all select f::text from focus_sessions f union all select u::text from users u
+    union all select a::text from audit_log a) lines"
+}
+databases() {
+  psql "select string_agg(datname, ' ' order by datname) from pg_database where datname like 'daymo%'"
+}
+# Which containers run and since when, so that a short stop shows.
+since() { inspect "$1" '{{.Id}} {{.State.StartedAt}}'; }
+lock_gone() { ! docker inspect "$project-restore-lock" >/dev/null 2>&1 || fail "the lock is left"; }
+# make_lock <start time>: the lock of a restore by the process of this script.
+make_lock() {
+  docker create --name "$project-restore-lock" --label "$label" --label "daymo.restore.pid=$$" \
+    --label "daymo.restore.started=$1" --tmpfs /var/lib/postgresql "$(inspect db '{{.Config.Image}}')" >/dev/null
+}
+# The status of a page with a session, and of /mcp with a token.
+session_status() {
+  curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --header "cookie: __Host-daymo-session=$1" "http://127.0.0.1:$port/settings"
+}
+token_status() {
+  curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --header "authorization: Bearer $1" --header 'content-type: application/json' \
+    --header 'accept: application/json, text/event-stream' \
+    --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+    "http://127.0.0.1:$port/mcp"
+}
+# refused <message> <file>: the restore fails and leaves the running app as it is.
+refused() {
+  local message=$1 before after app db output
+  before=$(data) && app=$(since app) && db=$(since db) || fail "could not look before a restore"
+  if output=$(restore "$2" --yes 2>&1); then fail "$2 was restored"; fi
+  [[ $output == *"$message"* ]] || fail "unclear message: $output"
+  after=$(data) || fail "could not read the data"
+  expect "data after a refused restore" "$after" "$before"
+  check "app after a refused restore" "$app" since app
+  check "db after a refused restore" "$db" since db
+  lock_gone
+  check "databases after a refused restore" daymo databases
+  app_is_healthy
+}
+
 # The situation on a server: the same references, old content. Before anything is
 # built or started.
 if "$stale"; then
@@ -286,7 +364,7 @@ fi
 # must be the first step: it then is on every image, and the Dockerfile of a
 # deployment needs no argument for it.
 mkdir "$work/context"
-tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude='.env*' . |
+tar -cf - --exclude=node_modules --exclude=.git --exclude=.next --exclude=.claude --exclude=./backups --exclude='.env*' . |
   tar -xf - -C "$work/context"
 # Any other stage must build on an earlier one, or it would not inherit the label.
 awk -v label="$label" '
@@ -312,8 +390,12 @@ esac
 
 # Characters that would break a database URL, and a development DATABASE_URL that
 # must not reach the containers.
+db_password="$(openssl rand -hex 24)@:/?#%&\$x"
+# Created here, so that it belongs to the user who runs the test.
+mkdir "$work/backups"
 {
-  printf "POSTGRES_PASSWORD='%s@:/?#%%&\$x'\n" "$(openssl rand -hex 24)"
+  printf "POSTGRES_PASSWORD='%s'\n" "$db_password"
+  printf "DAYMO_BACKUP_DIR='%s'\n" "$work/backups"
   printf 'DAYMO_PORT=%s\n' "$port"
   printf 'DATABASE_URL=postgres://leak:leak@leak.invalid:5432/leak\n'
 } >"$env_file"
@@ -342,6 +424,63 @@ for service in app migrate; do
   check "label of the $service image" "$project" \
     docker image inspect --format '{{index .Config.Labels "daymo.test-run"}}' "$project-$service"
 done
+
+step "A backup appears by itself and holds the user"
+wait_for "backup health" healthy inspect backup '{{.State.Health.Status}}'
+made=$(backups) || fail "could not list the backups"
+[[ $made =~ ^daymo-[0-9]{8}T[0-9]{6}Z\.dump$ ]] || fail "expected one backup, got: $made"
+check "mode of the backup" 600 backup_stat %a "$made"
+owner=$(compose exec -T backup stat -c %u:%g /backups)
+check "owner of the backup" "$owner" backup_stat %u:%g "$made"
+[ -O "$work/backups/$made" ] || fail "the backup does not belong to the user of the directory"
+rows=$(compose exec -T backup pg_restore --data-only --table=users --file=- "/backups/$made") ||
+  fail "the backup cannot be read"
+grep -q "$username" <<<"$rows" || fail "the backup does not hold the user"
+check "backup port bindings" "" bindings backup
+check "volumes of backup" "" inspect backup '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}'
+check "DAYMO variables in backup" DAYMO_BACKUP_DAYS=14 compose exec -T backup sh -c 'env | grep ^DAYMO_'
+
+step "Backups: health, a backup at once, and the removal of old ones"
+# There is a fresh backup, so it then sleeps for minutes and stays out of the way.
+compose restart backup
+wait_for "the service sleeps" 1 backup_sleeps
+hide_backups
+if backup healthy 2>/dev/null; then fail "healthy without any backup"; fi
+# shellcheck disable=SC2086
+invent $old_backups
+if backup healthy 2>/dev/null; then fail "healthy with only old backups"; fi
+invent daymo-29990101T000000Z.dump
+if backup healthy 2>/dev/null; then fail "healthy because of a name in the future"; fi
+rm "$work/backups/daymo-29990101T000000Z.dump"
+for days in 0 -1 1.5; do
+  if output=$(compose exec -T -e DAYMO_BACKUP_DAYS="$days" backup sh /scripts/backup.sh now 2>&1); then
+    fail "$days days were accepted"
+  fi
+  [[ $output == *"DAYMO_BACKUP_DAYS must be"* ]] || fail "unclear message: $output"
+done
+check "backups after refused settings" "$old_backups" backups
+made=$(compose exec -T -e DAYMO_BACKUP_DAYS=99999 backup sh /scripts/backup.sh now 2>/dev/null) ||
+  fail "a backup at once failed"
+check "backups while old ones are kept" "$old_backups"$'\n'"$made" backups
+rm "$work/backups/$made"
+invent notes-20200101.dump "$left_over"
+# Of 10, 9 and 8 days ago, so within the default of 14.
+recent=$(compose exec -T backup sh -c 'for days in 10 9 8; do
+  date -u -d "@$(($(date +%s) - days * 86400))" +daymo-%Y%m%dT%H%M%SZ.dump; done') || fail "no dates"
+# shellcheck disable=SC2086
+invent $recent
+made=$(backup now 2>/dev/null) || fail "a backup at once failed"
+check "backups after the removal of old ones" "$recent"$'\n'"$made"$'\n'"notes-20200101.dump" backups
+# The newest three stay, however old. One from a wrong clock is none of them.
+invent daymo-29990101T000000Z.dump
+newest=$(compose exec -T -e DAYMO_BACKUP_DAYS=1 backup sh /scripts/backup.sh now 2>/dev/null) ||
+  fail "a backup at once failed"
+rm "$work/backups/daymo-29990101T000000Z.dump"
+check "backups that always stay" \
+  "${recent##*$'\n'}"$'\n'"$made"$'\n'"$newest"$'\n'"notes-20200101.dump" backups
+backup healthy || fail "not healthy with a fresh backup"
+rm "$work/backups/notes-20200101.dump"
+restore_backups
 
 step "Installing the app needs no login, and the image has the icons"
 served() { curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port$1"; }
@@ -508,6 +647,15 @@ fi
 step "Health reports a stopped database and recovers"
 compose stop db
 wait_for "health without database" '{"status":"error"} 503' health
+# A failed backup leaves nothing behind and removes nothing, however old.
+hide_backups
+# shellcheck disable=SC2086
+invent $old_backups "$left_over"
+if output=$(backup now 2>&1); then fail "a backup without a database succeeded"; fi
+[[ $output == *"Backup failed: "* ]] || fail "unclear message: $output"
+[[ $output != *"$db_password"* ]] || fail "the message holds the database password"
+check "backups after a failure" "$old_backups" backups
+restore_backups
 compose start db
 wait_for "health after restart" '{"status":"ok"} 200' health
 
@@ -523,7 +671,7 @@ printf 'create table smoke_update (id integer);\n--> statement-breakpoint\nselec
   >"$work/new/drizzle/9999_smoke.sql"
 
 check "version before the update" old marker
-# Build as a separate step, like the README: after `up --build`, Compose 2.37.1 to
+# Build as a separate step, like the guide: after `up --build`, Compose 2.37.1 to
 # 2.38.2 keep the old containers.
 compose_new build
 if compose_new up --detach; then fail "up succeeded although the migration cannot"; fi
@@ -539,6 +687,37 @@ compose build
 compose up --detach
 app_is_healthy
 check "previous version" old marker
+
+# For the restore below: data and backups of the previous version.
+psql "with task as (
+    insert into tasks (title, position) values ('smoke task', 1) returning id),
+  calendar as (
+    insert into calendars (name, color) values ('smoke', '#000000') returning id),
+  event as (
+    insert into events (calendar_id, title, all_day, start_date, end_date)
+    select id, 'smoke event', true, '2030-01-01', '2030-01-01' from calendar),
+  focus as (
+    insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
+    select id, 'focus', 'completed', 1500, now() - interval '1 hour', now() from task)
+  insert into audit_log (change_id, actor, action, entity_type, entity_id, after)
+  select uuidv7(), 'ui', 'create', 'task', id, '{}' from task" >/dev/null
+psql "update users set focus_minutes = 40" >/dev/null
+agent_token="daymo_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+token_hash=$(printf '%s' "$agent_token" | openssl dgst -sha256 -r)
+psql "insert into api_tokens (user_id, name, token_hash, scope)
+  select id, 'smoke', '${token_hash%% *}', 'read' from users" >/dev/null
+result=$(login "$password") || fail "the login did not run"
+session=${result#ok }
+check "session before the backup" 200 session_status "$session"
+check "token before the backup" 200 token_status "$agent_token"
+old_data=$(data) || fail "could not read the data"
+old_backup=$(backup now 2>/dev/null) || fail "a backup at once failed"
+# With this table already there, the migration of the new version fails.
+psql 'create table smoke_update (id integer)' >/dev/null
+unmigratable=$(backup now 2>/dev/null) || fail "a backup at once failed"
+psql 'drop table smoke_update' >/dev/null
+old_migrate=$(docker image inspect --format '{{.Id}}' "$project-migrate") || fail "no migrate image"
+
 echo 'create table smoke_update (id integer);' >"$work/new/drizzle/9999_smoke.sql"
 compose_new build
 compose_new up --detach
@@ -547,10 +726,152 @@ check "version after the update" new marker
 check "stored user" "$username" psql 'select username from users'
 check "table of the repaired migration" smoke_update psql "select to_regclass('public.smoke_update')"
 
+step "A broken file or a failed step leaves everything as it was"
+listed=$(restore 2>/dev/null) || fail "could not list the backups"
+[[ $listed == *"$old_backup "*UTC* ]] || fail "the backup is not listed: $listed"
+head -c 2000 "$work/backups/$old_backup" >"$work/backups/daymo-20200101T000000Z.dump"
+refused "cannot be read completely" daymo-20200101T000000Z.dump
+compose exec -T db pg_dump --username=daymo --format=custom template1 \
+  >"$work/backups/daymo-20200102T000000Z.dump"
+refused "not a backup of Daymo" daymo-20200102T000000Z.dump
+refused "plain name of a backup" "../backups/$old_backup"
+refused "Migration failed" "$unmigratable"
+rm "$work/backups"/daymo-2020010[12]T000000Z.dump
+
+step "A restore that fails after Daymo was stopped starts it again"
+before=$(data) || fail "could not read the data"
+# The safety backup refuses this setting at once. The running service keeps its own.
+echo 'DAYMO_BACKUP_DAYS=0' >>"$env_file"
+if output=$(restore "$old_backup" --yes 2>&1); then fail "restored without a safety backup"; fi
+echo 'DAYMO_BACKUP_DAYS=' >>"$env_file"
+[[ $output == *"==> Stop Daymo"*"could not be saved"* ]] || fail "unclear message: $output"
+app_is_healthy
+check "data after a failed safety backup" "$before" data
+check "databases after a failed safety backup" daymo databases
+lock_gone
+
+step "A lock is taken over when its process is gone, and only then"
+# As restore.sh finds it out.
+eval "$(sed -n '/^process_start() {/,/^}/p' scripts/restore.sh)"
+# It fails once it has the lock, as there is no such file.
+missing=daymo-19990101T000000Z.dump
+started_at=$(process_start $$) || fail "could not find the start of this script"
+make_lock "$started_at"
+if output=$(restore "$missing" --yes 2>&1); then fail "restored a missing file"; fi
+[[ $output == *"Another restore"*"docker rm $project-restore-lock"* ]] || fail "unclear message: $output"
+docker rm "$project-restore-lock" >/dev/null || fail "the live lock was removed"
+# The same process ID, but another process: as after a restart of the machine.
+make_lock "another start"
+if output=$(restore "$missing" --yes 2>&1); then fail "restored a missing file"; fi
+[[ $output == *"There is no file"* ]] || fail "the stale lock was not taken over: $output"
+lock_gone
+
+step "A backup of the previous version is restored and migrated"
+psql "update tasks set title = 'changed'; delete from events; delete from focus_sessions;
+  update users set focus_minutes = 10; delete from audit_log" >/dev/null
+changed_data=$(data) || fail "could not read the data"
+[ "$changed_data" != "$old_data" ] || fail "the data did not change"
+# A backup at once would remove these.
+# shellcheck disable=SC2086
+invent $old_backups
+before=$(backups) || fail "could not list the backups"
+output=$(restore "$old_backup" --yes 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "restored data" "$old_data" data
+check "table of the migration" smoke_update psql "select to_regclass('public.smoke_update')"
+check "databases after the restore" daymo databases
+check "session of the backup" 307 session_status "$session"
+check "token of the backup" 401 token_status "$agent_token"
+result=$(login "$password") || fail "the login did not run"
+expect "login after the restore" "${result%% *}" ok
+after=$(backups) || fail "could not list the backups"
+added=$(comm -13 <(sort <<<"$before") <(sort <<<"$after"))
+[[ $added =~ ^daymo-[0-9]{8}T[0-9]{6}Z\.dump$ ]] || fail "expected one safety backup, got: $added"
+[[ $output == *"scripts/restore.sh $added"* ]] || fail "the safety backup is not named"
+check "backups removed by the restore" "" comm -23 <(sort <<<"$before") <(sort <<<"$after")
+for name in $old_backups; do rm "$work/backups/$name"; done
+# The safety backup holds the changed data.
+compose exec -T db createdb --username=daymo smoke_safety
+compose exec -T db pg_restore --username=daymo --dbname=smoke_safety --exit-on-error \
+  <"$work/backups/$added" || fail "the safety backup cannot be restored"
+check "data of the safety backup" "$changed_data" data smoke_safety
+compose exec -T db dropdb --username=daymo smoke_safety
+
+step "Without a safety backup the old database stays, until it is saved and removed"
+before=$(backup_count) || fail "could not count the backups"
+output=$(restore "$old_backup" --yes --without-backup 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "backups without a safety backup" "$before" backup_count
+check "databases" "daymo daymo_replaced" databases
+check "mark of the old database" "" psql "select shobj_description(oid, 'pg_database')
+  from pg_database where datname = 'daymo_replaced'"
+if output=$(restore "$old_backup" --yes 2>&1); then fail "restored over an unsaved database"; fi
+for hint in "daymo_replaced backup sh /scripts/backup.sh now --keep-all" "dropdb -U daymo daymo_replaced"; do
+  [[ $output == *"$hint"* ]] || fail "the way out is not named: $output"
+done
+check "databases after the refusal" "daymo daymo_replaced" databases
+lock_gone
+compose exec -T -e DATABASE_URL=postgres://daymo@db:5432/daymo_replaced backup \
+  sh /scripts/backup.sh now --keep-all >/dev/null 2>&1 || fail "the old database cannot be saved"
+compose exec -T db dropdb --username=daymo daymo_replaced
+
+step "A backup of a newer version is refused"
+new_backup=$(backup now 2>/dev/null) || fail "a backup at once failed"
+new_migrate=$(docker image inspect --format '{{.Id}}' "$project-migrate") || fail "no migrate image"
+# The previous image again, without a build.
+docker tag "$old_migrate" "$project-migrate"
+refused "newer version of Daymo" "$new_backup"
+docker tag "$new_migrate" "$project-migrate"
+
+step "A restore on a new machine needs only the backup and a new password"
+compose down --volumes
+hide_backups
+cp "$work/aside/$new_backup" "$work/backups/"
+db_password="$(openssl rand -hex 24)@:/?#%&\$x"
+printf "POSTGRES_PASSWORD='%s'\n" "$db_password" >>"$env_file"
+output=$(restore "$new_backup" --yes 2>&1) || fail "the restore failed: $output"
+app_is_healthy
+check "restored data" "$old_data" data
+check "databases after the restore" daymo databases
+result=$(login "$password") || fail "the login did not run"
+expect "login on the new machine" "${result%% *}" ok
+restore_backups
+
 step "The app stops on SIGTERM"
 compose stop app
 # 143 is SIGTERM. A process that ignores it is killed and exits with 137.
 check "app exit code" 143 inspect app '{{.State.ExitCode}}'
+
+step "A backup is made when the last one is old, and stops on SIGTERM"
+hide_backups
+# shellcheck disable=SC2086
+invent $old_backups
+# The dump has to wait for this lock, so that it can be stopped in the middle.
+psql "begin; lock table users in access exclusive mode; select pg_sleep(600)" >/dev/null 2>&1 &
+locking=$!
+wait_for "the lock" 1 psql "select count(*) from pg_locks
+  where relation = 'users'::regclass and mode = 'AccessExclusiveLock' and granted"
+compose restart backup
+wait_for "a dump on its way" 1 partial_backups
+processes=$(compose exec -T backup ps -o args) || fail "could not list the processes"
+[[ $processes == *pg_dump* ]] || fail "pg_dump is not running"
+[[ $processes != *"$db_password"* ]] || {
+  dump_logs=false
+  fail "the list of processes holds the database password"
+}
+compose stop backup
+# 143 is SIGTERM. A process that ignores it is killed and exits with 137.
+check "backup exit code" 143 inspect backup '{{.State.ExitCode}}'
+check "backups after an interrupted dump" "$old_backups" backups
+psql "select pg_terminate_backend(pid) from pg_stat_activity
+  where query like '%pg_sleep%' and pid <> pg_backend_pid()" >/dev/null
+wait "$locking" || true
+compose start backup
+wait_for "a new backup" healthy backup_health
+wait_for "the service sleeps" 1 backup_sleeps
+check "backups with the new one" 3 backup_count
+no_secrets_in_logs "$db_password" "$password"
+restore_backups
 
 step "A failing migration keeps the app from starting"
 compose down

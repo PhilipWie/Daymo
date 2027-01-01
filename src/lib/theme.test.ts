@@ -161,6 +161,8 @@ const pairs: Pair[] = [
       ...on([`${solid}-on-nav`], ["nav", "nav-hover"], 3),
       ...on([`${solid}-ink`], [...surfaces, `${solid}-soft`], 4.5),
       ...on(["text"], [`${solid}-soft`], 4.5),
+      // A completed time block.
+      ...on(["text-muted"], [`${solid}-soft`], 4.5),
     ];
   }),
 ];

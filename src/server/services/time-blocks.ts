@@ -19,11 +19,12 @@ import { createTaskSchema, itemIdSchema, versionSchema } from "../../lib/task-in
 import type { TaskPriority } from "../../lib/task-values";
 import { defaultTimeZone, localTimeAt, parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
-import { auditLog, projects, tasks, timeBlocks } from "../db/schema";
+import { projects, tasks, timeBlocks } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { idOfAnotherKind, isAnyOf, loadItem, notTrashed, type Items, type Reader } from "./records";
+import { idOfAnotherKind, inHistory, isAnyOf, loadItem, notTrashed, type Items, type Reader } from "./records";
 import {
   invalid,
   notFound,
@@ -153,12 +154,7 @@ async function insertBlock(
       return block ? ok(block) : notFound;
     }
     // It was removed: a late repetition must not bring it back.
-    const [removed] = await change.read
-      .select({ id: auditLog.id })
-      .from(auditLog)
-      .where(and(eq(auditLog.entityType, "time_block"), eq(auditLog.entityId, givenId)))
-      .limit(1);
-    if (removed) return notFound;
+    if (await inHistory(change.read, "time_block", givenId)) return notFound;
     if (await idOfAnotherKind(change.read, "time_block", [givenId])) {
       return invalid("invalid_input", { fields: ["id"] });
     }

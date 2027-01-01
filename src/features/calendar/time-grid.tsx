@@ -144,6 +144,7 @@ function PieceButton({
                 {block.completed && <span className="sr-only">, {planning("done")}</span>}
               </span>{" "}
               <span className={timed ? undefined : "sr-only"}>{item.time}</span>
+              {block.projectName && <span className="sr-only">, {block.projectName}</span>}
             </button>
             {handle}
           </div>

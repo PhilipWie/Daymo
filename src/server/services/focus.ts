@@ -26,11 +26,12 @@ import { itemIdSchema } from "../../lib/task-input";
 import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import type { AuditAction } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
-import { auditLog, focusSessions, projects, tasks } from "../db/schema";
+import { focusSessions, projects, tasks } from "../db/schema";
 
-import { runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { idOfAnotherKind, loadItem, type Items, type Reader } from "./records";
+import { idOfAnotherKind, inHistory, loadItem, type Items, type Reader } from "./records";
 import {
   invalid,
   notFound,
@@ -89,11 +90,12 @@ async function findDue(read: Reader, now: SQL) {
 }
 
 /** Completes the running session if its time is up. Several callers do it once. */
-async function settle(db: Database, lockTimeoutMs?: number) {
+async function settle(by: Author, db: Database, lockTimeoutMs?: number) {
   const found = await withoutQueryDetails(() => findDue(db, sql`clock_timestamp()`));
   if (!found) return;
   await runChange<true>(
-    "system",
+    // The server does this itself, not who asked, and so without a token.
+    { actor: "system", userId: by.userId },
     db,
     async (change) => {
       // Another request may have been first.
@@ -111,9 +113,9 @@ async function settle(db: Database, lockTimeoutMs?: number) {
 }
 
 // A read does not fail for this: it shows such a session as completed anyway.
-async function settleForRead(db: Database) {
+async function settleForRead(by: Author, db: Database) {
   try {
-    await settle(db, SETTLE_WAIT_MS);
+    await settle(by, db, SETTLE_WAIT_MS);
   } catch (error) {
     console.error(`A focus session was not completed: ${(error as Error).message}`);
   }
@@ -126,7 +128,7 @@ async function focusChange<F extends { status: string } = never>(
   run: (change: Change, now: SQL) => Promise<Outcome<FocusSession> | F>,
 ): Promise<WriteResult<FocusSession> | F> {
   for (;;) {
-    await settle(db);
+    await settle(by, db);
     const result = await runChange<FocusSession, F | { status: "due" }>(by, db, async (change) => {
       // Its time ran out while this waited for its turn.
       if (await findDue(change.read, change.now)) return { status: "due" };
@@ -141,6 +143,33 @@ const minutesSetting = {
   short_break: "shortBreakMinutes",
   long_break: "longBreakMinutes",
 } as const satisfies Record<FocusKind, keyof FocusLengths>;
+
+/** Why a session of this kind cannot start on this task. */
+async function refusedStart(read: Reader, kind: FocusKind, taskId: string | undefined) {
+  if (!taskId) return null;
+  if (kind !== "focus") return invalid("break_with_task", { fields: ["taskId"] });
+  const task = await loadItem(read, "task", taskId);
+  if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
+  if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
+  return null;
+}
+
+/**
+ * Whether `startFocus` would take this input if nothing else were active. To ask
+ * before the active session is ended for a new one.
+ */
+export async function checkStart(
+  _by: Author,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<true>> {
+  const { data, failure } = parse(startFocusSchema, input);
+  if (failure) return failure;
+  return withoutQueryDetails(async () => {
+    const refused = await refusedStart(db, data.kind, data.taskId);
+    return refused ?? ok(true);
+  });
+}
 
 export async function startFocus(
   by: Author,
@@ -157,24 +186,15 @@ export async function startFocus(
       const existing = await loadItem(change.read, "focus_session", givenId);
       if (existing) return ok(existing);
       // It was removed: a late repetition must not bring it back.
-      const [removed] = await change.read
-        .select({ id: auditLog.id })
-        .from(auditLog)
-        .where(and(eq(auditLog.entityType, "focus_session"), eq(auditLog.entityId, givenId)))
-        .limit(1);
-      if (removed) return notFound;
+      if (await inHistory(change.read, "focus_session", givenId)) return notFound;
       if (await idOfAnotherKind(change.read, "focus_session", [givenId])) {
         return invalid("invalid_input", { fields: ["id"] });
       }
     }
     const [current] = await change.read.select().from(focusSessions).where(active).limit(1);
     if (current) return { status: "already_active", current };
-    if (taskId) {
-      if (kind !== "focus") return invalid("break_with_task", { fields: ["taskId"] });
-      const task = await loadItem(change.read, "task", taskId);
-      if (!task || task.deletedAt) return invalid("task_not_found", { fields: ["taskId"] });
-      if (task.status !== "open") return invalid("task_completed", { fields: ["taskId"] });
-    }
+    const refused = await refusedStart(change.read, kind, taskId);
+    if (refused) return refused;
     const length = minutes ?? (await readFocusLengths(by, change.read))[minutesSetting[kind]];
     const id = await change.insert("focus_session", {
       ...(givenId && { id: givenId }),
@@ -368,7 +388,7 @@ async function serverTime(read: Pick<Database, "execute">) {
 
 /** The active session, what the settings and the day say, and the server's time. */
 export async function getFocus(by: Author, db: Database = getDb()): Promise<ReadResult<FocusState>> {
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(() =>
     db.transaction(
       async (tx) => {
@@ -401,6 +421,20 @@ export async function getFocus(by: Author, db: Database = getDb()): Promise<Read
   );
 }
 
+/** One session, running or over, as it is stored. */
+export async function getSession(
+  _by: Author,
+  id: string,
+  db: Database = getDb(),
+): Promise<ReadResult<FocusSession>> {
+  const item = parse(itemIdSchema, id);
+  if (item.failure) return item.failure;
+  return withoutQueryDetails(async () => {
+    const session = await loadItem(db, "focus_session", item.data);
+    return session ? ok(session) : notFound;
+  });
+}
+
 /** The sessions that started on this day of the user, by start. */
 export async function listFocus(
   by: Author,
@@ -409,7 +443,7 @@ export async function listFocus(
 ): Promise<ReadResult<ListedSession[]>> {
   const { data, failure } = parse(listFocusSchema, input);
   if (failure) return failure;
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(async () => {
     const rows = await listed(db, startedOn(data.date, await zoneOf(by, db)));
     return ok(rows.map(toListed(await serverTime(db))));
@@ -421,13 +455,13 @@ export async function listFocus(
  * subtasks included. Tasks in the trash neither have nor add any.
  */
 export async function focusTotals(
-  _by: Author,
+  by: Author,
   input: unknown,
   db: Database = getDb(),
 ): Promise<ReadResult<Record<string, number>>> {
   const { data, failure } = parse(focusTotalsSchema, input);
   if (failure) return failure;
-  await settleForRead(db);
+  await settleForRead(by, db);
   return withoutQueryDetails(async () => {
     const ids = sql`${sql.param(data.taskIds)}::uuid[]`;
     // A session whose time is up but not yet written counts in full.

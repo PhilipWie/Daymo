@@ -9,6 +9,7 @@ import * as trash from "@/server/services/trash";
 
 import { helpers } from "./support/history";
 import { openServiceDatabase, value } from "./support/services";
+import { mcp, ui, userId } from "./support/authors";
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const { db, query, done, task, undo, undone, history, emptyTrash } = helpers(() => database);
@@ -17,7 +18,7 @@ const setUserZone = (zone: string) => query(`update users set timezone = '${zone
 
 beforeAll(async () => {
   database = await openServiceDatabase();
-  await query("insert into users (username, password_hash) values ('demo', 'no-login')");
+  await query(`insert into users (id, username, password_hash) values ('${userId}', 'demo', 'no-login')`);
 });
 afterAll(async () => {
   await database?.close();
@@ -29,11 +30,11 @@ beforeEach(async () => {
 
 const hours = { start: "2026-06-01T09:00", end: "2026-06-01T10:00" };
 const make = async (input: object) =>
-  value(await events.createEvent("ui", { title: "Event", ...input }, db()));
-const change = (id: string, input: object) => events.updateEvent("ui", id, input, db());
+  value(await events.createEvent(ui, { title: "Event", ...input }, db()));
+const change = (id: string, input: object) => events.updateEvent(ui, id, input, db());
 const stored = async (id: string) => (await loadItem(db(), "event", id))!;
 const range = async (from: string, to = from, timeZone?: string) =>
-  value(await events.listEvents("ui", { from, to, timeZone }, db())).map((event) => event.title);
+  value(await events.listEvents(ui, { from, to, timeZone }, db())).map((event) => event.title);
 const times = (event: { startsAt: Date | null; endsAt: Date | null }) => [
   event.startsAt?.toISOString(),
   event.endsAt?.toISOString(),
@@ -48,7 +49,7 @@ describe("events", () => {
 
     const away = await make({ ...hours, timeZone: "America/New_York" });
     expect(times(away)).toEqual(["2026-06-01T13:00:00.000Z", "2026-06-01T14:00:00.000Z"]);
-    expect(value(await events.getEvent("ui", away.id, db()))).toEqual(away);
+    expect(value(await events.getEvent(ui, away.id, db()))).toEqual(away);
   });
 
   it("creates an event only once for an ID", async () => {
@@ -58,22 +59,34 @@ describe("events", () => {
     expect(await range("2026-06-01")).toHaveLength(1);
   });
 
+  it("does not bring back an event that was deleted for good", async () => {
+    const id = "01900000-0000-7000-8000-000000000002";
+    await make({ id, ...hours });
+    await done(events.trashEvent(ui, id, {}, db()));
+    await emptyTrash();
+
+    const again = await events.createEvent(ui, { id, title: "Event", ...hours }, db());
+
+    expect(again).toEqual({ status: "not_found" });
+    expect(await query("select 1 from events")).toEqual([]);
+  });
+
   it("refuses an ID that an item of another kind has, also in the trash", async () => {
     const chore = await task();
-    const project = value(await projects.createProject("ui", { name: "Project" }, db()));
+    const project = value(await projects.createProject(ui, { name: "Project" }, db()));
     const taken = { status: "invalid", reason: "invalid_input", fields: ["id"] };
     const event = await make(hours);
 
     for (const id of [chore.id, project.id]) {
-      expect(await events.createEvent("ui", { id, title: "No", ...hours }, db())).toEqual(taken);
+      expect(await events.createEvent(ui, { id, title: "No", ...hours }, db())).toEqual(taken);
     }
-    await done(projects.trashProject("ui", project.id, {}, db()));
+    await done(projects.trashProject(ui, project.id, {}, db()));
     for (const id of [project.id, event.id]) {
-      expect(await tasks.createTask("ui", { id, title: "No" }, db())).toEqual(taken);
+      expect(await tasks.createTask(ui, { id, title: "No" }, db())).toEqual(taken);
     }
     const subtasks = [{ id: event.id, title: "No" }];
-    expect(await tasks.createTask("ui", { title: "No", subtasks }, db())).toEqual(taken);
-    expect(await projects.createProject("ui", { id: event.id, name: "No" }, db())).toEqual(taken);
+    expect(await tasks.createTask(ui, { title: "No", subtasks }, db())).toEqual(taken);
+    expect(await projects.createProject(ui, { id: event.id, name: "No" }, db())).toEqual(taken);
     expect(await query("select 1 from tasks where title = 'No'")).toEqual([]);
   });
 
@@ -200,7 +213,7 @@ describe("events", () => {
     const late = await change(event.id, { title: "Late", expectedVersion: 1 });
     expect(late).toMatchObject({ status: "conflict", current: { title: "Other device" } });
     for (const action of [events.trashEvent, events.restoreEvent]) {
-      const result = await action("ui", event.id, { expectedVersion: 1 }, db());
+      const result = await action(ui, event.id, { expectedVersion: 1 }, db());
       // Restoring what is not in the trash writes nothing.
       expect(result.status).toBe(action === events.trashEvent ? "conflict" : "ok");
     }
@@ -213,16 +226,16 @@ describe("events", () => {
     const days = { startDate: "2026-06-02", endDate: "2026-06-02", expectedVersion: 1 };
     expect(await change(event.id, days)).toMatchObject({ status: "conflict" });
 
-    await done(events.trashEvent("ui", event.id, {}, db()));
+    await done(events.trashEvent(ui, event.id, {}, db()));
     const old = { expectedVersion: 1 };
-    expect(await events.restoreEvent("ui", event.id, old, db())).toMatchObject({
+    expect(await events.restoreEvent(ui, event.id, old, db())).toMatchObject({
       status: "conflict",
     });
 
-    const { mark } = value(await trash.listTrash("ui", {}, db())).entries[0]!;
-    await done(events.restoreEvent("ui", event.id, {}, db()));
-    await done(events.trashEvent("ui", event.id, {}, db()));
-    expect(await trash.deleteEventForGood("ui", event.id, { mark }, db())).toMatchObject({
+    const { mark } = value(await trash.listTrash(ui, {}, db())).entries[0]!;
+    await done(events.restoreEvent(ui, event.id, {}, db()));
+    await done(events.trashEvent(ui, event.id, {}, db()));
+    expect(await trash.deleteEventForGood(ui, event.id, { mark }, db())).toMatchObject({
       status: "conflict",
     });
     expect((await stored(event.id)).deletedAt).not.toBeNull();
@@ -230,11 +243,11 @@ describe("events", () => {
 
   it("hides a trashed event until it is restored", async () => {
     const event = await make(hours);
-    await done(events.trashEvent("ui", event.id, {}, db()));
+    await done(events.trashEvent(ui, event.id, {}, db()));
     expect(await range("2026-06-01")).toEqual([]);
-    expect(await events.getEvent("ui", event.id, db())).toEqual({ status: "not_found" });
+    expect(await events.getEvent(ui, event.id, db())).toEqual({ status: "not_found" });
     expect(await change(event.id, { title: "No" })).toEqual({ status: "not_found" });
-    await done(events.restoreEvent("ui", event.id, {}, db()));
+    await done(events.restoreEvent(ui, event.id, {}, db()));
     expect(await range("2026-06-01")).toEqual(["Event"]);
   });
 
@@ -243,12 +256,12 @@ describe("events", () => {
     const other = await make(hours);
     const chore = await task();
     await query(`update tasks set deleted_at = now() where id = '${chore.id}'`);
-    for (const id of [event.id, other.id]) await events.trashEvent("mcp", id, {}, db());
+    for (const id of [event.id, other.id]) await events.trashEvent(mcp(), id, {}, db());
 
     const { listTrash, deleteEventForGood, emptyTrash: empty } = await import(
       "@/server/services/trash"
     );
-    const list = value(await listTrash("ui", {}, db()));
+    const list = value(await listTrash(ui, {}, db()));
     expect(list.total).toEqual({ projects: 0, tasks: 1, events: 2 });
     const entry = list.entries.find((found) => found.id === event.id)!;
     expect(entry).toMatchObject({ kind: "event", tasks: 0, projectId: null, projectColor: null });
@@ -260,12 +273,12 @@ describe("events", () => {
     expect(list.entries.find((found) => found.id === chore.id)?.when ?? null).toBeNull();
 
     const forbidden = { status: "forbidden" };
-    expect(await deleteEventForGood("mcp", event.id, { mark: entry.mark }, db())).toEqual(
+    expect(await deleteEventForGood(mcp(), event.id, { mark: entry.mark }, db())).toEqual(
       forbidden,
     );
-    expect(await empty("mcp", { mark: list.mark }, db())).toEqual(forbidden);
+    expect(await empty(mcp(), { mark: list.mark }, db())).toEqual(forbidden);
 
-    const gone = await done(deleteEventForGood("ui", event.id, { mark: entry.mark }, db()));
+    const gone = await done(deleteEventForGood(ui, event.id, { mark: entry.mark }, db()));
     expect(gone.value).toMatchObject({ projects: 0, tasks: 0, events: 1 });
     expect((await emptyTrash()).value).toMatchObject({ tasks: 1, events: 1 });
     expect(await query("select 1 from events")).toEqual([]);
@@ -275,7 +288,7 @@ describe("events", () => {
 
   it("shows its history without technical fields", async () => {
     const created = await done<{ id: string }>(
-      events.createEvent("mcp", { title: "Event", ...hours }, db()),
+      events.createEvent(mcp(), { title: "Event", ...hours }, db()),
     );
     const [entry] = (await history()).entries;
     expect(entry).toMatchObject({ actor: "mcp", undo: { possible: true } });
@@ -292,7 +305,7 @@ describe("events", () => {
 
   it("undoes creating, changing, changing the form and trashing", async () => {
     const created = await done<{ id: string }>(
-      events.createEvent("ui", { title: "Event", ...hours }, db()),
+      events.createEvent(ui, { title: "Event", ...hours }, db()),
     );
     const { id } = created.value;
     const first = await stored(id);
@@ -308,7 +321,7 @@ describe("events", () => {
     await undone(back.changeId);
     expect(await stored(id)).toMatchObject({ allDay: true, endDate: "2026-06-03" });
 
-    const trashed = await done(events.trashEvent("ui", id, {}, db()));
+    const trashed = await done(events.trashEvent(ui, id, {}, db()));
     await undone(trashed.changeId);
     expect((await stored(id)).deletedAt).toBeNull();
 
@@ -318,7 +331,7 @@ describe("events", () => {
 
   it("undoes a creation by moving the event into the trash", async () => {
     const created = await done<{ id: string }>(
-      events.createEvent("ui", { title: "Event", ...hours }, db()),
+      events.createEvent(ui, { title: "Event", ...hours }, db()),
     );
     await undone(created.changeId);
     expect((await stored(created.value.id)).deletedAt).not.toBeNull();

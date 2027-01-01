@@ -2,13 +2,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openServiceDatabase } from "./support/services";
+import { userId } from "./support/authors";
 
 // The route takes the database and the session of the app.
 const app = vi.hoisted(() => ({ database: undefined as unknown }));
 vi.mock("@/server/db/client", () => ({ getDb: () => app.database }));
 vi.mock("@/server/auth/session", () => ({
-  getSession: async () => ({}),
-  requireSession: async () => ({}),
+  getSession: async () => ({ userId }),
+  requireSession: async () => ({ userId }),
 }));
 vi.mock("@/server/services/user-settings", () => ({
   readTimeZone: async () => "Europe/Berlin",

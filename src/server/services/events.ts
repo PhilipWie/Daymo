@@ -20,10 +20,12 @@ import { knownZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 import { calendars, events } from "../db/schema";
 
-import { changeItem, runChange, type Author, type Change } from "./change";
+import type { Author } from "./actor";
+import { changeItem, runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,
+  inHistory,
   loadItem,
   notTrashed,
   selectEvents,
@@ -161,6 +163,8 @@ export async function createEvent(
     if (givenId) {
       const existing = await loadItem(change.read, "event", givenId);
       if (existing) return existing.deletedAt ? notFound : ok(existing);
+      // Deleted for good.
+      if (await inHistory(change.read, "event", givenId)) return notFound;
       if (await idOfAnotherKind(change.read, "event", [givenId])) {
         return invalid("invalid_input", { fields: ["id"] });
       }
@@ -216,6 +220,14 @@ export async function updateEvent(
     let { title, notes } = data;
     let times = found.times;
     const next = times ?? timesOfEvent(event);
+    if (
+      data.keepDays &&
+      event.recurrenceRule &&
+      times &&
+      (seriesStart(next) !== seriesStart(event) || spanDays(next) !== spanDays(event))
+    ) {
+      return invalid("series_days_change");
+    }
     const rule = data.recurrenceRule === undefined ? event.recurrenceRule : data.recurrenceRule;
     // New times replace a zone that is unknown here, which may move the dates.
     const replaced = !!times && stored.timezone !== event.timezone;
