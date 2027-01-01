@@ -124,15 +124,43 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
 
-  # Builds the images and checks the running stack. It needs no secrets.
+  # Builds the images and checks the running stack. It needs no secrets. The job
+  # always runs, as others depend on it, but leaves out the long check if it
+  # cannot be affected.
   compose:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      # To find the last run that passed.
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash scripts/test-compose.sh
+          # To compare with the state before.
+          fetch-depth: 0
+      - name: See whether the stack can be affected
+        id: stack
+        shell: bash
+        env:
+          TARGET: ${{ github.base_ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # It is checked out merged, so its first parent is the target.
+            before=HEAD^1
+          else
+            # Not simply the commit before: if that one failed, a harmless change
+            # after it must not publish it. Empty if there is none or on an error,
+            # and then the check runs.
+            before=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              --field branch="$TARGET" --field event=push --field status=success --field per_page=1 \
+              --jq '.workflow_runs[0].head_sha // ""') || before=
+          fi
+          bash scripts/stack-affected.sh "$TARGET" "$before" >>"$GITHUB_OUTPUT"
+      - if: steps.stack.outputs.affected != 'false'
+        run: bash scripts/test-compose.sh
         env:
           # Also tests the update from older base images.
           DAYMO_TEST_STALE_IMAGES: "1"
