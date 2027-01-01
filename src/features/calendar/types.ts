@@ -8,7 +8,7 @@ import type { InvalidReason } from "@/server/services/results";
 import type { DueTask } from "@/server/services/tasks";
 import type { UnplannedTask } from "@/server/services/time-blocks";
 
-export type CalendarView = "day" | "week" | "month";
+export type CalendarView = "day" | "3days" | "week" | "month";
 
 type EventBase = {
   id: string;

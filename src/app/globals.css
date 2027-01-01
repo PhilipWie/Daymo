@@ -455,6 +455,11 @@
     body:has([data-plain-page]) {
       background-color: light-dark(#ffffff, var(--background));
     }
+
+    /* A grid of the calendar without a card has the colour of the page. */
+    [data-flat-grid] {
+      --grid-background: light-dark(#ffffff, var(--background));
+    }
   }
 
   time {

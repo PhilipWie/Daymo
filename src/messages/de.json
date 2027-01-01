@@ -436,18 +436,27 @@
     "today": "Heute",
     "previous": {
       "day": "Voriger Tag",
+      "3days": "Vorige 3 Tage",
       "week": "Vorige Woche",
       "month": "Voriger Monat"
     },
     "next": {
       "day": "Nächster Tag",
+      "3days": "Nächste 3 Tage",
       "week": "Nächste Woche",
       "month": "Nächster Monat"
     },
     "viewLabel": "Ansicht",
     "view": {
       "day": "Tag",
+      "3days": "3 Tage",
       "week": "Woche",
+      "month": "Monat"
+    },
+    "menu": {
+      "label": "Ansicht und Termine",
+      "day": "1 Tag",
+      "3days": "3 Tage",
       "month": "Monat"
     },
     "allDayList": "Ganztägig und fällig",
@@ -466,8 +475,10 @@
     },
     "gridLabel": "Zeitplan",
     "weekStrip": "Tage der Woche",
+    "shown": "angezeigt",
     "empty": {
       "day": "An diesem Tag steht nichts an.",
+      "3days": "An diesen drei Tagen steht nichts an.",
       "week": "In dieser Woche steht nichts an.",
       "month": "In diesem Monat steht nichts an."
     },

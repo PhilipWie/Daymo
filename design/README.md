@@ -42,7 +42,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
 - One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header. Today is the exception, see below.
+- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header. Today and the calendar are the exceptions, see below.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
@@ -76,6 +76,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Below 768 px there is no ribbon and no card. The page is white and the header plain, with the date below the title and a button to the settings in place of the menu. Below it: a quick add field in place of the round button, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
 
 **Calendar** (`M-CAL-*`)
+- Below 768 px the page is white and the header plain: the name of the month, which opens a menu, and a button for a new entry, without the round quick add button. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add.
+- Below it a strip of the week, with the days on screen as one band and a line below today. Day and three days have no card, no zoom buttons and no check box in the narrow columns, and a swipe to the side goes on. The reference pages do not show this yet.
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
 - A pinch or Ctrl with the wheel moves the hours freely and then settles on a step; a button or key slides to the next one, not with reduced motion. With a mouse, the wheel over the grid never scrolls the page.
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.

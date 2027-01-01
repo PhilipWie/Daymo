@@ -93,7 +93,9 @@ const data = snapshot({
 describe("CalendarView", () => {
   it("links to the week before and after, to today and to the other views", () => {
     show("week");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("28. Dez. – 3. Jan. 2027");
+    // The title of a wide screen, beside the month of the phone.
+    const title = within(screen.getByRole("heading", { level: 1 }));
+    expect(title.getByText("28. Dez. – 3. Jan. 2027")).toBeTruthy();
     expect(href("Vorige Woche")).toBe("/calendar?view=week&date=2026-12-24");
     expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-07");
     expect(href("Heute")).toBe("/calendar?view=week");
@@ -102,9 +104,18 @@ describe("CalendarView", () => {
   });
 
   it("steps by day for the phone and by week for a wide screen without a view", () => {
+    const matches = vi.fn().mockReturnValue({ matches: false });
+    vi.stubGlobal("matchMedia", matches);
     show(null);
-    expect(href("Nächster Tag")).toBe("/calendar?date=2027-01-01");
+    // The controls of a wide screen. A phone has its menu, its strip and swipes.
+    expect(screen.queryByRole("link", { name: "Nächster Tag" })).toBeNull();
     expect(href("Nächste Woche")).toBe("/calendar?date=2027-01-07");
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    expect(router.push).toHaveBeenLastCalledWith("/calendar?date=2027-01-01");
+    matches.mockReturnValue({ matches: true });
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    expect(router.push).toHaveBeenLastCalledWith("/calendar?date=2026-12-25");
+    vi.unstubAllGlobals();
   });
 
   it("gives a screen reader the items of each day in order", () => {
