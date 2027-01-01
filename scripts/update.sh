@@ -398,7 +398,12 @@ $output"
   "$healthy" || fail "The app did not become healthy."
   changing=false
   as_owner rm -f "$marker"
-  remove_old_images || true
+  if [ "$previous" = "$new" ]; then
+    echo "Started ${new:0:12} again, the newest of $branch. Backup from before: $backup" || true
+    return
+  fi
+  # Only if the version from before is known, as its images must stay.
+  [ -z "$previous" ] || remove_old_images || true
 
   from=${previous:0:12}
   echo "Updated Daymo from ${from:-an unknown version} to ${new:0:12}. Backup from before: $backup" || true

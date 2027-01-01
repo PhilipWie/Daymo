@@ -804,6 +804,10 @@ if [ "\$1" = pull ]; then
   esac
   exit 1
 fi
+# Once, if the test asks for it: the app is still starting.
+case "\$*" in
+  *.State.Health*) if rm "$work/starting" 2>/dev/null; then echo "running starting"; exit 0; fi ;;
+esac
 exec "$(command -v docker)" "\$@"
 STUB
 chmod +x "$work/stub/docker"
@@ -1015,14 +1019,22 @@ check "image of the version from before" yes image_there "$fourth"
 step "A failed update that works after all is not done again, also while it starts"
 for arguments in "" --timer; do
   echo "$fifth $fourth daymo-20200101T000000Z.dump" >"$work/server/.git/daymo-update-failed"
-  compose_server restart app
+  : >"$work/starting"
   message="Nothing new"
   [ -z "$arguments" ] || message=""
   # shellcheck disable=SC2086
   unchanged success "$message" $arguments
+  [ ! -e "$work/starting" ] || fail "the update did not look at the state of the app"
   [ ! -e "$work/server/.git/daymo-update-failed" ] || fail "the failure is still remembered"
   check "image of the version from before" yes image_there "$fourth"
 done
+
+step "A stopped app is started again by hand, and the version from before stays"
+compose_server stop app
+output=$(update 2>&1) || fail "the update failed: $output"
+app_is_healthy
+[[ $output == *"Started ${fifth:0:12} again"* ]] || fail "unclear message: $output"
+check "image of the version from before" yes image_there "$fourth"
 
 step "An image of another service that cannot be fetched changes nothing"
 sed 's/postgres:18-alpine/postgres:0-absent/' "$work/source/compose.yaml" >"$work/edited"
