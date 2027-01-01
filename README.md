@@ -45,7 +45,7 @@ mkdir -m 700 backups
 docker compose up -d
 ```
 
-The app is then on `127.0.0.1:3000`, reachable only from the same machine. Afterwards, [remove the password from `.env`](docs/deployment.md#4-daymo).
+The app is then on `127.0.0.1:3000`, reachable only from the same machine. Afterwards, [remove the password from `.env`](docs/deployment.md#5-https-and-the-first-login).
 
 To update, [make a backup](docs/deployment.md#updating), get the new code and run:
 
