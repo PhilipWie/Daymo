@@ -83,8 +83,9 @@ export function DayPlan({ calendar, day, now, loading, onOpen, className = "" }:
           className="min-h-0 flex-1"
         />
         <ZoomKeys />
-        <DropQuestionDialog question={question} onClose={closeQuestion} />
       </section>
+      {/* Not in the section: phones hide that, and an open dialog in it would block the page. */}
+      <DropQuestionDialog question={question} onClose={closeQuestion} />
     </DragContext>
   );
 }

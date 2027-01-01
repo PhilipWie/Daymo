@@ -120,16 +120,8 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
     openTask(task, tomorrow && open ? () => tomorrow(task.id) : undefined);
   }
 
-  /** Before the button `control` of a row takes its task away. */
-  function leave(task: TaskView, control: string) {
-    if (document.activeElement?.closest(`[data-task="${task.id}"]`)) {
-      moveFocus(task, control, lastResort);
-    }
-  }
-
   return {
     container,
-    leave,
     /** Forgets where the focus was to go. */
     stay: () => {
       focusMove.current = null;

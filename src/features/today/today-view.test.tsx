@@ -1043,3 +1043,77 @@ describe("new entries in the schedule", () => {
     expect(hint()).toBeNull();
   });
 });
+
+describe("the schedule as in the calendar", () => {
+  const mouse = { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 50 };
+  const entry = (name: string) => within(planList()).getByRole("button", { name: new RegExp(name) });
+  /** The axis at 1 px a minute, as jsdom has no layout. */
+  beforeEach(() => {
+    window.innerHeight = 5000;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const axis = (this as HTMLElement).dataset.day;
+      return new DOMRect(0, 0, axis ? 100 : 2000, axis ? 1440 : 3000);
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function drag(name: string, from: number, to: number) {
+    fireEvent.pointerDown(entry(name), { ...mouse, button: 0, clientY: from * 60 });
+    act(() => void fireEvent.pointerMove(window, { ...mouse, buttons: 1, clientY: to * 60 }));
+    await act(async () => void fireEvent.pointerUp(window, { ...mouse, clientY: to * 60 }));
+  }
+
+  it("moves a block by dragging it", async () => {
+    await show(snapshot([task("Planned task", { dueDate: null })]), calendar([], [block]));
+    expect(entry("Planned task").textContent).toContain("14:00 – 15:00");
+
+    await drag("Planned task", 14.5, 16.5);
+
+    // At once. The queue may still wait for an answer of an earlier test.
+    expect(entry("Planned task").textContent).toContain("16:00 – 17:00");
+  });
+
+  it("asks about a series after dragging one of it, outside of what phones hide", async () => {
+    const date = at("09:00");
+    const one: EventView = { ...event("Course", "09:00", "10:00"), occurrenceDate: date };
+    await show(snapshot([]), {
+      ...calendar([one]),
+      series: { Course: { ...one, occurrenceDate: null, recurrenceRule: "FREQ=WEEKLY" } as never },
+    });
+
+    await drag("Course", 9.5, 11.5);
+
+    const question = screen.getByRole("dialog");
+    expect(within(question).getByRole("button", { name: "Ganze Serie" })).toBeTruthy();
+    expect(plan().contains(question)).toBe(false);
+    expect(sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("zooms by key, but not from a field or where the schedule is hidden", async () => {
+    await show(snapshot([]), calendar());
+    const zoom = () => Number(plan().querySelector<HTMLElement>("[data-zoom]")!.dataset.zoom);
+    const before = zoom();
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Neue Aufgabe" }), { key: "+" });
+    expect(zoom()).toBe(before);
+
+    const visible = vi.fn(() => false);
+    Element.prototype.checkVisibility = visible;
+    fireEvent.keyDown(document.body, { key: "+" });
+    expect(zoom()).toBe(before);
+
+    visible.mockReturnValue(true);
+    fireEvent.keyDown(document.body, { key: "+" });
+    expect(zoom()).toBe(before + 1);
+    fireEvent.keyDown(document.body, { key: "-" });
+    expect(zoom()).toBe(before);
+    Reflect.deleteProperty(Element.prototype, "checkVisibility");
+  });
+
+  it("lets the wheel go on to the page at its end", async () => {
+    await show(snapshot([]), calendar());
+    const grid = plan().querySelector<HTMLElement>("[data-scrolls]")!;
+    // Nothing to scroll in jsdom, so it is always at its end. True if it was not stopped.
+    expect(fireEvent.wheel(grid, { deltaY: 100 })).toBe(true);
+  });
+});

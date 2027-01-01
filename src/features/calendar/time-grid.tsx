@@ -327,7 +327,8 @@ export function TimeGrid({
       // It scrolls, so it has to be reachable with the keyboard.
       tabIndex={0}
       data-scrolls
-      data-keeps-wheel
+      // A plain one is beside a list, which the wheel has to reach.
+      data-keeps-wheel={plain ? undefined : true}
       data-zoom={zoom}
       // One finger scrolls, two zoom the hours and not the page. The zoom keeps
       // the place itself. Where a swipe changes the days, the browser must not take
@@ -336,7 +337,7 @@ export function TimeGrid({
       className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
         plain
           ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
-            "rounded-card [--grid-background:var(--control-soft)] [&_[data-drag-box]]:ring-1 [&_[data-drag-box]]:ring-current/20 [&_[data-drag-box]]:ring-inset"
+            "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"
           : "rounded-panel shadow-card md:border md:border-border"
       } ${
         flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
