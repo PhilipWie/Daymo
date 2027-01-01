@@ -16,8 +16,8 @@ import { fitLines, linesThatFit } from "./month-fit";
 import { stepBy, type Steps } from "./use-steps";
 import { useSwipe } from "./use-swipe";
 
-/** The room for entries in the lowest week, until it is measured. In rem. */
-const LEAST = 3;
+/** The room for entries on a usual phone, until it is measured. In rem. */
+const USUAL = 3;
 
 /** For 1 to `MAX_LINES` lines of an entry, written out for Tailwind to find them. */
 const clamps = [
@@ -46,7 +46,7 @@ export function PhoneMonth({ days, date: chosen, today, steps }: Props) {
 
   // All weeks are equally high, so the first day stands for all.
   const room = useRef<HTMLSpanElement>(null);
-  const [height, setHeight] = useState(LEAST);
+  const [height, setHeight] = useState(USUAL);
   const first = days[0]?.date;
   useLayoutEffect(() => {
     const element = room.current!;
@@ -79,7 +79,7 @@ export function PhoneMonth({ days, date: chosen, today, steps }: Props) {
         ))}
       </div>
       {weeks.map((week) => (
-        <div key={week[0]!.date} data-week className="grid min-h-20 flex-1 grid-cols-7 border-t border-border">
+        <div key={week[0]!.date} data-week className="grid min-h-16 flex-1 grid-cols-7 border-t border-border">
           {week.map(({ date, items }) => {
             const current = date === today;
             const outside = date.slice(0, 7) !== chosen.slice(0, 7);

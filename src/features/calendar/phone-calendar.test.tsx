@@ -322,6 +322,31 @@ describe("the month of a phone", () => {
     ]);
   });
 
+  it("measures again when the height changes, and not while it is hidden", () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(101);
+    show("month", "2026-12-31", data);
+    const entries = () =>
+      day(/^Donnerstag, 31. Dezember/).querySelectorAll("[data-entry]").length;
+    expect(entries()).toBe(3);
+    height.mockReturnValue(0);
+    act(() => resized());
+    expect(entries()).toBe(3);
+    height.mockReturnValue(49);
+    act(() => resized());
+    expect(entries()).toBe(1);
+  });
+
   it("marks today, and has quieter numbers for other months", () => {
     show("month", "2026-12-31", data);
     const today = day(/^Donnerstag, 31. Dezember/);
