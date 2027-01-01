@@ -421,6 +421,9 @@
     },
     "unplanned": {
       "title": "Noch nicht eingeplant",
+      "toggle": "{count, plural, =0 {Alles eingeplant} other {# nicht eingeplant}}",
+      "toggleHint": "Liste ein- oder ausblenden",
+      "close": "Liste schließen",
       "total": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
       "showAll": "Alle anzeigen ({count})",
       "showLess": "Weniger anzeigen",
@@ -445,7 +448,6 @@
       "week": "Nächste Woche",
       "month": "Nächster Monat"
     },
-    "viewLabel": "Ansicht",
     "view": {
       "day": "Tag",
       "3days": "3 Tage",
@@ -470,6 +472,7 @@
       "label": "Größe der Stunden",
       "in": "Vergrößern",
       "out": "Verkleinern",
+      "reset": "Originalgröße",
       "level": "Größe {level} von {count}"
     },
     "gridLabel": "Zeitplan",

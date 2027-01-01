@@ -174,10 +174,10 @@ describe("the header of a phone", () => {
 
   it("plans a task from a sheet, on the chosen day", () => {
     const view = show("3days", "2027-01-05");
-    // The list below the grid is for wide screens.
-    expect(view.container.querySelector("[data-unplanned]")!.closest("section")!.className).toContain(
-      "max-md:hidden",
-    );
+    // The list beside the grid is for wide screens, and closed at first.
+    expect(view.container.querySelector("[data-unplanned]")).toBeNull();
+    const toggle = screen.getByRole("button", { name: /Liste ein- oder ausblenden/ });
+    expect(toggle.className).toContain("max-md:hidden");
     fireEvent.click(monthButton("Januar 2027"));
     fireEvent.click(menu().getByRole("button", { name: "Noch nicht eingeplant 1" }));
     const sheet = screen.getByRole("dialog", { name: "Noch nicht eingeplant" });
@@ -250,7 +250,7 @@ describe("three days", () => {
     const view = show("3days", "2026-12-31", data);
     const days = ["Donnerstag, 31. Dezember, Heute", "Freitag, 1. Januar", "Samstag, 2. Januar"];
     for (const name of days) expect(screen.getByRole("region", { name })).toBeTruthy();
-    expect(screen.getAllByRole("region")).toHaveLength(3 + 1);
+    expect(screen.getAllByRole("region")).toHaveLength(3);
     const grid = view.container.querySelector("[data-scrolls] > div")!;
     expect(grid.className).toContain("repeat(3,");
     expect(grid.className).not.toContain("min-w-");

@@ -7,6 +7,8 @@ import { PageTitle } from "./page-title";
 type PageHeaderProps = ComponentProps<"h1"> & {
   /** The page that this one is reached from, linked above the title. */
   back?: { href: string; text: string };
+  /** What follows right after the title, from `md` up. */
+  beside?: ReactNode;
   /** Buttons beside the title. */
   actions?: ReactNode;
   /** A line below the title. */
@@ -19,6 +21,7 @@ type PageHeaderProps = ComponentProps<"h1"> & {
 /** The title of a page, with what belongs beside it. */
 export function PageHeader({
   back,
+  beside,
   actions,
   subtitle,
   headerClassName = "",
@@ -41,8 +44,19 @@ export function PageHeader({
       )}
       <div className="flex min-h-12 items-center gap-3">
         <div className={`min-w-0 flex-1 break-words ${popup ? "relative" : ""}`}>
-          <PageTitle {...title}>{children}</PageTitle>
-          {popup}
+          {beside ? (
+            <div className="md:-ml-1 md:flex md:items-center md:gap-2">
+              <PageTitle {...title}>{children}</PageTitle>
+              {/* Before what is beside, as the focus goes from the title into it. */}
+              {popup}
+              {beside}
+            </div>
+          ) : (
+            <>
+              <PageTitle {...title}>{children}</PageTitle>
+              {popup}
+            </>
+          )}
         </div>
         {actions}
       </div>

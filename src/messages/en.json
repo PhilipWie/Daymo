@@ -421,6 +421,9 @@
     },
     "unplanned": {
       "title": "Not planned yet",
+      "toggle": "{count, plural, =0 {All planned} other {# not planned}}",
+      "toggleHint": "show or hide the list",
+      "close": "Close list",
       "total": "{count, plural, one {# task} other {# tasks}}",
       "showAll": "Show all ({count})",
       "showLess": "Show fewer",
@@ -445,7 +448,6 @@
       "week": "Next week",
       "month": "Next month"
     },
-    "viewLabel": "View",
     "view": {
       "day": "Day",
       "3days": "3 days",
@@ -470,6 +472,7 @@
       "label": "Size of the hours",
       "in": "Zoom in",
       "out": "Zoom out",
+      "reset": "Original size",
       "level": "Size {level} of {count}"
     },
     "gridLabel": "Schedule",

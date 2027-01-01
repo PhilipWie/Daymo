@@ -98,6 +98,7 @@ describe("CalendarView", () => {
     expect(title.getByText("28. Dez. – 3. Jan. 2027")).toBeTruthy();
     expect(href("Vorige Woche")).toBe("/calendar?view=week&date=2026-12-24");
     expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-07");
+    fireEvent.click(title.getByRole("button", { name: "Dezember" }));
     expect(href("Heute")).toBe("/calendar?view=week");
     expect(href("Monat")).toBe("/calendar?view=month&date=2026-12-31");
     expect(screen.getByRole("link", { name: "Woche" }).getAttribute("aria-current")).toBe("page");

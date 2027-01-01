@@ -3,7 +3,7 @@
 // The calendar page: the header, and the day, three days, week or month.
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { usePlanning } from "@/features/planning/planning-provider";
 import { today as todayIn } from "@/lib/due-date";
@@ -56,6 +56,10 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const { events: editing } = useCalendarContext();
   const router = useRouter();
   const [sheet, setSheet] = useState(false);
+  // The list beside the grid stays as chosen while views and dates change.
+  const [listOpen, setListOpen] = useState(false);
+  const listId = useId();
+  const listButtonId = useId();
 
   const planning = usePlanning();
   const { drag, question, closeQuestion } = useCalendarDrag(snapshot);
@@ -110,15 +114,15 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
 
   const monthDays = view === "month" ? agenda(viewDays("month", date)) : [];
 
-  /** Below the grid, from `md` up. */
-  const unplanned = () =>
-    snapshot.unplanned && (
-      <Unplanned {...snapshot.unplanned} onPlan={(task) => plan(task, planDay)} />
-    );
+  function closeList() {
+    document.getElementById(listButtonId)?.focus();
+    setListOpen(false);
+  }
 
-  const gridHeight = "h-[calc(100dvh-15rem)] min-h-96";
-  // On a phone, what is left above the tab bar.
-  const narrowHeight = "min-h-80 max-md:h-0 max-md:grow md:h-[calc(100dvh-15rem)]";
+  // From `md` up the grid fills the window, on a phone what is above the tab bar.
+  const gridHeight =
+    "max-md:h-[calc(100dvh-15rem)] max-md:min-h-96 md:h-0 md:min-h-64 md:grow";
+  const narrowHeight = "h-0 grow max-md:min-h-80 md:min-h-64";
   const narrow = view === "3days" ? "3days" : "day";
   const fills = view !== "week";
 
@@ -126,11 +130,11 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     <DragContext value={drag}>
     <div
       data-wide
-      className={
+      className={`md:-mb-10 md:flex md:min-h-[calc(100dvh-2.25rem-env(safe-area-inset-top))] md:flex-col ${
         fills
           ? "max-md:-mb-8 max-md:flex max-md:min-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:flex-col"
-          : undefined
-      }
+          : ""
+      }`}
     >
       <CalendarHeader
         address={address}
@@ -139,49 +143,73 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         onNew={() => editing.openNew(newEventAt(view, date, current, followsToday))}
         unplanned={snapshot.unplanned?.total}
         onUnplanned={() => setSheet(true)}
+        list={{
+          id: listId,
+          buttonId: listButtonId,
+          open: listOpen,
+          onToggle: () => setListOpen(!listOpen),
+        }}
       />
       {snapshot.tooMany && (
         <p role="alert" className="mb-2 rounded-control border border-danger-ink bg-surface p-3">
           {t("tooMany")}
         </p>
       )}
-      {view === "month" ? (
-        <>
-          {hint("month")}
-          <MonthView
-            days={monthDays}
-            date={date}
-            today={current}
-            onOpen={open}
-            onNew={editing.openNew}
-          />
-          <PhoneMonth days={monthDays} date={date} today={current} steps={steps} />
-        </>
-      ) : view === "week" ? (
-        <>
-          {hint("week")}
-          {grid("week", gridHeight)}
-          {unplanned()}
-        </>
-      ) : (
-        <>
-          {/* Without a view, CSS alone says which of the two is seen. */}
-          <div className={`flex flex-col gap-3 max-md:grow ${view ? "" : "md:hidden"}`}>
-            <WeekStrip view={view} date={date} today={current} steps={steps} />
-            <div className="max-md:flex max-md:grow max-md:flex-col">
-              {hint(narrow)}
-              {grid(narrow, narrowHeight)}
-            </div>
-          </div>
-          {!view && (
-            <div className="max-md:hidden">
+      {/* As high as what is left, and not lower than the grid can be. */}
+      <div className="max-md:contents md:flex md:grow md:basis-0 md:gap-3 lg:gap-4">
+        <div className="max-md:contents md:flex md:min-w-0 md:flex-1 md:flex-col">
+          {view === "month" ? (
+            <>
+              {hint("month")}
+              <MonthView
+                days={monthDays}
+                date={date}
+                today={current}
+                onOpen={open}
+                onNew={editing.openNew}
+              />
+              <PhoneMonth days={monthDays} date={date} today={current} steps={steps} />
+            </>
+          ) : view === "week" ? (
+            <>
               {hint("week")}
               {grid("week", gridHeight)}
-            </div>
+            </>
+          ) : (
+            <>
+              {/* Without a view, CSS alone says which of the two is seen. */}
+              <div className={`flex grow flex-col gap-3 ${view ? "" : "md:hidden"}`}>
+                <WeekStrip view={view} date={date} today={current} steps={steps} />
+                <div className="flex grow flex-col">
+                  {hint(narrow)}
+                  {grid(narrow, narrowHeight)}
+                </div>
+              </div>
+              {!view && (
+                <div className="max-md:hidden md:flex md:grow md:flex-col">
+                  {hint("week")}
+                  {grid("week", gridHeight)}
+                </div>
+              )}
+            </>
           )}
-          {unplanned()}
-        </>
-      )}
+        </div>
+        {snapshot.unplanned && (
+          // Its content is out of the flow, so that a long list scrolls.
+          <div id={listId} hidden={!listOpen} className="relative w-52 shrink-0 max-md:hidden lg:w-64">
+            {listOpen && (
+              <div className="absolute inset-0 mb-3 overflow-y-auto overscroll-contain rounded-panel bg-control-soft p-3 pb-[calc(0.75rem+var(--message-space))]">
+                <Unplanned
+                  {...snapshot.unplanned}
+                  onPlan={(task) => plan(task, planDay)}
+                  onClose={closeList}
+                  fixed={view === "month"}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <UnplannedSheet
         open={sheet}
         onClose={() => setSheet(false)}

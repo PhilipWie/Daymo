@@ -452,6 +452,18 @@
     }
   }
 
+  @media (width >= 48rem) {
+    /* On a computer, the grid of the calendar page has no card. */
+    [data-open-grid] {
+      --grid-background: light-dark(#ffffff, var(--background));
+    }
+
+    /* It makes room for a message itself, so the page does not scroll for it. */
+    body:has([data-open-grid]) {
+      padding-bottom: 0 !important;
+    }
+  }
+
   time {
     font-variant-numeric: tabular-nums;
   }
