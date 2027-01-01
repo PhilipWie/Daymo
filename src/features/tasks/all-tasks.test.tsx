@@ -298,7 +298,7 @@ describe("the lines of a phone", () => {
     );
   });
 
-  it("pass the focus on, to the chosen filter after the last one", () => {
+  it("pass the focus on, to the completed tasks after the last one", () => {
     show(snapshot([someday]));
     const box = () => phone().getByRole("checkbox", { name: "Erledigt: Irgendwann" });
     act(() => box().focus());

@@ -44,7 +44,8 @@ type MenuLinkProps = {
 export function MenuLink({ href, icon, name, count, countText, exact }: MenuLinkProps) {
   const locale = useLocale();
   const pathname = usePathname();
-  const current = exact && pathname !== href ? undefined : currentOf(href, pathname);
+  const own = pathname === href ? "page" : undefined;
+  const current = exact ? own : currentOf(href, pathname);
 
   return (
     <Link
