@@ -202,6 +202,7 @@
     "addShort": "Add",
     "removeSubtask": "Remove “{title}”",
     "subtasksAtOnce": "Changes to subtasks apply at once.",
+    "subtaskWaits": "Subtask not added yet",
     "progress": "{done} of {total} done",
     "failedSubtasks": "Subtasks that are not saved",
     "retry": "Try again",

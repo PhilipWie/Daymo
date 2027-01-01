@@ -72,6 +72,15 @@ export function TaskForm(props: TaskFormProps) {
   const removed = useRef<Repeat>(null);
   // The date that was filled in because a repetition needs one.
   const [proposed, setProposed] = useState("");
+  // Both are about the task as it was. The panel stays open after saving.
+  const [known, setKnown] = useState(editor.base);
+  if (known !== editor.base) {
+    setKnown(editor.base);
+    setProposed("");
+  }
+  useEffect(() => {
+    removed.current = null;
+  }, [editor.base]);
   const asked = useRef(false);
   // Whether the date had a value when its field got the focus, or since.
   const hadDate = useRef(false);
@@ -162,8 +171,10 @@ export function TaskForm(props: TaskFormProps) {
   /** Closes the dialog on the way to the timer or to tomorrow, unless input would be lost. */
   function leave() {
     if (editor.confirming || !show(halfFilled())) return false;
+    // The input of the panel goes on in a dialog when its page is left.
+    if (panel) return true;
     const clean = editor.saving || !isUnsaved(editor);
-    if (!panel) onClose();
+    onClose();
     return clean;
   }
 

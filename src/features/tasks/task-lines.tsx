@@ -7,6 +7,7 @@ import { formatPlainTime } from "@/lib/format";
 
 import { CompactRow, useShortDate } from "./compact-row";
 import type { groupTasks } from "./groups";
+import { useTasks } from "./tasks-provider";
 import type { State, TaskView } from "./types";
 import { CompletedSection, useTaskRows } from "./use-task-rows";
 
@@ -38,6 +39,7 @@ export function TaskLines({ groups, completed, state, now, timeZone, ...props }:
     now,
     timeZone,
   });
+  const { subtasks } = useTasks();
   const day = today(now, timeZone);
   const shortDate = useShortDate(day);
 
@@ -50,11 +52,14 @@ export function TaskLines({ groups, completed, state, now, timeZone, ...props }:
 
   function row(task: TaskView) {
     const done = task.status === "completed";
+    const add = subtasks.adds[task.id];
     return (
       <CompactRow
         key={task.id}
         task={task}
         project={state.meta.projects.find((project) => project.id === task.projectId)}
+        // The line has no subtasks, so it says that one still waits.
+        below={add && (add.text.trim() || add.failed.length > 0) ? t("subtaskWaits") : undefined}
         end={done ? null : endOf(task)}
         overdue={!done && isOverdue(task, now, timeZone)}
         chosen={chosen(task)}

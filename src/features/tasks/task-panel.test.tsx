@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { TaskFocusContext, type TaskFocus } from "@/features/focus/task-focus";
 import { renderWithMessages } from "@/test/render";
 
 import { AllTasksView } from "./all-tasks";
@@ -337,13 +338,30 @@ describe.each([
     expect(dialog()).toBeNull();
   });
 
-  it("puts a save that is on its way into a dialog", () => {
+  it("lets a save go on, and shows its dialog only if it fails", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.sendChange.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     show();
     choose("Erste");
     type("Neu");
     save();
     go();
+    expect(dialog()).toBeNull();
+
+    await act(async () => answer({ outcome: { status: "offline" } }));
     expect(dialogTitle()).toBe("Neu");
+  });
+
+  it("puts a conflict into a dialog", async () => {
+    const current = { ...first, title: "Anders", version: 2 };
+    api.sendChange.mockResolvedValue({ outcome: { status: "conflict", current } });
+    show();
+    choose("Erste");
+    type("Neu");
+    await act(async () => save());
+    go();
+    expect(dialogTitle()).toBe("Neu");
+    expect(within(dialog()!).getByText("Diese Aufgabe wurde woanders geändert")).toBeTruthy();
   });
 
   it("puts a failed save into a dialog, with what it said", async () => {
@@ -419,6 +437,66 @@ describe("saving", () => {
     expect(sent(1)).toMatchObject({ type: "create", input: { title: "Neu" } });
     expect(titleField().value).toBe("Neu");
   });
+});
+
+it("forgets a removed repetition once that is saved", async () => {
+  const weekly = task("Erste", {
+    dueDate: "2030-05-13",
+    recurrenceRule: "FREQ=WEEKLY",
+    recurrenceStart: "2030-05-13",
+  });
+  const saved = { ...task("Erste"), version: 2 };
+  api.sendChange.mockResolvedValueOnce(ok(saved, [saved, second]));
+  show();
+  act(() => tasks.receive(snapshot([weekly, second], 2)));
+  choose("Erste");
+  press("Datum entfernen");
+  await act(async () => save());
+  expect(sent(0).input).toMatchObject({ dueDate: null, recurrenceRule: null });
+
+  fireEvent.change(panel().querySelector('[name="dueDate"]')!, { target: { value: "2030-05-20" } });
+  save();
+  expect(sent(1).input.dueDate).toBe("2030-05-20");
+  expect(sent(1).input.recurrenceRule ?? null).toBeNull();
+});
+
+it("lets input stay open on the way to the timer, which a dialog then has", () => {
+  const session = { taskId: "Erste" } as TaskFocus["session"];
+  const focus: TaskFocus = {
+    session,
+    confirmed: session,
+    changes: 0,
+    busy: false,
+    focusOn: vi.fn(),
+    offerFinish: () => undefined,
+  };
+  renderWithMessages(
+    <ChangesProvider>
+      <TaskFocusContext value={focus}>
+        <TasksProvider>
+          <Page view="all" />
+        </TasksProvider>
+      </TaskFocusContext>
+    </ChangesProvider>,
+  );
+  choose("Erste");
+  type("Neu");
+
+  // True if nothing held the link back.
+  expect(fireEvent.click(panel().querySelector("a[data-focus-task]")!)).toBe(true);
+  act(() => leave());
+  expect(dialogTitle()).toBe("Neu");
+});
+
+it("says in the list of all tasks that a subtask still waits to be added", () => {
+  show("all");
+  choose("Erste");
+  const line = () => row("Erste").textContent;
+  expect(line()).not.toContain("Unteraufgabe");
+  const add = inPanel().getByRole("textbox", { name: /Neue Unteraufgabe/ });
+  fireEvent.change(add, { target: { value: "Rest" } });
+  choose("Zweite");
+  expect(line()).toContain("Unteraufgabe noch nicht hinzugefügt");
 });
 
 describe("a change elsewhere", () => {

@@ -56,7 +56,8 @@ function TaskPanel() {
       ref={offerPanel}
       data-task-panel
       aria-label={chosen?.title || t("panel.name")}
-      className="sticky top-9 max-h-[calc(100dvh-4.5rem)] scroll-pb-24 overflow-y-auto overscroll-contain rounded-panel bg-control-soft px-5 pt-5"
+      // Ends above a message, which would cover the button to save.
+      className="sticky top-9 max-h-[calc(100dvh-4.5rem-var(--message-space))] scroll-pb-24 overflow-y-auto overscroll-contain rounded-panel bg-control-soft px-5 pt-5"
     >
       {!chosen && <p className="pb-5 text-muted">{t("panel.empty")}</p>}
     </section>

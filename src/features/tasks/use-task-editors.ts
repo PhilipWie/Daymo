@@ -232,7 +232,8 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       if (!current) return all;
       const rest = all.filter((other) => other !== current);
       const dialog = { ...current, panel: undefined, then: undefined, confirming: false, rank };
-      return holds(current) ? [...rest, dialog] : rest;
+      // A save on its way comes back by itself if it fails.
+      return holds(current) && !current.saving ? [...rest, dialog] : rest;
     });
   }
 
@@ -258,7 +259,11 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     if (inPanel && saved) {
       // The same key, so that the focus stays on its button.
       next = { ...editorFor(saved, toDraft(saved)), key: editor.key, panel: true };
-      setOpened((all) => ({ ...all, [saved.id]: saved }));
+      // The answer to a save has no subtasks and no planned time.
+      setOpened((all) => {
+        const { subtasks, planned } = all[saved.id] ?? saved;
+        return { ...all, [saved.id]: { ...saved, subtasks, planned } };
+      });
     } else if (inPanel) {
       setReturnTo(editor.near ?? []);
     }
@@ -291,7 +296,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   }
 
   /** New tasks whose save failed. What `failures` counts, `showFailed` shows. */
-  const failedNew = editors.filter((other) => !other.base && other.failure && !other.saving);
+  const failedNew = editors.filter(
+    (other) => !other.panel && !other.base && other.failure && !other.saving,
+  );
 
   /** Shows the first of them before everything else. */
   function showFailed() {

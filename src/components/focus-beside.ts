@@ -24,7 +24,7 @@ export function focusBeside(control: HTMLElement, otherwise: string) {
   const beside = entry?.nextElementSibling ?? entry?.previousElementSibling;
   const next = beside?.querySelector<HTMLElement>("button");
   if (next) return next.focus();
-  if (!focusFirst(control.closest("dialog") ?? document, otherwise)) {
+  if (!focusFirst(control.closest("dialog, [data-task-panel]") ?? document, otherwise)) {
     focusFirst(document, titleButton);
   }
 }

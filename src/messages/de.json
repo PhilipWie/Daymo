@@ -202,6 +202,7 @@
     "addShort": "Hinzufügen",
     "removeSubtask": "„{title}“ entfernen",
     "subtasksAtOnce": "Änderungen an Unteraufgaben gelten sofort.",
+    "subtaskWaits": "Unteraufgabe noch nicht hinzugefügt",
     "progress": "{done} von {total} erledigt",
     "failedSubtasks": "Nicht gespeicherte Unteraufgaben",
     "retry": "Erneut versuchen",
