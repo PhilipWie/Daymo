@@ -18,6 +18,7 @@ import { OrphanSubtasks } from "./orphan-subtasks";
 import { inboxPath, trashPath } from "./paths";
 import { SearchLink } from "./search-link";
 import { TaskList } from "./task-list";
+import { WithPanel } from "./task-panel";
 import { useTaskState, useTasks } from "./tasks-provider";
 import { inbox, type Snapshot } from "./types";
 
@@ -34,7 +35,7 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
   const state = useTaskState(snapshot, inbox);
 
   return (
-    <>
+    <WithPanel>
       <PageHeader
         actions={
           <>
@@ -46,7 +47,7 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
         <ListsTitle name={t("inbox")} />
       </PageHeader>
       <TaskList list={inbox} state={state} {...props} />
-    </>
+    </WithPanel>
   );
 }
 
@@ -89,7 +90,7 @@ export function ProjectPage({ id, snapshot, ...props }: ViewProps & { id: string
   if (!project) return <ProjectNotFound />;
 
   return (
-    <>
+    <WithPanel>
       <PageHeader
         actions={<HeaderQuickAdd />}
         subtitle={
@@ -127,7 +128,7 @@ export function ProjectPage({ id, snapshot, ...props }: ViewProps & { id: string
       </div>
       {project.archived && <p className="mt-3 text-muted">{t("isArchived")}</p>}
       <TaskList key={id} list={id} state={state} {...props} />
-    </>
+    </WithPanel>
   );
 }
 

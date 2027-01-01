@@ -1,7 +1,6 @@
 "use client";
 
-// Quick add at the top of the tasks page, which phones only have as a button, and
-// at the top of the Today view.
+// Quick add at the top of the Today view.
 import { ArrowUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
@@ -12,17 +11,15 @@ import { useTasks } from "@/features/tasks/tasks-provider";
 import { QuickAddStatus } from "./quick-add-parts";
 import { useQuickAddForm } from "./use-quick-add-form";
 
-/** With `forToday`, as on the Today view: a task without a date is due today. */
-export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
+/** A task without a date is due today. */
+export function InlineQuickAdd() {
   const t = useTranslations("QuickAdd");
   const tasks = useTranslations("Tasks");
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const { quickAdd, open, onLeave, ...actions } = useTasks().inlineQuickAdd;
-  const form = useQuickAddForm({ ...actions, quickAdd, field, dueToday: forToday });
+  const form = useQuickAddForm({ ...actions, quickAdd, field, dueToday: true });
   const { typed, found, rows, spoken, errorText, parser } = form;
-
-  const chip = forToday ? "bg-surface" : "bg-control-soft";
 
   // It is always open where it is seen: also again after its text was discarded.
   // A hidden one loads nothing, until it gets the focus.
@@ -42,7 +39,7 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
     <form
       onSubmit={form.submit}
       noValidate
-      className={`flex-col gap-2 rounded-card p-3 ${forToday ? "flex bg-control-soft" : "hidden border border-border bg-surface shadow-raised md:flex"}`}
+      className="flex flex-col gap-2 rounded-card bg-control-soft p-3"
     >
       <div className="flex items-center gap-3">
         <label htmlFor={id} className="sr-only">
@@ -53,7 +50,7 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
           id={id}
           data-quick-inline
           value={quickAdd?.text ?? ""}
-          placeholder={t(forToday ? "todayPlaceholder" : "placeholder")}
+          placeholder={t("todayPlaceholder")}
           autoComplete="off"
           enterKeyHint="done"
           aria-invalid={errorText ? true : undefined}
@@ -68,13 +65,9 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
           onBlur={form.forget}
           className="min-h-12 min-w-0 flex-1 rounded-chip bg-transparent px-2 text-lg font-medium placeholder:text-muted"
         />
-        {forToday ? (
-          <Button type="submit" aria-label={t("add")} className="size-12 shrink-0 px-0!">
-            <ArrowUp aria-hidden="true" className="size-5" />
-          </Button>
-        ) : (
-          <Button type="submit">{t("add")}</Button>
-        )}
+        <Button type="submit" aria-label={t("add")} className="size-12 shrink-0 px-0!">
+          <ArrowUp aria-hidden="true" className="size-5" />
+        </Button>
       </div>
       {errorText && (
         <p id={`${id}-error`} role="alert" className="px-2 text-sm text-danger-ink">
@@ -86,14 +79,14 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">{t("found")}</span>
             {found.result.title && (
-              <span className={`min-w-0 rounded-chip px-2.5 py-1 font-medium break-words ${chip}`}>
+              <span className="min-w-0 rounded-chip bg-surface px-2.5 py-1 font-medium break-words">
                 {found.result.title}
               </span>
             )}
             {rows.map((row, index) => (
               <span
                 key={`${row.kind} ${index}`}
-                className={`inline-flex min-h-11 min-w-0 items-center gap-1 rounded-chip px-2.5 font-medium ${row.kind === "date" || row.kind === "time" ? "bg-accent-soft text-accent-soft-ink" : chip}`}
+                className={`inline-flex min-h-11 min-w-0 items-center gap-1 rounded-chip px-2.5 font-medium ${row.kind === "date" || row.kind === "time" ? "bg-accent-soft text-accent-soft-ink" : "bg-surface"}`}
               >
                 <span className="min-w-0 break-words">
                   <span className="sr-only">{row.label} </span>

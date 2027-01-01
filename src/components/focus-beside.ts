@@ -9,6 +9,9 @@ export function focusFirst(root: ParentNode, selector: string): boolean {
   return false;
 }
 
+/** What every list keeps: its button to add, or the chosen filter. */
+export const lastResort = "[data-add], [data-home]";
+
 /** The title that opens the lists, as the last place of all. */
 export const titleButton = "[data-lists-title]";
 

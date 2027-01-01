@@ -8,27 +8,22 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/page-header";
 import { ListsTitle } from "@/components/shell/lists-title";
-import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
-import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
 import { searchPath } from "@/features/search/types";
 import { isKnownTimeZone, today } from "@/lib/due-date";
 import { formatNumber } from "@/lib/format";
-import { colorName } from "@/lib/project-colors";
 
-import { inkClasses } from "@/components/ui/color-dot";
 import { groupTasks, taskFilters, toFilter, type TaskFilter } from "./groups";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { tasksPath } from "./paths";
-import { PhoneTasks } from "./phone-tasks";
 import { SearchLink } from "./search-link";
 import { listOf } from "./state";
-import { TaskRow } from "./task-row";
+import { TaskLines } from "./task-lines";
+import { WithPanel } from "./task-panel";
 import { useTaskState } from "./tasks-provider";
 import { all, type Snapshot, type TaskView } from "./types";
 import { useNow } from "@/lib/use-now";
-import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type AllTasksProps = {
   /** As the server rendered the page. */
@@ -62,34 +57,6 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
   const completed = lists.completed.filter(listed);
   const groups = groupTasks(open, today(now, timeZone));
   const shown = filter === "all" ? groups : groups.filter(({ group }) => group === filter);
-  const { container, expanded, props } = useTaskRows({
-    shown: { open: shown.flatMap(({ tasks }) => tasks), completed },
-    state,
-    now,
-    timeZone,
-  });
-
-  const row = (task: TaskView) => {
-    const project = task.projectId ? projects.get(task.projectId) : undefined;
-    return (
-      <TaskRow
-        key={task.id}
-        {...props}
-        task={task}
-        color={project?.color}
-        expanded={expanded(task)}
-        context={
-          <span
-            className={`min-w-0 font-semibold break-words ${inkClasses[colorName(project?.color ?? "")]}`}
-          >
-            {project?.name ?? t("inbox")}
-          </span>
-        }
-      />
-    );
-  };
-
-  // The same on both sizes, each with its own IDs.
   const heading = (id: string, { group, tasks }: (typeof groups)[number]) => (
     <div className="mb-2 flex items-baseline gap-2.5 px-1">
       <h2 id={id} className="font-display text-xl font-semibold">
@@ -112,7 +79,7 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
   );
 
   return (
-    <>
+    <WithPanel>
       <PageHeader
         actions={
           <>
@@ -124,8 +91,6 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
         <ListsTitle name={t("title")} />
       </PageHeader>
       <div className="flex flex-col gap-5">
-        <InlineQuickAdd />
-
         <div role="group" aria-label={t("filter.label")} className="flex flex-wrap gap-1.5">
           {taskFilters.map((value) => (
             <button
@@ -158,7 +123,7 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
           )
         )}
 
-        <PhoneTasks
+        <TaskLines
           groups={shown}
           completed={completed}
           completedTotal={lists.completedTotal}
@@ -168,31 +133,7 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
           heading={heading}
           limit={limit}
         />
-
-        <div ref={container} data-desktop className="max-md:hidden md:contents">
-          {shown.map((section) => (
-            <section key={section.group} aria-labelledby={`group-${section.group}`}>
-              {heading(`group-${section.group}`, section)}
-              <ul
-                data-section="open"
-                data-group={section.group}
-                aria-labelledby={`group-${section.group}`}
-                className={cardClass}
-              >
-                {section.tasks.map(row)}
-              </ul>
-            </section>
-          ))}
-
-          {limit}
-
-          <CompletedSection total={lists.completedTotal} shown={completed.length}>
-            <ul data-section="completed" aria-label={t("completedList")} className={cardClass}>
-              {completed.map(row)}
-            </ul>
-          </CompletedSection>
-        </div>
       </div>
-    </>
+    </WithPanel>
   );
 }

@@ -1,6 +1,8 @@
-// The task dialogs with their input. See `tasks-provider.tsx`.
+// The task dialogs and the panel with their input. See `tasks-provider.tsx`.
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+
+import { focusFirst, lastResort, titleButton } from "@/components/focus-beside";
 
 import type { Outcome, TaskRequest } from "./api";
 import { isUnknown, type Core } from "./core";
@@ -57,10 +59,51 @@ export type Editor = {
   signedOut?: boolean;
   /** The task was changed elsewhere, and this is what the user wanted to do. */
   conflict?: { current: TaskView; intent: "save" | "trash" };
+  /** Shown in the panel beside a list, not in a dialog. At most one is. */
+  panel?: true;
+  /** Of the panel: the task to show once its input is discarded. */
+  then?: TaskView;
+  /** Of the panel: the rows beside the task that it sends to the trash. */
+  near?: string[];
 };
 
 export const isUnsaved = (editor: Editor) =>
   isChanged(editor.base ? toDraft(editor.base) : editor.initial, editor.draft);
+
+/** Whether closing it, or leaving its page, would take something from the user. */
+const holds = (editor: Editor) =>
+  editor.saving ||
+  !!editor.failure ||
+  !!editor.conflict ||
+  !!editor.gone ||
+  Object.keys(editor.errors).length > 0 ||
+  isUnsaved(editor);
+
+/** Whether the version in the lists says more than the one of the editor. */
+const outdated = (base: TaskView, task: TaskView) =>
+  task.version >= base.version &&
+  (task.version > base.version ||
+    task.status !== base.status ||
+    !task.pending !== !base.pending ||
+    task.recurrenceStart !== base.recurrenceStart ||
+    isChanged(toDraft(base), toDraft(task)));
+
+/** The rows next to that of a task, the following one first. */
+function rowsBeside(id: string) {
+  const row = document.querySelector(`[data-section] [data-task="${id}"]`);
+  const rows = [...(row?.closest("[data-section]")?.querySelectorAll("[data-task]") ?? [])];
+  const at = rows.indexOf(row!);
+  if (at < 0) return;
+  return [rows[at + 1], rows[at - 1]].flatMap((other) => other?.getAttribute("data-task") ?? []);
+}
+
+/** To the first of these rows that takes the focus. */
+function focusRows(ids: string[]) {
+  for (const id of ids) {
+    if (focusFirst(document, `[data-section] [data-task="${id}"] [data-title]`)) return;
+  }
+  if (!focusFirst(document, lastResort)) focusFirst(document, titleButton);
+}
 
 type Subtasks = {
   /** Creates a subtask. A repeated ID creates no second one. */
@@ -80,7 +123,7 @@ export type Quiet = {
 
 export function useTaskEditors(core: Core, subtasks: Subtasks) {
   const t = useTranslations("Tasks");
-  // The first one is shown. Others wait, for example after a failed save.
+  // The first dialog is shown. Others wait, for example after a failed save.
   const [editors, setEditors] = useState<Editor[]>([]);
   // For answers that arrive late, when the dialogs may have changed.
   const latest = useRef(editors);
@@ -90,6 +133,17 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   useEffect(() => {
     latest.current = editors;
   }, [editors]);
+  const panelEditor = editors.find((other) => other.panel);
+  // Counts the requests to move the focus to the panel.
+  const [asked, setAsked] = useState(0);
+  // Where the focus goes once the panel has lost its task.
+  const [returnTo, setReturnTo] = useState<string[]>();
+  useEffect(() => {
+    const focused = document.activeElement;
+    // Not if the user has moved on meanwhile.
+    if (focused && focused !== document.body && focused.tagName !== "MAIN") return;
+    if (returnTo) focusRows(returnTo);
+  }, [returnTo]);
 
   /** Updates the editor, or has it wait again if it was closed while saving. */
   function put(next: Editor) {
@@ -97,8 +151,11 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     const rank = core.nextKey();
     setEditors((all) =>
       all.some((other) => other.key === next.key)
-        ? all.map((other) => (other.key === next.key ? { ...next, rank: other.rank } : other))
-        : [...all, { ...next, rank }],
+        ? all.map((other) =>
+            // Where it is now, also if it was sent from somewhere else.
+            other.key === next.key ? { ...next, rank: other.rank, panel: other.panel } : other,
+          )
+        : [...all, { ...next, rank, panel: undefined }],
     );
   }
   const remove = ({ key }: Editor) => setEditors((all) => all.filter((other) => other.key !== key));
@@ -127,6 +184,90 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
   function openTask(task: TaskView, tomorrow?: Tomorrow) {
     setOpened((all) => ({ ...all, [task.id]: task }));
     show({ ...editorFor(task, toDraft(task)), tomorrow });
+  }
+
+  /** Puts the task into the panel, in place of what it has. */
+  function fill(task: TaskView) {
+    setOpened((all) => ({ ...all, [task.id]: task }));
+    const next: Editor = { ...editorFor(task, toDraft(task)), panel: true };
+    setEditors((all) => [...all.filter((other) => !other.panel), next]);
+    setAsked((count) => count + 1);
+  }
+
+  /** Chooses a task for the panel. Input there is asked about first. */
+  function openPanel(task: TaskView) {
+    const current = panelEditor;
+    if (current?.base?.id === task.id) return setAsked((count) => count + 1);
+    // While saving, it goes on as a dialog that only appears if that fails.
+    if (current && !current.saving && isUnsaved(current)) {
+      return put({ ...current, confirming: true, then: task });
+    }
+    fill(task);
+  }
+
+  /** Like `close`, for the panel. */
+  function closePanel() {
+    const current = panelEditor;
+    if (!current) return;
+    if (!current.saving && isUnsaved(current)) {
+      return put({ ...current, confirming: !current.confirming, then: undefined });
+    }
+    focusRows([current.base?.id ?? current.newId]);
+    remove(current);
+  }
+
+  /** The user chose to lose the input of the panel. */
+  function discardPanel(editor: Editor) {
+    if (editor.then) return fill(editor.then);
+    focusRows([editor.base?.id ?? editor.newId]);
+    remove(editor);
+  }
+
+  /** The panel is gone. What would be lost goes on in a dialog. */
+  function leavePanel() {
+    // Behind the dialogs that are there.
+    const rank = core.nextKey();
+    setEditors((all) => {
+      const current = all.find((other) => other.panel);
+      if (!current) return all;
+      const rest = all.filter((other) => other !== current);
+      const dialog = { ...current, panel: undefined, then: undefined, confirming: false, rank };
+      return holds(current) ? [...rest, dialog] : rest;
+    });
+  }
+
+  /** A panel without input follows its task, so that saving finds no conflict. */
+  function sync(task: TaskView | undefined) {
+    const current = panelEditor;
+    if (!current?.base || !task || current.confirming || holds(current)) return;
+    if (!outdated(current.base, task)) return;
+    setEditors((all) =>
+      all.map((other) =>
+        other === current ? { ...current, base: task, draft: toDraft(task) } : other,
+      ),
+    );
+  }
+
+  /**
+   * Takes away the editor of what the server has done. The panel stays on a task
+   * that it has saved.
+   */
+  function finished(editor: Editor, saved?: TaskView) {
+    const inPanel = !!latest.current.find((other) => other.key === editor.key)?.panel;
+    let next: Editor | undefined;
+    if (inPanel && saved) {
+      // The same key, so that the focus stays on its button.
+      next = { ...editorFor(saved, toDraft(saved)), key: editor.key, panel: true };
+      setOpened((all) => ({ ...all, [saved.id]: saved }));
+    } else if (inPanel) {
+      setReturnTo(editor.near ?? []);
+    }
+    setEditors((all) =>
+      all.flatMap((other) => {
+        if (other.key !== editor.key) return other;
+        return next && other.panel ? { ...next, rank: other.rank } : [];
+      }),
+    );
   }
 
   /** A change that the server has made. */
@@ -174,8 +315,14 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     show({ ...editorFor(null, draft), draft: { ...draft, ...input } });
   }
 
-  function succeeded(editor: Editor, intent: "save" | "trash", changeId?: string | null) {
-    remove(editor);
+  function succeeded(
+    editor: Editor,
+    intent: "save" | "trash",
+    changeId?: string | null,
+    /** The task as it is saved now. */
+    saved?: TaskView,
+  ) {
+    finished(editor, saved);
     const title = editor.draft.title.trim();
     if (intent === "trash") {
       const text = t("notice.trashed", { title: editor.base!.title });
@@ -198,7 +345,13 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     known = core.state().meta.tags,
   ) {
     const { base, lost } = editor;
-    const kept = { ...editor, saving: false, confirming: false, failure: undefined };
+    const kept = {
+      ...editor,
+      saving: false,
+      confirming: false,
+      then: undefined,
+      failure: undefined,
+    };
     const title = base?.title ?? editor.draft.title.trim();
 
     switch (outcome.status) {
@@ -207,14 +360,15 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         if (!base && !outcome.changed && intent === "save") {
           return resend(kept, outcome.item as TaskView, intent, known);
         }
-        return succeeded(editor, intent, outcome.changeId);
+        const saved = intent === "save" ? (outcome.item as TaskView) : undefined;
+        return succeeded(editor, intent, outcome.changeId, saved);
       }
       case "conflict":
         return resend(kept, outcome.current as TaskView, intent, known);
       case "not_found": {
         // Nothing left to lose: the user wanted it gone, or had not typed anything.
         if (intent === "trash" || !isUnsaved(editor)) {
-          remove(editor);
+          finished(editor);
           return core.report(outcome, title);
         }
         return put({ ...kept, conflict: undefined, gone: true });
@@ -302,7 +456,13 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       draft = { ...draft, subtasks: [] };
     }
     const editor = { ...given, draft };
-    const sent: Editor = { ...editor, saving: true, confirming: false, failure: undefined };
+    const sent: Editor = {
+      ...editor,
+      saving: true,
+      confirming: false,
+      then: undefined,
+      failure: undefined,
+    };
     let change: Change;
     let request: () => TaskRequest;
     let lists: string[];
@@ -349,7 +509,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     } else {
       const from = toDraft(base);
       const values = changedValues(from, draft, editor.lost, tags, editor.restarting);
-      if (Object.keys(values.input).length === 0) return succeeded(editor, "save");
+      if (Object.keys(values.input).length === 0) {
+        return succeeded(editor, "save", undefined, base);
+      }
       change = { type: "update", id: base.id, values: values.view };
       request = () => ({
         type: "update",
@@ -385,7 +547,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         if (waiting && !waiting.saving) {
           // With newer input it stays, but what it said about the save is over.
           if (isChanged(editor.draft, waiting.draft)) put({ ...waiting, failure: undefined });
-          else remove(editor);
+          else finished(editor, outcome.item as TaskView);
         }
         const { title } = outcome.item as TaskView;
         if (base) return core.undoable(t("notice.saved", { title }), outcome.changeId, title);
@@ -394,9 +556,11 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     });
   }
 
-  function trash(editor: Editor) {
-    const base = editor.base!;
-    put({ ...editor, saving: true, confirming: false, failure: undefined });
+  function trash(given: Editor) {
+    const base = given.base!;
+    // Looked up now, as the row leaves the list at once.
+    const editor = given.panel ? { ...given, near: rowsBeside(base.id) ?? given.near } : given;
+    put({ ...editor, saving: true, confirming: false, then: undefined, failure: undefined });
     core.send({
       change: { type: "trash", id: base.id },
       request: () => ({
@@ -430,10 +594,15 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
       // The task with the old ones may be in the trash, with their IDs.
       subtasks: gone.draft.subtasks.map((subtask) => ({ ...subtask, id: crypto.randomUUID() })),
     };
-    save({ ...gone, draft, base: null, newId: crypto.randomUUID(), gone: false, lost: [] });
+    // In the panel, which stays, all of it is input until it is saved.
+    const initial = gone.panel ? emptyDraft : gone.initial;
+    const newId = crypto.randomUUID();
+    save({ ...gone, initial, draft, base: null, newId, gone: false, lost: [] });
   }
 
-  const editor = editors.find((other) => !(other.held && !other.base && other.failure));
+  const editor = editors.find(
+    (other) => !other.panel && !(other.held && !other.base && other.failure),
+  );
 
   /** Closes the dialog, unless that would lose input. Then it asks. */
   function close() {
@@ -446,6 +615,13 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
   return {
     editor,
+    panelEditor,
+    asked,
+    openPanel,
+    closePanel,
+    discardPanel,
+    leavePanel,
+    sync,
     opened,
     follow,
     unsaved: editors.some((other) => other.saving || isUnsaved(other)),

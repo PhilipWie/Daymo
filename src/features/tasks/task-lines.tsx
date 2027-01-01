@@ -1,4 +1,4 @@
-// The list of all tasks on phones: one line for each task, without cards.
+// The list of all tasks: one line for each task, without cards.
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
@@ -12,7 +12,7 @@ import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type Group = ReturnType<typeof groupTasks>[number];
 
-type PhoneTasksProps = {
+type TaskLinesProps = {
   /** The groups that are shown. */
   groups: Group[];
   completed: TaskView[];
@@ -25,10 +25,14 @@ type PhoneTasksProps = {
   limit: ReactNode;
 };
 
-export function PhoneTasks({ groups, completed, state, now, timeZone, ...props }: PhoneTasksProps) {
+export function TaskLines({ groups, completed, state, now, timeZone, ...props }: TaskLinesProps) {
   const t = useTranslations("Tasks");
   const locale = useLocale();
-  const { container, props: rows } = useTaskRows({
+  const {
+    container,
+    chosen,
+    props: rows,
+  } = useTaskRows({
     shown: { open: groups.flatMap(({ tasks }) => tasks), completed },
     state,
     now,
@@ -53,6 +57,7 @@ export function PhoneTasks({ groups, completed, state, now, timeZone, ...props }
         project={state.meta.projects.find((project) => project.id === task.projectId)}
         end={done ? null : endOf(task)}
         overdue={!done && isOverdue(task, now, timeZone)}
+        chosen={chosen(task)}
         onToggle={rows.onToggle}
         onOpen={rows.onOpen}
       />
@@ -60,14 +65,14 @@ export function PhoneTasks({ groups, completed, state, now, timeZone, ...props }
   }
 
   return (
-    <div ref={container} data-phone className="flex flex-col gap-5 md:hidden">
+    <div ref={container} className="flex flex-col gap-5">
       {groups.map((group) => (
-        <section key={group.group} aria-labelledby={`phone-group-${group.group}`}>
-          {props.heading(`phone-group-${group.group}`, group)}
+        <section key={group.group} aria-labelledby={`group-${group.group}`}>
+          {props.heading(`group-${group.group}`, group)}
           <ul
             data-section="open"
             data-group={group.group}
-            aria-labelledby={`phone-group-${group.group}`}
+            aria-labelledby={`group-${group.group}`}
           >
             {group.tasks.map(row)}
           </ul>

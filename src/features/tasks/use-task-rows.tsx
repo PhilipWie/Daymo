@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
-import { focusFirst, titleButton } from "@/components/focus-beside";
+import { focusFirst, lastResort, titleButton } from "@/components/focus-beside";
 import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
@@ -27,14 +27,11 @@ type FocusMove = { gone: string; then: string[]; afterDialog: boolean };
 const row = (section: "open" | "completed", id: string) =>
   `[data-section="${section}"] [data-task="${id}"]`;
 
-/** What every list keeps: its button to add, or the chosen filter. */
-const lastResort = "[data-add], [data-home]";
-
 /** Above this number, the subtasks of a task start collapsed. */
 const SHOWN_SUBTASKS = 5;
 
 export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) {
-  const { toggle, openTask, reorder, subtasks } = useTasks();
+  const { toggle, openTask, openInPanel, chosen, reorder, subtasks } = useTasks();
   const { announce } = useChanges();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
@@ -114,6 +111,11 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
   }
 
   function openRow(task: TaskView) {
+    // The panel sees to the focus itself.
+    if (openInPanel(task)) {
+      focusMove.current = null;
+      return;
+    }
     // In case it goes to the trash in the dialog.
     moveFocus(task, "[data-title]", lastResort, true);
     const open = task.status === "open" && !task.pending;
@@ -132,6 +134,8 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
       (expanded[task.id] ??
         ((task.subtasks.length > 0 && task.subtasks.length <= SHOWN_SUBTASKS) ||
           !!subtasks.adds[task.id]?.text)),
+    /** Whether the panel shows this task. */
+    chosen: (task: TaskView) => chosen?.id === task.id,
     /** What every row of the list gets. */
     props: {
       now,

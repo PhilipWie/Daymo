@@ -1,4 +1,4 @@
-// Quick add as a dialog and at the top of the tasks page, each with its own text.
+// Quick add as a dialog and at the top of the Today view, each with its own text.
 import type { Draft } from "@/features/tasks/draft";
 import type { Core } from "@/features/tasks/core";
 import type { Meta } from "@/features/tasks/types";

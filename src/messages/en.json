@@ -95,6 +95,10 @@
     },
     "removeDate": "Remove date",
     "save": "Save",
+    "panel": {
+      "name": "Chosen task",
+      "empty": "Choose a task to see and edit it here."
+    },
     "trash": "Move to trash",
     "error": {
       "titleRequired": "Enter a title.",
@@ -1198,7 +1202,6 @@
     "signedOut": "Your session has ended. Your text stays.",
     "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
     "showFailure": "Show",
-    "placeholder": "What is on your mind? For example: Dentist tomorrow 2pm",
     "found": "Recognised:",
     "todayPlaceholder": "What is on?"
   },

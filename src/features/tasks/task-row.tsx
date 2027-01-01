@@ -22,6 +22,7 @@ import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 
 import { CheckButton } from "./check-button";
+import { chosenClass } from "./compact-row";
 import { fillClasses } from "@/components/ui/color-dot";
 import { tagLabel } from "./draft";
 import { OrderMenu } from "./order-menu";
@@ -38,6 +39,8 @@ type TaskRowProps = {
   /** The colour of the project of the task. */
   color?: string;
   expanded: boolean;
+  /** The panel beside the list shows it. */
+  chosen?: boolean;
   onExpand: (task: TaskView, expanded: boolean, focusAdd?: boolean) => void;
   onMove: (task: TaskView, after: string | null) => void;
   onToggle: (task: TaskView) => void;
@@ -60,6 +63,7 @@ export function TaskRow({
   order,
   color = "",
   expanded,
+  chosen,
   onExpand,
   onMove,
   onToggle,
@@ -101,7 +105,7 @@ export function TaskRow({
     <li
       data-task={task.id}
       data-sort-id={order ? task.id : undefined}
-      className={`min-h-16 rounded-control py-1 ${inFocus ? "bg-surface-active" : "hover:bg-surface-hover"} ${sortItemClass}`}
+      className={`min-h-16 rounded-control py-1 ${chosen ? chosenClass : inFocus ? "bg-surface-active" : "hover:bg-surface-hover"} ${sortItemClass}`}
     >
       <div className="flex items-start gap-1">
         {order ? (
@@ -136,6 +140,7 @@ export function TaskRow({
           <button
             type="button"
             data-title
+            aria-current={chosen || undefined}
             aria-describedby={
               [describedBy, hasDetails && detailsId].filter(Boolean).join(" ") || undefined
             }
