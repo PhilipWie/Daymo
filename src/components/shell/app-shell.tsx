@@ -107,7 +107,8 @@ type AppShellProps = {
   onCover: (open: boolean) => void;
   /**
    * Place for quick add (M-TASK-04), reachable from every screen: in the sidebar, and
-   * floating above the tab bar on phones, where Today has its own field instead.
+   * floating above the tab bar on phones, where Today and the calendar have their own
+   * way instead.
    * Nothing is rendered without it.
    * `--quick-add-space` in `globals.css` keeps the room that it covers on phones free.
    */
@@ -121,8 +122,9 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
   const t = useTranslations("Shell");
   const projects = useTranslations("Projects");
   const pathname = usePathname();
-  // On phones it has its own field and its own button to the settings.
-  const onToday = pathname === "/";
+  // On phones, Today and the calendar have their own ways to quick add and no
+  // menu button in their header.
+  const plain = pathname === "/" || pathname === "/calendar";
 
   return (
     <div className="min-h-dvh md:flex">
@@ -142,7 +144,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
           <Logo />
           {appName}
         </Link>
-        {/* Also on Today on phones, where it is not seen, for its key. */}
+        {/* Also on Today and the calendar on phones, where it is not seen, for its key. */}
         {quickAdd && <div>{quickAdd}</div>}
         <nav aria-label={t("navigation")} className="hidden flex-1 flex-col gap-6 md:flex">
           <ul className="flex flex-col gap-0.5">
@@ -163,7 +165,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
         </nav>
       </div>
       <div className="relative min-w-0 flex-1">
-        <MenuSheet onCover={onCover} hidden={onToday}>
+        <MenuSheet onCover={onCover} hidden={plain}>
           {lists}
           <MoreLinks />
         </MenuSheet>
@@ -178,7 +180,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
       </div>
       {/* On phones it follows the content, also with the keyboard. A second one,
           as the one of the sidebar comes first there. */}
-      {quickAdd && !onToday && (
+      {quickAdd && !plain && (
         <div
           data-quick-add
           className="fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+0.75rem)] z-10 md:hidden"

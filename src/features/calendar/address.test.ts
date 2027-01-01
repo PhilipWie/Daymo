@@ -77,3 +77,32 @@ describe("stepDate", () => {
     expect(stepDate("month", "2999-12-05", 1)).toBe("2999-12-31");
   });
 });
+
+describe("the view of three days", () => {
+  it("is read from the address and built into it", () => {
+    expect(parseAddress(new URLSearchParams("view=3days&date=2027-02-01"), today)).toEqual({
+      view: "3days",
+      date: "2027-02-01",
+    });
+    expect(calendarAddress({ view: "3days", date: today })).toBe(
+      "/calendar?view=3days&date=2026-12-31",
+    );
+  });
+
+  it("starts at the chosen day, over the turn of the month and year", () => {
+    expect(viewDays("3days", today)).toEqual(["2026-12-31", "2027-01-01", "2027-01-02"]);
+    expect(viewDays("3days", "2028-02-28")).toEqual(["2028-02-28", "2028-02-29", "2028-03-01"]);
+    expect(loadRange({ view: "3days", date: today })).toEqual({ from: today, to: "2027-01-02" });
+  });
+
+  it("steps by three days, and stays within the years that can be read", () => {
+    expect(stepDate("3days", today, 1)).toBe("2027-01-03");
+    expect(stepDate("3days", "2027-01-02", -1)).toBe("2026-12-30");
+    expect(stepDate("3days", "1900-01-02", -1)).toBe("1900-01-01");
+    expect(stepDate("3days", "2999-12-31", 1)).toBe("2999-12-31");
+    expect(loadRange({ view: "3days", date: "2999-12-31" })).toEqual({
+      from: "2999-12-31",
+      to: "2999-12-31",
+    });
+  });
+});

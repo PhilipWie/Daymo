@@ -13,6 +13,9 @@ type PageHeaderProps = ComponentProps<"h1"> & {
   subtitle?: ReactNode;
   /** On phones without the coloured band, and so without the menu button. */
   plain?: boolean;
+  headerClassName?: string;
+  /** Opens from the title, and stands outside of the heading. */
+  popup?: ReactNode;
 };
 
 /**
@@ -25,16 +28,18 @@ export function PageHeader({
   actions,
   subtitle,
   plain,
+  headerClassName = "",
+  popup,
   children,
   ...title
 }: PageHeaderProps) {
   return (
     <header
-      className={
+      className={`${
         plain
           ? "mb-6"
           : "-mt-[calc(1.5rem+env(safe-area-inset-top))] mr-[calc(-1rem-env(safe-area-inset-right))] mb-6 ml-[calc(-1rem-env(safe-area-inset-left))] rounded-b-hero bg-nav pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-5 pl-[calc(1.25rem+env(safe-area-inset-left))] text-on-accent max-md:[--focus-ring:var(--accent-ring)] md:m-0 md:mb-6 md:rounded-none md:bg-transparent md:p-0 md:text-text"
-      }
+      } ${headerClassName}`}
     >
       {back && (
         <div className="mb-1 pr-15 md:pr-0">
@@ -48,8 +53,9 @@ export function PageHeader({
         </div>
       )}
       <div className={`flex min-h-12 items-center gap-3 ${plain ? "" : "pr-15 md:pr-0"}`}>
-        <div className="min-w-0 flex-1 break-words">
+        <div className={`min-w-0 flex-1 break-words ${popup ? "relative" : ""}`}>
           <PageTitle {...title}>{children}</PageTitle>
+          {popup}
         </div>
         {actions}
       </div>

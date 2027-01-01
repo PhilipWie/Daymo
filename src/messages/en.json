@@ -436,18 +436,27 @@
     "today": "Today",
     "previous": {
       "day": "Previous day",
+      "3days": "Previous 3 days",
       "week": "Previous week",
       "month": "Previous month"
     },
     "next": {
       "day": "Next day",
+      "3days": "Next 3 days",
       "week": "Next week",
       "month": "Next month"
     },
     "viewLabel": "View",
     "view": {
       "day": "Day",
+      "3days": "3 days",
       "week": "Week",
+      "month": "Month"
+    },
+    "menu": {
+      "label": "View and dates",
+      "day": "1 day",
+      "3days": "3 days",
       "month": "Month"
     },
     "allDayList": "All day and due",
@@ -466,8 +475,10 @@
     },
     "gridLabel": "Schedule",
     "weekStrip": "Days of the week",
+    "shown": "shown",
     "empty": {
       "day": "Nothing on this day.",
+      "3days": "Nothing is planned for these three days.",
       "week": "Nothing this week.",
       "month": "Nothing this month."
     },

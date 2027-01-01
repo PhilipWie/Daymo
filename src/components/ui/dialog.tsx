@@ -23,13 +23,18 @@ type DialogProps = {
   initialFocus?: RefObject<HTMLElement | null>;
   /** Places to try on closing, before the one that it was opened from. */
   returnFocus?: (opener: Element | null) => (Element | null)[];
-  /** "sheet" rises from the bottom, in the colours of the navigation. */
+  /**
+   * "sheet" rises from the bottom, in the colours of the navigation, and "drawer"
+   * in those of the page.
+   */
   variant?: keyof typeof variants;
 };
 
 const variants = {
   dialog:
     "m-auto w-[min(28rem,calc(100%-2rem))] rounded-panel border border-border bg-surface p-5 text-text",
+  drawer:
+    "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-surface px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-text",
   sheet:
     "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-nav px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-nav-text [--focus-ring:var(--accent-ring)]",
 };
