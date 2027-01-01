@@ -217,18 +217,21 @@ To choose them, set in `.env`:
 COMPOSE_FILE=compose.yaml:compose.images.yaml
 ```
 
-`DAYMO_VERSION` says which images: `main` (the default, the accepted versions), `develop`, or the full SHA of a commit, which `git rev-parse HEAD` prints. There are images for commits of these two branches since publishing began. Without `COMPOSE_FILE`, Daymo is built as before.
+`DAYMO_VERSION` says which images: `main` (the default, the accepted versions), `develop`, or the full SHA of a commit, which `git rev-parse HEAD` prints. There are images for commits of these two branches since publishing began. Choose none that is older than the version that runs now, see [Going back](#going-back).
+
+To change an existing installation over, follow [Updating](#updating) with this setting; the data and the backups stay. To build again later, remove `COMPOSE_FILE` and run `docker compose build --pull` **before** `docker compose up -d`: otherwise an old image that you once built starts, on newer data.
 
 You still need the clone: Compose reads its files, and the backup and restore scripts come from it. The commands of this guide change as follows:
 
 - To start for the first time: as above, `docker compose up -d` fetches the images.
-- To update: `git pull`, `docker compose pull`, `docker compose up -d`. `pull` also gets new patches of PostgreSQL. The images of a commit appear only some minutes after it reached the branch. This prints the commit of the fetched app, which should be the one of `git rev-parse HEAD`; if not, wait, then pull again before `up -d`:
+- To update: `git pull`, `docker compose pull`, `docker compose up -d`. `pull` also gets new patches of PostgreSQL. Those of Node.js and Alpine come with the next published version. The images of a commit appear only some minutes after it reached the branch. This prints the commits of the two fetched images, with your `DAYMO_VERSION` in place of `main`. Both should be the one of `git rev-parse HEAD`; if not, wait, then pull again before `up -d`:
 
   ```bash
-  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/philipwie/daymo-app:main
+  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    ghcr.io/philipwie/daymo-app:main ghcr.io/philipwie/daymo-migrate:main
   ```
 
-- [Going back](#going-back): **first** set `DAYMO_VERSION` in `.env` to the full SHA of the version from before (`git rev-parse <version-from-before>`), else the new images keep running. Then use `docker compose pull app migrate` wherever it says `docker compose build`. To return to the new version, remove `DAYMO_VERSION` again. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
+- [Going back](#going-back): **first** set `DAYMO_VERSION` in `.env` to the full SHA of the version from before (`git rev-parse <version-from-before>`), else the new images keep running. Then use `docker compose pull app migrate` wherever it says `docker compose build`. To return to the new version, set `DAYMO_VERSION` back to what it was. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
 
 ## 5. HTTPS and the first login
 

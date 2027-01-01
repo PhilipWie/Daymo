@@ -190,7 +190,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           # The default builder cannot push by digest.
-          docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2
+          docker buildx create --use --driver docker-container --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
           mkdir "$RUNNER_TEMP/digests"
           for target in migrate app; do
             image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/daymo-$target
@@ -203,12 +203,42 @@ jobs:
             jq --exit-status --raw-output '."containerimage.digest"' "$RUNNER_TEMP/$target.json" \
               >"$RUNNER_TEMP/digests/$target-$PLATFORM"
           done
+      # These very images, as the checks before ran others, and none for ARM. The
+      # app starts only after the migrations. All passwords here are thrown away.
+      - name: Start both images
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -m 700 backups
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "DAYMO_USERNAME=smoke"
+            echo "DAYMO_INITIAL_PASSWORD=$(openssl rand -hex 16)"
+            echo "DAYMO_BACKUP_DIR=$RUNNER_TEMP/backups"
+          } >smoke.env
+          {
+            echo "services:"
+            for target in migrate app; do
+              echo "  $target:"
+              echo "    image: ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/daymo-$target@$(<"digests/$target-$PLATFORM")"
+            done
+          } >smoke.yaml
+          compose() {
+            docker compose --env-file smoke.env --file "$GITHUB_WORKSPACE/compose.yaml" \
+              --file "$GITHUB_WORKSPACE/compose.images.yaml" --file smoke.yaml "$@"
+          }
+          compose up --detach &&
+            curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
+              http://127.0.0.1:3000/api/health || { compose logs migrate app; exit 1; }
+          compose down --volumes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.platform }}
           path: ${{ runner.temp }}/digests
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: true
 
   # Joins the platforms and sets the tags, once all four images are pushed.
@@ -220,6 +250,10 @@ jobs:
     needs: [publish-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One after another, so that the check of the head below stays true.
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -242,6 +276,9 @@ jobs:
             amd64=$(<"$RUNNER_TEMP/digests/$target-amd64")
             arm64=$(<"$RUNNER_TEMP/digests/$target-arm64")
             docker buildx imagetools create --tag "$image:$GITHUB_SHA" "$image@$amd64" "$image@$arm64"
+            platforms=$(docker buildx imagetools inspect --raw "$image:$GITHUB_SHA" |
+              jq --raw-output '[.manifests[].platform | .os + "/" + .architecture] | sort | join(" ")')
+            [ "$platforms" = "linux/amd64 linux/arm64" ] || { echo "Wrong platforms: $platforms" >&2; exit 1; }
           done
       # Not for a commit that the branch has left behind, so that a slow or
       # repeated run never replaces newer images.
