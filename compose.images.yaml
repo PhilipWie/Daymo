@@ -1,0 +1,11 @@
+# Runs the images that GitHub publishes instead of building them, see
+# docs/deployment.md. Chosen in `.env`:
+# COMPOSE_FILE=compose.yaml:compose.images.yaml
+services:
+  migrate:
+    build: !reset null
+    image: ghcr.io/philipwie/daymo-migrate:${DAYMO_VERSION:-main}
+
+  app:
+    build: !reset null
+    image: ghcr.io/philipwie/daymo-app:${DAYMO_VERSION:-main}

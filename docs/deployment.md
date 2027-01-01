@@ -2,12 +2,12 @@
 
 This guide leads from an empty Linux server to a running Daymo that only your own devices reach. You need to be able to use a terminal, not to be an administrator.
 
-[What you need](#what-you-need) · [Server](#1-the-server) · [Docker](#2-docker) · [Tailscale](#3-tailscale) · [Daymo](#4-daymo) · [HTTPS](#5-https-and-the-first-login) · [Check](#6-check-that-nothing-is-open) · [Moving](#moving-from-another-machine) · [Backups](#backups) · [Restoring](#restoring) · [Updating](#updating) · [Agents](#connecting-an-agent) · [Problems](#problems)
+[What you need](#what-you-need) · [Server](#1-the-server) · [Docker](#2-docker) · [Tailscale](#3-tailscale) · [Daymo](#4-daymo) · [Published images](#published-images) · [HTTPS](#5-https-and-the-first-login) · [Check](#6-check-that-nothing-is-open) · [Moving](#moving-from-another-machine) · [Backups](#backups) · [Restoring](#restoring) · [Updating](#updating) · [Agents](#connecting-an-agent) · [Problems](#problems)
 
 ## What you need
 
 - A private virtual server with Ubuntu or Debian, root access and its provider's web console (your way back in if SSH fails).
-- On it, 4 GB of memory, or 2 GB with [swap](#memory-and-disk), and 10 GB of free disk: building Daymo is the hungry part.
+- On it, 4 GB of memory, or 2 GB with [swap](#memory-and-disk), and 10 GB of free disk: building Daymo is the hungry part, which [published images](#published-images) spare you.
 - A [Tailscale](https://tailscale.com/) account. Tailscale is a private network between your devices, your *tailnet*.
 - Your own computer with SSH.
 
@@ -203,9 +203,32 @@ docker compose ps
 curl http://127.0.0.1:3000/api/health
 ```
 
-Create `backups` yourself before the first start: if Docker creates it, it and the backups belong to root. The first start builds the images, which downloads packages and two fonts and takes a while. After a minute or so, `ps` shows `db`, `app` and `backup` as `healthy`, and `curl` prints `{"status":"ok"}`. The `migrate` service has done its work and exited.
+Create `backups` yourself before the first start: if Docker creates it, it and the backups belong to root. The first start builds the images (unless you use [published images](#published-images)), which downloads packages and two fonts and takes a while. After a minute or so, `ps` shows `db`, `app` and `backup` as `healthy`, and `curl` prints `{"status":"ok"}`. The `migrate` service has done its work and exited.
 
 `DAYMO_PORT` in `.env` chooses another port than 3000. The data lives in the Docker volume `daymo_db-data`: `docker compose down` keeps it, **`docker compose down -v` deletes it**. All containers but `migrate` start again by themselves after a restart of the server.
+
+### Published images
+
+Instead of building, Daymo can run the images that GitHub builds after all checks have passed, for x86 and ARM servers. They are public and contain only the code of the public repository and what it depends on, no settings, secrets or data. The server then needs no memory for a build (about 2 GB, see [Memory and disk](#memory-and-disk)), only what the running services need: together about 100 MB right after the start in a measurement on a developer's machine, and more in use.
+
+To choose them, set in `.env`:
+
+```bash
+COMPOSE_FILE=compose.yaml:compose.images.yaml
+```
+
+`DAYMO_VERSION` says which images: `main` (the default, the accepted versions), `develop`, or the full SHA of a commit, which `git rev-parse HEAD` prints. There are images for commits of these two branches since publishing began. Without `COMPOSE_FILE`, Daymo is built as before.
+
+You still need the clone: Compose reads its files, and the backup and restore scripts come from it. The commands of this guide change as follows:
+
+- To start for the first time: as above, `docker compose up -d` fetches the images.
+- To update: `git pull`, `docker compose pull`, `docker compose up -d`. `pull` also gets new patches of PostgreSQL. The images of a commit appear only some minutes after it reached the branch. This prints the commit of the fetched app, which should be the one of `git rev-parse HEAD`; if not, wait, then pull again before `up -d`:
+
+  ```bash
+  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/philipwie/daymo-app:main
+  ```
+
+- [Going back](#going-back): **first** set `DAYMO_VERSION` in `.env` to the full SHA of the version from before (`git rev-parse <version-from-before>`), else the new images keep running. Then use `docker compose pull app migrate` wherever it says `docker compose build`. To return to the new version, remove `DAYMO_VERSION` again. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
 
 ## 5. HTTPS and the first login
 
@@ -289,7 +312,7 @@ This brings the data of, say, a trial on a laptop to the server, instead of crea
    scripts/restore.sh daymo-20270101T030000Z.dump
    ```
 
-   It builds the images, restores and starts Daymo, see [Restoring](#restoring).
+   It builds or fetches the images, restores and starts Daymo, see [Restoring](#restoring).
 5. Continue with [HTTPS](#5-https-and-the-first-login) and the [check](#6-check-that-nothing-is-open). Log in with the old password, create new [tokens](mcp.md) for your agents, and install the app on your phone from the new address.
 6. When all is there, shut the old one down, so that there are not two: `docker compose down` on the old machine. Its data stays in its volume, and the dump in its backup directory: delete it or keep it as private as other copies. If it used `tailscale serve`, also run `sudo tailscale serve reset` there.
 
@@ -440,7 +463,7 @@ If the present database is too broken to be saved, the script stops and names `-
    scp ~/daymo-backups/daymo-20270101T030000Z.dump you@daymo.example.ts.net:Daymo/backups/
    ```
 
-4. Run `scripts/restore.sh` with that name. It builds the images and starts Daymo. Then set up [HTTPS](#5-https-and-the-first-login), new tokens and the fetching key again.
+4. Run `scripts/restore.sh` with that name. It builds or fetches the images and starts Daymo. Then set up [HTTPS](#5-https-and-the-first-login), new tokens and the fetching key again.
 
 **Try it once** while nothing is wrong: restore your newest backup on the server (the state from before is saved), or better, on a spare machine from a fetched copy. A backup that was never restored is only a hope.
 
@@ -460,7 +483,7 @@ mkdir -p -m 700 backups
 (umask 077; docker compose exec -T db pg_dump -U daymo -Fc daymo > "backups/daymo-$(date -u +%Y%m%dT%H%M%SZ).dump") && ls -l backups
 ```
 
-Then note the present version, get the new one and build it:
+Then note the present version, get the new one and build it (with [published images](#published-images), fetch it as described there):
 
 ```bash
 git rev-parse --short HEAD                               # note the version
@@ -532,7 +555,7 @@ Once the new version works:
 docker image prune --force --filter label=org.opencontainers.image.title=daymo
 ```
 
-It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
+It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build or fetch. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
 
 ## Connecting an agent
 

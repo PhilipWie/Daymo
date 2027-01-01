@@ -119,6 +119,7 @@ Compose services:
 | `app` | Next.js standalone build, non-root user, health check at `/api/health` |
 | `backup` | Daily `pg_dump` to a mounted host directory, with retention |
 
+- GitHub Actions publishes the images of `app` and `migrate` to `ghcr.io` for `develop` and `main`, after all checks. An installation builds them itself (default) or uses the published ones with `compose.images.yaml`.
 - Publish the app only on loopback: `127.0.0.1:3000:3000`. Docker's published ports can bypass host firewall rules, so never publish on `0.0.0.0`.
 - Tailscale runs on the host. `tailscale serve` provides HTTPS and forwards to the loopback port.
 - Check the documentation of the chosen Postgres image for the correct volume path. It differs between major versions, and a wrong path loses data when the container is recreated.
@@ -169,6 +170,7 @@ docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait   # Postg
 docker compose pull db && docker compose build --pull && docker compose up -d   # build, update and start the deployment stack
 docker compose exec backup sh /scripts/backup.sh now   # back up the database at once
 scripts/restore.sh  # list the backups, or restore the one that is named
+docker compose pull && docker compose up -d   # update a stack with published images (COMPOSE_FILE in .env)
 bash scripts/test-compose.sh   # check the deployment stack as a throwaway project
 ```
 
