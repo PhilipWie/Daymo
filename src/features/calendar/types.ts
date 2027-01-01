@@ -53,10 +53,15 @@ export type EventView = TimedEventView | AllDayEventView;
 export const eventKey = ({ id, occurrenceDate }: Pick<EventView, "id" | "occurrenceDate">) =>
   occurrenceDate ? `${id}@${occurrenceDate}` : id;
 
-export type DueTaskView = DueTask & {
-  /** The server has not read it into a calendar yet. */
-  pending?: boolean;
-};
+type DueDetails = "estimateMinutes" | "completed" | "repeats";
+
+// The details are always there from the server, not yet in what the browser
+// builds itself before the answer.
+export type DueTaskView = Omit<DueTask, DueDetails> &
+  Partial<Pick<DueTask, DueDetails>> & {
+    /** The server has not read it into a calendar yet. */
+    pending?: boolean;
+  };
 
 /** The days from `from` to `to`, both included, in the zone of the user. */
 export type CalendarSnapshot = {
