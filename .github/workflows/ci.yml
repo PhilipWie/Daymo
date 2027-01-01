@@ -124,7 +124,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
 
-  # Builds the images and checks the running stack. It needs no secrets.
+  # Builds the images and checks the running stack. It needs no secrets. The job
+  # always runs, as others depend on it, but leaves out the long check if it
+  # cannot be affected.
   compose:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -132,7 +134,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash scripts/test-compose.sh
+          # To compare with the state before.
+          fetch-depth: 0
+      - name: See whether the stack can be affected
+        id: stack
+        shell: bash
+        env:
+          TARGET: ${{ github.base_ref || github.ref_name }}
+          # A pull request is checked out merged, so its first parent is the target.
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: bash scripts/stack-affected.sh "$TARGET" "$BEFORE" >>"$GITHUB_OUTPUT"
+      - if: steps.stack.outputs.affected != 'false'
+        run: bash scripts/test-compose.sh
         env:
           # Also tests the update from older base images.
           DAYMO_TEST_STALE_IMAGES: "1"

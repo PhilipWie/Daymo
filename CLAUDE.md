@@ -24,7 +24,7 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 
 - Keep issues small. Leave out rare special cases and name them under "Out of scope", but never save on security or data safety.
 - Work in parallel only on areas that do not share files.
-- Locally, run lint, type checks and the tests of the changed area. CI runs everything before each merge.
+- Locally, run lint, type checks and the tests of the changed area. CI runs everything before each merge, the check of the Compose stack only if it can be affected.
 - Do not take screenshots. The owner checks the look in the browser.
 - Do not run `scripts/test-compose.sh` or build Docker images locally unless the change is about them. CI does it.
 
@@ -180,7 +180,7 @@ bash scripts/test-compose.sh   # check the deployment stack as a throwaway proje
 - Always cover: recurrence, daylight saving changes, timer pause and resume, token scopes, audit and undo, trash and restore, German and English quick add.
 - Test MCP tools through a real MCP client, including missing, revoked and read-only tokens.
 - Playwright covers only security (login, sessions, headers, access without a login, origin checks), the offline page, accessibility, narrow screens and one main flow. New features get no browser test, but unit, component and integration tests. The owner tests by hand in the browser before accepting a milestone. The goal is this main flow: quick add, plan as a time block, run a focus session, complete, check Today.
-- GitHub Actions runs lint, type checks, tests and the Docker build on every pull request.
+- GitHub Actions runs lint, type checks and tests on every pull request. It checks the Compose stack too, unless only the user interface, translations, tests or documentation changed (`scripts/stack-affected.sh`), and always for `main`.
 
 ## Milestones
 
