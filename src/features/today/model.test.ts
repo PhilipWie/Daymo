@@ -5,7 +5,7 @@ import type { BlockView } from "@/features/planning/types";
 import type { TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 
-import { halfHourAt, phoneDone, phoneEntries, postponementOf, todayRows } from "./model";
+import { listDone, listEntries, postponementOf, todayRows } from "./model";
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -149,37 +149,14 @@ describe("postponementOf", () => {
   });
 });
 
-describe("halfHourAt", () => {
-  // 8 to 21, 100 px an hour.
-  const at = (x: number, width = 1300) => halfHourAt(x, width, 8 * 60, 21 * 60);
-
-  it.each([
-    [0, "8:00"],
-    [49, "8:00"],
-    [50, "8:30"],
-    [275, "10:30"],
-    [1299, "20:30"],
-  ])("takes the half hour that starts at or before %s px", (x, time) => {
-    const [hours, minutes] = time.split(":").map(Number);
-    expect(at(x)).toBe(hours! * 60 + minutes!);
-  });
-
-  it("stays within the band, and takes its start without a width", () => {
-    expect(at(-20)).toBe(8 * 60);
-    expect(at(1300)).toBe(20 * 60 + 30);
-    expect(at(2000)).toBe(20 * 60 + 30);
-    expect(at(100, 0)).toBe(8 * 60);
-  });
-});
-
-describe("phoneEntries", () => {
+describe("listEntries", () => {
   const timed = (id: string, start: string, end: string, date = day) =>
     ({ id, allDay: false, startsAt: at(start, date), endsAt: at(end) }) as EventView;
   const allDay = (id: string, startDate: string, endDate: string) =>
     ({ id, allDay: true, startDate, endDate }) as EventView;
   // As the calendar has them: a block also as an entry among the events.
   const entries = (open: TaskView[], events: EventView[], blocks: BlockView[] = []) =>
-    phoneEntries(
+    listEntries(
       rows(open, blocks).open,
       [...events, ...blocks.map((block) => ({ id: block.id, block }) as EventView)],
       { now, timeZone: zone },
@@ -250,13 +227,13 @@ describe("phoneEntries", () => {
   });
 });
 
-describe("subtasks in phoneEntries", () => {
+describe("subtasks in listEntries", () => {
   const sub = (id: string, values: Partial<TaskView> = {}) =>
     task(id, { parentId: "parent", ...values });
   const list = (subtasks: TaskView[], blocks: BlockView[]) => {
     const parent = task("parent", { dueDate: day, subtasks });
     const events = blocks.map((block) => ({ id: block.id, block }) as EventView);
-    return phoneEntries(rows([parent], blocks).open, events, { now, timeZone: zone }).flatMap(
+    return listEntries(rows([parent], blocks).open, events, { now, timeZone: zone }).flatMap(
       (item) => (item.kind === "task" ? item : []),
     );
   };
@@ -315,7 +292,7 @@ describe("subtasks in phoneEntries", () => {
     const other = task("other", { subtasks: [done("alone")] });
     const list = rows([open, other], [], [closed]);
 
-    expect(phoneDone(list, [], { now, timeZone: zone }).map(({ task }) => task.id)).toEqual([
+    expect(listDone(list, [], { now, timeZone: zone }).map(({ task }) => task.id)).toEqual([
       "alone",
       "closed",
       "today",
@@ -325,16 +302,16 @@ describe("subtasks in phoneEntries", () => {
 
   it("lists one of an unlisted parent once", () => {
     const parent = task("parent", { subtasks: [sub("own", { dueDate: day })] });
-    const found = phoneEntries(rows([parent]).open, [], { now, timeZone: zone });
+    const found = listEntries(rows([parent]).open, [], { now, timeZone: zone });
 
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ row: { task: { id: "own" }, parent: { id: "parent" } } });
   });
 });
 
-describe("times in phoneEntries", () => {
+describe("times in listEntries", () => {
   const one = (item: TaskView, blocks: BlockView[], when = now) =>
-    phoneEntries(
+    listEntries(
       todayRows({ open: [item], completed: [] }, blocks, { now: when, timeZone: zone }).open,
       blocks.map((block) => ({ id: block.id, block }) as EventView),
       { now: when, timeZone: zone },
@@ -361,7 +338,7 @@ describe("times in phoneEntries", () => {
     const when = instantOf(date, "00:30", zone);
     const event = (id: string, start: string, end: string) =>
       ({ id, allDay: false, startsAt: at(start, date), endsAt: at(end, date) }) as EventView;
-    const found = phoneEntries(
+    const found = listEntries(
       todayRows(
         { open: [task("due", { dueDate: date, dueTime: "03:30" })], completed: [] },
         [],

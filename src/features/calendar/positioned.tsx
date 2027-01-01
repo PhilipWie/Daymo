@@ -16,14 +16,11 @@ export type Box = {
 type Props = HTMLAttributes<HTMLElement> & {
   as?: "li" | "div";
   box: Box;
-  /** `parts`: also `top` and `height` are parts, from 0 to 1. */
-  unit?: "minutes" | "parts";
 };
 
 export function Positioned({
   as: Element = "div",
   box,
-  unit = "minutes",
   className = "",
   ...props
 }: Props) {
@@ -32,14 +29,13 @@ export function Positioned({
 
   useLayoutEffect(() => {
     const element = ref.current!;
-    const down = (value: number) =>
-      unit === "parts" ? `${value * 100}%` : `calc(${value / 60} * var(--hour))`;
+    const down = (value: number) => `calc(${value / 60} * var(--hour))`;
     element.style.setProperty("top", down(top));
     if (height !== undefined) element.style.setProperty("height", down(height));
     if (left !== undefined) element.style.setProperty("left", `${left * 100}%`);
     if (width !== undefined) element.style.setProperty("width", `${width * 100}%`);
     element.dataset.placed = "";
-  }, [top, height, left, width, unit]);
+  }, [top, height, left, width]);
 
   return (
     <Element

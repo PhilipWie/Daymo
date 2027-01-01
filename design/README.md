@@ -8,7 +8,7 @@ This folder is the visual specification for Daymo. The HTML pages show the targe
 |---|---|
 | `tokens.css` | Colours for light and dark, fonts, shadows, calendar scale |
 | `components.css` | Every component as a plain CSS class |
-| `today.html` | Today: day ribbon, tasks due, focus timer |
+| `today.html` | Today: day ribbon, tasks due, focus timer. Replaced, see the rules for Today |
 | `tasks.html` | Tasks: quick add, groups, day panel |
 | `calendar.html` | Calendar: day, week and month views |
 | `focus.html` | Focus: large timer, sessions, lengths |
@@ -30,7 +30,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 ## How to port it
 
 - Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the accent.
-- Turn each group of classes into one React component. Suggested: `AppShell`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
+- Turn each group of classes into one React component. Suggested: `AppShell`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
 - Load Bricolage Grotesque and Instrument Sans with `next/font` so they are served by the app. The Google Fonts link in these pages is only for the reference.
 - The app allows no `style` attributes, unlike these pages. Fixed values become classes, and computed ones, such as the position of a block, are set with `element.style.setProperty()`.
 - All text goes through the message files, in German and English. The German text here is the default copy.
@@ -74,9 +74,10 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - The day panel shows time blocks and events. A task can be dragged into a free slot.
 
 **Today** (`M-TODAY-*`)
-- The ribbon shows the whole day with a marker for the current time.
-- "Auf morgen" moves the due date by one day and can be undone. It is also in the dialog of a task that is opened from Today.
-- Below 768 px there is no ribbon and no card. The date is below the title, with a button to the settings beside it. Below it: a quick add field, one line for a running session, and one list of one line each: overdue tasks, then what has no time, then by time. Done tasks are folded below, and the focus time is the last line. The reference pages do not show this yet.
+- All widths have one list of one line each: overdue tasks, then what has no time, then by time. Above it are a quick add field and one line for a running session. Done tasks are folded below, and the focus time is the last line. The date is below the title. There are no cards. This replaces the reference page.
+- From 768 px up, the day is also shown as a vertical schedule, the time grid of the calendar for one day, in place of the ribbon. It is on a soft panel without a card, has a button for a new entry and a marker for now, and opens, creates, moves and zooms as in the calendar. Due tasks without a time block are not above its axis. From 1024 px it stands beside the list with about 45 % of the width and stays in view on a high window; below that it follows the list, 28 rem high.
+- Below 768 px there is no schedule. Beside the date is a button to the settings.
+- "Auf morgen" moves the due date by one day and can be undone. It is in the dialog of a task that is opened from Today, as is the start of a focus session.
 
 **Calendar** (`M-CAL-*`)
 - Below 768 px the header has the name of the month, which opens a menu, and a button for a new entry. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add.

@@ -204,6 +204,8 @@ type Props = {
   onNew: (at: NewAt) => void;
   /** For a swipe on a phone, to the days before (-1) or after (1). */
   onSwipe?: (direction: -1 | 1) => void;
+  /** Of one day: on a soft panel without a card, and without the heading of the day. */
+  plain?: boolean;
   className?: string;
 };
 
@@ -218,6 +220,7 @@ export function TimeGrid({
   onOpen,
   onNew,
   onSwipe,
+  plain = false,
   className = "",
 }: Props) {
   const free = useFreePlace();
@@ -234,6 +237,11 @@ export function TimeGrid({
   const flat = single || three;
   const headHeight = single ? "max-md:h-0" : three ? "max-md:h-10" : "";
   const headTop = single ? "max-md:top-0" : three ? "max-md:top-10" : "";
+  // Where the heading and the row below it stick.
+  const headClass = plain ? "h-0" : `h-14 ${headHeight}`;
+  const belowHead = plain ? "top-0" : `top-14 ${headTop}`;
+  // The usual line hardly shows on the panel.
+  const line = plain ? "border-text/10" : "border-border";
   const dates = days.map(({ date }) => date);
   const bars = layoutBars(events, dates, timeZone);
   // Sideways, a week that does not fit starts at this day.
@@ -325,7 +333,12 @@ export function TimeGrid({
       // the place itself. Where a swipe changes the days, the browser must not take
       // the movement to the side.
       data-flat-grid={flat || undefined}
-      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-(--grid-background,var(--surface)) pr-2 pb-4 shadow-card md:border md:border-border ${
+      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
+        plain
+          ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
+            "rounded-card [--grid-background:var(--control-soft)] [&_[data-drag-box]]:ring-1 [&_[data-drag-box]]:ring-current/20 [&_[data-drag-box]]:ring-inset"
+          : "rounded-panel shadow-card md:border md:border-border"
+      } ${
         flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
       } ${className}`}
     >
@@ -341,10 +354,10 @@ export function TimeGrid({
         <div aria-hidden="true" className="col-start-1 row-span-3 row-start-1 grid grid-rows-subgrid">
           <div
             data-corner
-            className={`sticky top-0 left-0 z-30 h-14 bg-(--grid-background,var(--surface)) ${headHeight}`}
+            className={`sticky top-0 left-0 z-30 bg-(--grid-background,var(--surface)) ${headClass}`}
           />
           <div
-            className={`sticky top-14 left-0 z-30 border-b border-border bg-(--grid-background,var(--surface)) ${headTop} ${single ? "max-md:border-b-0" : ""}`}
+            className={`sticky left-0 z-30 border-b ${line} bg-(--grid-background,var(--surface)) ${belowHead} ${single ? "max-md:border-b-0" : ""}`}
           />
           <div className="sticky left-0 z-10 mt-2 bg-(--grid-background,var(--surface))">
             {Array.from({ length: 24 }, (_, hour) => (
@@ -385,36 +398,42 @@ export function TimeGrid({
               <h2
                 id={heading}
                 // One day is seen in the strip above it, so it is only read out.
-                className={`sticky top-0 z-20 flex h-14 items-center gap-2 bg-(--grid-background,var(--surface)) px-2 text-[0.9375rem] text-muted ${headHeight} ${
+                className={`sticky top-0 z-20 flex items-center bg-(--grid-background,var(--surface)) text-[0.9375rem] text-muted ${headClass} ${
+                  plain ? "overflow-hidden" : "gap-2 px-2"
+                } ${
                   single ? "max-md:overflow-hidden max-md:p-0" : three ? "max-md:justify-center max-md:gap-1 max-md:px-0" : ""
                 }`}
               >
                 <span className="sr-only">{current ? `${long}, ${t("today")}` : long}</span>
-                <span
-                  aria-hidden="true"
-                  className={single ? "max-md:hidden" : three ? "max-md:font-bold max-md:text-text" : ""}
-                >
-                  {formatPlainDate(date, { locale, options: { weekday: "short" } })}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold ${
-                    current ? "bg-accent text-on-accent" : "text-text"
-                  } ${
-                    single
-                      ? "max-md:hidden"
-                      : three
-                        ? `max-md:h-auto max-md:min-w-0 max-md:font-sans max-md:text-[0.9375rem] max-md:font-bold ${
-                            // A line, which does not depend on colour.
-                            current
-                              ? "max-md:rounded-none max-md:border-b-[3px] max-md:border-current max-md:bg-transparent max-md:text-accent-soft-ink"
-                              : ""
-                          }`
-                        : ""
-                  }`}
-                >
-                  {Number(date.slice(8))}
-                </span>
+                {!plain && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={single ? "max-md:hidden" : three ? "max-md:font-bold max-md:text-text" : ""}
+                    >
+                      {formatPlainDate(date, { locale, options: { weekday: "short" } })}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold ${
+                        current ? "bg-accent text-on-accent" : "text-text"
+                      } ${
+                        single
+                          ? "max-md:hidden"
+                          : three
+                            ? `max-md:h-auto max-md:min-w-0 max-md:font-sans max-md:text-[0.9375rem] max-md:font-bold ${
+                                // A line, which does not depend on colour.
+                                current
+                                  ? "max-md:rounded-none max-md:border-b-[3px] max-md:border-current max-md:bg-transparent max-md:text-accent-soft-ink"
+                                  : ""
+                              }`
+                            : ""
+                      }`}
+                    >
+                      {Number(date.slice(8))}
+                    </span>
+                  </>
+                )}
               </h2>
               <div
                 data-above
@@ -422,7 +441,7 @@ export function TimeGrid({
                 data-drop-over={over || undefined}
                 {...free(() => onNew({ day: date }))}
                 // They stick, so there is nothing to scroll to from above.
-                className={`sticky top-14 z-20 min-h-12 min-w-0 border-b border-border bg-(--grid-background,var(--surface)) px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${headTop} ${
+                className={`sticky z-20 min-h-12 min-w-0 border-b ${line} bg-(--grid-background,var(--surface)) px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${belowHead} ${
                   flat ? "max-md:min-h-7" : ""
                 } ${single ? "max-h-40 overflow-y-auto max-md:border-b-0 max-md:in-data-swipes:[touch-action:pan-y]" : ""}`}
               >
@@ -458,14 +477,15 @@ export function TimeGrid({
                 )}
               </div>
               <TimeAxis
-                className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""} ${
+                // A plain grid is today alone, which needs no tint to say so.
+                className={`relative mt-2 rounded-control ${current && !plain ? "bg-surface-active" : ""} ${
                   flat ? "max-md:rounded-none max-md:bg-transparent" : ""
                 } ${three ? "max-md:border-l max-md:border-border" : ""}`}
                 onPick={(minute) => onNew({ day: date, minute })}
                 day={date}
               >
                 {Array.from({ length: 24 }, (_, hour) => (
-                  <div key={hour} aria-hidden="true" className="h-(--hour) border-t border-border" />
+                  <div key={hour} aria-hidden="true" className={`h-(--hour) border-t ${line}`} />
                 ))}
                 {timed.length > 0 && (
                   <ul aria-label={t("timedList")} className="absolute inset-0">

@@ -1,7 +1,7 @@
 "use client";
 
 // Quick add at the top of the tasks page, which phones only have as a button, and
-// at the top of the Today view on phones.
+// at the top of the Today view.
 import { ArrowUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useId, useRef } from "react";

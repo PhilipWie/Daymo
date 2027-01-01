@@ -14,8 +14,8 @@ export { todayRows } from "@/lib/today";
 
 export type TodayRow = Row<TaskView, BlockView>;
 
-/** An entry of the list on phones. `at` and `until` are points in time. */
-export type PhoneEntry =
+/** An entry of the list of today. `at` and `until` are points in time. */
+export type ListEntry =
   | {
       kind: "task";
       row: TodayRow;
@@ -31,8 +31,8 @@ export type PhoneEntry =
 /** The blocks, which the calendar has among its events. */
 const blocksOf = (events: EventView[]) => events.flatMap((event) => event.block ?? []);
 
-/** The done tasks of the list on phones, with the subtasks of the listed ones. */
-export function phoneDone(
+/** The done tasks of the list, with the subtasks of the listed ones. */
+export function listDone(
   rows: { open: TodayRow[]; done: TodayRow[] },
   events: EventView[],
   settings: { now: Date; timeZone: string },
@@ -47,19 +47,19 @@ export function phoneDone(
  * Events that are over are left out, and time blocks, which belong to the row of
  * their task.
  */
-export function phoneEntries(
+export function listEntries(
   rows: TodayRow[],
   events: EventView[],
   { now, timeZone }: { now: Date; timeZone: string },
-): PhoneEntry[] {
+): ListEntry[] {
   const day = today(now, timeZone);
   const midnight = (date: PlainDate) => instantOf(date, "00:00", timeZone).getTime();
   const first = midnight(day);
   const tomorrow = midnight(addDays(day, 1)!);
-  const overdue: PhoneEntry[] = [];
-  const untimed: PhoneEntry[] = [];
-  const untimedTasks: PhoneEntry[] = [];
-  const timed: (PhoneEntry & { at: number })[] = [];
+  const overdue: ListEntry[] = [];
+  const untimed: ListEntry[] = [];
+  const untimedTasks: ListEntry[] = [];
+  const timed: (ListEntry & { at: number })[] = [];
 
   // As `todayRows` orders them: by when they were due, then priority and age.
   const due = ({ task }: TodayRow) =>
@@ -123,13 +123,4 @@ export function postponementOf({ task, blocks }: TodayRow, now: Date, day: Plain
     blocks: blocks.map(({ id, version }) => ({ id, version })),
     moved: blocksToMove(blocks, { now, due }).map(({ id }) => id),
   };
-}
-
-/**
- * The minute of the day at which the half hour starts that is `x` of `width`
- * into a band from `from` to `to`. It stays within the band.
- */
-export function halfHourAt(x: number, width: number, from: number, to: number): number {
-  const minute = width > 0 ? from + (x / width) * (to - from) : from;
-  return Math.min(Math.max(Math.floor(minute / 30) * 30, from), to - 30);
 }

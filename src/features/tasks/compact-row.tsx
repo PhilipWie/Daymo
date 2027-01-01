@@ -1,4 +1,4 @@
-// A task as one line, as Today and the list of all tasks have it on phones.
+// A task as one line, as Today has it, and the list of all tasks on phones.
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
