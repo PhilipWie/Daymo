@@ -29,8 +29,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 ## How to port it
 
-- Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the sidebar.
-- Turn each group of classes into one React component. Suggested: `AppShell`, `Sidebar`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
+- Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the accent.
+- Turn each group of classes into one React component. Suggested: `AppShell`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
 - Load Bricolage Grotesque and Instrument Sans with `next/font` so they are served by the app. The Google Fonts link in these pages is only for the reference.
 - The app allows no `style` attributes, unlike these pages. Fixed values become classes, and computed ones, such as the position of a block, are set with `element.style.setProperty()`.
 - All text goes through the message files, in German and English. The German text here is the default copy.
@@ -41,8 +41,10 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
-- One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar. There is no menu button and no round add button. Every page is white with a plain header and has its own button to add. On the task pages the title is a button that opens a sheet with all tasks, search, the inbox, projects, tags and the settings, and through those trash and history stay reachable. Today has a button to the settings. The reference pages do not show this yet.
+- From 768 px up, a narrow dark bar holds the logo, which leads to Today, then Today, Tasks, Calendar and Focus, each an icon above its name, and “More” at the bottom. “More” opens a small menu with the settings, the trash and the history. This replaces the sidebar of the reference pages.
+- The inbox, the projects, the tags and search are in a sheet, which the title of a task page opens. It has all tasks, search, the inbox, projects, tags and the settings, and from 768 px up it stands beside the bar. There is no other menu inside a page. Trash and history lead back to the settings.
+- Every page is white with a plain header, which has a button for quick add. A card on it has a thin border. Dark mode keeps its background.
+- Below 768 px, `PhoneShell` replaces the bar with a tab bar. There is no menu button and no round add button. Every page has its own button to add. Through the settings in the sheet of the title, trash and history stay reachable. Today has a button to the settings. The reference pages do not show this yet.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
@@ -57,7 +59,7 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Timers and times use tabular figures.
 
 **Controls**
-- Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
+- Touch targets are at least 44 px. The tag chips of the sheet are 32 px high and need extra hit area.
 - Keep a visible focus ring in the shape of `components.css`, in a colour with a contrast of at least 3:1.
 - Icon-only buttons need an accessible name.
 - Values are chosen from the list of `src/components/ui/select.tsx`, never from a native `select`.

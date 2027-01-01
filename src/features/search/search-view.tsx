@@ -425,7 +425,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             ref={list}
             aria-label={t("results")}
             aria-busy={stale || undefined}
-            className={`${cardClass} ${stale ? "border border-dashed border-input max-md:border-input" : ""}`}
+            className={`${cardClass} ${stale ? "border-dashed border-input!" : ""}`}
           >
             {shown.rows.map((row) => (
               <ResultRow

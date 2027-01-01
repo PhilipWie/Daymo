@@ -10,6 +10,7 @@ import { useId, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
@@ -115,15 +116,19 @@ export function CalendarHeader({ address, steps, today, onNew, unplanned, onUnpl
       <PageHeader
         headerClassName="max-md:mb-4"
         actions={
-          // Only the plus on phones, where the title needs the room.
-          <Button
-            data-new-event
-            onClick={onNew}
-            className="shrink-0 max-md:size-12 max-md:rounded-card max-md:px-0!"
-          >
-            <Plus aria-hidden="true" className="size-5" />
-            <span className="max-md:sr-only">{t("newEntry")}</span>
-          </Button>
+          <>
+            {/* Only the plus on phones, where the title needs the room. */}
+            <Button
+              data-new-event
+              onClick={onNew}
+              className="shrink-0 max-md:size-12 max-md:rounded-card max-md:px-0!"
+            >
+              <Plus aria-hidden="true" className="size-5" />
+              <span className="max-md:sr-only">{t("newEntry")}</span>
+            </Button>
+            {/* Phones have it in the menu of the month. */}
+            <HeaderQuickAdd className="max-md:hidden" />
+          </>
         }
         popup={
           <CalendarMenu

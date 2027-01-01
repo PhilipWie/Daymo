@@ -1,16 +1,13 @@
 "use client";
 
-import { Plus } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent } from "react";
 
-import { Button } from "@/components/ui/button";
 import { useTasks } from "@/features/tasks/tasks-provider";
 
 import { visibleInlineField } from "./inline-field";
 import { loadParser } from "./load-parser";
-import { isShortcut, shortcutKey, useShortcut } from "./shortcut";
+import { isShortcut, useShortcut } from "./shortcut";
 
 /** Opens quick add, on the page of a project with that project. */
 export function useOpenQuickAdd() {
@@ -24,9 +21,8 @@ export function useOpenQuickAdd() {
   };
 }
 
-/** The button in the sidebar, and the key for quick add. Also mounted on phones. */
-export function QuickAddButton() {
-  const t = useTranslations("QuickAdd");
+/** The key for quick add, on every page. It shows nothing. */
+export function QuickAddKey() {
   const shortcut = useShortcut();
   const open = useOpenQuickAdd();
   const openByKey = useEffectEvent((event: KeyboardEvent) => {
@@ -48,23 +44,5 @@ export function QuickAddButton() {
     return () => window.removeEventListener("keydown", listener);
   }, [shortcut]);
 
-  return (
-    <Button
-      onClick={open}
-      aria-keyshortcuts={shortcut ? shortcutKey : undefined}
-      title={shortcut ? t("openWithKey", { key: shortcutKey.toUpperCase() }) : undefined}
-      className="w-full justify-start! px-3!"
-    >
-      <Plus aria-hidden="true" className="size-5 shrink-0" />
-      <span>{t("open")}</span>
-      {shortcut && (
-        <kbd
-          aria-hidden="true"
-          className="ml-auto hidden rounded-chip border border-on-accent px-2 font-sans text-sm md:inline"
-        >
-          {shortcutKey.toUpperCase()}
-        </kbd>
-      )}
-    </Button>
-  );
+  return null;
 }

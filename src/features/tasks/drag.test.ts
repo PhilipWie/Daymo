@@ -15,7 +15,7 @@ function build(outer: string, full: boolean) {
   return { box, item: document.querySelector("li")! };
 }
 
-it("scrolls the panel around the list, such as the sidebar", () => {
+it("scrolls the panel around the list", () => {
   const { box, item } = build(`<div style="overflow-y: auto"></div>`, true);
   expect(scrollerOf(item)).toBe(box);
 });

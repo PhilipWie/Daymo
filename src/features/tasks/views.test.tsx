@@ -67,7 +67,7 @@ const show = (children: React.ReactNode) =>
 const titleButton = (name: string) =>
   screen.getByRole("button", { name: `${name}, Listen öffnen` });
 
-it("names the inbox on the title button of phones, in one heading", () => {
+it("names the inbox on the title button, in one heading", () => {
   show(<InboxView snapshot={snapshot} timeZone="Europe/Berlin" now={0} />);
 
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

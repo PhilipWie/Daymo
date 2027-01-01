@@ -11,8 +11,6 @@ type PageHeaderProps = ComponentProps<"h1"> & {
   actions?: ReactNode;
   /** A line below the title. */
   subtitle?: ReactNode;
-  /** Where phones say it in the title already. */
-  wideSubtitle?: boolean;
   headerClassName?: string;
   /** Opens from the title, and stands outside of the heading. */
   popup?: ReactNode;
@@ -23,7 +21,6 @@ export function PageHeader({
   back,
   actions,
   subtitle,
-  wideSubtitle,
   headerClassName = "",
   popup,
   children,
@@ -50,7 +47,7 @@ export function PageHeader({
         {actions}
       </div>
       {subtitle && (
-        <div className={`mt-1 text-muted ${wideSubtitle ? "max-md:hidden" : ""}`}>{subtitle}</div>
+        <div className="mt-1 text-muted">{subtitle}</div>
       )}
     </header>
   );

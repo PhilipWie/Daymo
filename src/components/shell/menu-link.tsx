@@ -9,11 +9,11 @@ import { formatNumber } from "@/lib/format";
 
 import { currentOf } from "./active";
 
-/** Set around the menu of the phone, with how to close it. */
+/** Set around the menu of the lists, with how to close it. */
 export const SheetContext = createContext<(() => void) | null>(null);
 
 /**
- * For every link of the menu. In the sheet of the phone, a link takes the place
+ * For every link of the menu. In its sheet, a link takes the place
  * of the history entry of the sheet, and one to the page on screen only closes it.
  */
 export function useMenuLink() {

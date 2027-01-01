@@ -11,8 +11,8 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
   const t = useTranslations("Tasks");
   return (
     <>
-      {/* What the header of the page has on phones. The title is in the card. */}
-      <div className="mb-6 flex min-h-12 items-center justify-between gap-3 font-display text-xl font-semibold md:hidden">
+      {/* What the header of the page has. The title is in the card. */}
+      <div className="mb-6 flex min-h-12 items-center justify-between gap-3 font-display text-xl font-semibold">
         <ListsTitle name={t("title")} />
         <HeaderQuickAdd />
       </div>

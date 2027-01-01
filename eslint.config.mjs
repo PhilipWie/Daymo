@@ -153,7 +153,7 @@ const offered = {
   focus: ["task-focus"],
   tasks: ["tasks-provider", "types", "paths"],
   planning: ["planning-provider", "planned-time", "types"],
-  "quick-add": ["shortcut"],
+  "quick-add": ["shortcut", "header-quick-add"],
   search: ["api"],
 };
 

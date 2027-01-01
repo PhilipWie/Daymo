@@ -42,7 +42,7 @@ export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
     <form
       onSubmit={form.submit}
       noValidate
-      className={`flex-col gap-2 rounded-card p-3 ${forToday ? "flex bg-control-soft" : "hidden bg-surface shadow-raised md:flex"}`}
+      className={`flex-col gap-2 rounded-card p-3 ${forToday ? "flex bg-control-soft" : "hidden border border-border bg-surface shadow-raised md:flex"}`}
     >
       <div className="flex items-center gap-3">
         <label htmlFor={id} className="sr-only">
