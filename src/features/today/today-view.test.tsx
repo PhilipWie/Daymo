@@ -1074,6 +1074,24 @@ describe("new entries in the schedule", () => {
     expect(value("startTime")).toBe("09:00");
   });
 
+  it("have the time that was dragged over in the schedule", async () => {
+    await show(snapshot([]), calendar());
+    const element = axis();
+    const mouse = { pointerId: 1, pointerType: "mouse" };
+    const at = (hours: number) => -100 + hours * 100;
+
+    fireEvent.pointerDown(element, { ...mouse, button: 0, clientY: at(12) });
+    act(() => void fireEvent.pointerMove(window, { ...mouse, buttons: 1, clientY: at(14) }));
+    act(() => void fireEvent.pointerUp(window, { ...mouse, clientY: at(14) }));
+
+    expect(times()).toEqual([day, "12:00", "14:00"]);
+  });
+
+  it("have no row above the schedule that entries are dropped on", async () => {
+    await show(snapshot([]), calendar());
+    expect(plan().querySelector("[data-drop-day]")).toBeNull();
+  });
+
   it("are not made by dragging or scrolling the schedule", async () => {
     await show(snapshot([]), calendar());
 

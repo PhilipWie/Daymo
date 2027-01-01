@@ -125,7 +125,7 @@ const targetOf = (editor: EventEditor, intent: Intent): EventView | null => {
   return intent === "trash" ? (editor.series ?? editor.base) : editor.base;
 };
 
-/** What the answer to a new task says, from either of the two routes. */
+/** What the answer to a new task says. */
 export type TaskAnswer = { status: string; changed?: boolean; changeId?: string | null; reason?: string };
 
 /** Sends a task, and hands each answer on. */

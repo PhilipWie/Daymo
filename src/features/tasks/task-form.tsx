@@ -515,7 +515,12 @@ export function TaskForm(props: TaskFormProps) {
           {dueFields}
           {doneRow}
           <More
-            initially={!!task && !!(task.notes || task.recurrenceRule || task.subtasks.length)}
+            initially={
+              !!task &&
+              (!!(task.notes || task.recurrenceRule || task.planned) ||
+                task.priority !== "none" ||
+                task.tags.length + task.subtasks.length > 0)
+            }
             force={Object.keys(errors).some((field) => !shortFields.includes(field))}
           >
             {notesField}

@@ -229,7 +229,12 @@ function EventForm({
         onChange={(event) => set({ title: event.target.value })}
       />
       {task && <ProjectField entry={task} editor={editor} onChange={setEntry} />}
-      {entry && !task && <p className="text-sm text-muted">{t("entry.eventOnly")}</p>}
+      {/* There before the sentence, so that it is announced. */}
+      {entry && (
+        <p role="status" className={task ? "sr-only" : "text-sm text-muted"}>
+          {!task && t("entry.eventOnly")}
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1">
           <TextField
@@ -246,12 +251,7 @@ function EventForm({
             role="switch"
             checked={draft.allDay}
             aria-disabled={saving || undefined}
-            onChange={(event) => {
-              const next = setAllDay(draft, event.target.checked);
-              // Past midnight is not a second day.
-              const one = next.allDay && pastMidnight(draft);
-              change(one ? { ...next, endDate: next.startDate } : next);
-            }}
+            onChange={(event) => change(setAllDay(draft, event.target.checked))}
             className="size-5 accent-accent-ink"
           />
           {t("allDay")}
@@ -292,7 +292,7 @@ function EventForm({
           {...field("endDate")}
           {...days}
           label={t("field.lastDay")}
-          onChange={(event) => set({ endDate: event.target.value })}
+          onChange={(event) => set({ endDate: event.target.value, rolled: false })}
         />
         <NotesField
           value={draft.notes}

@@ -9,7 +9,9 @@ import {
   setAllDay,
   setStart,
   viewOf,
+  type EventDraft,
 } from "./draft";
+import { isEvent, newEntry, setEnd, taskDraft } from "./task-entry";
 import { allDay, timed } from "./test-events";
 
 const zone = "Europe/Berlin";
@@ -224,5 +226,68 @@ describe("a new entry with a length", () => {
     ]);
     const late = newDraft({ day: "2026-12-31", minute: 1380, minutes: 60 }, "Europe/Berlin");
     expect([late.endDate, late.endTime]).toEqual(["2027-01-01", "00:00"]);
+  });
+});
+
+describe("the next day of an end time", () => {
+  const newAt = (minute: number, minutes: number) =>
+    newDraft({ day: "2027-01-01", minute, minutes }, "Europe/Berlin");
+  const days = ({ startDate, endDate }: EventDraft) => [startDate, endDate];
+  const twoDays = { ...newAt(15 * 60, 60), endDate: "2027-01-02", endTime: "16:00" };
+
+  it.each([
+    ["new", twoDays],
+    ["existing", draftOf(timed("Lang", "2027-01-01T15:00", "2027-01-02T16:00"), "Europe/Berlin")],
+  ])("never takes back a chosen last day, %s", (_, draft) => {
+    let next = setEnd(draft, "10:00");
+    for (const time of ["", "01:00", "17:00"]) next = setEnd(next, time);
+    expect(days(next)).toEqual(["2027-01-01", "2027-01-02"]);
+    expect(isEvent(next)).toBe(true);
+  });
+
+  it("is taken back by a later time, also after an empty one", () => {
+    const late = setEnd(newAt(15 * 60, 60), "01:00");
+    expect(days(late)).toEqual(["2027-01-01", "2027-01-02"]);
+    expect(isEvent(late)).toBe(false);
+    const empty = setEnd(late, "");
+    expect(days(empty)).toEqual(["2027-01-01", "2027-01-02"]);
+    expect(days(setEnd(empty, "17:00"))).toEqual(["2027-01-01", "2027-01-01"]);
+  });
+
+  it("is an event once the same day was chosen as the last one", () => {
+    const chosen = { ...newAt(15 * 60, 60), endDate: "2027-01-02", endTime: "10:00" };
+    expect(isEvent(chosen)).toBe(true);
+    expect(isEvent({ ...chosen, rolled: true })).toBe(false);
+  });
+
+  it("comes with a start that is moved late, and leaves with it", () => {
+    const late = setStart(newAt(22 * 60, 60), { startTime: "23:30" });
+    expect([late.endDate, late.endTime, isEvent(late)]).toEqual(["2027-01-02", "00:30", false]);
+    const back = setStart(late, { startTime: "12:00" });
+    expect([back.endDate, back.endTime]).toEqual(["2027-01-01", "13:00"]);
+  });
+
+  it.each([
+    ["new", setEnd(newAt(23 * 60, 60), "01:00")],
+    ["existing", draftOf(timed("Nacht", "2027-01-01T23:00", "2027-01-02T01:00"), "Europe/Berlin")],
+  ])("is back after all day, %s", (_, draft) => {
+    const allDay = setAllDay(draft, true);
+    const back = setAllDay(allDay, false);
+    expect([back.startTime, back.endTime, ...days(back)]).toEqual([
+      "23:00",
+      "01:00",
+      "2027-01-01",
+      "2027-01-02",
+    ]);
+    expect(isEvent(back)).toBe(isEvent(draft));
+  });
+
+  it.each([
+    ["2027-03-28", "02:00", "03:00", 60],
+    ["2027-03-28", "02:15", "03:00", 45],
+    ["2027-10-31", "02:00", "03:00", 120],
+  ])("gives a task on %s from %s its length", (day, startTime, endTime, minutes) => {
+    const draft = { ...newAt(0, 60), startDate: day, endDate: day, startTime, endTime };
+    expect(taskDraft(draft, newEntry()).estimateMinutes).toBe(String(minutes));
   });
 });

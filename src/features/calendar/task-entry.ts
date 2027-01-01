@@ -1,7 +1,7 @@
 // What a new entry is stored as, and what only a task has of it, beside the draft
 // of the event, whose other fields they share. Pure functions.
 import { emptyDraft, type Draft } from "@/features/tasks/draft";
-import { instantOf } from "@/lib/due-date";
+import { timedInstants } from "@/lib/event-time";
 import { addDays } from "@/lib/recurrence/dates";
 
 import { isDay, type EventDraft } from "./draft";
@@ -22,9 +22,12 @@ export const newEntry = (): TaskEntry => {
   return { ...typed, taskId: crypto.randomUUID(), lost: [] };
 };
 
-/** Ends on the next day within 24 hours, which a task says with its estimate. */
-export const pastMidnight = ({ allDay, startDate, startTime, endDate, endTime }: EventDraft) =>
-  !allDay && isDay(startDate) && endDate === addDays(startDate, 1) && endTime <= startTime;
+/** Ends on the next day by its end time, which a task says with its estimate. */
+export const pastMidnight = (draft: EventDraft) => {
+  const { allDay, rolled, startDate, startTime, endDate, endTime } = draft;
+  const next = isDay(startDate) && endDate === addDays(startDate, 1);
+  return !allDay && !!rolled && next && endTime <= startTime;
+};
 
 /** Only an event shows every date that it has. All else is a task. */
 export function isEvent(draft: EventDraft): boolean {
@@ -33,20 +36,31 @@ export function isEvent(draft: EventDraft): boolean {
   return isDay(startDate) && isDay(endDate) && endDate > startDate && !pastMidnight(draft);
 }
 
-/** A typed end time. Within a day, one before the start is on the next day. */
+/**
+ * A typed end time. Within a day, one before the start is on the next day, and
+ * a later one takes that back. A last day that was chosen stays, as does every
+ * day while the time is empty.
+ */
 export function setEnd(draft: EventDraft, endTime: string): EventDraft {
-  const { startDate, startTime, endDate } = draft;
-  const within = endDate === startDate || pastMidnight(draft);
+  const { startDate, startTime, endDate, rolled } = draft;
+  const within = rolled || endDate === startDate;
   if (!within || !isDay(startDate) || !endTime || !startTime) return { ...draft, endTime };
-  const next = endTime < startTime ? (addDays(startDate, 1) ?? startDate) : startDate;
-  return { ...draft, endTime, endDate: next };
+  const next = endTime < startTime ? addDays(startDate, 1) : null;
+  return { ...draft, endTime, endDate: next ?? startDate, rolled: !!next };
 }
 
 /** The task that the entry is. Its estimate is the time that passes. */
 export function taskDraft(draft: EventDraft, entry: TaskEntry): Draft {
   const { title, notes, allDay, startDate, startTime, endDate, endTime, timeZone } = draft;
-  const at = (date: string, time: string) => instantOf(date, time, timeZone).getTime();
-  const minutes = () => (at(endDate, endTime) - at(startDate, startTime)) / 60_000;
+  const minutes = () => {
+    const start = `${startDate}T${startTime}`;
+    const end = `${endDate}T${endTime}`;
+    const found = timedInstants({ start, end }, null, timeZone);
+    const elapsed = found ? found.endsAt.getTime() - found.startsAt.getTime() : 0;
+    // In the hour that a clock change skips, the times can meet or turn around.
+    // The length is then what they say, as for events.
+    return (elapsed > 0 ? elapsed : Date.parse(`${end}Z`) - Date.parse(`${start}Z`)) / 60_000;
+  };
   const { projectId, priority, tags, tagText, subtasks, subtaskText } = entry;
   // While the times are being typed, there may be no length.
   const timed = !allDay && isDay(startDate) && isDay(endDate) && !!startTime && !!endTime;

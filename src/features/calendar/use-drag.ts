@@ -41,7 +41,6 @@ import {
   sentStart,
   shiftDays,
   shifted,
-  stepMinutes,
   wallOf,
   withLength,
   type Times,
@@ -580,10 +579,11 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     const cancel = startPointerDrag(event, {
       element,
       longPress: true,
+      // A pen that moves at once scrolls.
+      penWaits: true,
       scroll: edgeScroller(true),
       onStart: (start) => {
-        const step = Math.floor(minuteAt(start) / stepMinutes) * stepMinutes;
-        anchor = Math.min(step, dayMinutes - stepMinutes);
+        anchor = minuteAt(start);
         document.documentElement.setAttribute("data-dragging-entry", "");
         move(start);
       },

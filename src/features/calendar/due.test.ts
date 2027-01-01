@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BlockView } from "@/features/planning/types";
 import type { TaskView } from "@/features/tasks/types";
 
-import { dueEvent, taskOfDue, withBlocks, type TaskMark } from "./blocks";
+import { dueEvent, taskOfDue, toDue, withBlocks, type TaskMark } from "./blocks";
 import { layoutDay } from "./layout";
 import { dayItems } from "./rows";
 import { dueTask, timed } from "./test-events";
@@ -69,11 +69,16 @@ describe("a due task on the time axis", () => {
     expect([piece!.start, piece!.end]).toEqual([17 * 60, 18 * 60]);
   });
 
-  it("ends with its day, and stays on the axis", () => {
+  it("goes on over midnight, on both days as an event does", () => {
     const late = dueEvent(at("a", "2026-12-31", "23:00:00", { estimateMinutes: 600 }), zone);
-    expect(late.endsAt).toBe("2026-12-31T23:00:00.000Z");
-    expect(layoutDay([late], "2026-12-31", zone)).toHaveLength(1);
-    expect(layoutDay([late], "2027-01-01", zone)).toHaveLength(0);
+    expect(late.endsAt).toBe("2027-01-01T08:00:00.000Z");
+    const first = layoutDay([late], "2026-12-31", zone)[0]!;
+    const second = layoutDay([late], "2027-01-01", zone)[0]!;
+    expect([first.start, first.end, first.continuesAfter]).toEqual([23 * 60, 24 * 60, true]);
+    expect([second.start, second.end, second.continuesBefore]).toEqual([0, 9 * 60, true]);
+  });
+
+  it("stays on the axis with a whole day or more", () => {
     const whole = dueEvent(at("b", "2026-12-31", "00:00:00", { estimateMinutes: 10_000 }), zone);
     expect(layoutDay([whole], "2026-12-31", zone)).toHaveLength(1);
   });
@@ -180,4 +185,13 @@ describe("withBlocks and due tasks", () => {
     const shown = withBlocks({ ...snapshot([]), events: [event] }, [], []);
     expect(shown.events).toEqual([event]);
   });
+});
+
+it("names the parent of a subtask that is made a due task", () => {
+  const task = { id: "sub", title: "Sub", status: "open", priority: "none", version: 1 } as const;
+  const made = toDue(
+    { ...task, dueDate: "2026-12-31", dueTime: null, parentId: "top", projectId: null } as TaskView,
+    [],
+  );
+  expect(made[0]!.parent?.id).toBe("top");
 });

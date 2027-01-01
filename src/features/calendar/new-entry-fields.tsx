@@ -60,7 +60,7 @@ export function ProjectField({ entry, editor, onChange }: Props) {
         ]}
         onChange={(projectId) => onChange({ projectId })}
       />
-      <p role="status" className="text-sm text-muted empty:hidden">
+      <p role="status" className={unread || !meta ? "text-sm text-muted" : "sr-only"}>
         {unread ? t("entry.projectsFailed") : !meta && t("entry.projectsLoading")}
       </p>
       {unread && (

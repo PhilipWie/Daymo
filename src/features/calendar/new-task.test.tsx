@@ -96,7 +96,7 @@ function Inbox() {
   );
 }
 
-function show(view: View = "week") {
+function show(view: View = "week", timeZone = "Europe/Berlin") {
   return renderWithMessages(
     <ChangesProvider>
       <PlanningProvider>
@@ -104,7 +104,7 @@ function show(view: View = "week") {
           <CalendarProvider>
             <Inbox />
             <CalendarView
-              snapshot={calendar}
+              snapshot={{ ...calendar, timeZone }}
               address={{ view, date: "2026-12-31" }}
               followsToday={false}
               now={now}
@@ -212,6 +212,20 @@ describe("the short form of a new entry", () => {
     expect(vi.mocked(sendUndo).mock.calls[0]![0]).toMatchObject({ changeId: "change-1" });
   });
 
+  it("has the clock of the user, also if the browser is elsewhere", async () => {
+    show("week", "America/New_York");
+    await openNew();
+    type("title", "Anruf");
+    sendTask.mockResolvedValue(ok);
+    await press("Speichern");
+    // 13:00 UTC is 08:00 there, and the next full hour is 09:00.
+    expect(sentTask()).toMatchObject({
+      dueDate: "2026-12-31",
+      dueTime: "09:00",
+      estimateMinutes: 60,
+    });
+  });
+
   it("is saved by Enter in the title", async () => {
     await titled();
     sendTask.mockResolvedValue(ok);
@@ -311,9 +325,11 @@ describe("the short form of a new entry", () => {
     type("notes", "Belege");
     typeIn("Unteraufgaben", "Ordner");
     expect(dialog().textContent).not.toMatch(sentence);
+    // It is there before it says anything, so that it is announced.
+    const announced = within(dialog()).getAllByRole("status");
 
     set();
-    expect(dialog().textContent).toMatch(sentence);
+    expect(announced.some((region) => sentence.test(region.textContent!))).toBe(true);
     expect(within(dialog()).queryByRole("combobox", { name: "Projekt" })).toBeNull();
     expect(within(dialog()).queryByRole("combobox", { name: "Priorität" })).toBeNull();
 

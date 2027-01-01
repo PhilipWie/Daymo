@@ -54,7 +54,12 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function show(day = "2026-12-31") {
+function show(
+  day = "2026-12-31",
+  view: "day" | "3days" | "week" = "day",
+  /** The day of the axis that is returned. */
+  of = day,
+) {
   renderWithMessages(
     <ChangesProvider>
       <PlanningProvider>
@@ -64,14 +69,14 @@ function show(day = "2026-12-31") {
               <CalendarView
                 snapshot={{
                   readAt: now,
-                  from: day,
-                  to: day,
+                  from: view === "week" ? "2026-12-28" : day,
+                  to: view === "day" ? day : "2027-01-03",
                   timeZone: "Europe/Berlin",
                   series: {},
                   events: [timed("Termin", `${day}T09:00`, `${day}T10:00`)],
                   tasks: [],
                 }}
-                address={{ view: "day", date: day }}
+                address={{ view, date: day }}
                 followsToday={false}
                 now={now}
               />
@@ -81,7 +86,7 @@ function show(day = "2026-12-31") {
       </PlanningProvider>
     </ChangesProvider>,
   );
-  return document.querySelector<HTMLElement>("[data-axis]")!;
+  return document.querySelector<HTMLElement>(`[data-axis][data-day="${of}"]`)!;
 }
 
 const at = (hours: number) => ({ clientX: 50, clientY: hours * 60 });
@@ -113,9 +118,16 @@ describe("the marked range", () => {
     [720, 960, 720, 960],
     [960, 720, 720, 960],
     [720, 723, 720, 735],
-    [720, 715, 720, 735],
+    [720, 715, 705, 720],
+    // At the nearest step: a hair above 16:00 is 16:00, in both directions.
+    [957, 1080, 960, 1080],
+    [957, 840, 840, 960],
+    [984, 840, 840, 990],
+    [720, 721, 720, 735],
+    [2, 0, 0, 15],
+    [1439, 1440, 1425, 1440],
     [1425, 1440, 1425, 1440],
-  ])("from the step at %d to %d", (anchor, minute, start, end) => {
+  ])("from %d to %d", (anchor, minute, start, end) => {
     expect(markedRange(anchor, minute)).toEqual({ start, end });
   });
 });
@@ -236,5 +248,49 @@ describe("dragging over free time", () => {
     expect(sendTask.mock.calls[0]![0]).toMatchObject({
       input: { dueDate: day, dueTime: "01:00", estimateMinutes: minutes },
     });
+  });
+
+  it.each([
+    ["week", "2026-12-30"],
+    ["3days", "2027-01-01"],
+  ] as const)("is on the day of the axis in the view %s", (view, day) => {
+    const axis = show("2026-12-31", view, day);
+    press(axis, 12);
+    move(14);
+    release(14);
+    expect(times()).toEqual([day, "12:00", "14:00"]);
+  });
+
+  it("is given up when a second finger comes or the finger swipes, before the rest is over", () => {
+    const axis = show();
+    const touch = { pointerType: "touch", isPrimary: true };
+    press(axis, 12, touch);
+    fireEvent.pointerDown(axis, { pointerId: 2, pointerType: "touch", isPrimary: false, ...at(15) });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS));
+    expect(marked()).toBeNull();
+
+    press(axis, 12, touch);
+    move(12, { pointerType: "touch", clientX: 200 });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS));
+    release(12);
+    expect(marked()).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("waits for a pen as for a finger, which can so scroll", () => {
+    const axis = show();
+    press(axis, 12, { pointerType: "pen" });
+    expect(fireEvent.touchMove(window)).toBe(true);
+    move(13, { pointerType: "pen" });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS));
+    expect(marked()).toBeNull();
+    release(13);
+
+    press(axis, 12, { pointerType: "pen" });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS));
+    expect(fireEvent.touchMove(window)).toBe(false);
+    move(14, { pointerType: "pen" });
+    release(14);
+    expect(times()).toEqual(["2026-12-31", "12:00", "14:00"]);
   });
 });

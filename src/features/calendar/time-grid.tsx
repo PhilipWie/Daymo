@@ -95,7 +95,7 @@ function PieceButton({
       ? (pointer: PointerEvent<HTMLElement>) => press({ type, event }, pointer)
       : undefined;
   const lasts = Date.parse(event.endsAt) - Date.parse(event.startsAt);
-  // A due task that ends with its day has its real end nowhere.
+  // A due task of a whole day is drawn short of it, so its real end is nowhere.
   const cut = !!event.due?.estimateMinutes && lasts < event.due.estimateMinutes * 60_000;
   // The lower edge, only on the piece with the real end. The keyboard uses the form.
   const handle = !piece.continuesAfter && !cut && !event.pending && (

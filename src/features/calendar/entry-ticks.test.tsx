@@ -239,6 +239,19 @@ describe("the form of an entry without room for a check box", () => {
     expect(entry("Kurz").textContent).toContain(", erledigt");
   });
 
+  it("keeps unsaved input when the tick fails", async () => {
+    vi.mocked(sendChange).mockResolvedValue({ outcome: { status: "offline" } });
+    show();
+    fireEvent.click(entry("Kurz"));
+    const title = () => within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>("Titel");
+    fireEvent.change(title(), { target: { value: "Anders" } });
+    await press("Als erledigt markieren");
+    expect(title().value).toBe("Anders");
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Als erledigt markieren" }),
+    ).toBeTruthy();
+  });
+
   it("completes the task of a block", async () => {
     show();
     expect(screen.queryByRole("checkbox", { name: "Planen erledigt" })).toBeNull();
@@ -306,6 +319,16 @@ describe("a due task", () => {
     for (const name of ["Als erledigt markieren", "In den Papierkorb", "Speichern"]) {
       expect(within(dialog).getByRole("button", { name })).toBeTruthy();
     }
+
+    // What was typed under More stays, closed and after a failed save.
+    fireEvent.change(field("notes"), { target: { value: "Belege" } });
+    fireEvent.click(more);
+    sendTask.mockResolvedValue({ outcome: { status: "offline" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Speichern" }));
+    await settle();
+    expect(sent()).toMatchObject({ type: "update", id: "Bericht", input: { notes: "Belege" } });
+    expect((field("notes") as HTMLTextAreaElement).value).toBe("Belege");
+    expect(within(dialog).getByRole("alert")).toBeTruthy();
   });
 
   it("gets another date and time by moving, and never restarts its series", async () => {
@@ -345,6 +368,19 @@ describe("a due task", () => {
     show();
     await drag(entry("Müll"), inRow("2026-12-31"), inRow("2027-01-02"));
     expect(sent()).toMatchObject({ input: { dueDate: "2027-01-02", dueTime: null } });
+  });
+
+  it("shows where it will be while it is dragged", async () => {
+    show();
+    fireEvent.pointerDown(entry("Müll"), {
+      button: 0,
+      pointerId: 1,
+      pointerType: "mouse",
+      ...inRow("2026-12-31"),
+    });
+    act(() => void fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, ...spot("2027-01-01", 8) }));
+    expect(document.querySelector("[data-preview]")!.textContent).toBe("08:00 – 08:30");
+    fireEvent.keyDown(window, { key: "Escape" });
   });
 
   it("goes back when saving fails", async () => {

@@ -247,6 +247,14 @@ describe("the dialog of an occurrence", () => {
     expect(sendChange).toHaveBeenCalledTimes(1);
   });
 
+  it("opens More once it holds what the series has", () => {
+    start();
+    const more = () => screen.getByRole("button", { name: "Mehr" });
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    choose("Ganze Serie");
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("resets a changed occurrence", async () => {
     answer(ok);
     start({ ...event, changed: true });

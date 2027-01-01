@@ -4,7 +4,6 @@ import type { BlockChange, BlockView } from "@/features/planning/types";
 import type { Watcher } from "@/features/tasks/tasks-provider";
 import type { ProjectView, TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
-import { addDays } from "@/lib/recurrence/dates";
 
 import { eventDays } from "./rows";
 import type { CalendarSnapshot, DueTaskView, EventView } from "./types";
@@ -14,8 +13,7 @@ export const defaultDueMinutes = 30;
 
 /**
  * A due task as an event: at its time for as long as its estimate says, else the
- * whole day. It ends with its day, and stays on the time axis, which an entry of
- * 24 hours would leave.
+ * whole day. It stays on the time axis, which an entry of 24 hours would leave.
  */
 export function dueEvent(task: DueTaskView, timeZone: string): EventView {
   const { id, title, version, completed, pending, dueDate, dueTime } = task;
@@ -35,12 +33,8 @@ export function dueEvent(task: DueTaskView, timeZone: string): EventView {
     return { ...base, ...none, allDay: true, startDate: dueDate, endDate: dueDate };
   }
   const start = instantOf(dueDate, dueTime, timeZone).getTime();
-  const next = addDays(dueDate, 1);
-  const end = Math.min(
-    start + (task.estimateMinutes ?? defaultDueMinutes) * 60_000,
-    next ? instantOf(next, "00:00", timeZone).getTime() : Infinity,
-    start + (24 * 60 - 1) * 60_000,
-  );
+  const minutes = Math.min(task.estimateMinutes ?? defaultDueMinutes, 24 * 60 - 1);
+  const end = start + minutes * 60_000;
   return {
     ...base,
     allDay: false,
