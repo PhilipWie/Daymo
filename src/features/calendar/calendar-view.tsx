@@ -30,6 +30,7 @@ import { useCalendar } from "./use-calendar";
 import { DragContext, useCalendarDrag } from "./use-drag";
 import { useReadAhead } from "./use-read-ahead";
 import { useShortcuts } from "./use-shortcuts";
+import { useTrackpadSwipe } from "./use-trackpad-swipe";
 import { stepBy, useSteps } from "./use-steps";
 import { WeekStrip } from "./week-strip";
 
@@ -59,6 +60,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const failed = missing && problem?.key === rangeKey(range) ? problem : null;
   const steps = useSteps({ view, date });
   useShortcuts(steps, current);
+  const swiped = useTrackpadSwipe((direction) => stepBy(view ?? "week", direction, steps));
   const [sheet, setSheet] = useState(false);
   // The list beside the grid stays as chosen while views and dates change.
   const [listOpen, setListOpen] = useState(false);
@@ -182,7 +184,11 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         aria-busy={(missing && !failed) || undefined}
         className="max-md:contents md:flex md:grow md:basis-0 md:gap-3 lg:gap-4"
       >
-        <div className="max-md:contents md:flex md:min-w-0 md:flex-1 md:flex-col">
+        <div
+          ref={swiped}
+          data-swipe-days
+          className="max-md:contents md:flex md:min-w-0 md:flex-1 md:flex-col"
+        >
           {view === "month" ? (
             <>
               {hint("month")}

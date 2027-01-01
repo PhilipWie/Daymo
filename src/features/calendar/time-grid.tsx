@@ -336,7 +336,7 @@ export function TimeGrid({
       data-flat-grid={flat || undefined}
       // Without a card, in the colour of the page, from `md` up.
       data-open-grid={!plain || undefined}
-      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
+      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto overscroll-x-contain bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
         plain
           ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
             "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"

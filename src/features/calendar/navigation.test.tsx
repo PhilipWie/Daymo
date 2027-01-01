@@ -500,3 +500,32 @@ describe("for a screen reader", () => {
     expect(status()).toBe("4. Jan. – 10. Jan. 2027");
   });
 });
+
+describe("a swipe on the touch pad", () => {
+  const wheel = (deltaX: number, more: WheelEventInit = {}) =>
+    fireEvent.wheel(screen.getByRole("group", { name: "Zeitplan" }), { deltaX, ...more });
+
+  it("steps by one in the view, and keeps the browser from going back", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    await show();
+    // False if the default was prevented.
+    expect(wheel(80)).toBe(false);
+    await pass();
+    expect(window.location.search).toBe("?view=week&date=2027-01-07");
+    wheel(80);
+    await pass();
+    expect(window.location.search).toBe("?view=week&date=2027-01-07");
+  });
+
+  it("does nothing on a phone, while zooming or during a drag", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    await show();
+    wheel(80);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    wheel(80, { ctrlKey: true });
+    document.documentElement.setAttribute("data-dragging-entry", "");
+    wheel(80);
+    await pass();
+    expect(window.location.search).toBe("?view=week&date=2026-12-31");
+  });
+});
