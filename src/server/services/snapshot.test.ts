@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { maxExceptionText } from "./series";
+import { maxExceptionText, settledCompletions } from "./series";
 import { touchedOnly } from "./snapshot";
 
 const exam = { title: "Exam" };
@@ -61,5 +61,78 @@ describe("what an audit row stores of fields by keys", () => {
         after: { exceptions: { "2026-03-16": off } },
       });
     });
+  });
+});
+
+describe("what is completed after a change of an event", () => {
+  const at = "2026-03-16T10:00:00.000Z";
+  const settle = (given: Partial<Parameters<typeof settledCompletions>[0]>) =>
+    settledCompletions({
+      recurrenceRule: "FREQ=WEEKLY",
+      start: "2026-03-16",
+      exceptions: {},
+      completedAt: null,
+      completions: {},
+      ...given,
+    });
+
+  it("gives the completion of a single event to the first occurrence", () => {
+    expect(settle({ completedAt: at })).toEqual({
+      completedAt: null,
+      completions: { "2026-03-16": at },
+    });
+  });
+
+  it("gives the event the completion on the start date, and no other", () => {
+    const completions = { "2026-03-16": at, "2026-03-23": at };
+    expect(settle({ recurrenceRule: null, completions })).toEqual({
+      completedAt: at,
+      completions: {},
+    });
+    expect(settle({ recurrenceRule: null, start: "2026-03-30", completions }).completedAt).toBe(
+      null,
+    );
+  });
+
+  it("drops dates without an occurrence and cancelled ones", () => {
+    const completions = { "2026-03-17": at, "2026-03-23": at, "2026-03-30": at };
+    const exceptions = { "2026-03-23": { cancelled: true as const } };
+    expect(settle({ completions, exceptions }).completions).toEqual({ "2026-03-30": at });
+  });
+});
+
+describe("what is completed after a change of an event", () => {
+  const at = "2026-03-16T10:00:00.000Z";
+  const settle = (given: Partial<Parameters<typeof settledCompletions>[0]>) =>
+    settledCompletions({
+      recurrenceRule: "FREQ=WEEKLY",
+      start: "2026-03-16",
+      exceptions: {},
+      completedAt: null,
+      completions: {},
+      ...given,
+    });
+
+  it("gives the completion of a single event to the first occurrence", () => {
+    expect(settle({ completedAt: at })).toEqual({
+      completedAt: null,
+      completions: { "2026-03-16": at },
+    });
+  });
+
+  it("gives the event the completion on the start date, and no other", () => {
+    const completions = { "2026-03-16": at, "2026-03-23": at };
+    expect(settle({ recurrenceRule: null, completions })).toEqual({
+      completedAt: at,
+      completions: {},
+    });
+    const moved = settle({ recurrenceRule: null, start: "2026-03-30", completions });
+    expect(moved.completedAt).toBeNull();
+  });
+
+  it("drops dates without an occurrence and cancelled ones", () => {
+    const completions = { "2026-03-17": at, "2026-03-23": at, "2026-03-30": at };
+    const exceptions = { "2026-03-23": { cancelled: true as const } };
+    expect(settle({ completions, exceptions }).completions).toEqual({ "2026-03-30": at });
   });
 });

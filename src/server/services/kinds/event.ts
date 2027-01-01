@@ -1,7 +1,7 @@
 // Events.
 import { isNotNull } from "drizzle-orm";
 
-import { eventExceptions, events } from "../../db/schema";
+import { eventCompletions, eventExceptions, events } from "../../db/schema";
 
 import type { Author } from "../actor";
 import type { Change } from "../change";
@@ -10,13 +10,16 @@ import {
   datesWithoutOccurrence,
   exceptionText,
   inKnownZones,
+  maxCompletions,
   maxExceptions,
   maxExceptionText,
   maxSeriesSpanDays,
   overriddenTimes,
   seriesLastDay,
   seriesStart,
+  settledCompletions,
   spanDays,
+  type EventCompletions,
   type EventExceptions,
 } from "../series";
 import type { Snapshot } from "../snapshot";
@@ -85,6 +88,43 @@ function checkSeries(event: Snapshot, toCheck: EventExceptions) {
   }
 }
 
+/**
+ * Puts into the plan what is completed afterwards, as when a series is changed
+ * directly. What the undo brings back must not get lost by that.
+ */
+function settle(item: Planned, event: Parameters<typeof seriesStart>[0]) {
+  const touched = [...shape, "exceptions", "completions", "completedAt"];
+  if (!touched.some((name) => changes(item, name))) return;
+  const next = after(item);
+  const rule = next.recurrenceRule as string | null;
+  const start = seriesStart(event);
+  const settled = settledCompletions({
+    recurrenceRule: rule,
+    start,
+    exceptions: (next.exceptions ?? {}) as EventExceptions,
+    completedAt: (next.completedAt ?? null) as string | null,
+    completions: (next.completions ?? {}) as EventCompletions,
+  });
+  const present = (item.current.completions ?? {}) as EventCompletions;
+  const returning = Object.keys((item.values.completions ?? {}) as EventCompletions).filter(
+    (date) => !(date in present),
+  );
+  // Of a single event again, if the repetition is gone meanwhile.
+  const becomesEvent = (date: string) => !rule && date === start;
+  const ofEvent = !!rule && !!item.values.completedAt && !item.current.completedAt;
+  if (
+    returning.some((date) => !(date in settled.completions) && !becomesEvent(date)) ||
+    (ofEvent && !(start in settled.completions))
+  ) {
+    refuse("event_completion_without_occurrence");
+  }
+  const count = Object.keys(settled.completions).length;
+  if (count > maxCompletions && count > Object.keys(present).length) {
+    refuse("event_too_many_completions");
+  }
+  Object.assign(item.values, settled);
+}
+
 // A field that another change wrote later stays, and may not fit what comes back.
 async function check(read: Reader, plan: Plan, by: Author) {
   if (plan.event.updates.size === 0) return;
@@ -99,16 +139,21 @@ async function check(read: Reader, plan: Plan, by: Author) {
     const had = Math.max(textOf(event.current), textOf(event.before));
     if (text > maxExceptionText && text > had) refuse("event_too_much_text");
     const readable = next as Snapshot & { timezone: string | null };
-    checkSeries(inKnownZones(readable, timeZone), datesToCheck(event));
+    const known = inKnownZones(readable, timeZone);
+    checkSeries(known, datesToCheck(event));
+    settle(event, known as Parameters<typeof seriesStart>[0]);
   }
 }
 
 async function apply(change: Change, updates: KindPlan["updates"]) {
   for (const item of updates.values()) {
     await change.update(item.action, "event", [item.id], columnValues(events, item, change.now));
-    const { exceptions } = item.values;
+    const { exceptions, completions } = item.values;
     if (exceptions) {
       await change.setEventExceptions(item.action, item.id, exceptions as EventExceptions);
+    }
+    if (completions) {
+      await change.setEventCompletions(item.action, item.id, completions as EventCompletions);
     }
   }
 }
@@ -153,7 +198,10 @@ export const eventKind = {
     hidden: ["calendarId", "externalId", "externalEtag"],
     defaults: { allDay: false },
   },
-  links: [{ table: eventExceptions, column: eventExceptions.eventId }],
+  links: [
+    { table: eventExceptions, column: eventExceptions.eventId },
+    { table: eventCompletions, column: eventCompletions.eventId },
+  ],
   undo: { check, apply },
   trash: { read: readTrashed },
 } satisfies KindDescription;

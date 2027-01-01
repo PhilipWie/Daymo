@@ -17,7 +17,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **Calendar**
 
 - `M-CAL-01` Day, week and month views, and on phones also three days from the chosen one; there a swipe goes to the next or previous days or month, as does one with two fingers on the touch pad of a computer, and the month shows the entries of each day as far as they fit. The hours of day and week can be zoomed in fixed steps, which a gesture moves between without jumps, and each device remembers its size. The calendar keeps the days that it has read in the memory of the page only, reads those before and after in advance, so that a step to them shows at once, and reads the shown days again every minute while it is visible, as Today and the task lists do.
-- `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
+- `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series. An event, or one occurrence of a repeating one, can be completed and opened again.
 - `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch. A new entry in the calendar is an event or a task: a task gets its time block in the same step, or without a time the day as its due date.
 - `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
 
@@ -94,13 +94,14 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `previous_id`, `estimate_minutes`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
 | `calendars` | `name`, `color`, `provider` (default `local`) |
-| `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `recurrence_last_day`, `external_id`, `external_etag` |
+| `events` | `calendar_id`, `title`, `notes`, `all_day`, `starts_at` and `ends_at` with `timezone`, or `start_date` and `end_date` (the last day), `version`, `recurrence_rule`, `recurrence_last_day`, `completed_at` (of a single event), `external_id`, `external_etag` |
 | `event_exceptions` | Changed or cancelled occurrences of a recurring event: `event_id`, `occurrence_date`, `cancelled`, and what differs in `title`, `notes` or the times |
+| `event_completions` | Completed occurrences of a recurring event: `event_id`, `occurrence_date`, `completed_at` |
 | `time_blocks` | `task_id`, `starts_at`, `ends_at`, `version` |
 | `focus_sessions` | `task_id` (optional), `kind` (`focus`, `short_break`, `long_break`), `status` (`running`, `paused`, `completed`, `cancelled`), `planned_seconds`, `started_at`, `paused_at`, `paused_ms`, `ended_at`, `version` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
 
-A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, whose titles and notes together have at most 200,000 characters, and an occurrence of a series ends at most 31 days after it starts. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so. A stored time zone that the server does not know is read as that of the user.
+A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, whose titles and notes together have at most 200,000 characters, and an occurrence of a series ends at most 31 days after it starts. A series has at most 5,000 completed occurrences. A change of the series keeps the completions and drops those of dates that it no longer has, which undo brings back. A single event that becomes a series passes its completion to the first occurrence, and a series that becomes single takes that of the occurrence on its start date. Cancelling an occurrence drops its completion. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so. A stored time zone that the server does not know is read as that of the user.
 
 A time block belongs to one task, ends after it starts and is at most 24 hours long. A task can have several. Removing one deletes the row, and undo brings it back with the same ID. The blocks of a task in the trash are hidden and come back with it; deleting the task for good removes them and their content in the audit log. The next occurrence of a repeating task starts without blocks. Undoing the creation or completion of a task is refused if the task that would go was planned since. The suggested length is the estimate of the task, otherwise 30 minutes.
 
@@ -122,6 +123,7 @@ The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
 | `get_focus_status` | Current session and remaining time | read |
 | `create_task`, `update_task`, `complete_task` | Manage tasks | read_write |
 | `create_event`, `update_event` | Manage events: a single one, one occurrence or a series | read_write |
+| `complete_event` | Complete or reopen an event or one occurrence | read_write |
 | `schedule_task` | Plan a task as a time block, or move one | read_write |
 | `start_focus`, `stop_focus` | Control the focus timer | read_write |
 | `move_to_trash`, `restore_from_trash` | Reversible deletion | read_write |

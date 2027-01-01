@@ -166,6 +166,22 @@ describe("events in the history", () => {
     expect(await labels("update", zone("Europe/Berlin"))).toEqual(["field.timezone"]);
   });
 
+  it("says whether an event is completed, and for a series on which dates", async () => {
+    const at = "2026-03-16T10:00:00.000Z";
+    const fields = await shown("update", [
+      { field: "completions", before: { "2026-03-16": at }, after: {} },
+      { field: "completedAt", before: null, after: at },
+    ]);
+
+    expect(fields).toEqual([
+      { label: "field.status", before: "value.open", after: "value.completed" },
+      { label: "field.completions", after: "value.completion" },
+    ]);
+    for (const messages of [de, en]) {
+      expect(messages.History.value.completion).toContain("{date}");
+    }
+  });
+
   it("says the lines of a conflict in the same words", async () => {
     const view = await undoView(session, {
       status: "conflict",

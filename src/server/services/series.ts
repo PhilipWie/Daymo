@@ -13,6 +13,8 @@ import type { CalendarEvent } from "./records";
 export const maxExceptions = 500;
 /** The characters of title and notes over all changed dates of one event. */
 export const maxExceptionText = 200_000;
+/** A series may have this many completed occurrences. */
+export const maxCompletions = 5000;
 /** How many days after its first one an occurrence of a series may end. */
 export const maxSeriesSpanDays = 31;
 
@@ -28,6 +30,9 @@ export type EventException =
 
 /** By the date of the occurrence in the series. */
 export type EventExceptions = Record<PlainDate, EventException>;
+
+/** When each completed occurrence of a series was completed, by its date. */
+export type EventCompletions = Record<PlainDate, string>;
 
 export type EventTimes = {
   allDay: boolean;
@@ -164,7 +169,8 @@ export const isOccurrence = (rule: string, start: PlainDate, date: PlainDate) =>
 export function datesWithoutOccurrence(
   rule: string,
   start: PlainDate,
-  exceptions: EventExceptions,
+  /** Or anything else that is named by the date of an occurrence. */
+  exceptions: Record<PlainDate, unknown>,
 ): PlainDate[] {
   const dates = Object.keys(exceptions).sort();
   if (dates.length === 0) return [];
@@ -184,6 +190,36 @@ export function datesWithoutOccurrence(
 }
 
 const windowDays = 62;
+
+/**
+ * What is completed in an event as it is about to be. A single event is the first
+ * occurrence of a series, and the occurrence on the start date becomes the event
+ * when the repetition ends. A date without an occurrence, and a cancelled one,
+ * has no completion.
+ */
+export function settledCompletions({
+  recurrenceRule,
+  start,
+  exceptions,
+  completedAt,
+  completions,
+}: {
+  recurrenceRule: string | null;
+  start: PlainDate;
+  exceptions: EventExceptions;
+  completedAt: string | null;
+  completions: EventCompletions;
+}): { completedAt: string | null; completions: EventCompletions } {
+  if (!recurrenceRule) {
+    return { completedAt: completedAt ?? completions[start] ?? null, completions: {} };
+  }
+  const all = completedAt ? { [start]: completedAt, ...completions } : completions;
+  const lost = new Set(datesWithoutOccurrence(recurrenceRule, start, all));
+  const kept = Object.entries(all).filter(
+    ([date]) => !lost.has(date) && !exceptions[date]?.cancelled,
+  );
+  return { completedAt: null, completions: Object.fromEntries(kept) };
+}
 
 // Ranges end with the year 2999, so what is later need not be known.
 const horizon = "3001-12-31";
@@ -206,7 +242,7 @@ export function seriesLastDay(event: AnyTimes & { recurrenceRule?: string | null
 
 /** One occurrence of a series. Null if it was cancelled, or there is none on this date. */
 export function occurrenceOf(series: CalendarEvent, date: PlainDate) {
-  const { exceptions, ...event } = series;
+  const { exceptions, completions, ...event } = series;
   const exception = exceptions[date];
   const { recurrenceRule } = event;
   if (!recurrenceRule || exception?.cancelled) return null;
@@ -216,6 +252,7 @@ export function occurrenceOf(series: CalendarEvent, date: PlainDate) {
     ...(overriddenTimes(exception) ?? occurrenceTimes(event)(date)),
     title: exception?.title ?? event.title,
     notes: exception?.notes ?? event.notes,
+    completedAt: completions[date] ? new Date(completions[date]) : null,
     occurrenceDate: date,
     changed: !!exception,
   };

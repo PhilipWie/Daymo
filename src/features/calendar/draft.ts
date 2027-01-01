@@ -244,6 +244,7 @@ export function viewOf(
     version: base?.version ?? 1,
     occurrenceDate: base?.occurrenceDate ?? null,
     changed: !!base?.occurrenceDate,
+    completed: base?.completed ?? false,
   };
   const dated = input.startDate !== undefined || input.endDate !== undefined;
   const timed = input.start !== undefined || input.end !== undefined;

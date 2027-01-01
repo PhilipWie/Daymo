@@ -1,5 +1,5 @@
 // The only module that writes to projects, tasks, tags, task_tags, events,
-// event_exceptions, time_blocks, focus_sessions and audit_log.
+// event_exceptions, event_completions, time_blocks, focus_sessions and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
@@ -9,7 +9,15 @@ import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import type { Database } from "../db/client";
-import { auditLog, eventExceptions, events, tags, tasks, taskTags } from "../db/schema";
+import {
+  auditLog,
+  eventCompletions,
+  eventExceptions,
+  events,
+  tags,
+  tasks,
+  taskTags,
+} from "../db/schema";
 
 import type { Author } from "./actor";
 import { kindNames, kindOf, kinds } from "./kinds";
@@ -44,6 +52,15 @@ export type Change = {
     action: AuditAction,
     eventId: string,
     exceptions: EventExceptions,
+  ): Promise<void>;
+  /**
+   * Makes these the completed occurrences of the series. Writes only the dates
+   * that differ. `now` completes at the time of this action.
+   */
+  setEventCompletions(
+    action: AuditAction,
+    eventId: string,
+    completions: Record<string, string | SQL>,
   ): Promise<void>;
   /**
    * The IDs for a set of tags, given by ID and by name. Missing names become new
@@ -197,6 +214,37 @@ function recorder(tx: Transaction, now: SQL) {
         exceptions[date] ? [exceptionRow(eventId, date, exceptions[date])] : [],
       );
       if (rows.length > 0) await tx.insert(eventExceptions).values(rows);
+      // An event that this action created keeps its first version.
+      if (tracked.get(eventId)!.before) {
+        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
+      }
+    },
+
+    async setEventCompletions(action, eventId, completions) {
+      const event = (await loadItem(tx, "event", eventId))!;
+      const dates = [
+        ...new Set([...Object.keys(event.completions), ...Object.keys(completions)]),
+      ].filter((date) => !same(event.completions[date], completions[date]));
+      if (dates.length === 0) return;
+      await track(action, "event", [eventId]);
+      await tx
+        .delete(eventCompletions)
+        .where(
+          and(
+            eq(eventCompletions.eventId, eventId),
+            sql`${eventCompletions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
+          ),
+        );
+      const rows = dates.flatMap((occurrenceDate) => {
+        const at = completions[occurrenceDate];
+        if (!at) return [];
+        const completedAt = at instanceof SQL ? at : new Date(at);
+        return [{ eventId, occurrenceDate, completedAt }];
+      });
+      // Not all in one statement, which takes a limited number of parameters.
+      for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
+        await tx.insert(eventCompletions).values(rows.slice(start, start + AUDIT_BATCH));
+      }
       // An event that this action created keeps its first version.
       if (tracked.get(eventId)!.before) {
         await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));

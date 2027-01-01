@@ -10,6 +10,7 @@ const base = (id: string) => ({
   version: 1,
   occurrenceDate: null,
   changed: false,
+  completed: false,
 });
 
 /** From and to are `YYYY-MM-DDTHH:MM` in `zone`, or instants with `Z`. */

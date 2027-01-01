@@ -38,6 +38,9 @@ export type InvalidReason =
   | "series_days_change"
   | "too_many_exceptions"
   | "too_much_changed_text"
+  /** A repeating event is completed one occurrence at a time. */
+  | "event_repeats"
+  | "too_many_completions"
   /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
   | "series_too_long"
   /** A range with more entries than `listEvents` gives. */

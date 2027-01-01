@@ -82,6 +82,7 @@ const event = (title: string, start: string, end: string): EventView => ({
   version: 1,
   occurrenceDate: null,
   changed: false,
+  completed: false,
   allDay: false,
   startsAt: at(start),
   endsAt: at(end),

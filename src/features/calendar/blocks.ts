@@ -57,6 +57,7 @@ const asEvent = (block: BlockView, timeZone: string): EventView => ({
   version: block.version,
   occurrenceDate: null,
   changed: false,
+  completed: block.completed,
   pending: block.pending,
   allDay: false,
   startsAt: block.startsAt,

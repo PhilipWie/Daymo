@@ -33,6 +33,12 @@ const bodySchema = z.discriminatedUnion("type", [
     range,
   }),
   z.strictObject({
+    type: z.enum(["complete", "reopen"]),
+    id,
+    input: z.strictObject({ expectedVersion: z.int().min(1) }),
+    range,
+  }),
+  z.strictObject({
     type: z.literal("updateOccurrence"),
     id,
     date: id,
@@ -40,7 +46,12 @@ const bodySchema = z.discriminatedUnion("type", [
     range,
   }),
   z.strictObject({
-    type: z.enum(["cancelOccurrence", "resetOccurrence"]),
+    type: z.enum([
+      "cancelOccurrence",
+      "resetOccurrence",
+      "completeOccurrence",
+      "reopenOccurrence",
+    ]),
     id,
     date: id,
     input: z.strictObject({ expectedVersion: z.int().min(1) }),
@@ -56,12 +67,20 @@ function write(by: Author, body: z.output<typeof bodySchema>) {
       return events.updateEvent(by, body.id, body.input);
     case "trash":
       return events.trashEvent(by, body.id, body.input);
+    case "complete":
+      return events.completeEvent(by, body.id, body.input);
+    case "reopen":
+      return events.reopenEvent(by, body.id, body.input);
     case "updateOccurrence":
       return events.updateOccurrence(by, body.id, body.date, body.input);
     case "cancelOccurrence":
       return events.cancelOccurrence(by, body.id, body.date, body.input);
     case "resetOccurrence":
       return events.resetOccurrence(by, body.id, body.date, body.input);
+    case "completeOccurrence":
+      return events.completeOccurrence(by, body.id, body.date, body.input);
+    case "reopenOccurrence":
+      return events.reopenOccurrence(by, body.id, body.date, body.input);
   }
 }
 
