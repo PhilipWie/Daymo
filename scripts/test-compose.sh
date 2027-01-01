@@ -797,6 +797,7 @@ cat >"$work/stub/docker" <<STUB
 if [ "\$1" = pull ]; then
   case \${PULL:-there} in
     there) exit 0 ;;
+    edit) echo "by hand" >>"$work/server/README.md"; exit 0 ;;
     absent) echo "failed to resolve reference \"\$3\": \$3: not found" >&2 ;;
     *) echo "Error response from daemon: Get https://ghcr.io/v2/: dial tcp: no such host" >&2 ;;
   esac
@@ -995,6 +996,20 @@ check "files of the clone" "" tgit -C "$work/server" status --porcelain --untrac
 unchanged failure "is not tried again by itself" --timer
 check "backups after two runs of the timer" $((count + 1)) backup_count
 app_is_healthy
+
+step "A change by hand during an update stays, and an old failure is not remembered"
+if output=$(PULL=edit update 2>&1); then fail "updated over a change by hand"; fi
+[[ $output == *"was changed during the update"* ]] || fail "unclear message: $output"
+check "change by hand" "by hand" tail -n 1 "$work/server/README.md"
+check "commit of the clone" "$fourth" tgit -C "$work/server" rev-parse HEAD
+tgit -C "$work/server" checkout --quiet README.md
+# As if the update to the version that runs had failed first, and was repaired.
+echo "$fourth $first daymo-20200101T000000Z.dump" >"$work/server/.git/daymo-update-failed"
+output=$(update 2>&1) || fail "the update failed: $output"
+app_is_healthy
+[[ $output == *"from ${fourth:0:12} to ${fifth:0:12}. Backup from before: daymo-"* ]] || fail "unclear message: $output"
+[[ $output != *daymo-20200101T000000Z.dump* ]] || fail "an old backup is named: $output"
+check "image of the version from before" yes image_there "$fourth"
 
 step "An app that was built here is not updated"
 compose up --detach

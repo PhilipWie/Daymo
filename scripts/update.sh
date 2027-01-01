@@ -283,6 +283,16 @@ If you are sure that none is, remove its lock: docker rm $lock"
       exit 0
     fi
   fi
+  # The failed version works after all, for example after a repair by hand. Right
+  # after a start of the server, wait to see that.
+  if [ -n "$failed" ] && [ "$revision" = "$failed" ]; then
+    for _ in $(seq 1 60); do
+      [ "$state" = "running starting" ] || break
+      sleep 2
+      state=$(app_state) || fail "Could not look at the app."
+    done
+    [ "$state" != "running healthy" ] || failed=""
+  fi
   if "$timer" && [ "$failed" = "$new" ]; then
     fail "The update to ${new:0:12} failed and is not tried again by itself. Run: scripts/update.sh"
   fi
@@ -298,7 +308,9 @@ If you are sure that none is, remove its lock: docker rm $lock"
 
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/daymo-update.XXXXXX")
   look_at_new ||
-    fail "The Compose files of ${new:0:12} do not work with the settings here. Nothing was changed. Compare: git diff $head $new -- .env.example '*.yaml'"
+    fail "The Compose files of ${new:0:12} do not work with the settings here. Nothing was changed. Compare: git diff $head $new -- .env.example '*.yaml'
+Own Compose files must be next to compose.yaml and use no other own files."
+  others=$(grep -v '^ghcr\.io/philipwie/daymo-' <<<"$images" | sort -u) || others=""
   # `migrate` first, as it is published first.
   images=$(grep '^ghcr\.io/philipwie/daymo-' <<<"$images" | sort -r) || images=""
   [ "$images" = "ghcr.io/philipwie/daymo-migrate:$new
@@ -321,6 +333,12 @@ ghcr.io/philipwie/daymo-app:$new" ] ||
       fail "Could not fetch $image. Nothing was changed.
 $output"
     fi
+  done
+  # Those of other services, if the new commit names one that is not here.
+  for image in $others; do
+    docker image inspect "$image" >/dev/null 2>&1 ||
+      ${limited[@]+"${limited[@]}"} docker pull --quiet "$image" >/dev/null </dev/null ||
+      fail "Could not fetch $image. Nothing was changed."
   done
 
   # Before the backup: without the marker, the timer would try a failing update
@@ -350,6 +368,11 @@ $output"
   # From here on, do not stop halfway: not for Ctrl+C, a lost terminal or a stop
   # of the service.
   trap '' INT TERM HUP PIPE
+  # Fetching took time. What somebody changed meanwhile must not get lost when a
+  # failed merge is taken back.
+  changed=$(repository status --porcelain --untracked-files=no) || fail "Could not look at the clone."
+  [ -z "$changed" ] && [ "$(repository rev-parse HEAD)" = "$head" ] ||
+    fail "The clone was changed during the update, so it stopped. Nothing else was changed."
   write_marker "$new ${previous:--} $backup" || fail "Cannot write $marker. Nothing was changed."
   step "Update the code"
   merge_new

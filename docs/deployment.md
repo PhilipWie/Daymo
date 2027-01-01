@@ -569,7 +569,9 @@ Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the
 
 ### Going back
 
-**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`, then `sudo systemctl stop daymo-update.service`, which waits for a run that is going. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. If it says that the version from before was built on this machine, remove `COMPOSE_FILE` from `.env` and build. Once a fixed version is there: `git checkout` of the branch that you use, `scripts/update.sh`, and turn the timer on again.
+**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`, then `sudo systemctl stop daymo-update.service`, which waits for a run that is going. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. Once a fixed version is there: `git checkout` of the branch that you use, `scripts/update.sh`, and turn the timer on again.
+
+If the version from before was built on this server, as you have only just changed over: remove `COMPOSE_FILE` and `DAYMO_VERSION` from `.env` **before** the checkout, and build as below. To go forward again, repeat the [change by hand](#published-images).
 
 If the migration failed, the data is unchanged:
 
