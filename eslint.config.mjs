@@ -163,11 +163,11 @@ const offered = {
  */
 const composed = {
   today: [
-    "calendar/(agenda|entry|free-place|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
-    "focus/(focus-panel|focus-provider|state|use-remaining)",
+    "calendar/(agenda|calendar-provider|drop-question|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
+    "focus/(focus-provider|state|use-remaining)",
     "quick-add/inline-quick-add",
     "search/types",
-    "tasks/(check-button|compact-row|state|task-row|use-task-rows)",
+    "tasks/(compact-row|state|use-task-rows)",
   ],
 };
 

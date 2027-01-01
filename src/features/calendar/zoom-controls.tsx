@@ -4,7 +4,7 @@
 // The keys can be turned off together with the other keys (WCAG 2.1.4).
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isPlainKeyPress, useShortcut } from "@/features/quick-add/shortcut";
 
@@ -54,7 +54,11 @@ export function ZoomKeys() {
   const [changed, setChanged] = useState(false);
   if (!changed && zoom !== opened) setChanged(true);
 
+  const said = useRef<HTMLParagraphElement>(null);
+
   const press = useEffectEvent((event: KeyboardEvent) => {
+    // Hidden at this width, together with the hours.
+    if (said.current?.checkVisibility?.() === false) return;
     const step = stepOfKey[event.key];
     // Shift is needed for `+` on some keyboards. With Ctrl or Cmd, these keys
     // stay those of the browser.
@@ -68,7 +72,7 @@ export function ZoomKeys() {
   }, []);
 
   return (
-    <p aria-live="polite" className="sr-only">
+    <p ref={said} aria-live="polite" className="sr-only">
       {changed && t("level", { level: zoom - minZoom + 1, count: maxZoom - minZoom + 1 })}
     </p>
   );

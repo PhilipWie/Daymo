@@ -1,5 +1,4 @@
-// The Today view on phones: quick add, the running session and one list of the
-// tasks and events of today.
+// Quick add, the running session and one list of the tasks and events of today.
 import { Sun } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -19,11 +18,11 @@ import { CompletedSection, useTaskRows } from "@/features/tasks/use-task-rows";
 import { today } from "@/lib/due-date";
 import { formatTime } from "@/lib/format";
 
-import type { PhoneEntry, TodayRow } from "./model";
+import type { ListEntry, TodayRow } from "./model";
 
 type Props = {
-  /** Of `phoneEntries`. */
-  entries: PhoneEntry[];
+  /** Of `listEntries`. */
+  entries: ListEntry[];
   done: TodayRow[];
   state: State;
   focus: FocusSnapshot;
@@ -37,7 +36,7 @@ type Props = {
   tomorrow: (id: string) => (() => void) | undefined;
 };
 
-export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Props) {
+export function TodayList({ entries, done, state, now, timeZone, ...props }: Props) {
   const t = useTranslations("Today");
   const text = useTranslations("Tasks");
   const common = useTranslations("Common");
@@ -79,7 +78,7 @@ export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Pr
     );
   }
 
-  function entry(item: PhoneEntry) {
+  function entry(item: ListEntry) {
     if (item.kind === "event") {
       const { event, at, until } = item;
       return (
@@ -111,7 +110,7 @@ export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Pr
   const nothing = entries.length === 0 && done.length === 0;
 
   return (
-    <div ref={container} data-phone className="flex flex-col gap-3 md:hidden">
+    <div ref={container} className="flex flex-col gap-3">
       <InlineQuickAdd forToday />
       <FocusLine initial={props.focus} />
       <section aria-label={t("agenda")} data-home tabIndex={-1}>
