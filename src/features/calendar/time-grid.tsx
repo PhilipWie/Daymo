@@ -2,19 +2,16 @@
 
 // The days of a week, three days or one day, over a time axis of 24 hours. Each day is a
 // section with its heading and its lists, so that the page reads in order.
-import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, type FocusEvent, type PointerEvent } from "react";
 
-import { softClasses } from "@/components/ui/color-dot";
 import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
-import { colorName } from "@/lib/project-colors";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
-import { BlockCheck } from "./block-check";
 import type { NewAt } from "./draft";
-import { Entry, itemKey, type OpenEvent } from "./entry";
+import { Entry, entryColors, EntryTitle, itemKey, type OpenEvent } from "./entry";
+import { EntryCheck } from "./entry-check";
 import { TimeAxis, useFreePlace } from "./free-place";
 import { capColumns, layoutDay, type Piece } from "./layout";
 import { CalendarLink } from "./navigation";
@@ -54,16 +51,16 @@ export function aboveRows(items: AgendaItem[], bars: Bar[]) {
 }
 
 /**
- * The check box of a block, by the columns that share its day. Next to it, at
- * least 24 px have to stay for the button that opens the block, or a tap meant
- * for that would complete the task. On a phone a day has 228 px or more, and a
+ * The check box of an entry, by the columns that share its day. Next to it, at
+ * least 24 px have to stay for the button that opens the entry, or a tap meant
+ * for that would complete it. On a phone a day has 228 px or more, and a
  * day of a week about 107.
  */
 function checkFor(single: boolean, columns: number) {
   if (columns <= (single ? 2 : 1)) return { wide: true, className: "" };
   if (columns <= (single ? 4 : 2)) return { wide: false, className: "" };
   if (single && columns <= 7) return { wide: false, className: "max-md:hidden" };
-  // Completing stays possible through the form and the dialog of the task.
+  // Completing stays possible through the form of the entry.
   return null;
 }
 
@@ -82,8 +79,6 @@ function PieceButton({
   narrow: boolean;
   onOpen: OpenEvent;
 }) {
-  const repeats = useTranslations("Calendar")("repeats");
-  const planning = useTranslations("Planning");
   const { event, start, end, column, columns } = piece;
   const length = end - start;
   // By the size on a desktop. A phone has the same or more room.
@@ -92,15 +87,18 @@ function PieceButton({
   // Room for the time below the title.
   const timed = height >= 46;
   const time = !timed ? "sr-only" : narrow ? "max-md:sr-only" : undefined;
-  const { block } = event;
+  const project = (event.block ?? event.due)?.projectName;
   const box = { top: start, height: length, left: column / columns, width: 1 / columns };
   const { press } = useDrag();
   const dragged = (type: "move" | "resize") =>
     press && !event.pending
       ? (pointer: PointerEvent<HTMLElement>) => press({ type, event }, pointer)
       : undefined;
+  const lasts = Date.parse(event.endsAt) - Date.parse(event.startsAt);
+  // A due task that ends with its day has its real end nowhere.
+  const cut = !!event.due?.estimateMinutes && lasts < event.due.estimateMinutes * 60_000;
   // The lower edge, only on the piece with the real end. The keyboard uses the form.
-  const handle = !piece.continuesAfter && !event.pending && (
+  const handle = !piece.continuesAfter && !cut && !event.pending && (
     <span
       aria-hidden="true"
       data-resize
@@ -111,79 +109,49 @@ function PieceButton({
       <span className="mb-0.5 h-1 w-6 rounded-full bg-current" />
     </span>
   );
+  // A quarter of an hour, or less than a target, is too low to be hit on purpose.
+  const short = lasts <= 15 * 60_000 || height < 24;
+  const check = short ? null : checkFor(single, columns);
+  const edge = columns > 1 ? "pl-1" : "pl-2";
 
-  if (block) {
-    const color = softClasses[colorName(block.projectColor ?? "")];
-    const check = checkFor(single, columns);
-    return (
-      <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
-        <div
-          data-drag-box
-          className={`relative flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${color} ${event.pending ? "opacity-60" : ""}`}
-        >
-          {check && (
-            <BlockCheck
-              block={block}
-              wide={check.wide}
-              className={`h-11 max-h-full ${check.className} ${narrow ? "max-md:hidden" : ""}`}
-            />
-          )}
-          {/* The lower edge lies over this only, not over the check box. */}
-          <div className="relative flex min-w-0 flex-1">
-            <button
-              type="button"
-              data-event={eventKey(event)}
-              data-event-id={event.id}
-              aria-disabled={event.pending || undefined}
-              onPointerDown={dragged("move")}
-              onClick={() => {
-                if (!event.pending) onOpen(event);
-              }}
-              className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${!check ? "pl-1" : narrow ? "max-md:pl-1" : ""} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
-            >
-              <span
-                className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
-              >
-                <span className="sr-only">{planning("plannedTask")}: </span>
-                {event.title}
-                {block.completed && <span className="sr-only">, {planning("done")}</span>}
-              </span>{" "}
-              <span className={time}>{item.time}</span>
-              {block.projectName && <span className="sr-only">, {block.projectName}</span>}
-            </button>
-            {handle}
-          </div>
-        </div>
-      </Positioned>
-    );
-  }
   return (
     <Positioned as="li" box={box} className={`group px-px ${gapFor(height)}`}>
-      <button
-        type="button"
-        data-event={eventKey(event)}
-        data-event-id={event.id}
-        // Not until the server has it, as with tasks.
-        aria-disabled={event.pending || undefined}
+      <div
         data-drag-box
-        onPointerDown={dragged("move")}
-        onClick={() => {
-          if (!event.pending) onOpen(event);
-        }}
-        className={`select-none [-webkit-touch-callout:none] aria-disabled:cursor-default aria-disabled:opacity-60 flex size-full cursor-pointer flex-col overflow-hidden rounded-item bg-accent-soft text-left text-sm leading-[18px] text-accent-soft-ink hover:brightness-95 ${line ? "py-0.5" : "py-1.5"} ${columns > 1 ? "px-1" : "px-2"}`}
+        className={`relative flex size-full overflow-hidden rounded-item text-sm leading-[18px] ${entryColors(event)} ${event.pending ? "opacity-60" : ""}`}
       >
-        <span className={`font-semibold ${line ? "w-full truncate" : "break-words"}`}>
-          {event.occurrenceDate && (
-            <>
-              <Repeat aria-hidden="true" className="mr-1 inline size-3 align-[-1px]" />
-              <span className="sr-only">{repeats}: </span>
-            </>
-          )}
-          {event.title}
-        </span>{" "}
-        <span className={time}>{item.time}</span>
-      </button>
-      {handle}
+        {check && (
+          <EntryCheck
+            event={event}
+            wide={check.wide}
+            className={`h-11 max-h-full ${check.className} ${narrow ? "max-md:hidden" : ""}`}
+          />
+        )}
+        {/* The lower edge lies over this only, not over the check box. */}
+        <div className="relative flex min-w-0 flex-1">
+          <button
+            type="button"
+            data-event={eventKey(event)}
+            data-event-id={event.id}
+            // Not until the server has it, as with tasks.
+            aria-disabled={event.pending || undefined}
+            onPointerDown={dragged("move")}
+            onClick={() => {
+              if (!event.pending) onOpen(event);
+            }}
+            className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left hover:brightness-95 ${!check ? edge : narrow ? "max-md:pl-1" : ""} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
+          >
+            <span
+              className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${event.completed ? "text-muted line-through" : ""}`}
+            >
+              <EntryTitle event={event} />
+            </span>{" "}
+            <span className={time}>{item.time}</span>
+            {project && <span className="sr-only">, {project}</span>}
+          </button>
+          {handle}
+        </div>
+      </div>
     </Positioned>
   );
 }
@@ -339,7 +307,7 @@ export function TimeGrid({
       className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto overscroll-x-contain bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
         plain
           ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
-            "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"
+            "rounded-card [--grid-background:var(--control-soft)] [&_[data-drag-box]]:ring-1 [&_[data-drag-box]]:ring-current/20 [&_[data-drag-box]]:ring-inset"
           : // What a message covers can be scrolled out from under it.
             "rounded-panel shadow-card md:rounded-none md:pb-[calc(1rem+var(--message-space))] md:scroll-pb-(--message-space) md:shadow-none"
       } ${
@@ -470,7 +438,7 @@ export function TimeGrid({
                   >
                     {shown.map(({ item, row }) => (
                       <li key={itemKey(item)} className={`min-w-0 ${rowClasses[row] ?? ""}`}>
-                        <Entry item={item} onOpen={onOpen} />
+                        <Entry item={item} onOpen={onOpen} narrow={three} />
                       </li>
                     ))}
                     {more > 0 && (

@@ -91,7 +91,8 @@
       "dueTime": "Time",
       "project": "Project",
       "tags": "Tags",
-      "repeat": "Repeat"
+      "repeat": "Repeat",
+      "estimate": "Estimate in minutes"
     },
     "removeDate": "Remove date",
     "save": "Save",
@@ -127,7 +128,8 @@
         "until": "Enter the last date.",
         "count": "Enter a whole number from 1 to 999.",
         "count_and_until": "Choose either a last date or a number of times."
-      }
+      },
+      "invalidEstimate": "Enter 1 to 10000 minutes."
     },
     "discardQuestion": "Discard what you entered?",
     "keepEditing": "Keep editing",
@@ -270,7 +272,9 @@
     },
     "openAtLeast": "at least {count} open",
     "doneIn": "Done: {title}, project: {project}",
-    "tomorrow": "Tomorrow"
+    "tomorrow": "Tomorrow",
+    "completeEntry": "Mark as done",
+    "reopenEntry": "Open again"
   },
   "Trash": {
     "title": "Trash",
@@ -529,7 +533,9 @@
       "resized": "Length of “{title}” changed: {when}",
       "seriesMoved": "Series “{title}” moved",
       "seriesResized": "Length of series “{title}” changed",
-      "plannedTask": "“{title}” planned as a task"
+      "plannedTask": "“{title}” planned as a task",
+      "completed": "“{title}” is done.",
+      "reopened": "“{title}” is open again."
     },
     "error": {
       "titleMissing": "Enter a title.",
@@ -575,7 +581,9 @@
       "too_much_changed_text": "“{title}” was not saved: the changed dates of this series would hold more than 200,000 characters of title and notes. Shorten them or change the whole series.",
       "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
       "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
-      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
+      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series.",
+      "event_repeats": "“{title}” was not saved: The event repeats. Tick off its days one by one.",
+      "too_many_completions": "“{title}” was not saved: The series has too many completed dates."
     },
     "drag": {
       "title": "Change a repeating event",

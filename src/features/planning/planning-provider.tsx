@@ -50,7 +50,13 @@ type Planning = {
   /** The form for a new block of this task. `timeZone` is that of the user. */
   planTask: (task: PlanTask, timeZone: string, at?: PlanAt) => void;
   /** The form for a block that there is. `offersTask` adds a way to its task. */
-  openBlock: (block: PlanBlock, timeZone: string, offersTask?: boolean) => void;
+  openBlock: (
+    block: PlanBlock,
+    timeZone: string,
+    offersTask?: boolean,
+    /** Completes its task, or opens it again. The form offers it with this. */
+    toggle?: () => void,
+  ) => void;
   /** Sends a change of a block in its turn, and shows it as pending. */
   send: (command: Command) => void;
   /** Saves what was dragged, without a form. */
@@ -274,9 +280,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       quiet();
       editors.openNew(task, timeZone, at);
     },
-    openBlock: (block, timeZone, offersTask) => {
+    openBlock: (block, timeZone, offersTask, toggle) => {
       quiet();
-      editors.openBlock(block, timeZone, offersTask);
+      editors.openBlock(block, timeZone, offersTask, toggle);
     },
     send,
     drop,

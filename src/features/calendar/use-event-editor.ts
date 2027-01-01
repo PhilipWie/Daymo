@@ -550,6 +550,48 @@ export function useEventEditor(core: Core) {
     });
   }
 
+  /** Completes an event or one occurrence, or opens it again. */
+  function toggle(event: EventView) {
+    const completed = !event.completed;
+    const { id, title, version, occurrenceDate: date } = event;
+    const next = { ...event, completed };
+    const change: Change = { type: date ? "occurrence" : "update", event: next };
+    const request = (): EventRequest => {
+      const input = { expectedVersion: core.latestVersion(id, version) };
+      return date
+        ? { type: completed ? "completeOccurrence" : "reopenOccurrence", id, date, input }
+        : { type: completed ? "complete" : "reopen", id, input };
+    };
+    const answered = (outcome: Outcome) => {
+      if (outcome.status === "ok") {
+        const text = t(`notice.${completed ? "completed" : "reopened"}`, { title });
+        return notify(text, outcome.changeId, title);
+      }
+      core.announce("");
+      core.report(core.explain(outcome, title), id);
+    };
+    core.announce(tasks(`announce.${completed ? "completed" : "reopened"}`, { title }));
+    core.send({
+      change,
+      request,
+      done: answered,
+      late: (outcome) => {
+        if (outcome.status === "ok") answered(outcome);
+      },
+    });
+  }
+
+  /** `toggle` from the form. Without input it is done with, else it stays. */
+  function toggleFrom(editor: EventEditor) {
+    if (sending.has(editor.key)) return;
+    const base = editor.base!;
+    toggle(base);
+    if (!isUnsaved(editor)) return remove(editor);
+    const completed = !base.completed;
+    const occurrence = editor.occurrence && { ...editor.occurrence, completed };
+    put({ ...editor, base: { ...base, completed }, occurrence });
+  }
+
   /** The form of an event or series, with input that the user has yet to save. */
   function openChanged(
     base: EventView,
@@ -715,6 +757,8 @@ export function useEventEditor(core: Core) {
     openNew,
     openEvent,
     move,
+    toggle,
+    toggleFrom,
     openChanged,
     put,
     save,

@@ -476,7 +476,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
     if (!base) {
       const input = { ...createInput(draft, tags), id: newId };
-      const { title, notes, priority, dueDate, dueTime, projectId } = input;
+      const { title, notes, priority, dueDate, dueTime, projectId, estimateMinutes } = input;
       const view: TaskView = {
         id: newId,
         title: title.trim(),
@@ -484,6 +484,7 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
         priority,
         dueDate,
         dueTime,
+        estimateMinutes,
         recurrenceRule: input.recurrenceRule,
         recurrenceStart: input.recurrenceRule && dueDate,
         projectId,

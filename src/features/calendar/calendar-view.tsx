@@ -17,6 +17,7 @@ import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
 import { useCalendarContext } from "./calendar-provider";
 import { DropQuestionDialog } from "./drop-question";
+import { useOpenEntry } from "./entry-actions";
 import { MonthView } from "./month-view";
 import { InCalendar } from "./navigation";
 import { newEventAt, openingHour } from "./opening";
@@ -25,7 +26,7 @@ import { newestOf, rangeKey } from "./state";
 import { TimeGrid } from "./time-grid";
 import { Unplanned } from "./unplanned";
 import { UnplannedSheet } from "./unplanned-sheet";
-import type { CalendarSnapshot, EventView, CalendarView as View } from "./types";
+import type { CalendarSnapshot, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
 import { DragContext, useCalendarDrag } from "./use-drag";
 import { useReadAhead } from "./use-read-ahead";
@@ -69,11 +70,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
 
   const planning = usePlanning();
   const { drag, question, closeQuestion } = useCalendarDrag(snapshot);
-  const open = (event: EventView) => {
-    const { block } = event;
-    if (block) return planning.openBlock(block, timeZone, true);
-    editing.openEvent(event, snapshot.series[event.id]);
-  };
+  const open = useOpenEntry(timeZone, snapshot.series);
 
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));

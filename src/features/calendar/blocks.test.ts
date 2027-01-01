@@ -64,9 +64,10 @@ describe("withBlocks", () => {
     ]);
   });
 
-  it("shows a task that is due and planned on the same day twice", () => {
-    const [day] = dayItems(withBlocks(snapshot, [], []).events, snapshot.tasks, ["2026-12-31"], zone);
-    expect(day!.items.map((item) => item.kind)).toEqual(["timed", "timed", "task"]);
+  it("shows a task that is due and planned on the same day as its block alone", () => {
+    const shown = withBlocks(snapshot, [], []);
+    const [day] = dayItems(shown.events, shown.tasks, ["2026-12-31"], zone);
+    expect(day!.items.map((item) => item.kind)).toEqual(["timed", "timed"]);
   });
 
   it("shows a block over midnight on both days", () => {

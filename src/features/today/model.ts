@@ -44,8 +44,8 @@ export function listDone(
 /**
  * Tasks and events in one list: overdue tasks, then all-day events and tasks
  * without a time, then the rest by time. `rows` are the open ones of `todayRows`.
- * Events that are over are left out, and time blocks, which belong to the row of
- * their task.
+ * Events that are over are left out, and time blocks and due tasks, which belong
+ * to the row of their task.
  */
 export function listEntries(
   rows: TodayRow[],
@@ -96,7 +96,8 @@ export function listEntries(
   }
 
   for (const event of events) {
-    if (event.block) continue;
+    // Their tasks have rows of their own.
+    if (event.block || event.due) continue;
     const entry = { kind: "event" as const, event };
     if (event.allDay) {
       if (event.startDate <= day && event.endDate >= day) untimed.push(entry);

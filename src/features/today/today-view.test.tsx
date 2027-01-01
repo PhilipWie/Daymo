@@ -562,6 +562,50 @@ describe("the list of TodayView", () => {
     expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
   });
 
+  it("ticks an event off in the list, at once and without opening it", async () => {
+    const dinner = event("Dinner", "19:00", "20:00");
+    const item = { ...dinner, completed: true };
+    sendEvent.mockResolvedValueOnce({
+      outcome: { status: "ok", item, changed: true, changeId: null, versions: [] },
+    });
+    await show(snapshot([]), calendar([dinner]));
+
+    const box = agenda().getByRole("checkbox", { name: "Dinner erledigt" });
+    expect(box.closest("button:not([role])")).toBeNull();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(sendEvent.mock.calls[0]![0]).toMatchObject({ type: "complete", id: "Dinner" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rows()).toEqual(["Dinner, Termin, erledigt, 19:00"]);
+  });
+
+  it("lists a task at a time once, and shows it in the schedule", async () => {
+    const due = {
+      id: "Report",
+      title: "Report",
+      priority: "none" as const,
+      version: 1,
+      projectId: null,
+      projectName: null,
+      projectColor: null,
+      dueDate: day,
+      dueTime: "16:00:00",
+      estimateMinutes: null,
+      completed: false,
+      repeats: false,
+    };
+    await show(snapshot([task("Report", { dueTime: "16:00" })]), {
+      ...calendar([event("Dinner", "19:00", "20:00")]),
+      tasks: [due],
+    });
+
+    expect(rows()).toEqual(["Report 16:00", "Dinner, Termin, 19:00"]);
+    expect(within(planList()).getByRole("checkbox", { name: "Report erledigt" })).toBeTruthy();
+    expect(planList().textContent).toContain("16:00 – 16:30");
+  });
+
   it("opens an event", async () => {
     await show(snapshot([]), calendar([event("Dinner", "19:00", "20:00")]));
 

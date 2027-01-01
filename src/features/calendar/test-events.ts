@@ -53,6 +53,9 @@ export function dueTask(id: string, dueDate: string, dueTime: string | null = nu
     projectColor: null,
     priority: "none",
     version: 1,
+    estimateMinutes: null,
+    completed: false,
+    repeats: false,
   };
 }
 

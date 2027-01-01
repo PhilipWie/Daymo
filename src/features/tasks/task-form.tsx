@@ -22,6 +22,7 @@ import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./dra
 import { NewSubtasks } from "./new-subtasks";
 import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
 import { RepeatField } from "./repeat-field";
+import { useTasks } from "./tasks-provider";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
@@ -52,6 +53,7 @@ export function TaskForm(props: TaskFormProps) {
   const { editor, task, meta, titleField, panel, onChange, onSubmit, onTrash, onDiscard } = props;
   const { onClose, onSaveAsNew } = props;
   const t = useTranslations("Tasks");
+  const { toggle } = useTasks();
   const notesId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
@@ -323,6 +325,16 @@ export function TaskForm(props: TaskFormProps) {
           onChange={(event) => set({ dueTime: event.target.value })}
         />
       </div>
+      <TextField
+        name="estimateMinutes"
+        inputMode="numeric"
+        autoComplete="off"
+        label={t("field.estimate")}
+        value={draft.estimateMinutes}
+        error={message("estimateMinutes")}
+        readOnly={saving}
+        onChange={(event) => set({ estimateMinutes: event.target.value })}
+      />
       {draft.dueDate && (
         <Button
           variant="quiet"
@@ -365,6 +377,21 @@ export function TaskForm(props: TaskFormProps) {
   const planningRow = task && !gone && (
     // The form of the block takes this one's place, which drops half filled fields.
     <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+  );
+  const doneRow = editor.base && task && !gone && !task.pending && (
+    <Button
+      variant="secondary"
+      className="self-start"
+      aria-disabled={saving}
+      onClick={() => {
+        if (saving) return;
+        toggle(task);
+        // The panel stays on its task, and so does a dialog with input.
+        if (!panel && !isUnsaved(editor)) onClose();
+      }}
+    >
+      {t(task.status === "completed" ? "reopenEntry" : "completeEntry")}
+    </Button>
   );
   const focusRow = editor.base && task && !gone && (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -469,6 +496,7 @@ export function TaskForm(props: TaskFormProps) {
           {planningRow}
           {projectField}
           {subtaskList}
+          {doneRow}
           {focusRow}
           {!conflict && !confirming && trashButton && <div>{trashButton}</div>}
           {notesField}
@@ -485,6 +513,7 @@ export function TaskForm(props: TaskFormProps) {
           {projectField}
           {otherFields}
           {planningRow}
+          {doneRow}
           {focusRow}
           {subtaskList}
           {problems}

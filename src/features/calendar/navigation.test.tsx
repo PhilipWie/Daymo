@@ -412,7 +412,7 @@ describe("what was done since days were read", () => {
       }
     });
 
-  it("takes a completed task off the days that were read before", async () => {
+  it("ticks a completed task on the days that were read before", async () => {
     vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
       ...served(from, to),
       tasks: from === "2027-01-04" ? [dueTask("Müll", "2027-01-07")] : [],
@@ -424,7 +424,9 @@ describe("what was done since days were read", () => {
     await step();
     await kept();
     expect(entry("2027-01-07")).toBeTruthy();
-    expect(screen.queryByText("Müll")).toBeNull();
+    for (const box of screen.getAllByRole("checkbox", { name: "Müll erledigt", hidden: true })) {
+      expect(box.getAttribute("aria-checked")).toBe("true");
+    }
   });
 
   it("does not show days that cannot be put right", async () => {

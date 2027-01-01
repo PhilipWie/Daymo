@@ -311,10 +311,10 @@ describe("saving a task", () => {
     });
     expect(sendBlock).not.toHaveBeenCalled();
     expect(sendChange).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("link", { name: /Miete/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Miete/ }).length).toBeGreaterThan(0);
     await act(async () => answer({ outcome: { status: "offline" } }));
     await answered();
-    expect(screen.queryByRole("link", { name: /Miete/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Miete/ })).toBeNull();
     expect(field("title")!.value).toBe("Miete");
   });
 

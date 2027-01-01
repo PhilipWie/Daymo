@@ -27,6 +27,8 @@ type EventBase = {
   recurrenceRule?: string;
   /** A time block of a task, which the calendar shows like a timed event. */
   block?: BlockView;
+  /** A task on its due date, which the calendar shows like an event, see `dueEvent`. */
+  due?: DueTaskView;
 };
 
 export type TimedEventView = EventBase & {
@@ -53,15 +55,10 @@ export type EventView = TimedEventView | AllDayEventView;
 export const eventKey = ({ id, occurrenceDate }: Pick<EventView, "id" | "occurrenceDate">) =>
   occurrenceDate ? `${id}@${occurrenceDate}` : id;
 
-type DueDetails = "estimateMinutes" | "completed" | "repeats";
-
-// The details are always there from the server, not yet in what the browser
-// builds itself before the answer.
-export type DueTaskView = Omit<DueTask, DueDetails> &
-  Partial<Pick<DueTask, DueDetails>> & {
-    /** The server has not read it into a calendar yet. */
-    pending?: boolean;
-  };
+export type DueTaskView = DueTask & {
+  /** The server has not read it into a calendar yet. */
+  pending?: boolean;
+};
 
 /** The days from `from` to `to`, both included, in the zone of the user. */
 export type CalendarSnapshot = {

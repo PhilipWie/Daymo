@@ -11,11 +11,11 @@ import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 import { isUnknown, sessionResumed } from "@/lib/request";
 
-import { markOf, withBlocks, withDue, type TaskMark } from "./blocks";
+import { markOf, toDue, withBlocks, withDue, type TaskMark } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
 import { rangeKey, view, type Shown } from "./state";
 import type { Range } from "./api";
-import type { CalendarSnapshot, DueTaskView } from "./types";
+import type { CalendarSnapshot } from "./types";
 
 export function useCalendar(
   rendered: CalendarSnapshot,
@@ -103,23 +103,11 @@ export function useCalendar(
     ...settled,
     ...taskChanges.flatMap(({ change }) => markOf(change) ?? []),
   ];
-  // A task that is done or elsewhere is not due on the day that was read.
-  const gone = new Set(
-    settled.flatMap(({ id, type }) => (type === "reopen" ? [] : id)),
-  );
-  const open = gone.size
-    ? { ...snapshot, tasks: snapshot.tasks.filter(({ id }) => !gone.has(id)) }
-    : snapshot;
-  const created: DueTaskView[] = [
-    ...since.flatMap((entry) => (entry.kind === "made" && !gone.has(entry.task.id) ? entry.task : [])),
+  const projects = meta?.projects ?? [];
+  const created = [
+    ...since.flatMap((entry) => (entry.kind === "made" ? entry.task : [])),
     ...taskChanges.flatMap(({ change }) => (change.type === "create" ? change.task : [])),
-  ].flatMap(({ id, title, priority, version, projectId, dueDate, dueTime }) => {
-    if (!dueDate) return [];
-    const project = meta?.projects.find((other) => other.id === projectId);
-    const shown = { projectName: project?.name ?? null, projectColor: project?.color ?? null };
-    const task = { id, title, priority, version, projectId, dueDate, dueTime };
-    return { ...task, ...shown, pending: true };
-  });
+  ].flatMap((task) => toDue(task, projects).map((due) => ({ ...due, pending: true })));
   const blocks = planning.pending.map(({ change }) => change);
-  return withBlocks(withDue(open, created), blocks, marks);
+  return withBlocks(withDue(snapshot, created), blocks, marks, projects);
 }

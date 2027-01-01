@@ -442,3 +442,20 @@ describe("a task that no list has", () => {
     expect(followTask(old, { type: "complete", id: "other" }).subtasks).toEqual(old.subtasks);
   });
 });
+
+describe("the estimate of the draft", () => {
+  it("is sent as a number, only if one is typed, and checked", () => {
+    expect(createInput(draft({ title: "a" }), [])).not.toHaveProperty("estimateMinutes");
+    const typed = draft({ title: "a", estimateMinutes: " 45 " });
+    expect(createInput(typed, [])).toMatchObject({ estimateMinutes: 45 });
+    const from = draft({ title: "a", estimateMinutes: "45" });
+    expect(changedValues(from, { ...from, estimateMinutes: "" }).input).toEqual({
+      estimateMinutes: null,
+    });
+    for (const estimateMinutes of ["0", "10001", "1.5", "-2", "zehn"]) {
+      expect(checkDraft(draft({ title: "a", estimateMinutes }))).toEqual({
+        estimateMinutes: "invalidEstimate",
+      });
+    }
+  });
+});

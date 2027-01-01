@@ -22,7 +22,7 @@ import {
 } from "@/components/changes/changes-provider";
 import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import type { Watcher } from "@/features/tasks/tasks-provider";
-import { taskListeners } from "@/features/tasks/types";
+import { taskListeners, type TaskView } from "@/features/tasks/types";
 import { afterDrag } from "@/lib/changes/dragging";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useUnsaved } from "@/lib/changes/unsaved";
@@ -30,7 +30,7 @@ import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, watchWrites } from "@/lib/request";
 import { defaultTimeZone } from "@/lib/time-zone";
 
-import { markOf } from "./blocks";
+import { markOf, type TaskMark } from "./blocks";
 import { loadCalendar, sendChange, type Answer, type Outcome, type Range } from "./api";
 import { EventFormDialog } from "./event-form-dialog";
 import {
@@ -117,6 +117,8 @@ const refusals = [
   "series_too_long",
   "recurrence_ends_before_start",
   "exceptions_without_occurrence",
+  "event_repeats",
+  "too_many_completions",
 ] as const;
 
 export function CalendarProvider({ children }: { children: ReactNode }) {
@@ -276,13 +278,25 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   // Here and not in the calendar, as a change is made on other pages too.
   const heard = useEffectEvent<Watcher>((change, outcome, readAt = memory.afterAll()) => {
     if (outcome?.status !== "ok" || !change) return;
+    const noteTask = (mark: TaskMark) => {
+      const what = mark.type === "complete" || mark.type === "reopen" ? "done" : mark.type;
+      note({ key: `task ${mark.id} ${what}`, readAt, kind: "task", mark });
+    };
+    // Reopening a repeating task can take back its next occurrence.
+    const next = outcome.nextOccurrence;
+    if (change.type === "reopen" && next?.outcome === "trashed") {
+      noteTask({ id: next.id, type: "trash" });
+    }
+    if (change.type === "update") {
+      // The whole task as the server has it. Without it, only the next read knows.
+      const values = outcome.item as TaskView | undefined;
+      return values ? noteTask({ id: change.id, type: "update", values }) : tooOld(readAt);
+    }
     const mark = markOf(change);
-    if (mark) note({ key: `task ${mark.id}`, readAt, kind: "task", mark });
+    if (mark) noteTask(mark);
     else if (change.type === "create" && change.task.dueDate) {
       note({ key: `made ${change.task.id}`, readAt, kind: "made", task: change.task });
     }
-    // Only the next read knows where an edited task is shown.
-    else if (change.type === "update") tooOld(readAt);
   });
   useEffect(() => {
     const listener: Watcher = (...args) => heard(...args);

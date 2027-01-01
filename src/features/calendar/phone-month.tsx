@@ -9,7 +9,7 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
-import { entryColors, itemKey } from "./entry";
+import { entryColors, eventOf, itemKey } from "./entry";
 import { fitLines, linesThatFit } from "./month-fit";
 import { CalendarLink } from "./navigation";
 import { stepBy, type Steps } from "./use-steps";
@@ -120,16 +120,16 @@ export function PhoneMonth({ days, date: chosen, today, steps, loading }: Props)
                   >
                     {shown.map((lines, index) => {
                       const item = items[index]!;
-                      const done = item.kind !== "task" && item.event.block?.completed;
-                      const pending = item.kind === "task" ? item.task.pending : item.event.pending;
+                      const event = eventOf(item);
+                      const { completed, pending, title } = event;
                       return (
                         <span
                           key={itemKey(item)}
                           data-entry
-                          className={`shrink-0 rounded-chip px-0.5 py-0.5 ${entryColors(item)} ${done ? "line-through" : ""} ${pending ? "opacity-60" : ""}`}
+                          className={`shrink-0 rounded-chip px-0.5 py-0.5 ${entryColors(event, item.kind === "bar")} ${completed ? "text-muted line-through" : ""} ${pending ? "opacity-60" : ""}`}
                         >
                           <span className={clamps[lines - 1]}>
-                            {item.kind === "task" ? item.task.title : item.event.title}
+                            {title}
                           </span>
                         </span>
                       );

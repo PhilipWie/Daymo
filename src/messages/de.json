@@ -91,7 +91,8 @@
       "dueTime": "Uhrzeit",
       "project": "Projekt",
       "tags": "Tags",
-      "repeat": "Wiederholen"
+      "repeat": "Wiederholen",
+      "estimate": "Geschätzte Dauer in Minuten"
     },
     "removeDate": "Datum entfernen",
     "save": "Speichern",
@@ -127,7 +128,8 @@
         "until": "Gib das letzte Datum ein.",
         "count": "Gib eine ganze Zahl von 1 bis 999 ein.",
         "count_and_until": "Wähle entweder ein letztes Datum oder eine Anzahl."
-      }
+      },
+      "invalidEstimate": "Gib 1 bis 10000 Minuten ein."
     },
     "discardQuestion": "Deine Eingaben verwerfen?",
     "keepEditing": "Weiter bearbeiten",
@@ -270,7 +272,9 @@
     },
     "openAtLeast": "mindestens {count} offen",
     "doneIn": "Erledigt: {title}, Projekt: {project}",
-    "tomorrow": "Auf morgen"
+    "tomorrow": "Auf morgen",
+    "completeEntry": "Als erledigt markieren",
+    "reopenEntry": "Wieder öffnen"
   },
   "Trash": {
     "title": "Papierkorb",
@@ -529,7 +533,9 @@
       "resized": "Dauer von „{title}“ geändert: {when}",
       "seriesMoved": "Serie „{title}“ verschoben",
       "seriesResized": "Dauer der Serie „{title}“ geändert",
-      "plannedTask": "„{title}“ als Aufgabe eingeplant"
+      "plannedTask": "„{title}“ als Aufgabe eingeplant",
+      "completed": "„{title}“ ist erledigt.",
+      "reopened": "„{title}“ ist wieder offen."
     },
     "error": {
       "titleMissing": "Gib einen Titel ein.",
@@ -575,7 +581,9 @@
       "too_much_changed_text": "„{title}“ wurde nicht gespeichert: Die geänderten Termine dieser Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen. Kürze sie oder ändere die ganze Serie.",
       "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
       "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
-      "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie."
+      "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie.",
+      "event_repeats": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich. Hake die einzelnen Tage ab.",
+      "too_many_completions": "„{title}“ wurde nicht gespeichert: Die Serie hat zu viele erledigte Termine."
     },
     "drag": {
       "title": "Wiederholten Termin ändern",

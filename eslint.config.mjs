@@ -152,7 +152,7 @@ const offered = {
   calendar: ["types"],
   focus: ["task-focus"],
   tasks: ["tasks-provider", "types", "paths"],
-  planning: ["planning-provider", "planned-time", "types"],
+  planning: ["planning-provider", "planned-time", "types", "api"],
   "quick-add": ["shortcut", "header-quick-add"],
   search: ["api"],
 };
@@ -163,7 +163,7 @@ const offered = {
  */
 const composed = {
   today: [
-    "calendar/(agenda|calendar-provider|drop-question|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
+    "calendar/(agenda|calendar-provider|drop-question|entry-actions|entry-check|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
     "focus/(focus-provider|state|use-remaining)",
     "quick-add/inline-quick-add",
     "search/types",

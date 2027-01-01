@@ -308,6 +308,17 @@ function EventForm({ editor, events, titleField }: FormProps) {
         readOnly={saving}
         onChange={(notes) => set({ notes })}
       />
+      {/* A series is completed one occurrence at a time. */}
+      {editor.base && !gone && !conflict && !editor.base.recurrenceRule && (
+        <Button
+          variant="secondary"
+          className="self-start"
+          aria-disabled={saving}
+          onClick={() => events.toggleFrom(editor)}
+        >
+          {tasks(editor.base.completed ? "reopenEntry" : "completeEntry")}
+        </Button>
+      )}
 
       {gone && (
         <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">

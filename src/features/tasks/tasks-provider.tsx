@@ -33,6 +33,7 @@ import {
   useParticipant,
 } from "@/components/changes/changes-provider";
 import { useTaskFocus } from "@/features/focus/task-focus";
+import { loadBlockTask } from "@/features/planning/api";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
@@ -104,6 +105,14 @@ type Tasks = {
    */
   watch: (listener: Watcher) => () => void;
   toggle: (task: TaskView) => void;
+  /** Gives a task another date, time or estimate, as by dragging it. `text` says it. */
+  reschedule: (
+    task: TaskView,
+    values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
+    text: string,
+  ) => void;
+  /** Loads the task with this ID and opens its dialog. */
+  openById: (id: string, title: string) => Promise<void>;
   /** Moves a task to tomorrow. */
   postpone: (task: TaskView, move: Postponement) => void;
   /** With `tomorrow`, the dialog offers to move the task there. */
@@ -515,6 +524,41 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  function reschedule(
+    task: TaskView,
+    values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
+    text: string,
+  ) {
+    const { id, title } = task;
+    announce(text);
+    act(
+      { type: "update", id, values },
+      () => ({
+        type: "update",
+        id,
+        input: { ...values, expectedVersion: latestVersion(id, task.version) },
+      }),
+      title,
+      [listKey(task.projectId)],
+      ({ changed, changeId }) => {
+        if (changed) undoable(text, changeId, title);
+      },
+    );
+  }
+
+  // A second click must not open a second dialog.
+  const [loading] = useState(() => new Set<string>());
+  async function openById(id: string, title: string) {
+    if (loading.has(id)) return;
+    loading.add(id);
+    quiet();
+    const reply = await loadBlockTask(id);
+    loading.delete(id);
+    if ("status" in reply) return core.report(reply as Outcome, title);
+    receive(reply.snapshot);
+    tasks.openTask(reply.task);
+  }
+
   function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {
     const { id, title } = task;
     announce(t("announce.postponed", { title }));
@@ -646,6 +690,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     send,
     watch,
     toggle,
+    reschedule,
+    openById,
     postpone,
     openTask: (task, tomorrow) => {
       quiet();

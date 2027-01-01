@@ -8,12 +8,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { PageHeader } from "@/components/page-header";
-import { useCalendarContext } from "@/features/calendar/calendar-provider";
-import type { CalendarSnapshot, EventView } from "@/features/calendar/types";
+import { useOpenEntry } from "@/features/calendar/entry-actions";
+import type { CalendarSnapshot } from "@/features/calendar/types";
 import { useCalendar } from "@/features/calendar/use-calendar";
 import { useFollowToday } from "@/features/calendar/use-follow-today";
 import type { FocusSnapshot } from "@/features/focus/state";
-import { usePlanning } from "@/features/planning/planning-provider";
 import { searchPath } from "@/features/search/types";
 import { listOf } from "@/features/tasks/state";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
@@ -59,12 +58,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   useFollowToday(sameZone, rendered.from, day, () => void reload());
   useEffect(() => again(), [day]);
 
-  const planning = usePlanning();
-  const { events: editing } = useCalendarContext();
-  const open = (event: EventView) => {
-    if (event.block) return planning.openBlock(event.block, timeZone, true);
-    editing.openEvent(event, calendar.series[event.id]);
-  };
+  const open = useOpenEntry(timeZone, calendar.series);
 
   const blocks = events.flatMap((event) => event.block ?? []);
   const list = listOf(state, todayList);
