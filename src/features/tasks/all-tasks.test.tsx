@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-// The tasks page with its inline quick add, as the provider drives them.
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+// The list of all tasks, and the inline quick add of Today, as the provider
+// drives them.
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
 import { QuickAddKey } from "@/features/quick-add/quick-add-key";
 import { renderWithMessages } from "@/test/render";
 
@@ -61,11 +63,18 @@ beforeEach(() => {
   vi.setSystemTime(now);
   window.history.replaceState(null, "", "/tasks");
   vi.resetAllMocks();
+  // A narrow window, which opens dialogs. See `task-panel.test.tsx` for the panel.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   api.loadSnapshot.mockResolvedValue({ status: "offline" });
   api.sendChange.mockReturnValue(new Promise(() => {}));
 });
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   // A closed dialog steps back in the history, which would reach the next test.
   await act(() => new Promise<void>((done) => setTimeout(done, 20)));
 });
@@ -113,7 +122,8 @@ const snapshot = (open: TaskView[], readAt = 1, more = false): Snapshot => ({
 let tasks: ReturnType<typeof useTasks>;
 let leave: (gone: boolean) => void;
 
-function Page({ shown }: { shown: Snapshot }) {
+/** With `field`, the page has the inline quick add, as Today does. */
+function Page({ shown, field }: { shown: Snapshot; field?: boolean }) {
   const current = useTasks();
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -123,29 +133,30 @@ function Page({ shown }: { shown: Snapshot }) {
   return (
     <>
       <QuickAddKey />
+      {!gone && field && <InlineQuickAdd />}
       {!gone && <AllTasksView snapshot={shown} timeZone="Europe/Berlin" now={now} />}
     </>
   );
 }
 
-const show = (shown = snapshot([today, someday])) =>
+const show = (shown = snapshot([today, someday]), field = false) =>
   renderWithMessages(
     <ChangesProvider>
       <TasksProvider>
-        <Page shown={shown} />
+        <Page shown={shown} field={field} />
       </TasksProvider>
     </ChangesProvider>,
   );
 
-// jsdom applies no media queries, so the lists of both sizes are there.
-const part = (name: "desktop" | "phone") =>
-  within(document.querySelector<HTMLElement>(`[data-${name}]`)!);
-const wide = () => part("desktop");
-const phone = () => part("phone");
-const headings = () => wide().queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-const open = (title: string) => wide().getByRole("button", { name: title });
-const row = (title: string) => open(title).closest("li")!;
-const check = (title: string) => wide().getByRole("checkbox", { name: `Erledigt: ${title}` });
+// Without the title of a dialog.
+const headings = () =>
+  screen
+    .queryAllByRole("heading", { level: 2 })
+    .filter((heading) => !heading.closest("dialog"))
+    .map((heading) => heading.textContent);
+const open = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title}`) });
+const check = (title: string) =>
+  screen.getByRole("checkbox", { name: new RegExp(`^Erledigt: ${title}`) });
 const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Neue Aufgabe" });
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 const submit = () => fireEvent.submit(field().closest("form")!);
@@ -158,11 +169,10 @@ async function add(text: string) {
 }
 
 describe("the groups", () => {
-  it("name the project or Inbox of each row, and leave out empty ones", () => {
+  it("name the project of each row, and leave out empty ones", () => {
     show();
     expect(headings()).toEqual(["Heute", "Ohne Datum"]);
-    expect(within(row("Heute fällig")).getByText("Garten")).toBeTruthy();
-    expect(within(row("Irgendwann")).getByText("Eingang")).toBeTruthy();
+    expect(check("Heute fällig").getAttribute("aria-label")).toContain("Garten");
   });
 
   it("are filtered by the address, which back restores", async () => {
@@ -178,18 +188,18 @@ describe("the groups", () => {
   it("lose the tasks of a project at once when it is archived", () => {
     show();
     act(() => tasks.archive(garden.id, true));
-    expect(wide().queryByRole("button", { name: "Heute fällig" })).toBeNull();
-    expect(wide().getByRole("button", { name: "Irgendwann" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Heute fällig" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Irgendwann" })).toBeTruthy();
   });
 
   it("claim nothing about tasks that are left out", () => {
     window.history.replaceState(null, "", "/tasks?show=none");
     show(snapshot([today], 1, true));
     expect(screen.queryByText("Hier ist gerade nichts offen.")).toBeNull();
-    expect(wide().getByText(/Nur die ersten 1 offenen/)).toBeTruthy();
+    expect(screen.getByText(/Nur die ersten 1 offenen/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Alle" }));
-    expect(wide().getByText("mindestens 1 offen")).toBeTruthy();
+    expect(screen.getByText("mindestens 1 offen")).toBeTruthy();
   });
 });
 
@@ -208,29 +218,12 @@ describe("the focus", () => {
     });
     window.history.replaceState(null, "", "/tasks?show=today");
     show(snapshot([today]));
-    fireEvent.click(wide().getByRole("button", { name: "Heute fällig" }));
+    fireEvent.click(open("Heute fällig"));
     fireEvent.click(screen.getByRole("button", { name: "In den Papierkorb" }));
 
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Heute" })),
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Heute", pressed: true })),
     );
-  });
-
-  it("goes to the chosen filter when a subtask takes its task out of sight", () => {
-    window.history.replaceState(null, "", "/tasks?show=today");
-    const later = task("Später", {
-      status: "completed",
-      dueDate: "2030-06-01",
-      subtasks: [task("Teil", { status: "completed" })],
-    });
-    const shown = snapshot([]);
-    shown.lists[all] = { open: [], completed: [later], completedTotal: 1 };
-    show(shown);
-
-    act(() => check("Teil").focus());
-    fireEvent.click(check("Teil"));
-
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Heute" }));
   });
 
   it("follows a task to the group of its new date", async () => {
@@ -240,20 +233,20 @@ describe("the focus", () => {
       snapshot: snapshot([moved, someday], 2),
     });
     show();
-    fireEvent.click(wide().getByRole("button", { name: "Heute fällig" }));
+    fireEvent.click(open("Heute fällig"));
     fireEvent.change(screen.getByLabelText("Fällig am"), { target: { value: "2030-06-01" } });
     fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
 
     await waitFor(() => expect(headings()).toEqual(["Demnächst", "Ohne Datum"]));
     await waitFor(() =>
-      expect(document.activeElement).toBe(wide().getByRole("button", { name: "Heute fällig" })),
+      expect(document.activeElement).toBe(open("Heute fällig")),
     );
   });
 });
 
-describe("the lines of a phone", () => {
+describe("the lines", () => {
   const end = (title: string) =>
-    phone().getByRole("button", { name: new RegExp(`^${title}`) }).textContent!.slice(title.length);
+    open(title).textContent!.slice(title.length);
 
   it("say the time of today, the date otherwise, and nothing without one", () => {
     const shown = [
@@ -274,13 +267,15 @@ describe("the lines of a phone", () => {
     expect(end("Heute fällig")).toBe("");
     expect(end("Bald")).toBe(" 1. Juni");
     expect(end("Irgendwann")).toBe("");
-    expect(phone().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+    expect(headings()).toEqual([
       "Heute",
       "Demnächst",
       "Ohne Datum",
     ]);
-    expect(phone().getByRole("checkbox", { name: /Heute fällig.*Garten/ })).toBeTruthy();
-    expect(phone().queryByRole("button", { name: /Fokus/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /Heute fällig.*Garten/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Fokus/ })).toBeNull();
+    // The field of Today is not on this page.
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("are one line also for a completed task, and open the dialog", () => {
@@ -292,7 +287,7 @@ describe("the lines of a phone", () => {
     show(shown);
 
     expect(end("Fertig")).toBe("");
-    fireEvent.click(phone().getByRole("button", { name: "Irgendwann" }));
+    fireEvent.click(screen.getByRole("button", { name: "Irgendwann" }));
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Titel" }).value).toBe(
       "Irgendwann",
     );
@@ -300,12 +295,12 @@ describe("the lines of a phone", () => {
 
   it("pass the focus on, to the completed tasks after the last one", () => {
     show(snapshot([someday]));
-    const box = () => phone().getByRole("checkbox", { name: "Erledigt: Irgendwann" });
+    const box = () => screen.getByRole("checkbox", { name: "Erledigt: Irgendwann" });
     act(() => box().focus());
     fireEvent.click(box());
 
     // Its completed line is folded away.
-    expect(document.activeElement).toBe(phone().getByText("Erledigt (1)"));
+    expect(document.activeElement).toBe(screen.getByText("Erledigt (1)"));
   });
 });
 
@@ -318,7 +313,7 @@ it("asks for all tasks once they are loaded, with at most as many lists as allow
 
 describe("the inline quick add", () => {
   it("keeps its text while the page is left, and starts again after a discard", () => {
-    show();
+    show(undefined, true);
     type("Milch");
     act(() => leave(true));
     act(() => leave(false));
@@ -331,7 +326,7 @@ describe("the inline quick add", () => {
   });
 
   it("gets the key N, and the dialog does while it is hidden", () => {
-    show();
+    show(undefined, true);
     fireEvent.keyDown(document.body, { key: "n" });
     expect(document.activeElement).toBe(field());
     expect(document.querySelector("dialog[open]")).toBeNull();
@@ -343,7 +338,7 @@ describe("the inline quick add", () => {
   });
 
   it("forgets the error of an empty field on typing and on leaving it", async () => {
-    show();
+    show(undefined, true);
     const error = () => screen.queryByText("Gib einen Titel ein.");
     await add("Milch");
     act(() => field().focus());
@@ -360,7 +355,7 @@ describe("the inline quick add", () => {
 
   it("keeps a failed save behind its notice while the field is in use", async () => {
     api.sendChange.mockResolvedValue({ outcome: { status: "offline" } });
-    show();
+    show(undefined, true);
     await add("Milch");
 
     const button = await screen.findByRole("button", { name: "Ansehen" });
@@ -375,7 +370,7 @@ describe("the inline quick add", () => {
 
   it("shows the failed save once the page with the field is left", async () => {
     api.sendChange.mockResolvedValue({ outcome: { status: "offline" } });
-    show();
+    show(undefined, true);
     await add("Milch");
     await screen.findByRole("button", { name: "Ansehen" });
 
@@ -386,7 +381,7 @@ describe("the inline quick add", () => {
   it("says with a link that a task was created after the page was left", async () => {
     let answer: (value: unknown) => void = () => {};
     api.sendChange.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    show();
+    show(undefined, true);
     await add("Milch");
     act(() => leave(true));
     await act(async () =>
@@ -406,4 +401,10 @@ describe("the inline quick add", () => {
     act(() => leave(false));
     expect(field().closest("form")!.textContent).not.toContain("angelegt");
   });
+});
+
+it("opens the quick add dialog with the key N, as the page has no field", () => {
+  show();
+  fireEvent.keyDown(document.body, { key: "n" });
+  expect(document.querySelector("dialog[open]")).not.toBeNull();
 });

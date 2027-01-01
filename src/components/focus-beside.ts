@@ -9,6 +9,9 @@ export function focusFirst(root: ParentNode, selector: string): boolean {
   return false;
 }
 
+/** What every list keeps: its button to add, or the chosen filter. */
+export const lastResort = "[data-add], [data-home]";
+
 /** The title that opens the lists, as the last place of all. */
 export const titleButton = "[data-lists-title]";
 
@@ -21,7 +24,7 @@ export function focusBeside(control: HTMLElement, otherwise: string) {
   const beside = entry?.nextElementSibling ?? entry?.previousElementSibling;
   const next = beside?.querySelector<HTMLElement>("button");
   if (next) return next.focus();
-  if (!focusFirst(control.closest("dialog") ?? document, otherwise)) {
+  if (!focusFirst(control.closest("dialog, [data-task-panel]") ?? document, otherwise)) {
     focusFirst(document, titleButton);
   }
 }

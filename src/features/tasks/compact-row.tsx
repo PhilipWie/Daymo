@@ -1,4 +1,4 @@
-// A task as one line, as Today has it, and the list of all tasks on phones.
+// A task as one line, as Today and the list of all tasks have it.
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
@@ -9,6 +9,8 @@ import { CheckButton } from "./check-button";
 import type { ProjectView, TaskView } from "./types";
 
 export const rowClass = "flex min-h-14 items-center gap-1";
+/** The whole line of the chosen task. The ring tells it from the one in focus. */
+export const chosenClass = "rounded-control bg-surface-active inset-ring-2 inset-ring-accent-ink";
 export const openClass =
   "flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control px-2 text-left hover:bg-surface-hover aria-disabled:cursor-default";
 
@@ -32,25 +34,29 @@ type CompactRowProps = {
   /** The date or time at the end of the line. */
   end?: string | null;
   overdue?: boolean;
+  /** The panel beside the list shows it. */
+  chosen?: boolean;
   onToggle: (task: TaskView) => void;
   onOpen: (task: TaskView) => void;
 };
 
-export function CompactRow({ task, project, below, end, overdue, onToggle, onOpen }: CompactRowProps) {
+export function CompactRow(props: CompactRowProps) {
+  const { task, project, below, end, overdue, chosen, onToggle, onOpen } = props;
   const t = useTranslations("Today");
   const done = task.status === "completed";
 
   return (
-    <li data-task={task.id} className={rowClass}>
+    <li data-task={task.id} className={`${rowClass} ${chosen ? chosenClass : ""}`}>
       <CheckButton task={task} color={project?.color} project={project?.name} onToggle={onToggle} />
       <button
         type="button"
         data-title
+        aria-current={chosen || undefined}
         aria-disabled={task.pending || undefined}
         onClick={() => {
           if (!task.pending) onOpen(task);
         }}
-        className={openClass}
+        className={`${openClass} aria-[current]:hover:bg-transparent`}
       >
         <span className="min-w-0 flex-1">
           <span className={`block truncate font-medium ${done ? "text-muted line-through" : ""}`}>

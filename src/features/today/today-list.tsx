@@ -111,7 +111,7 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
 
   return (
     <div ref={container} className="flex flex-col gap-3">
-      <InlineQuickAdd forToday />
+      <InlineQuickAdd />
       <FocusLine initial={props.focus} />
       <section aria-label={t("agenda")} data-home tabIndex={-1}>
         {nothing && props.loading ? (

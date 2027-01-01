@@ -69,8 +69,10 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Tasks** (`M-TASK-*`)
 - Quick add shows what it recognised while the user types. The recognised row is hidden when the field is empty.
 - Groups: today including overdue, upcoming, no date. Empty groups are hidden.
-- The play button starts a focus session for that task. The task in focus has a highlighted row.
-- Below 768 px the list of all tasks has no cards and one line for each task, as on Today: check box, title, and the time of today or else the date, overdue in the danger colour. The dialog has the rest. The inbox and the projects keep their rows, as tasks are moved there by hand.
+- The play button of a row, in the inbox and the projects, starts a focus session for that task. The task in focus has a highlighted row.
+- All widths have one list of all tasks, without cards and with one line for each task, as on Today: check box, title, and the time of today or else the date, overdue in the danger colour. Filters are above it. There is no quick add field; the button in the header and the key open the dialog. The inbox and the projects keep their rows in a card, as tasks are moved there by hand. This replaces `tasks.html`.
+- From 1024 px, all tasks, the inbox and the projects have the chosen task in a panel beside the list, about 45 % of the width, on a soft panel that stays in view and scrolls by itself. Its row is highlighted and outlined. The panel has the form of the dialog with the planned time, project, subtasks, focus and trash first, and a save button that stays in view and is quiet while nothing changed. Without a chosen task it says what it is for. Escape and its X close it.
+- Input in the panel is never dropped unasked: another task or closing asks first. If the page is left or the window narrows, what is not saved goes on in the dialog. Narrower windows, new tasks, subtasks and other pages use the dialog.
 - The day panel shows time blocks and events. A task can be dragged into a free slot.
 
 **Today** (`M-TODAY-*`)

@@ -14,7 +14,7 @@ export function useOpenQuickAdd() {
   const { openQuickAdd } = useTasks();
   const pathname = usePathname();
   return () => {
-    // Today and the tasks page have a field of their own, the latter not on phones.
+    // Today has a field of its own.
     const inline = visibleInlineField();
     if (inline) return inline.focus();
     openQuickAdd(/^\/tasks\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null);
