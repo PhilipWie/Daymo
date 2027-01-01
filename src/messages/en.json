@@ -24,7 +24,10 @@
     "focus": "Focus",
     "settings": "Settings",
     "menu": "Menu",
-    "home": "{name}, go to Today"
+    "home": "{name}, go to Today",
+    "allTasks": "All tasks",
+    "search": "Search",
+    "listsOf": "{name}, open lists"
   },
   "Common": {
     "close": "Close",
@@ -65,6 +68,7 @@
     "completedList": "Completed tasks",
     "emptyTitle": "No tasks yet",
     "emptyDescription": "Add your first task with “New task”.",
+    "emptyDescriptionPhone": "Add your first task with the plus above.",
     "allDone": "All done.",
     "completed": "Completed ({count})",
     "completedLimit": "Only the {count} most recently completed tasks are shown.",
@@ -187,6 +191,7 @@
     "loginAgain": "Sign in in a new tab",
     "inbox": "Inbox",
     "emptyProject": "Add the first task of this project with “New task”.",
+    "emptyProjectPhone": "Add the first task of this project with the plus above.",
     "editSubtask": "Edit subtask",
     "subtaskOf": "Subtask",
     "unknownProject": "Unknown project",

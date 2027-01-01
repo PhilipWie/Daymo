@@ -10,6 +10,8 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { PageHeader } from "@/components/page-header";
+import { ListsTitle } from "@/components/shell/lists-title";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { Button } from "@/components/ui/button";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -298,7 +300,9 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
 
   return (
     <>
-      <PageHeader>{t("title")}</PageHeader>
+      <PageHeader actions={<HeaderQuickAdd />}>
+        <ListsTitle name={t("title")} />
+      </PageHeader>
       <form role="search" onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <label htmlFor={fieldId} className="text-sm font-medium">
@@ -421,7 +425,7 @@ export function SearchView({ snapshot, timeZone, now: serverNow }: Props) {
             ref={list}
             aria-label={t("results")}
             aria-busy={stale || undefined}
-            className={`${cardClass} ${stale ? "border border-dashed border-input" : ""}`}
+            className={`${cardClass} ${stale ? "border border-dashed border-input max-md:border-input" : ""}`}
           >
             {shown.rows.map((row) => (
               <ResultRow

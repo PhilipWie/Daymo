@@ -63,7 +63,10 @@ test.describe("logged in", () => {
       const response = await page.goto(path);
       expect(response!.status(), path).toBe(status);
       await expect(page).toHaveURL(path);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+      // The text that is seen: the task pages have a second title for phones.
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading, {
+        useInnerText: typeof heading === "string",
+      });
       // As the server rendered it. Scripts may set styles later.
       expect(await response!.text(), path).not.toMatch(/<[a-z][^<>]*\sstyle=/i);
     }

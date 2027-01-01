@@ -113,7 +113,6 @@ export function CalendarHeader({ address, steps, today, onNew, unplanned, onUnpl
   return (
     <>
       <PageHeader
-        plain
         headerClassName="max-md:mb-4"
         actions={
           // Only the plus on phones, where the title needs the room.

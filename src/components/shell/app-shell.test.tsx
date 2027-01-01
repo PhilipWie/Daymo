@@ -23,17 +23,15 @@ function show(path: string) {
 }
 
 describe("AppShell on phones", () => {
-  it.each(["/", "/calendar"])("has no menu button and no round quick add on %s", (path) => {
-    const view = show(path);
-    expect(screen.queryByRole("button", { name: "Menü" })).toBeNull();
-    expect(view.container.querySelector("[data-quick-add]")).toBeNull();
-    // The one of the sidebar stays, for its key.
-    expect(screen.getAllByRole("button", { name: "Erfassen" })).toHaveLength(1);
-  });
-
-  it("has both elsewhere", () => {
-    const view = show("/focus");
-    expect(screen.getByRole("button", { name: "Menü" })).toBeTruthy();
-    expect(view.container.querySelector("[data-quick-add]")).not.toBeNull();
-  });
+  it.each(["/", "/calendar", "/tasks", "/focus", "/settings"])(
+    "has no menu button and no round quick add on %s",
+    (path) => {
+      const view = show(path);
+      expect(screen.queryByRole("button", { name: "Menü" })).toBeNull();
+      expect(view.container.querySelector("[data-quick-add]")).toBeNull();
+      // The one of the sidebar stays, for its key.
+      expect(screen.getAllByRole("button", { name: "Erfassen" })).toHaveLength(1);
+      expect(view.container.querySelector("[data-plain-page]")).not.toBeNull();
+    },
+  );
 });

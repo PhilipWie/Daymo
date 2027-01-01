@@ -7,8 +7,10 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/page-header";
+import { ListsTitle } from "@/components/shell/lists-title";
 import { cardClass } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
 import { searchPath } from "@/features/search/types";
 import { isKnownTimeZone, today } from "@/lib/due-date";
@@ -19,6 +21,7 @@ import { inkClasses } from "@/components/ui/color-dot";
 import { groupTasks, taskFilters, toFilter, type TaskFilter } from "./groups";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { tasksPath } from "./paths";
+import { PhoneTasks } from "./phone-tasks";
 import { SearchLink } from "./search-link";
 import { listOf } from "./state";
 import { TaskRow } from "./task-row";
@@ -86,10 +89,41 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
     );
   };
 
+  // The same on both sizes, each with its own IDs.
+  const heading = (id: string, { group, tasks }: (typeof groups)[number]) => (
+    <div className="mb-2 flex items-baseline gap-2.5 px-1">
+      <h2 id={id} className="font-display text-xl font-semibold">
+        {t(`filter.${group}`)}
+      </h2>
+      <span className="text-muted">
+        {t(lists.more && group === groups.at(-1)!.group ? "openAtLeast" : "openCount", {
+          count: formatNumber(tasks.length, { locale }),
+        })}
+      </span>
+    </div>
+  );
+  const limit = lists.more && (
+    <p className="text-sm text-muted">
+      {t("openLimit", { count: formatNumber(lists.open.length, { locale }) })}{" "}
+      <Link href={searchPath} className="font-semibold underline">
+        {t("openLimitSearch")}
+      </Link>
+    </p>
+  );
+
   return (
     <>
-      <PageHeader actions={<SearchLink href={searchPath} inHeader />}>{t("title")}</PageHeader>
-      <div ref={container} className="flex flex-col gap-5">
+      <PageHeader
+        actions={
+          <>
+            <SearchLink href={searchPath} className="max-md:hidden" />
+            <HeaderQuickAdd />
+          </>
+        }
+      >
+        <ListsTitle name={t("title")} />
+      </PageHeader>
+      <div className="flex flex-col gap-5">
         <InlineQuickAdd />
 
         <div role="group" aria-label={t("filter.label")} className="flex flex-wrap gap-1.5">
@@ -124,43 +158,40 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
           )
         )}
 
-        {shown.map(({ group, tasks }) => (
-          <section key={group} aria-labelledby={`group-${group}`}>
-            <div className="mb-2 flex items-baseline gap-2.5 px-1">
-              <h2 id={`group-${group}`} className="font-display text-xl font-semibold">
-                {t(`filter.${group}`)}
-              </h2>
-              <span className="text-muted">
-                {t(lists.more && group === groups.at(-1)!.group ? "openAtLeast" : "openCount", {
-                  count: formatNumber(tasks.length, { locale }),
-                })}
-              </span>
-            </div>
-            <ul
-              data-section="open"
-              data-group={group}
-              aria-labelledby={`group-${group}`}
-              className={cardClass}
-            >
-              {tasks.map(row)}
+        <PhoneTasks
+          groups={shown}
+          completed={completed}
+          completedTotal={lists.completedTotal}
+          state={state}
+          now={now}
+          timeZone={timeZone}
+          heading={heading}
+          limit={limit}
+        />
+
+        <div ref={container} data-desktop className="max-md:hidden md:contents">
+          {shown.map((section) => (
+            <section key={section.group} aria-labelledby={`group-${section.group}`}>
+              {heading(`group-${section.group}`, section)}
+              <ul
+                data-section="open"
+                data-group={section.group}
+                aria-labelledby={`group-${section.group}`}
+                className={cardClass}
+              >
+                {section.tasks.map(row)}
+              </ul>
+            </section>
+          ))}
+
+          {limit}
+
+          <CompletedSection total={lists.completedTotal} shown={completed.length}>
+            <ul data-section="completed" aria-label={t("completedList")} className={cardClass}>
+              {completed.map(row)}
             </ul>
-          </section>
-        ))}
-
-        {lists.more && (
-          <p className="text-sm text-muted">
-            {t("openLimit", { count: formatNumber(lists.open.length, { locale }) })}{" "}
-            <Link href={searchPath} className="font-semibold underline">
-              {t("openLimitSearch")}
-            </Link>
-          </p>
-        )}
-
-        <CompletedSection total={lists.completedTotal} shown={completed.length}>
-          <ul data-section="completed" aria-label={t("completedList")} className={cardClass}>
-            {completed.map(row)}
-          </ul>
-        </CompletedSection>
+          </CompletedSection>
+        </div>
       </div>
     </>
   );

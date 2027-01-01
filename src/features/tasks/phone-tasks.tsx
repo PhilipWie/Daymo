@@ -1,0 +1,86 @@
+// The list of all tasks on phones: one line for each task, without cards.
+import { useLocale, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+
+import { isOverdue, today } from "@/lib/due-date";
+import { formatPlainTime } from "@/lib/format";
+
+import { CompactRow, useShortDate } from "./compact-row";
+import type { groupTasks } from "./groups";
+import type { State, TaskView } from "./types";
+import { CompletedSection, useTaskRows } from "./use-task-rows";
+
+type Group = ReturnType<typeof groupTasks>[number];
+
+type PhoneTasksProps = {
+  /** The groups that are shown. */
+  groups: Group[];
+  completed: TaskView[];
+  completedTotal: number;
+  state: State;
+  now: Date;
+  timeZone: string;
+  heading: (id: string, group: Group) => ReactNode;
+  /** Says that not all open tasks are listed. */
+  limit: ReactNode;
+};
+
+export function PhoneTasks({ groups, completed, state, now, timeZone, ...props }: PhoneTasksProps) {
+  const t = useTranslations("Tasks");
+  const locale = useLocale();
+  const { container, props: rows } = useTaskRows({
+    shown: { open: groups.flatMap(({ tasks }) => tasks), completed },
+    state,
+    now,
+    timeZone,
+  });
+  const day = today(now, timeZone);
+  const shortDate = useShortDate(day);
+
+  /** The time for today, else the date. Nothing without one, or for today without a time. */
+  function endOf({ dueDate, dueTime }: TaskView) {
+    if (!dueDate) return null;
+    if (dueDate === day) return dueTime ? formatPlainTime(dueTime, { locale }) : null;
+    return shortDate(dueDate);
+  }
+
+  function row(task: TaskView) {
+    const done = task.status === "completed";
+    return (
+      <CompactRow
+        key={task.id}
+        task={task}
+        project={state.meta.projects.find((project) => project.id === task.projectId)}
+        end={done ? null : endOf(task)}
+        overdue={!done && isOverdue(task, now, timeZone)}
+        onToggle={rows.onToggle}
+        onOpen={rows.onOpen}
+      />
+    );
+  }
+
+  return (
+    <div ref={container} data-phone className="flex flex-col gap-5 md:hidden">
+      {groups.map((group) => (
+        <section key={group.group} aria-labelledby={`phone-group-${group.group}`}>
+          {props.heading(`phone-group-${group.group}`, group)}
+          <ul
+            data-section="open"
+            data-group={group.group}
+            aria-labelledby={`phone-group-${group.group}`}
+          >
+            {group.tasks.map(row)}
+          </ul>
+        </section>
+      ))}
+
+      {props.limit}
+
+      <CompletedSection total={props.completedTotal} shown={completed.length}>
+        <ul data-section="completed" aria-label={t("completedList")}>
+          {completed.map(row)}
+        </ul>
+      </CompletedSection>
+    </div>
+  );
+}

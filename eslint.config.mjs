@@ -167,7 +167,7 @@ const composed = {
     "focus/(focus-panel|focus-provider|state|use-remaining)",
     "quick-add/inline-quick-add",
     "search/types",
-    "tasks/(check-button|state|task-row|use-task-rows)",
+    "tasks/(check-button|compact-row|state|task-row|use-task-rows)",
   ],
 };
 

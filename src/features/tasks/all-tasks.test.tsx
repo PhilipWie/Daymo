@@ -137,9 +137,15 @@ const show = (shown = snapshot([today, someday])) =>
     </ChangesProvider>,
   );
 
-const headings = () => screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-const row = (title: string) => screen.getByRole("button", { name: title }).closest("li")!;
-const check = (title: string) => screen.getByRole("checkbox", { name: `Erledigt: ${title}` });
+// jsdom applies no media queries, so the lists of both sizes are there.
+const part = (name: "desktop" | "phone") =>
+  within(document.querySelector<HTMLElement>(`[data-${name}]`)!);
+const wide = () => part("desktop");
+const phone = () => part("phone");
+const headings = () => wide().queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+const open = (title: string) => wide().getByRole("button", { name: title });
+const row = (title: string) => open(title).closest("li")!;
+const check = (title: string) => wide().getByRole("checkbox", { name: `Erledigt: ${title}` });
 const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Neue Aufgabe" });
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 const submit = () => fireEvent.submit(field().closest("form")!);
@@ -172,18 +178,18 @@ describe("the groups", () => {
   it("lose the tasks of a project at once when it is archived", () => {
     show();
     act(() => tasks.archive(garden.id, true));
-    expect(screen.queryByRole("button", { name: "Heute fällig" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Irgendwann" })).toBeTruthy();
+    expect(wide().queryByRole("button", { name: "Heute fällig" })).toBeNull();
+    expect(wide().getByRole("button", { name: "Irgendwann" })).toBeTruthy();
   });
 
   it("claim nothing about tasks that are left out", () => {
     window.history.replaceState(null, "", "/tasks?show=none");
     show(snapshot([today], 1, true));
     expect(screen.queryByText("Hier ist gerade nichts offen.")).toBeNull();
-    expect(screen.getByText(/Nur die ersten 1 offenen/)).toBeTruthy();
+    expect(wide().getByText(/Nur die ersten 1 offenen/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Alle" }));
-    expect(screen.getByText("mindestens 1 offen")).toBeTruthy();
+    expect(wide().getByText("mindestens 1 offen")).toBeTruthy();
   });
 });
 
@@ -202,7 +208,7 @@ describe("the focus", () => {
     });
     window.history.replaceState(null, "", "/tasks?show=today");
     show(snapshot([today]));
-    fireEvent.click(screen.getByRole("button", { name: "Heute fällig" }));
+    fireEvent.click(wide().getByRole("button", { name: "Heute fällig" }));
     fireEvent.click(screen.getByRole("button", { name: "In den Papierkorb" }));
 
     await waitFor(() =>
@@ -234,14 +240,72 @@ describe("the focus", () => {
       snapshot: snapshot([moved, someday], 2),
     });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Heute fällig" }));
+    fireEvent.click(wide().getByRole("button", { name: "Heute fällig" }));
     fireEvent.change(screen.getByLabelText("Fällig am"), { target: { value: "2030-06-01" } });
     fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
 
     await waitFor(() => expect(headings()).toEqual(["Demnächst", "Ohne Datum"]));
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Heute fällig" })),
+      expect(document.activeElement).toBe(wide().getByRole("button", { name: "Heute fällig" })),
     );
+  });
+});
+
+describe("the lines of a phone", () => {
+  const end = (title: string) =>
+    phone().getByRole("button", { name: new RegExp(`^${title}`) }).textContent!.slice(title.length);
+
+  it("say the time of today, the date otherwise, and nothing without one", () => {
+    const shown = [
+      task("Alt", { dueDate: "2030-05-09", dueTime: "09:00" }),
+      task("Lange her", { dueDate: "2029-12-01" }),
+      task("Früh", { dueDate: "2030-05-10", dueTime: "08:00" }),
+      task("Spät", { dueDate: "2030-05-10", dueTime: "18:00" }),
+      today,
+      task("Bald", { dueDate: "2030-06-01" }),
+      someday,
+    ];
+    show(snapshot(shown));
+
+    expect(end("Alt")).toBe(", Überfällig:  Gestern");
+    expect(end("Lange her")).toBe(", Überfällig:  1. Dez. 2029");
+    expect(end("Früh")).toBe(", Überfällig:  08:00");
+    expect(end("Spät")).toBe(" 18:00");
+    expect(end("Heute fällig")).toBe("");
+    expect(end("Bald")).toBe(" 1. Juni");
+    expect(end("Irgendwann")).toBe("");
+    expect(phone().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Heute",
+      "Demnächst",
+      "Ohne Datum",
+    ]);
+    expect(phone().getByRole("checkbox", { name: /Heute fällig.*Garten/ })).toBeTruthy();
+    expect(phone().queryByRole("button", { name: /Fokus/ })).toBeNull();
+  });
+
+  it("are one line also for a completed task, and open the dialog", () => {
+    const shown = snapshot([someday]);
+    shown.lists[all]!.completed = [
+      task("Fertig", { status: "completed", dueDate: "2030-05-01" }),
+    ];
+    shown.lists[all]!.completedTotal = 1;
+    show(shown);
+
+    expect(end("Fertig")).toBe("");
+    fireEvent.click(phone().getByRole("button", { name: "Irgendwann" }));
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Titel" }).value).toBe(
+      "Irgendwann",
+    );
+  });
+
+  it("pass the focus on, to the completed tasks after the last one", () => {
+    show(snapshot([someday]));
+    const box = () => phone().getByRole("checkbox", { name: "Erledigt: Irgendwann" });
+    act(() => box().focus());
+    fireEvent.click(box());
+
+    // Its completed line is folded away.
+    expect(document.activeElement).toBe(phone().getByText("Erledigt (1)"));
   });
 });
 

@@ -6,9 +6,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
+import { ListsTitle } from "@/components/shell/lists-title";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { EmptyState } from "@/components/ui/empty-state";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { searchPath } from "@/features/search/types";
 
 import { ColorDot } from "@/components/ui/color-dot";
@@ -34,10 +36,16 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
   return (
     <>
       <PageHeader
-        actions={<SearchLink href={searchPath} inHeader />}
+        actions={
+          <>
+            <SearchLink href={searchPath} className="max-md:hidden" />
+            <HeaderQuickAdd />
+          </>
+        }
         subtitle={<h2>{t("inbox")}</h2>}
+        wideSubtitle
       >
-        {t("title")}
+        <ListsTitle name={t("inbox")}>{t("title")}</ListsTitle>
       </PageHeader>
       <TaskList list={inbox} state={state} {...props} />
     </>
@@ -47,15 +55,16 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
 /** For an address that names no project, and for one that went to the trash. */
 export function ProjectNotFound() {
   const t = useTranslations("Projects");
+  const tasks = useTranslations("Tasks");
   // What could not be added to its tasks is still here.
   const id = String(useParams().id ?? "").toLowerCase();
   return (
     <>
-      <h1 className="sr-only">{t("notFoundTitle")}</h1>
-      {/* Beside the menu button of the phone. */}
-      <div className="max-md:pr-16">
-        <OrphanSubtasks list={id} />
-      </div>
+      {/* From `md` up, the title is only read out. */}
+      <PageHeader headerClassName="md:sr-only" actions={<HeaderQuickAdd />}>
+        <ListsTitle name={tasks("title")}>{t("notFoundTitle")}</ListsTitle>
+      </PageHeader>
+      <OrphanSubtasks list={id} />
       <EmptyState
         icon={FolderX}
         title={t("notFoundTitle")}
@@ -85,15 +94,15 @@ export function ProjectPage({ id, snapshot, ...props }: ViewProps & { id: string
   return (
     <>
       <PageHeader
+        actions={<HeaderQuickAdd />}
         subtitle={
           <p className="flex items-center gap-2">
-            <ColorDot color={project.color} onNav className="size-3 md:hidden" />
-            <ColorDot color={project.color} className="size-3 max-md:hidden" />
+            <ColorDot color={project.color} className="size-3" />
             {t("project")}
           </p>
         }
       >
-        {project.name}
+        <ListsTitle name={project.name} />
       </PageHeader>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -133,7 +142,9 @@ export function TagsPage({ snapshot }: { snapshot: Snapshot }) {
 
   return (
     <>
-      <PageHeader>{t("tags")}</PageHeader>
+      <PageHeader actions={<HeaderQuickAdd />}>
+        <ListsTitle name={t("tags")} />
+      </PageHeader>
       {tags.length === 0 ? (
         <EmptyState icon={Tags} title={t("noTags")} description={t("noTagsDescription")} />
       ) : (

@@ -13,12 +13,11 @@ import { useFocus } from "@/features/focus/focus-provider";
 import { clockText, focusSeconds, type FocusSnapshot } from "@/features/focus/state";
 import { useRemaining } from "@/features/focus/use-remaining";
 import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
-import { CheckButton } from "@/features/tasks/check-button";
-import type { State, TaskView } from "@/features/tasks/types";
+import { CompactRow, openClass, rowClass, useShortDate } from "@/features/tasks/compact-row";
+import type { State } from "@/features/tasks/types";
 import { CompletedSection, useTaskRows } from "@/features/tasks/use-task-rows";
 import { today } from "@/lib/due-date";
-import { formatPlainDate, formatTime, type PlainDate } from "@/lib/format";
-import { addDays } from "@/lib/recurrence/dates";
+import { formatTime } from "@/lib/format";
 
 import type { PhoneEntry, TodayRow } from "./model";
 
@@ -37,10 +36,6 @@ type Props = {
   onOpenEvent: (event: EventView) => void;
   tomorrow: (id: string) => (() => void) | undefined;
 };
-
-const rowClass = "flex min-h-14 items-center gap-1";
-const openClass =
-  "flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control px-2 text-left hover:bg-surface-hover aria-disabled:cursor-default";
 
 export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Props) {
   const t = useTranslations("Today");
@@ -62,55 +57,25 @@ export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Pr
   const day = today(now, timeZone);
   const time = (at: number) => formatTime(new Date(at), { locale, timeZone });
 
-  /** "Yesterday", or the short date, with the year if it is another one. */
-  function dueText(date: PlainDate) {
-    if (date === addDays(day, -1)) return t("yesterday");
-    const year = date.slice(0, 4) === day.slice(0, 4) ? undefined : "numeric";
-    return formatPlainDate(date, { locale, options: { day: "numeric", month: "short", year } });
-  }
+  const dueText = useShortDate(day);
 
   const when = (at?: number, until?: number) =>
     at !== undefined ? time(at) : until !== undefined ? t("until", { time: time(until) }) : null;
 
-  function checkbox(task: TaskView) {
+  /** A task or subtask as one line, with what it is part of. */
+  function taskRow({ task, parent }: TodayRow, end?: string | null, overdue?: boolean) {
     const project = state.meta.projects.find((other) => other.id === task.projectId);
     return (
-      <CheckButton
+      <CompactRow
+        key={task.id}
         task={task}
-        color={project?.color}
-        project={project?.name}
+        project={project}
+        below={parent && t("partOf", { title: parent.title })}
+        end={end}
+        overdue={overdue}
         onToggle={row.onToggle}
+        onOpen={row.onOpen}
       />
-    );
-  }
-
-  function title({ task, parent }: TodayRow, end?: ReactNode) {
-    const done = task.status === "completed";
-    return (
-      <button
-        type="button"
-        data-title
-        aria-disabled={task.pending || undefined}
-        onClick={() => {
-          if (!task.pending) row.onOpen(task);
-        }}
-        className={openClass}
-      >
-        <span className="min-w-0 flex-1">
-          <span className={`block truncate font-medium ${done ? "text-muted line-through" : ""}`}>
-            {task.title}
-          </span>
-          {parent && (
-            <>
-              {" "}
-              <span className="block truncate text-sm text-muted">
-                {t("partOf", { title: parent.title })}
-              </span>
-            </>
-          )}
-        </span>
-        {end}
-      </button>
     );
   }
 
@@ -139,26 +104,8 @@ export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Pr
         </li>
       );
     }
-    const { task } = item.row;
     const end = item.since ? dueText(item.since) : when(item.at, item.until);
-    return (
-      <li key={task.id} data-task={task.id} className={rowClass}>
-        {checkbox(task)}
-        {title(
-          item.row,
-          end && (
-            <>
-              {item.overdue && <span className="sr-only">, {t("overdue")}: </span>}{" "}
-              <span
-                className={`shrink-0 text-sm tabular-nums ${item.overdue ? "font-medium text-danger-ink" : "text-muted"}`}
-              >
-                {end}
-              </span>
-            </>
-          ),
-        )}
-      </li>
-    );
+    return taskRow(item.row, end, item.overdue);
   }
 
   const nothing = entries.length === 0 && done.length === 0;
@@ -189,12 +136,7 @@ export function PhoneToday({ entries, done, state, now, timeZone, ...props }: Pr
         {props.limit}
         <CompletedSection total={done.length} shown={done.length}>
           <ul data-section="completed">
-            {done.map((row) => (
-              <li key={row.task.id} data-task={row.task.id} className={rowClass}>
-                {checkbox(row.task)}
-                {title(row)}
-              </li>
-            ))}
+            {done.map((row) => taskRow(row))}
           </ul>
         </CompletedSection>
       </section>

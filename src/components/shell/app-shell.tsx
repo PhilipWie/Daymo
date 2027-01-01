@@ -3,7 +3,7 @@
 import {
   Calendar,
   ListTodo,
-  Menu,
+  Search,
   Settings,
   Sun,
   Timer,
@@ -19,6 +19,7 @@ import { appName } from "@/lib/app";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 
 import { activeTab, currentOf } from "./active";
+import { OpenListsContext } from "./lists-title";
 import { Logo } from "./logo";
 import { MenuLink, SheetContext } from "./menu-link";
 
@@ -44,14 +45,15 @@ function MoreLinks() {
 }
 
 type MenuSheetProps = {
-  children: ReactNode;
+  /** What the tab bar does not have. */
+  menu: ReactNode;
   onCover: (on: boolean) => void;
-  /** Without its button, on a page that has its own way to the settings. */
-  hidden?: boolean;
+  /** The page, whose title can open the sheet. */
+  children: ReactNode;
 };
 
-/** Below `md`: everything that the tab bar does not have. */
-function MenuSheet({ children, onCover, hidden }: MenuSheetProps) {
+/** Below `md`: everything that the tab bar does not have, opened from a title. */
+function MenuSheet({ menu, onCover, children }: MenuSheetProps) {
   const t = useTranslations("Shell");
   // Open on one address only, so that following a link closes it.
   const address = `${usePathname()}?${useSearchParams()}`;
@@ -70,25 +72,13 @@ function MenuSheet({ children, onCover, hidden }: MenuSheetProps) {
 
   return (
     <>
-      {/* On the coloured header of a page. Its focus ring is inside, so that it
-          also shows where a page has no header. */}
-      {!hidden && (
-        <button
-          type="button"
-          aria-label={t("menu")}
-          aria-haspopup="dialog"
-          onClick={() => setOpenAt(address)}
-          className="absolute top-[calc(1.5rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-10 flex size-12 cursor-pointer items-center justify-center rounded-card bg-nav-hover text-on-accent focus-visible:-outline-offset-6 focus-visible:outline-accent-ring md:hidden"
-        >
-          <Menu aria-hidden="true" className="size-5" />
-        </button>
-      )}
+      <OpenListsContext value={() => setOpenAt(address)}>{children}</OpenListsContext>
       <Dialog variant="sheet" open={open} onClose={close} title={t("menu")}>
         {/* Only while open: the sidebar has the same links. */}
         {open && (
           <SheetContext value={close}>
             <nav aria-label={t("menu")} className="mt-2 flex flex-col gap-6">
-              {children}
+              {menu}
             </nav>
           </SheetContext>
         )}
@@ -106,28 +96,22 @@ type AppShellProps = {
   /** While the menu of the phone is open. */
   onCover: (open: boolean) => void;
   /**
-   * Place for quick add (M-TASK-04), reachable from every screen: in the sidebar, and
-   * floating above the tab bar on phones, where Today and the calendar have their own
-   * way instead.
-   * Nothing is rendered without it.
-   * `--quick-add-space` in `globals.css` keeps the room that it covers on phones free.
+   * Place for quick add (M-TASK-04) in the sidebar. Also mounted on phones, for its
+   * key, where every page has its own way to it.
    */
   quickAdd?: ReactNode;
   /** Stands for the name of an area, for a feature that says more there. */
   names?: Partial<Record<(typeof areas)[number]["key"], ReactNode>>;
 };
 
-/** The frame of every page: a sidebar from `md` up, a tab bar and a menu below that. */
+/** The frame of every page: a sidebar from `md` up, a tab bar below that. */
 export function AppShell({ children, openTasks, lists, onCover, quickAdd, names }: AppShellProps) {
   const t = useTranslations("Shell");
   const projects = useTranslations("Projects");
   const pathname = usePathname();
-  // On phones, Today and the calendar have their own ways to quick add and no
-  // menu button in their header.
-  const plain = pathname === "/" || pathname === "/calendar";
 
   return (
-    <div className="min-h-dvh md:flex">
+    <div data-plain-page className="min-h-dvh md:flex">
       <a
         href="#content"
         className="sr-only rounded-control bg-surface font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-[calc(0.5rem+env(safe-area-inset-left))] focus:z-30 focus:flex focus:min-h-11 focus:items-center focus:px-4"
@@ -144,7 +128,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
           <Logo />
           {appName}
         </Link>
-        {/* Also on Today and the calendar on phones, where it is not seen, for its key. */}
+        {/* Also on phones, where it is not seen, for its key. */}
         {quickAdd && <div>{quickAdd}</div>}
         <nav aria-label={t("navigation")} className="hidden flex-1 flex-col gap-6 md:flex">
           <ul className="flex flex-col gap-0.5">
@@ -165,29 +149,40 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
         </nav>
       </div>
       <div className="relative min-w-0 flex-1">
-        <MenuSheet onCover={onCover} hidden={plain}>
-          {lists}
-          <MoreLinks />
+        <MenuSheet
+          onCover={onCover}
+          menu={
+            <>
+              <ul className="flex flex-col gap-0.5">
+                <li className="flex">
+                  <MenuLink
+                    exact
+                    href="/tasks"
+                    icon={icon(ListTodo)}
+                    name={t("allTasks")}
+                    count={openTasks}
+                    countText={projects("openTasks", { count: openTasks })}
+                  />
+                </li>
+                <li className="flex">
+                  <MenuLink exact href="/tasks/search" icon={icon(Search)} name={t("search")} />
+                </li>
+              </ul>
+              {lists}
+              <MoreLinks />
+            </>
+          }
+        >
+          <main
+            id="content"
+            tabIndex={-1}
+            className="pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.25rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
+          >
+            {/* Wider for a page that says so, such as the calendar. */}
+            <div className="mx-auto md:max-w-3xl md:has-[[data-wide]]:max-w-6xl">{children}</div>
+          </main>
         </MenuSheet>
-        <main
-          id="content"
-          tabIndex={-1}
-          className="pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+var(--quick-add-space)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.25rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
-        >
-          {/* Wider for a page that says so, such as the calendar. */}
-          <div className="mx-auto md:max-w-3xl md:has-[[data-wide]]:max-w-6xl">{children}</div>
-        </main>
       </div>
-      {/* On phones it follows the content, also with the keyboard. A second one,
-          as the one of the sidebar comes first there. */}
-      {quickAdd && !plain && (
-        <div
-          data-quick-add
-          className="fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+0.75rem)] z-10 md:hidden"
-        >
-          {quickAdd}
-        </div>
-      )}
       <nav
         aria-label={t("navigation")}
         className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"

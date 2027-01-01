@@ -11,6 +11,7 @@ import { RecordLinks } from "@/components/record-links";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { Section } from "@/components/ui/card";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { LengthSettings } from "@/features/focus/length-settings";
 import { readFocusSnapshot } from "@/features/focus/snapshot";
 import { appName } from "@/lib/app";
@@ -57,7 +58,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
 
   return (
     <>
-      <PageHeader>{t("title")}</PageHeader>
+      <PageHeader actions={<HeaderQuickAdd />}>{t("title")}</PageHeader>
       <div className="flex flex-col gap-8">
         <Section title={t("appearance")}>
           <ThemeSwitch current={await getUserTheme()} />

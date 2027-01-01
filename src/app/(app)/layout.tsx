@@ -8,10 +8,11 @@ import { themeColorEntries } from "@/lib/theme";
 import { requireSession } from "@/server/auth/session";
 import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
-// Replaces the theme colour of the root layout: these pages have a header.
+// Replaces the theme colour of the root layout: these pages are white on phones.
 export async function generateViewport(): Promise<Viewport> {
   await requireSession();
-  return { themeColor: themeColorEntries(await getUserTheme(), await getUserColorSet()) };
+  const [theme, color] = [await getUserTheme(), await getUserColorSet()];
+  return { themeColor: themeColorEntries(theme, color, { plain: true }) };
 }
 
 // Pages that must not show the navigation, such as the login, stay outside this group.

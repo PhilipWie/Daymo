@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { PageHeader } from "@/components/page-header";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { HistoryList } from "@/features/history/history-list";
 import { readHistorySnapshot } from "@/features/history/snapshot";
 import { parsePages } from "@/features/history/types";
@@ -20,7 +21,11 @@ export default async function HistoryPage({ searchParams }: PageProps<"/history"
 
   return (
     <>
-      <PageHeader back={{ href: "/settings", text: settings("back") }} subtitle={t("intro")}>
+      <PageHeader
+        back={{ href: "/settings", text: settings("back") }}
+        subtitle={t("intro")}
+        actions={<HeaderQuickAdd />}
+      >
         {t("title")}
       </PageHeader>
       <HistoryList snapshot={snapshot} />

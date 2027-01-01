@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { readCalendarSnapshot } from "@/features/calendar/snapshot";
@@ -7,21 +7,12 @@ import { readSnapshot } from "@/features/tasks/snapshot";
 import { todayList } from "@/features/tasks/types";
 import { TodayView } from "@/features/today/today-view";
 import { today } from "@/lib/due-date";
-import { themeColorEntries } from "@/lib/theme";
 import { requireSession } from "@/server/auth/session";
 import { getUserTimeZone } from "@/server/services/user-settings";
-import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Today");
   return { title: t("title") };
-}
-
-// Without a coloured header on phones, where the page is white.
-export async function generateViewport(): Promise<Viewport> {
-  await requireSession();
-  const [theme, color] = [await getUserTheme(), await getUserColorSet()];
-  return { themeColor: themeColorEntries(theme, color, { plain: true }) };
 }
 
 export default async function TodayPage() {

@@ -180,9 +180,8 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   }
 
   return (
-    <div data-wide data-plain-page>
+    <div data-wide>
       <PageHeader
-        plain
         subtitle={
           <>
             <p className="max-md:hidden">

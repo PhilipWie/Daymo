@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
+import { ListsTitle } from "@/components/shell/lists-title";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { renderWithMessages } from "@/test/render";
 
 import { TaskShell } from "./task-shell";
@@ -79,6 +81,10 @@ const page = (shown: Snapshot) => (
     <TasksProvider>
       <TaskShell snapshot={shown}>
         <Probe />
+        <h1>
+          <ListsTitle name="Seite" />
+        </h1>
+        <HeaderQuickAdd />
       </TaskShell>
     </TasksProvider>
   </ChangesProvider>
@@ -87,6 +93,7 @@ const page = (shown: Snapshot) => (
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   vi.clearAllMocks();
+  api.loadSnapshot.mockResolvedValue({ status: "offline" });
 });
 
 const sidebar = () => screen.getAllByRole("navigation", { name: "Hauptmenü" })[0]!;
@@ -130,17 +137,26 @@ it("leads from a tag to the search, and to all tags if there are many", () => {
 it("closes the menu of the phone for the page on screen, and one dialog per press of back", async () => {
   window.history.replaceState(null, "", "/settings");
   renderWithMessages(page(snapshot(1, 0)));
-  const button = screen.getByRole("button", { name: "Menü" });
+  const button = screen.getByRole("button", { name: "Seite, Listen öffnen" });
+  expect(button.getAttribute("aria-haspopup")).toBe("dialog");
   const sheet = () => document.querySelector("dialog[open] nav")?.closest("dialog") ?? null;
   const open = () => document.querySelectorAll("dialog[open]").length;
 
   fireEvent.click(button);
   const links = within(sheet()!);
+  expect(
+    links
+      .getAllByRole("link")
+      .slice(0, 3)
+      .map((entry) => entry.getAttribute("href")),
+  ).toEqual(["/tasks", "/tasks/search", "/tasks/inbox"]);
   // A link to another page takes the place of the entry of the sheet.
   expect(links.getByRole("link", { name: /^Eingang/ }).getAttribute("data-replace")).toBe("true");
   fireEvent.click(links.getByRole("link", { name: "Einstellungen" }));
   await waitFor(() => expect(sheet()).toBeNull());
   expect(window.location.pathname).toBe("/settings");
+
+  expect(document.activeElement).toBe(button);
 
   await act(() => new Promise((done) => setTimeout(done, 50)));
   fireEvent.click(button);
@@ -162,4 +178,19 @@ it("leads with the logo to Today, and only to the settings for trash and history
   expect(screen.queryByRole("link", { name: /Papierkorb|Verlauf/ })).toBeNull();
   const settings = within(sidebar()).getByRole("link", { name: "Einstellungen" });
   expect(settings.getAttribute("aria-current")).toBe("true");
+});
+
+it.each([
+  ["/settings", undefined],
+  [`/tasks/projects/${garden.id}`, "Garten"],
+])("opens quick add from the header on %s", (path, project) => {
+  window.history.replaceState(null, "", path);
+  renderWithMessages(page(snapshot(1, 0)));
+  const header = screen
+    .getAllByRole("button", { name: "Schnell erfassen" })
+    .find((button) => button.className.includes("md:hidden"))!;
+  fireEvent.click(header);
+
+  const dialog = within(document.querySelector<HTMLElement>("dialog[open]")!);
+  expect(!!dialog.queryByText(/Garten/)).toBe(!!project);
 });

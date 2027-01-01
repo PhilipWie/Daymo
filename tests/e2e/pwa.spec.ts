@@ -60,7 +60,8 @@ test("the caches hold the offline page and nothing about the user", async ({ pag
   for (const { name, heading: title = name } of destinations) {
     // A link with a count has it in its name.
     await page.getByRole("link", { name: new RegExp(`^${name}($| |,)`) }).click();
-    await expect(heading(page)).toHaveText(title);
+    // The text that is seen: the task pages have a second title for phones.
+    await expect(heading(page)).toHaveText(title, { useInnerText: typeof title === "string" });
   }
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
