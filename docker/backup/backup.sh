@@ -4,6 +4,8 @@
 #
 #   backup.sh [loop]   makes a backup whenever the newest one is a day old
 #   backup.sh now      makes one at once and prints the name of its file
+#   backup.sh now --keep-all
+#                      the same, but removes no old backup, for restoring
 #   backup.sh healthy  fails if there is no backup of the last 26 hours
 #
 # Only a complete and checked dump gets the name daymo-YYYYMMDDTHHMMSSZ.dump.
@@ -152,8 +154,11 @@ make_backup() {
   sync "$directory" 2>/dev/null
   made=$directory/$name
   log "Backup $name, $size bytes, $(($(date -u +%s) - started)) s$note"
-  remove_old "$made"
+  if "$remove"; then remove_old "$made"; fi
 }
+
+remove=true
+if [ "${2:-}" = --keep-all ]; then remove=false; fi
 
 days=${DAYMO_BACKUP_DAYS:-14}
 case $days in
@@ -191,7 +196,7 @@ case ${1:-loop} in
     exec sh "$0" loop
     ;;
   *)
-    echo "Usage: backup.sh [loop|now|healthy]" >&2
+    echo "Usage: backup.sh [loop|now [--keep-all]|healthy]" >&2
     exit 2
     ;;
 esac

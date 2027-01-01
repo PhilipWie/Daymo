@@ -155,6 +155,7 @@ If the agent gives the `version` of an item, Daymo refuses a change that is base
 - Begin with **Read only**, and allow writing when you need it.
 - Use one token per agent, so that the history tells them apart and you can revoke one alone.
 - To revoke a token, choose **Revoke** next to it under **Access for agents**. It loses its access at once.
+- [Restoring a backup](../README.md#restoring) revokes all tokens. Create new ones afterwards.
 - Over all your tokens, Daymo works on at most 4 requests at once, lets 20 more wait for up to 10 seconds and takes at most 300 requests per minute. Whatever is above gets `429`.
 - After 20 failed attempts within 15 minutes, further wrong or missing tokens are answered with `429` until that time is over. Valid tokens keep working.
 - Titles, notes and names reach the agent and the model provider behind it. So they **may leave your tailnet**, even though Daymo itself does not.
