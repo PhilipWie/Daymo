@@ -42,6 +42,7 @@ export function allDay(id: string, startDate: string, endDate = startDate): AllD
   };
 }
 
+/** With the time as the server says it, `HH:MM:SS`. */
 export function dueTask(id: string, dueDate: string, dueTime: string | null = null): DueTaskView {
   return {
     id,

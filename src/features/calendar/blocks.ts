@@ -94,7 +94,7 @@ export const taskOfDue = (task: DueTaskView): TaskView =>
     recurrenceRule: task.repeats ? "repeats" : null,
     priority: task.priority,
     dueDate: task.dueDate,
-    dueTime: task.dueTime?.slice(0, 5) ?? null,
+    dueTime: task.dueTime,
     estimateMinutes: task.estimateMinutes,
   });
 
@@ -118,6 +118,8 @@ export function toDue(task: TaskView, projects: ProjectView[]): DueTaskView[] {
       estimateMinutes: task.estimateMinutes ?? null,
       completed: status === "completed",
       repeats: !!task.recurrenceRule,
+      // Only the ID counts here, which ticking the parent goes by.
+      ...(task.parentId && { parent: { id: task.parentId, title: "" } }),
       ...projectOf(task.projectId, projects),
     },
   ];
@@ -237,7 +239,10 @@ export function withBlocks(
     (all, change) => withChange(all, change, snapshot),
     snapshot.blocks ?? [],
   );
-  let tasks = snapshot.tasks;
+  // The server says times with seconds, which it does not take back.
+  let tasks = snapshot.tasks.map((task) =>
+    task.dueTime ? { ...task, dueTime: task.dueTime.slice(0, 5) } : task,
+  );
   for (const mark of marks) {
     const { id, type } = mark;
     if (mark.type === "postpone") {

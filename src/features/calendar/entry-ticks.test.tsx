@@ -5,10 +5,12 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot, TaskView } from "@/features/tasks/types";
+import { updateTaskSchema } from "@/lib/task-input";
 import { renderWithMessages } from "@/test/render";
 
 import { loadCalendar, sendChange } from "./api";
@@ -119,7 +121,7 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-const show = () =>
+const show = (shown = snapshot, view: "week" | "month" = "week", date = "2026-12-31") =>
   renderWithMessages(
     <ChangesProvider>
       <PlanningProvider>
@@ -127,8 +129,8 @@ const show = () =>
           <CalendarProvider>
             <ZoomProvider initial={0}>
               <CalendarView
-                snapshot={snapshot}
-                address={{ view: "week", date: "2026-12-31" }}
+                snapshot={shown}
+                address={{ view, date }}
                 followsToday={false}
                 now={now}
               />
@@ -156,7 +158,12 @@ async function drag(element: Element, from: object, to: object) {
     await vi.advanceTimersByTimeAsync(20);
   });
 }
-const sent = () => sendTask.mock.calls[0]![0] as { type: string; id: string; input: object };
+/** The first request of the tasks, which the server would take. */
+function sent() {
+  const request = sendTask.mock.calls[0]![0] as { type: string; id: string; input: object };
+  if (request.type === "update") expect(updateTaskSchema.safeParse(request.input).error).toBe(undefined);
+  return request;
+}
 
 describe("the check box of an entry", () => {
   it("stands on every entry that is high enough, beside its button", () => {
@@ -334,5 +341,135 @@ describe("a due task", () => {
     await drag(entry("Bericht"), spot("2026-12-29", 17), spot("2026-12-30", 9));
     // The calendar has not been read again.
     expect(entry("Bericht").textContent).toContain("09:00 – 10:00");
+  });
+});
+
+describe("a due task, further", () => {
+  it("keeps its time when it is dragged to another day of the month", async () => {
+    // The grid of December starts in November.
+    show({ ...snapshot, from: "2026-11-30" }, "month");
+    await drag(entry("Bericht"), inRow("2026-12-29"), inRow("2026-12-30"));
+    expect(sent()).toEqual({
+      type: "update",
+      id: "Bericht",
+      input: { dueDate: "2026-12-30", dueTime: "17:00", expectedVersion: 4 },
+    });
+  });
+
+  /** A week with a clock change, with the task the day before at 10:00 and on it at 01:00. */
+  const around = (day: string, before: string, from: string, to: string): CalendarSnapshot => ({
+    ...snapshot,
+    from,
+    to,
+    series: {},
+    events: [],
+    blocks: [],
+    tasks: [
+      { ...report, id: "Früher", title: "Früher", dueDate: before, dueTime: "10:00:00" },
+      { ...report, dueDate: day, dueTime: "01:00:00" },
+    ],
+  });
+  const week = (date: string, hours: number, first: string) => ({
+    clientX: ((Date.parse(date) - Date.parse(first)) / 86_400_000) * 100 + 50,
+    clientY: hours * 60,
+  });
+
+  it.each([
+    ["2027-03-28", "2027-03-27", "2027-03-22", 120],
+    ["2027-10-31", "2027-10-30", "2027-10-25", 240],
+  ])("is moved and resized on %s by the clock", async (day, before, first, minutes) => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const data = (this as HTMLElement).dataset;
+      if (!data.day) return rect(0, 0, 2000, 3000);
+      return rect(week(data.day, 0, first).clientX - 50, 0, 100, 1440);
+    });
+    show(around(day, before, first, day), "week", day);
+    const handle = entry("Bericht").closest("li")!.querySelector("[data-resize]")!;
+    // It is an hour from 01:00, and its end is dragged to 04:00 on the clock.
+    const end = day === "2027-03-28" ? 3 : 2;
+    await drag(handle, week(day, end, first), week(day, end + (4 - end), first));
+    expect(sent()).toMatchObject({ id: "Bericht", input: { estimateMinutes: minutes } });
+    await act(async () => {
+      unanswered.shift()!({ outcome: { status: "offline" } });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    sendTask.mockClear();
+    await drag(entry("Früher"), week(before, 10, first), week(day, 9, first));
+    expect(sent()).toMatchObject({ id: "Früher", input: { dueDate: day, dueTime: "09:00" } });
+    expect(entry("Früher").textContent).toContain("09:00 – 10:00");
+  });
+
+  it.each(["move", "resize"])("goes back with Undo after a %s", async (kind) => {
+    const item = { ...report, dueTime: "17:00", status: "open" };
+    sendTask.mockResolvedValue({
+      outcome: { status: "ok", item, changed: true, changeId: "c", versions: [] },
+    });
+    vi.mocked(sendUndo).mockResolvedValue({
+      outcome: { status: "ok", changeId: "u", versions: [] },
+      tasks: { readAt: now + 10, meta: { projects: [], tags: [], inboxOpen: 0, timeZone: "Europe/Berlin" }, lists: {} },
+    } as Awaited<ReturnType<typeof sendUndo>>);
+    show();
+    if (kind === "move") {
+      await drag(entry("Bericht"), spot("2026-12-29", 17), spot("2026-12-30", 9));
+    } else {
+      const handle = entry("Bericht").closest("li")!.querySelector("[data-resize]")!;
+      await drag(handle, spot("2026-12-29", 18), spot("2026-12-29", 19));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
+    await settle();
+    expect(vi.mocked(sendUndo).mock.calls[0]![0]).toMatchObject({ changeId: "c" });
+    expect(entry("Bericht").textContent).toContain("17:00 – 18:00");
+  });
+
+  it("shows the next repetition after it was ticked", async () => {
+    const next = { ...report, id: "Nächster", title: "Nächster", dueDate: "2027-01-01" };
+    vi.mocked(loadCalendar).mockResolvedValue({
+      ...snapshot,
+      readAt: now + 10,
+      tasks: [{ ...report, completed: true }, next, snapshot.tasks[1]!],
+    });
+    sendTask.mockResolvedValue({
+      outcome: {
+        status: "ok",
+        item: { ...report, dueTime: "17:00", status: "completed", version: 5 },
+        changed: true,
+        changeId: "c",
+        versions: [],
+        nextOccurrence: { id: "Nächster", dueDate: "2027-01-01", outcome: "created" },
+      },
+    });
+    show();
+    fireEvent.click(box("Bericht"));
+    await settle();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(checked("Bericht")).toBe("true");
+    expect(entry("Nächster")).not.toBeNull();
+  });
+});
+
+describe("opening again by the check box", () => {
+  const done = <Item,>(item: Item) => ({ ...item, completed: true });
+  const all: CalendarSnapshot = {
+    ...snapshot,
+    events: [
+      done(timed("Termin", "2026-12-28T09:00", "2026-12-28T10:00")),
+      done(course.event),
+    ],
+    tasks: [done(report)],
+    blocks: [{ ...snapshot.blocks![0]!, endsAt: "2026-12-30T14:00:00.000Z", completed: true }],
+  };
+
+  it.each([
+    ["Termin", () => vi.mocked(sendChange), { type: "reopen", id: "Termin" }],
+    ["Kurs", () => vi.mocked(sendChange), { type: "reopenOccurrence", date: "2026-12-30" }],
+    ["Planen", () => sendTask, { type: "reopen", id: "Planen" }],
+    ["Bericht", () => sendTask, { type: "reopen", id: "Bericht" }],
+  ])("opens %s again", async (title, api, request) => {
+    show(all);
+    expect(checked(title)).toBe("true");
+    fireEvent.click(box(title));
+    await settle();
+    expect(checked(title)).toBe("false");
+    expect(api().mock.calls[0]![0]).toMatchObject(request);
   });
 });

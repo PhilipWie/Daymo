@@ -26,7 +26,7 @@ import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { maxEstimateMinutes } from "@/lib/task-input";
 import { localTimeAt } from "@/lib/time-zone";
 
-import { defaultDueMinutes, dueEvent, taskOfDue } from "./blocks";
+import { dueEvent, taskOfDue } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
 import { checkDraft, draftOf, isChanged, viewOf, type EventDraft } from "./draft";
 import {
@@ -226,7 +226,7 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     const next = { ...due, ...values };
     const same =
       next.dueDate === due.dueDate &&
-      next.dueTime?.slice(0, 5) === due.dueTime?.slice(0, 5) &&
+      next.dueTime === due.dueTime &&
       next.estimateMinutes === due.estimateMinutes;
     if (same) return;
     const key = type === "resize" ? "resized" : "moved";
@@ -362,13 +362,25 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
       const max = event.block ? maxBlockMinutes : event.due ? maxEstimateMinutes : undefined;
       times = resized(present, next, first, timeZone, zone, max);
     }
+    // A due task that was cut at midnight gets its whole length elsewhere.
+    const { due } = event;
+    const shown =
+      due && type === "move" && times !== present ? dueTimes(due, times.startsAt) : times;
     return {
-      preview: axisPreview(times, to.days),
+      preview: axisPreview(shown, to.days),
       commit: (refocus) => {
         if (times === present) return;
         dropped(event, { ...draft, ...draftTimes(times, draft.timeZone) }, type, refocus);
       },
     };
+  }
+
+  /** How a due task is drawn that starts then. */
+  function dueTimes(due: DueTaskView, startsAt: Date): Times {
+    const local = localTimeAt(startsAt, timeZone);
+    const at = { ...due, dueDate: local.slice(0, 10), dueTime: local.slice(11) };
+    const shown = dueEvent(at, timeZone) as TimedEventView;
+    return { startsAt: new Date(shown.startsAt), endsAt: new Date(shown.endsAt) };
   }
 
   function axisPreview(times: Times, days: PlainDate[]): DragPreview {
@@ -424,11 +436,9 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     const first = to.days[0]!;
     const wall = daysBetween(first, to.day) * dayMinutes + to.minute;
     const startsAt = instantAt(plannedStart(wall, to.days.length), first, timeZone);
-    const minutes = due.estimateMinutes ?? defaultDueMinutes;
-    const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
     const local = localTimeAt(startsAt, timeZone);
     return {
-      preview: axisPreview({ startsAt, endsAt }, to.days),
+      preview: axisPreview(dueTimes(due, startsAt), to.days),
       commit: () =>
         reschedule(due, { dueDate: local.slice(0, 10), dueTime: local.slice(11) }, "move"),
     };

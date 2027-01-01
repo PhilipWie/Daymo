@@ -551,7 +551,7 @@ export function useEventEditor(core: Core) {
   }
 
   /** Completes an event or one occurrence, or opens it again. */
-  function toggle(event: EventView) {
+  function toggle(event: EventView, after?: (ok: boolean) => void) {
     const completed = !event.completed;
     const { id, title, version, occurrenceDate: date } = event;
     const next = { ...event, completed };
@@ -563,6 +563,7 @@ export function useEventEditor(core: Core) {
         : { type: completed ? "complete" : "reopen", id, input };
     };
     const answered = (outcome: Outcome) => {
+      after?.(outcome.status === "ok");
       if (outcome.status === "ok") {
         const text = t(`notice.${completed ? "completed" : "reopened"}`, { title });
         return notify(text, outcome.changeId, title);
@@ -585,8 +586,16 @@ export function useEventEditor(core: Core) {
   function toggleFrom(editor: EventEditor) {
     if (sending.has(editor.key)) return;
     const base = editor.base!;
-    toggle(base);
-    if (!isUnsaved(editor)) return remove(editor);
+    const clean = !isUnsaved(editor);
+    /** The form that stays says what the entry is, also after a failure. */
+    const say = (completed: boolean) => {
+      const waiting = latest.current.find((other) => other.key === editor.key);
+      if (!waiting?.base) return;
+      const occurrence = waiting.occurrence && { ...waiting.occurrence, completed };
+      put({ ...waiting, base: { ...waiting.base, completed }, occurrence });
+    };
+    toggle(base, clean ? undefined : (ok) => say(ok ? !base.completed : base.completed));
+    if (clean) return remove(editor);
     const completed = !base.completed;
     const occurrence = editor.occurrence && { ...editor.occurrence, completed };
     put({ ...editor, base: { ...base, completed }, occurrence });

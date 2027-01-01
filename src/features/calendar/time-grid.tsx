@@ -416,7 +416,9 @@ export function TimeGrid({
               </h2>
               <div
                 data-above
-                data-drop-day={date}
+                // A plain grid is one day: nowhere to go by days, and no place for a
+                // task to lose its time, as it would not be shown there.
+                data-drop-day={plain ? undefined : date}
                 data-drop-over={over || undefined}
                 {...free(() => onNew({ day: date }))}
                 // They stick, so there is nothing to scroll to from above.
