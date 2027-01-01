@@ -1,6 +1,11 @@
 // Reads what is on screen again every minute, for as long as the window is
-// visible, and on coming back to it.
+// visible, and on coming back to it. After an answer that the session has ended,
+// only coming back asks once, as the user may have signed in elsewhere.
 import { useEffect, useEffectEvent } from "react";
+
+import { sessionOver } from "@/lib/request";
+
+import { isDragging } from "./dragging";
 
 export const REFRESH_EVERY = 60_000;
 /** At least this long after it appeared, also if what is shown is already old. */
@@ -44,7 +49,7 @@ export function useRefresh(read: () => unknown, { of, readAt, onReturn }: Option
 
     async function attempt() {
       if (running || over || !visible()) return;
-      if (document.documentElement.hasAttribute("data-dragging-entry")) {
+      if (isDragging()) {
         clearTimeout(timer);
         timer = setTimeout(() => void attempt(), DRAG_PAUSE);
         return;
@@ -62,8 +67,10 @@ export function useRefresh(read: () => unknown, { of, readAt, onReturn }: Option
       clearTimeout(timer);
       if (running || over || !visible()) return;
       timer = setTimeout(() => {
+        // Looks again later, as signing in does not start anything here.
+        if (sessionOver()) timer = setTimeout(wait, REFRESH_EVERY);
         // It may have been read in between.
-        if (Date.now() >= due()) void attempt();
+        else if (Date.now() >= due()) void attempt();
         else wait();
       }, Math.max(due() - Date.now(), 0));
     }
@@ -71,7 +78,7 @@ export function useRefresh(read: () => unknown, { of, readAt, onReturn }: Option
       if (!visible()) return clearTimeout(timer);
       const now = Date.now();
       const old = now >= since() + REFRESH_EVERY;
-      const wanted = onReturn ? now - returned > SAME_MOMENT : old;
+      const wanted = onReturn || sessionOver() ? now - returned > SAME_MOMENT : old;
       returned = now;
       if (wanted) void attempt();
       else wait();

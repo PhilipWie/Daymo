@@ -9,18 +9,28 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 
-import { useChanges, useDialogTurn } from "@/components/changes/changes-provider";
+import {
+  useChanges,
+  useDialogTurn,
+  useParticipant,
+} from "@/components/changes/changes-provider";
+import { usePlanningParticipant } from "@/features/planning/planning-provider";
+import type { Watcher } from "@/features/tasks/tasks-provider";
+import { taskListeners } from "@/features/tasks/types";
+import { afterDrag } from "@/lib/changes/dragging";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { useReload } from "@/lib/changes/use-reload";
 import { isUnknown, watchWrites } from "@/lib/request";
 import { defaultTimeZone } from "@/lib/time-zone";
 
+import { markOf } from "./blocks";
 import { loadCalendar, sendChange, type Answer, type Outcome, type Range } from "./api";
 import { EventFormDialog } from "./event-form-dialog";
 import {
@@ -29,12 +39,16 @@ import {
   isFresh,
   keep,
   lastRead,
+  outdate,
   rangeKey,
+  remember,
   type Change,
+  type Done,
+  type Past,
   type Read,
   type Store,
 } from "./state";
-import type { CalendarSnapshot } from "./types";
+import { eventKey, type CalendarSnapshot } from "./types";
 import { useEventEditor, type Command } from "./use-event-editor";
 
 type Pending = { key: number; change: Change };
@@ -53,16 +67,24 @@ type Calendar = {
   receive: (snapshot: CalendarSnapshot, rendered?: boolean) => void;
   /** Says which range is on screen, so that answers bring it. */
   show: (range: Range & { timeZone: string }) => void;
-  /** Loads the shown range until the server answers. */
-  reload: () => Promise<void>;
+  /** The changes that are done, for what was read before them. */
+  past: Past;
+  /**
+   * Loads the shown range until the server answers, while the window is visible.
+   * `goOn` also while it is hidden, for a change whose answer is unknown.
+   */
+  reload: (goOn?: boolean) => Promise<void>;
   /** Loads the shown range once. */
   refresh: () => Promise<unknown>;
   problem: Problem | null;
   /** When these days were read last, and nothing was changed here since. */
   readSince: (range: Range) => number | undefined;
   fresh: (range: Range) => boolean;
-  /** Reads those that are not fresh, one after the other. Replaces those before. */
-  readAhead: (ranges: Range[]) => Promise<void>;
+  /**
+   * Reads those that are not fresh, one after the other, once `after` is. What
+   * does not work is tried again later. Replaces those before.
+   */
+  readAhead: (ranges: Range[], after?: Range) => void;
   events: ReturnType<typeof useEventEditor>;
 };
 
@@ -102,10 +124,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const onLogin = usePathname() === "/login";
   const { report, settle, undoable, announce, quiet, hush, stamp, latestVersion, sendInTurn } =
     useChanges();
-  const [{ store, pending }, setData] = useState<{ store: Store; pending: Pending[] }>({
-    store: {},
-    pending: [],
-  });
+  const [{ store, pending, past }, setData] = useState<{
+    store: Store;
+    pending: Pending[];
+    past: Past;
+  }>({ store: {}, pending: [], past: { done: [] } });
   // The range on screen, or the last one, and the zone of the user.
   const shown = useRef<Range & { timeZone: string }>(null);
 
@@ -116,17 +139,22 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     let changes = 0;
     let sessions = 0;
     let waiting: Range[] = [];
+    let shownRange: Range | undefined;
     let reading = false;
+    /** The newest time of the server that is known here. */
+    let latest = 0;
 
     const mark = (snapshot: CalendarSnapshot) => {
       const { from, to, tooMany } = snapshot;
       reads.set(rangeKey(snapshot), { from, to, tooMany, at: Date.now() });
     };
-    const put = (snapshot: CalendarSnapshot) =>
+    const put = (snapshot: CalendarSnapshot) => {
+      latest = Math.max(latest, snapshot.readAt);
       setData((data) => {
         const next = keep(data.store, snapshot);
         return next === data.store ? data : { ...data, store: next };
       });
+    };
     /**
      * For the end of the session: nothing of it stays. While its days are still
      * on screen, until the login, `onScreen` stays.
@@ -137,13 +165,18 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       setData((data) => {
         const all = Object.entries(data.store);
         const left = all.filter(([, kept]) => onScreen && covers(kept, onScreen));
-        return left.length === all.length ? data : { ...data, store: Object.fromEntries(left) };
+        if (onScreen) {
+          return left.length === all.length ? data : { ...data, store: Object.fromEntries(left) };
+        }
+        return { ...data, store: {}, past: { done: [] } };
       });
     }
     async function read(range: Range) {
       const { from, to } = range;
       const before = { changes, sessions };
       const next = await loadCalendar(from, to, SEND_TIMEOUT);
+      // Not under something that is being dragged.
+      await afterDrag();
       // Of a session that has ended in between.
       if (before.sessions !== sessions) return "signed_out";
       if ("status" in next) {
@@ -158,8 +191,24 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const readSince = (range: Range) => lastRead(reads.values(), range);
     const fresh = (range: Range) => isFresh(reads.values(), range, Date.now());
 
+    async function readOn() {
+      if (reading) return;
+      reading = true;
+      while (waiting.length && shownRange && fresh(shownRange)) {
+        if (document.visibilityState !== "visible") break;
+        const range = waiting[0]!;
+        // Offline or signed out, the others would fail too. They stay for later.
+        if (!fresh(range) && (await read(range)) !== "ok") break;
+        if (waiting[0] === range) waiting.shift();
+      }
+      reading = false;
+    }
+
     return {
       read,
+      readOn,
+      /** A time of the server after all that has been read so far. */
+      afterAll: () => latest + 1,
       /** At the login. Also what is still being read is not wanted. */
       end() {
         sessions++;
@@ -176,17 +225,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         put(snapshot);
         if (!rendered) mark(snapshot);
       },
-      async readAhead(ranges: Range[]) {
+      readAhead(ranges: Range[], after?: Range) {
         waiting = [...ranges];
-        if (reading) return;
-        reading = true;
-        while (waiting.length && document.visibilityState === "visible") {
-          const range = waiting.shift()!;
-          // Offline or signed out, the others would fail too.
-          if (!fresh(range) && (await read(range)) !== "ok") break;
-        }
-        waiting = [];
-        reading = false;
+        shownRange = after;
+        void readOn();
       },
     };
   });
@@ -196,6 +238,13 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (onLogin) memory.end();
   }, [onLogin, memory]);
+
+  // What could not be read in advance while the window was hidden.
+  useEffect(() => {
+    const again = () => void memory.readOn();
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
+  }, [memory]);
 
   const [show] = useState(() => ({ from, to, timeZone }: Range & { timeZone: string }) => {
     shown.current = { from, to, timeZone };
@@ -207,13 +256,66 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const status = await memory.read(range);
     if (status === "ok") {
       setProblem(null);
+      void memory.readOn();
       return true;
     }
     const signedOut = status === "signed_out";
     setProblem({ key: rangeKey(range), signedOut });
     return signedOut;
   }
-  const reload = useReload(attempt);
+  const reload = useReload(attempt, { waitsWhileHidden: true });
+
+  /** The days on screen, which keep what they show after an undo. */
+  const held = () => (shown.current ? rangeKey(shown.current) : "");
+  /** Notes a change that is done, in the same step as the caller's other ones. */
+  const noted = (past: Past, entry: Done) => remember(past, entry, held());
+  const note = (entry: Done) => setData((data) => ({ ...data, past: noted(data.past, entry) }));
+  const tooOld = (readAt = memory.afterAll()) =>
+    setData((data) => ({ ...data, past: outdate(data.past, readAt, held()) }));
+
+  // Here and not in the calendar, as a change is made on other pages too.
+  const heard = useEffectEvent<Watcher>((change, outcome, readAt = memory.afterAll()) => {
+    if (outcome?.status !== "ok" || !change) return;
+    const mark = markOf(change);
+    if (mark) note({ key: `task ${mark.id}`, readAt, kind: "task", mark });
+    else if (change.type === "create" && change.task.dueDate) {
+      note({ key: `made ${change.task.id}`, readAt, kind: "made", task: change.task });
+    }
+    // Only the next read knows where an edited task is shown.
+    else if (change.type === "update") tooOld(readAt);
+  });
+  useEffect(() => {
+    const listener: Watcher = (...args) => heard(...args);
+    taskListeners.add(listener);
+    return () => void taskListeners.delete(listener);
+  }, []);
+  usePlanningParticipant({
+    done: (change, readAt = memory.afterAll()) =>
+      note({ key: `block ${change.id}`, readAt, kind: "block", change }),
+  });
+  // What an undo took back can only be read again.
+  useParticipant({
+    ask: () => ({}),
+    take: (parts) => {
+      const { tasks } = parts as { tasks?: { readAt: number } };
+      if (tasks) tooOld(tasks.readAt);
+      return true;
+    },
+    reload: async () => tooOld(),
+  });
+
+  /** What to keep of a change of an event that is done. */
+  function ofEvent(change: Change, readAt = memory.afterAll()) {
+    return (past: Past): Past => {
+      // What a series shows on other days is only known to the server.
+      if (change.type === "pending" || ("event" in change && change.event.recurrenceRule)) {
+        return outdate(past, readAt, held());
+      }
+      const id = "event" in change ? eventKey(change.event) : changedId(change);
+      const key = change.type === "cancel" ? `event ${id}@${change.date}` : `event ${id}`;
+      return noted(past, { key, readAt, kind: "event", change });
+    };
+  }
 
   /** Another range came on screen since the request was made. */
   const movedOn = (snapshot: CalendarSnapshot) =>
@@ -233,9 +335,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       request: (signal) => sendChange(request(), shown.current!, signal),
       done: ({ outcome, snapshot }) => {
         // In one step, so that the calendar never shows the state in between.
+        const remembered = outcome.status === "ok" && ofEvent(change, snapshot?.readAt);
         setData((data) => ({
           store: snapshot ? keep(data.store, snapshot) : data.store,
           pending: data.pending.filter((other) => other.key !== key),
+          past: remembered ? remembered(data.past) : data.past,
         }));
         // After the request has aged what was read before.
         if (snapshot) receive(snapshot);
@@ -244,11 +348,15 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         // These answers show that the calendar is not as it is on screen.
         const news = ["ok", "conflict", "not_found"].includes(outcome.status);
         const stale = news && (!snapshot || movedOn(snapshot));
-        if (isUnknown(outcome) || stale) void reload();
+        if (isUnknown(outcome) || stale) void reload(isUnknown(outcome));
       },
       late: ({ outcome, snapshot }) => {
         succeeded(outcome);
         if (snapshot) receive(snapshot);
+        if (outcome.status === "ok") {
+          const remembered = ofEvent(change, snapshot?.readAt);
+          setData((data) => ({ ...data, past: remembered(data.past) }));
+        }
         void reload();
         late(outcome);
       },
@@ -281,6 +389,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const value: Calendar = {
     store,
     pending,
+    past,
     receive,
     show,
     reload,

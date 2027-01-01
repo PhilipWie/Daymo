@@ -17,6 +17,11 @@ export function useReloadAt(at: string | undefined, reload: () => unknown) {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     const wait = () => {
+      // Nothing is read for a hidden window, but at once when it is back.
+      if (document.visibilityState === "hidden") {
+        document.addEventListener("visibilitychange", wait, { once: true });
+        return;
+      }
       const left = Date.parse(at) - Date.now();
       if (left > 0) {
         timer = setTimeout(wait, Math.min(left, MAX_DELAY));
@@ -27,6 +32,9 @@ export function useReloadAt(at: string | undefined, reload: () => unknown) {
     };
     // Not in the effect itself, which runs while the page is still arriving.
     timer = setTimeout(wait, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wait);
+    };
   }, [at]);
 }

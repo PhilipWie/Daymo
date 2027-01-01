@@ -39,3 +39,16 @@ it("stops once the time is another one", () => {
   vi.advanceTimersByTime(3_600_000);
   expect(reload).toHaveBeenCalledTimes(1);
 });
+
+it("waits with a time that passes in a hidden window until that is seen again", () => {
+  let visibility: DocumentVisibilityState = "hidden";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  const reload = vi.fn();
+  renderHook(() => useReloadAt(at, reload));
+  vi.advanceTimersByTime(10 * 60_000);
+  expect(reload).not.toHaveBeenCalled();
+  visibility = "visible";
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(reload).toHaveBeenCalledTimes(1);
+  vi.restoreAllMocks();
+});

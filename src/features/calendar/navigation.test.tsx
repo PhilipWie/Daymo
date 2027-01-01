@@ -6,14 +6,15 @@ import type Link from "next/link";
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { request } from "@/lib/request";
+import { taskListeners } from "@/features/tasks/types";
+import { request, sessionResumed } from "@/lib/request";
 import { renderWithMessages } from "@/test/render";
 
 import { loadRange, parseAddress } from "./address";
 import { loadCalendar } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarScreen } from "./calendar-screen";
-import { timed } from "./test-events";
+import { dueTask, timed } from "./test-events";
 import type { CalendarSnapshot, EventView } from "./types";
 
 type LinkProps = ComponentProps<typeof Link> & { href: string };
@@ -104,6 +105,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionResumed();
+  document.documentElement.removeAttribute("data-dragging-entry");
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -349,5 +352,151 @@ describe("the end of the session", () => {
     await step();
     expect(entry("2027-01-07")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("Du bist nicht mehr angemeldet");
+  });
+});
+
+const become = (state: DocumentVisibilityState) =>
+  act(async () => {
+    visibility = state;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+describe("a hidden window", () => {
+  it("does not try missing days again, and does at once when it is back", async () => {
+    await show();
+    vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+    await step();
+    await become("hidden");
+    vi.mocked(loadCalendar).mockClear();
+    await pass(10 * 60_000);
+    expect(loadCalendar).not.toHaveBeenCalled();
+    serve();
+    await become("visible");
+    expect(entry("2027-01-07")).toBeTruthy();
+  });
+
+  it("does not read the new day at midnight until it is seen", async () => {
+    window.history.pushState(null, "", "/calendar?view=day");
+    await show();
+    await become("hidden");
+    vi.mocked(loadCalendar).mockClear();
+    await pass(11 * 60 * 60_000);
+    expect(loadCalendar).not.toHaveBeenCalled();
+    await become("visible");
+    expect(screen.getByRole("region", { name: "Freitag, 1. Januar, Heute" })).toBeTruthy();
+    expect(loadCalendar).toHaveBeenCalled();
+  });
+});
+
+describe("the history", () => {
+  it("gets no entry for the address that is shown already", async () => {
+    await show();
+    fireEvent.keyDown(document.body, { key: "t" });
+    await pass();
+    const entries = window.history.length;
+    for (let count = 0; count < 3; count++) fireEvent.keyDown(document.body, { key: "t" });
+    await pass();
+    expect(window.history.length).toBe(entries);
+    expect(window.location.search).toBe("?view=week");
+  });
+});
+
+describe("what was done since days were read", () => {
+  const kept = () => act(async () => {});
+  /** As the tasks tell it, on whichever page it was done. */
+  const done = (change: Parameters<typeof taskListeners extends Set<infer L> ? L : never>[0]) =>
+    act(async () => {
+      for (const listener of taskListeners) {
+        listener(change, { status: "ok" } as never, Date.now() + 1);
+      }
+    });
+
+  it("takes a completed task off the days that were read before", async () => {
+    vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
+      ...served(from, to),
+      tasks: from === "2027-01-04" ? [dueTask("Müll", "2027-01-07")] : [],
+    }));
+    await show();
+    await pass(300);
+    await done({ type: "complete", id: "Müll" });
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await step();
+    await kept();
+    expect(entry("2027-01-07")).toBeTruthy();
+    expect(screen.queryByText("Müll")).toBeNull();
+  });
+
+  it("does not show days that cannot be put right", async () => {
+    await show();
+    await pass(300);
+    await done({ type: "update", id: "x", values: {} });
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
+    expect(status()).toBe("Wird geladen …");
+  });
+
+  it("is not taken from a read while something is dragged", async () => {
+    await show();
+    document.documentElement.setAttribute("data-dragging-entry", "");
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
+    await act(async () => {
+      document.documentElement.removeAttribute("data-dragging-entry");
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(entry("2027-01-07")).toBeTruthy();
+  });
+});
+
+describe("reading in advance that did not work", () => {
+  it("is tried again after the next good read", async () => {
+    await show();
+    vi.mocked(loadCalendar).mockResolvedValueOnce({ status: "offline" });
+    await pass(300);
+    vi.mocked(loadCalendar).mockClear();
+    await pass(61_000);
+    expect(asked()).toEqual(["2026-12-28", "2026-12-21", "2027-01-04"]);
+  });
+
+  it("goes on when the window is visible again", async () => {
+    await show();
+    visibility = "hidden";
+    await pass(300);
+    vi.mocked(loadCalendar).mockClear();
+    await become("visible");
+    expect(asked()).toEqual(["2026-12-21", "2027-01-04"]);
+  });
+});
+
+describe("another zone", () => {
+  it("shows no days that were read in the old one", async () => {
+    await show();
+    await pass(300);
+    vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
+      ...served(from, to),
+      timeZone: "America/New_York",
+    }));
+    await pass(61_000);
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
+    expect(status()).toBe("Wird geladen …");
+  });
+});
+
+describe("for a screen reader", () => {
+  it("says the days once the stepping has stopped", async () => {
+    await show();
+    await pass(300);
+    fireEvent.click(next());
+    await pass(100);
+    fireEvent.click(previous());
+    await pass(100);
+    fireEvent.click(next());
+    expect(status()).toBe("");
+    await pass(500);
+    expect(status()).toBe("4. Jan. – 10. Jan. 2027");
   });
 });

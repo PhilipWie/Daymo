@@ -1,11 +1,14 @@
 // The calendar as the browser holds it: the newest of the server by range, and
 // how a change looks before the server has answered. Pure functions.
+import type { BlockChange } from "@/features/planning/types";
+import type { TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { addDays, lastDate } from "@/lib/recurrence/dates";
 import { newer } from "@/lib/request";
 import { knownZone } from "@/lib/time-zone";
 
+import type { TaskMark } from "./blocks";
 import { eventKey, type CalendarSnapshot, type EventView } from "./types";
 
 export type Store = Record<string, CalendarSnapshot>;
@@ -86,10 +89,12 @@ function inOrder(events: EventView[], timeZone: string): EventView[] {
     .map(({ event }) => event);
 }
 
-function apply(snapshot: CalendarSnapshot, change: Change): CalendarSnapshot {
+/** `onItsWay` for a change that the server has not answered yet. */
+function apply(snapshot: CalendarSnapshot, change: Change, onItsWay = true): CalendarSnapshot {
   const id = changedId(change);
   // No occurrence of a series with a change on its way can be opened.
-  const waiting = (event: EventView) => (event.id === id ? { ...event, pending: true } : event);
+  const waiting = (event: EventView) =>
+    onItsWay && event.id === id ? { ...event, pending: true } : event;
   if (change.type === "pending") return { ...snapshot, events: snapshot.events.map(waiting) };
 
   const gone = (event: EventView) => {
@@ -101,7 +106,7 @@ function apply(snapshot: CalendarSnapshot, change: Change): CalendarSnapshot {
   const events = snapshot.events.filter((event) => !gone(event)).map(waiting);
   if (!("event" in change) || !touches(change.event, snapshot, snapshot.timeZone)) return { ...snapshot, events };
   // Cannot be opened until the server has answered.
-  const event = { ...change.event, pending: true };
+  const event = { ...change.event, ...(onItsWay && { pending: true }) };
   return { ...snapshot, events: inOrder([...events, event], snapshot.timeZone) };
 }
 
@@ -140,15 +145,82 @@ export type Shown = CalendarSnapshot & {
   missing?: true;
 };
 
+/**
+ * A change that is done, for the days that were read before it: `readAt` is when
+ * the server read what came with its answer, which is after the change.
+ */
+export type Done = { key: string; readAt: number } & (
+  | { kind: "event"; change: Change }
+  | { kind: "block"; change: BlockChange }
+  | { kind: "task"; mark: TaskMark }
+  | { kind: "made"; task: TaskView }
+);
+
+export type Past = {
+  done: Done[];
+  /**
+   * What was read before `readAt` cannot be put right, as after an undo, so it is
+   * not shown, except for the days of `held`, which were on screen then.
+   */
+  floor?: { readAt: number; held: string };
+};
+
+/** More than these changes are not kept. What is older than a dropped one is not shown. */
+export const MAX_DONE = 50;
+
+/** Nothing that was read before `readAt` is shown again, but for the days of `held`. */
+export function outdate({ done, floor }: Past, readAt: number, held: string): Past {
+  return {
+    done: done.filter((other) => other.readAt > readAt),
+    floor: { readAt: Math.max(floor?.readAt ?? 0, readAt), held },
+  };
+}
+
+/** One change for each key, the last one, in the order in which they were made. */
+export function remember(past: Past, entry: Done, held: string): Past {
+  const done = [...past.done.filter(({ key }) => key !== entry.key), entry];
+  if (done.length <= MAX_DONE) return { ...past, done };
+  const [dropped, ...rest] = done;
+  return { done: rest, floor: outdate(past, dropped!.readAt, held).floor };
+}
+
+/** A block as it is after the change, in days that were read before it. */
+function applyBlock(snapshot: CalendarSnapshot, change: BlockChange): CalendarSnapshot {
+  const blocks = snapshot.blocks ?? [];
+  const present = blocks.find((block) => block.id === change.id);
+  const others = blocks.filter((block) => block.id !== change.id);
+  if (change.type === "remove") return { ...snapshot, blocks: others };
+  // Of a block that these days did not have, only the next read tells the rest.
+  if (!present) return snapshot;
+  const { startsAt, endsAt } = change;
+  return { ...snapshot, blocks: [...others, { ...present, startsAt, endsAt }] };
+}
+
+/** The changes that were done after these days were read. */
+function withDone(shown: Shown, done: Done[]): Shown {
+  if (shown.missing) return shown;
+  return done.reduce<CalendarSnapshot>((snapshot, entry) => {
+    if (entry.readAt <= shown.readAt) return snapshot;
+    if (entry.kind === "event") return apply(snapshot, entry.change, false);
+    return entry.kind === "block" ? applyBlock(snapshot, entry.change) : snapshot;
+  }, shown);
+}
+
 /** The newest that is there of these days, also as a part of more days. */
-export function pick(store: Store, rendered: CalendarSnapshot, range: Days): Shown {
+export function pick(
+  store: Store,
+  rendered: CalendarSnapshot,
+  range: Days,
+  floor?: Past["floor"],
+): Shown {
   const newest = newestOf(store, rendered);
   // What is not planned does not depend on the days, so it is always the newest.
   const { timeZone, unplanned, changesAt } = newest;
   let found: CalendarSnapshot | null = null;
   for (const snapshot of [rendered, ...Object.values(store)]) {
     // After a change of the zone, the days of the old one are other days.
-    if (snapshot.timeZone === timeZone && covers(snapshot, range)) {
+    const outdated = floor && snapshot.readAt < floor.readAt && floor.held !== rangeKey(range);
+    if (!outdated && snapshot.timeZone === timeZone && covers(snapshot, range)) {
       found = newer(found, snapshot);
     }
   }
@@ -172,8 +244,9 @@ export function view(
   rendered: CalendarSnapshot,
   changes: Change[],
   range: Days = rendered,
+  past: Past = { done: [] },
 ): Shown {
-  const found = pick(store, rendered, range);
+  const found = withDone(pick(store, rendered, range, past.floor), past.done);
   const timeZone = knownZone(found.timeZone);
-  return changes.reduce(apply, timeZone === found.timeZone ? found : { ...found, timeZone });
+  return changes.reduce((next, change) => apply(next, change), timeZone === found.timeZone ? found : { ...found, timeZone });
 }

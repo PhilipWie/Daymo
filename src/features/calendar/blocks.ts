@@ -1,6 +1,7 @@
 // Time blocks as the calendar shows them: beside the events, with the changes
 // that the server has not answered yet. Pure functions.
 import type { BlockChange, BlockView } from "@/features/planning/types";
+import type { Watcher } from "@/features/tasks/tasks-provider";
 
 import type { CalendarSnapshot, DueTaskView, EventView } from "./types";
 
@@ -11,6 +12,18 @@ import type { CalendarSnapshot, DueTaskView, EventView } from "./types";
 export type TaskMark =
   | { id: string; type: "complete" | "reopen" | "trash" }
   | { id: string; type: "postpone"; blocks: string[] };
+
+/** What a change of a task says about blocks and due tasks that were read before it. */
+export function markOf(change: Parameters<Watcher>[0]): TaskMark | undefined {
+  switch (change.type) {
+    case "complete":
+    case "reopen":
+    case "trash":
+      return { id: change.id, type: change.type };
+    case "postpone":
+      return { id: change.id, type: change.type, blocks: change.blocks };
+  }
+}
 
 function withChange(blocks: BlockView[], change: BlockChange, snapshot: CalendarSnapshot) {
   const present = blocks.find((block) => block.id === change.id);

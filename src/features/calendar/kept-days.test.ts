@@ -4,7 +4,20 @@ import { describe, expect, it } from "vitest";
 import type { BlockView } from "@/features/planning/types";
 
 import { aheadRanges } from "./address";
-import { FRESH_FOR, isFresh, keep, lastRead, pick, view, type Read, type Store } from "./state";
+import {
+  FRESH_FOR,
+  isFresh,
+  keep,
+  lastRead,
+  MAX_DONE,
+  outdate,
+  pick,
+  remember,
+  view,
+  type Past,
+  type Read,
+  type Store,
+} from "./state";
 import { allDay, dueTask, timed } from "./test-events";
 import type { CalendarSnapshot } from "./types";
 
@@ -155,5 +168,42 @@ describe("the days to read in advance", () => {
     ]);
     // Three days from a Saturday reach into the next week.
     expect(dates("3days", "2027-01-02")[0]).toBe("2026-12-28 2027-01-10");
+  });
+});
+
+describe("changes that are done", () => {
+  const event = timed("moved", "2027-01-05T09:00", "2027-01-05T10:00");
+  const next = snapshot({ from: "2027-01-04", to: "2027-01-10", readAt: 5 });
+  const done = (readAt: number, key = "event moved") =>
+    ({ key, readAt, kind: "event", change: { type: "update", event } }) as const;
+  const ids = (past: Past, shown = next) =>
+    view({}, shown, [], shown, past).events.map(({ id, pending }) => [id, pending]);
+
+  it("show on days that were read before them, and not on those read after", () => {
+    expect(ids({ done: [done(6)] })).toEqual([["moved", undefined]]);
+    expect(ids({ done: [done(5)] })).toEqual([]);
+  });
+
+  it("are one for each key, and no more than the limit", () => {
+    let past: Past = { done: [] };
+    past = remember(past, done(1), "");
+    past = remember(past, done(2), "");
+    expect(past.done).toHaveLength(1);
+    for (let index = 0; index < MAX_DONE; index++) {
+      past = remember(past, done(10 + index, `event ${index}`), "shown");
+    }
+    expect(past.done).toHaveLength(MAX_DONE);
+    // What was read before the dropped one could not be put right anymore.
+    expect(past.floor).toEqual({ readAt: 2, held: "shown" });
+  });
+
+  it("can leave older days unshown, but for those on screen", () => {
+    const store = keep({}, next);
+    const week = { from: next.from, to: next.to };
+    const past = outdate({ done: [done(6)] }, 7, "");
+    expect(past.done).toEqual([]);
+    expect(pick(store, other, week, past.floor).missing).toBe(true);
+    const held = outdate({ done: [] }, 7, `${next.from} ${next.to}`);
+    expect(pick(store, other, week, held.floor).missing).toBeUndefined();
   });
 });

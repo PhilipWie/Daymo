@@ -2,6 +2,7 @@
 // a change with an unknown outcome. See `tasks-provider.tsx`.
 import { useState } from "react";
 
+import { afterDrag } from "@/lib/changes/dragging";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useReload } from "@/lib/changes/use-reload";
 
@@ -25,22 +26,30 @@ export function useShownLists(
   const listsFor = (affected: ListKey[] = []) =>
     [...new Set([onScreen.get(), ...(hasAll() ? [all] : []), ...affected])].slice(0, maxLists);
 
-  const load = useReload(async () => {
+  /** One attempt. False if there is a point in trying again. */
+  async function attempt() {
     const lists = listsFor([...unsure]);
     const loaded = await loadSnapshot(lists, SEND_TIMEOUT);
     if ("status" in loaded) return loaded.status === "signed_out";
     for (const list of lists) unsure.delete(list);
+    // Not under something that is being dragged.
+    await afterDrag();
     receive(loaded);
     return true;
-  });
+  }
+  const load = useReload(attempt, { waitsWhileHidden: true });
 
   return {
     show: onScreen.set,
     listsFor,
-    /** Loads the shown lists, and these, until the server answers. */
-    reload(affected: ListKey[] = []) {
+    refresh: attempt,
+    /**
+     * Loads the shown lists, and these, until the server answers. `goOn` also
+     * while the window is hidden, see `retryUntilDone`.
+     */
+    reload(affected: ListKey[] = [], goOn = false) {
       for (const list of affected) unsure.add(list);
-      return load();
+      return load(goOn);
     },
   };
 }

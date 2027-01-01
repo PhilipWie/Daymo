@@ -5,7 +5,7 @@
 // planned. Steps and views are links, so that back works.
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,9 @@ import { CalendarMenu } from "./calendar-menu";
 import { CalendarLink } from "./navigation";
 import type { CalendarView } from "./types";
 import { ZoomKeys } from "./zoom-controls";
+
+/** Who steps on within this only hears where it ends. */
+const ANNOUNCE_AFTER = 500;
 
 const stepClass =
   "flex size-11 shrink-0 items-center justify-center rounded-control text-text-strong hover:bg-surface-hover";
@@ -55,6 +58,20 @@ export function CalendarHeader(props: Props) {
     }
     wasOpen.current = open;
   }, [open, buttonId]);
+  // Says the days after a step, once the stepping has stopped.
+  const [said, setSaid] = useState({ here, text: "" });
+  const announce = useEffectEvent(() => {
+    // Without a view, the width says which one is seen.
+    const narrow = window.matchMedia?.("(min-width: 48rem)").matches === false;
+    setSaid({ here, text: title(view ?? (narrow ? "day" : "week")) });
+  });
+  const first = useRef(here);
+  useEffect(() => {
+    if (loading || first.current === here) return;
+    first.current = "";
+    const timer = setTimeout(announce, ANNOUNCE_AFTER);
+    return () => clearTimeout(timer);
+  }, [here, loading]);
   // Only another year than this one is said.
   const month = formatPlainDate(date, {
     locale,
@@ -154,7 +171,11 @@ export function CalendarHeader(props: Props) {
       <div className="relative">
         {/* In the gap above, so that nothing moves. Always there, to be announced. */}
         <p role="status" className="absolute bottom-full left-0 text-xs leading-4 text-muted">
-          {loading && t("stepping")}
+          {loading ? (
+            t("stepping")
+          ) : (
+            <span className="sr-only">{said.here === here && said.text}</span>
+          )}
         </p>
         {view !== "month" && <ZoomKeys />}
       </div>
