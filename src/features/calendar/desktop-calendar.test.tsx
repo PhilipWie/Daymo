@@ -99,6 +99,15 @@ const markedPhone = () =>
     .filter((link) => !link.closest("li")!.className.split(" ").includes("max-md:hidden"))
     .map((link) => link.textContent);
 
+it("gives the focus back to the month when a key leads elsewhere with the menu open", () => {
+  const { rerender } = show("week");
+  openMenu();
+  act(() => menu().getByRole("link", { name: "Monat" }).focus());
+  rerender(page("week", "2026-12-24"));
+  expect(screen.queryByRole("group", { name: "Ansicht und Termine" })).toBeNull();
+  expect(document.activeElement).toBe(month());
+});
+
 describe("the header of a computer", () => {
   it("has the month in the heading, the days for a screen reader and one plus", () => {
     show("week");

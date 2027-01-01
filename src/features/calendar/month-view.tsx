@@ -84,7 +84,7 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
               aria-labelledby={`month-${date}`}
               {...free(() => onNew({ day: date }))}
               className={`flex min-w-0 flex-col gap-0.5 rounded-control md:min-h-15 md:p-1 lg:p-1.5 ${
-                current ? "bg-surface-active" : outside ? "" : "md:bg-background"
+                current ? "bg-surface-active" : outside ? "" : "md:bg-control-soft"
               }`}
             >
               <h2 id={`month-${date}`} className="flex">
@@ -114,7 +114,7 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
                       {shown.map((item) => (
                         <li key={itemKey(item)} className="min-w-0">
                           {/* Lower than elsewhere, so that a low window has two lines. */}
-                              <Entry item={item} onOpen={onOpen} className="md:min-h-6!" />
+                          <Entry item={item} onOpen={onOpen} className="md:min-h-6!" />
                         </li>
                       ))}
                       {more > 0 && (

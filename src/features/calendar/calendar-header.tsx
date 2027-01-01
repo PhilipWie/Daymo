@@ -6,7 +6,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,14 @@ export function CalendarHeader(props: Props) {
   const [openAt, setOpenAt] = useState<string>();
   if (openAt !== undefined && openAt !== here) setOpenAt(undefined);
   const open = openAt === here;
+  // A key that leads elsewhere closes the menu too, and its entries had the focus.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && document.activeElement === document.body) {
+      document.getElementById(buttonId)?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open, buttonId]);
   // Only another year than this one is said.
   const month = formatPlainDate(date, {
     locale,
@@ -140,12 +148,14 @@ export function CalendarHeader(props: Props) {
           aria-controls={menuId}
           onClick={() => setOpenAt(open ? undefined : here)}
           // Above what closes the menu, so that it can close it too.
-          className={`-ml-1 inline-flex min-h-12 max-w-full cursor-pointer items-center gap-2 rounded-control px-1 text-left ${open ? "relative z-50" : ""}`}
+          className={`inline-flex min-h-12 max-md:-ml-1 max-w-full cursor-pointer items-center gap-2 rounded-control px-1 text-left ${open ? "relative z-50" : ""}`}
         >
           <span className="min-w-0 break-words">{month}</span>
           <ChevronDown aria-hidden="true" className="size-5 shrink-0" />
         </button>{" "}
-        <span className="sr-only max-md:hidden">{title(view ?? "week")}</span>
+        {view !== "month" && (
+          <span className="sr-only max-md:hidden">{title(view ?? "week")}</span>
+        )}
       </PageHeader>
       <div className="relative">
         {/* In the gap above, so that nothing moves. Always there, to be announced. */}

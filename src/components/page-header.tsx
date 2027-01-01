@@ -45,7 +45,7 @@ export function PageHeader({
       <div className="flex min-h-12 items-center gap-3">
         <div className={`min-w-0 flex-1 break-words ${popup ? "relative" : ""}`}>
           {beside ? (
-            <div className="md:flex md:items-center md:gap-2">
+            <div className="md:-ml-1 md:flex md:items-center md:gap-2">
               <PageTitle {...title}>{children}</PageTitle>
               {/* Before what is beside, as the focus goes from the title into it. */}
               {popup}

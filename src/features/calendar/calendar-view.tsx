@@ -130,8 +130,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     <DragContext value={drag}>
     <div
       data-wide
-      // A message at the bottom covers less of the grid, not a part of it.
-      className={`md:-mb-10 md:flex md:min-h-[calc(100dvh-2.25rem-env(safe-area-inset-top)-var(--message-space))] md:flex-col ${
+      className={`md:-mb-10 md:flex md:min-h-[calc(100dvh-2.25rem-env(safe-area-inset-top))] md:flex-col ${
         fills
           ? "max-md:-mb-8 max-md:flex max-md:min-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-md:flex-col"
           : ""
@@ -199,11 +198,12 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
           // Its content is out of the flow, so that a long list scrolls.
           <div id={listId} hidden={!listOpen} className="relative w-52 shrink-0 max-md:hidden lg:w-64">
             {listOpen && (
-              <div className="absolute inset-0 mb-3 overflow-y-auto overscroll-contain rounded-panel bg-control-soft p-3">
+              <div className="absolute inset-0 mb-3 overflow-y-auto overscroll-contain rounded-panel bg-control-soft p-3 pb-[calc(0.75rem+var(--message-space))]">
                 <Unplanned
                   {...snapshot.unplanned}
                   onPlan={(task) => plan(task, planDay)}
                   onClose={closeList}
+                  fixed={view === "month"}
                 />
               </div>
             )}

@@ -23,14 +23,16 @@ type Props = {
   onClose?: () => void;
   /** In a dialog, which has the title. Nothing can be dragged out of it. */
   sheet?: boolean;
+  /** Beside the month, which has no times to drag a task to. */
+  fixed?: boolean;
 };
 
-export function Unplanned({ tasks, total, onPlan, onClose, sheet }: Props) {
+export function Unplanned({ tasks, total, onPlan, onClose, sheet, fixed = sheet }: Props) {
   const t = useTranslations("Planning");
   const id = useId();
   const [all, setAll] = useState(false);
   const drag = useDrag();
-  const press = sheet ? undefined : drag.press;
+  const press = fixed ? undefined : drag.press;
   const shown = all ? tasks : tasks.slice(0, COLLAPSED);
 
   return (
@@ -54,7 +56,7 @@ export function Unplanned({ tasks, total, onPlan, onClose, sheet }: Props) {
         )}
         {total > 0 && <span className="text-muted">{t("unplanned.total", { count: total })}</span>}
       </div>
-      {total > 0 && !sheet && <p className="mb-2 text-sm text-muted">{t("unplanned.dragHint")}</p>}
+      {total > 0 && !fixed && <p className="mb-2 text-sm text-muted">{t("unplanned.dragHint")}</p>}
       {total === 0 ? (
         <p className="text-muted">{t("unplanned.empty")}</p>
       ) : (

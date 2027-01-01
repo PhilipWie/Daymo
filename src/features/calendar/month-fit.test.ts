@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fitLines, linesThatFit, MAX_LINES } from "./month-fit";
+import { cellLines, fitLines, linesThatFit, MAX_LINES } from "./month-fit";
 
 describe("fitLines", () => {
   it.each([
@@ -37,5 +37,19 @@ describe("linesThatFit", () => {
     expect(linesThatFit(2.625, 2)).toBe(2);
     expect(linesThatFit(2.5, 2)).toBe(1);
     expect(linesThatFit(3, 5)).toBe(2);
+  });
+});
+
+describe("cellLines", () => {
+  it.each([
+    [0, 1],
+    [1.5, 1],
+    [3.1, 1],
+    [3.125, 2],
+    [4.7, 2],
+    [4.75, 3],
+    [20, 3],
+  ])("fits into %d rem", (height, lines) => {
+    expect(cellLines(height)).toBe(lines);
   });
 });

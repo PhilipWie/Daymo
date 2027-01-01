@@ -2,7 +2,7 @@
 // Dragging on the calendar page. jsdom has no layout, so the boxes are made up:
 // a day of the axis is 100 px wide and a minute 1 px high, a day above it or in
 // the month is a box of its own.
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
@@ -370,13 +370,20 @@ describe("from the list beside the grid", () => {
     });
   });
 
-  it("can be dragged over a day of the month", () => {
+  it("offers no dragging beside the month, which has no times", () => {
+    const hint = () => screen.queryByText(/^In den Kalender ziehen/);
+    show("week");
+    openList();
+    expect(hint()).toBeTruthy();
+    cleanup();
+
     show("month");
     openList();
+    expect(task()).toBeTruthy();
+    expect(hint()).toBeNull();
     press(task(), outside);
-    // The month has no time axis, so nothing lands there.
     moveTo({ clientX: 350, clientY: 450 });
-    expect(preview()).toBeUndefined();
+    expect(document.querySelector("[data-lifted]")).toBeNull();
   });
 });
 

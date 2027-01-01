@@ -340,7 +340,8 @@ export function TimeGrid({
         plain
           ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
             "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"
-          : "rounded-panel shadow-card md:rounded-none md:shadow-none"
+          : // What a message covers can be scrolled out from under it.
+            "rounded-panel shadow-card md:rounded-none md:pb-[calc(1rem+var(--message-space))] md:scroll-pb-(--message-space) md:shadow-none"
       } ${
         flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
       } ${className}`}
