@@ -100,3 +100,24 @@ export function stepDate(view: CalendarView, date: PlainDate, direction: -1 | 1)
   const day = Math.min(Number(date.slice(8)), length);
   return within(`${start.slice(0, 8)}${String(day).padStart(2, "0")}`);
 }
+
+/** The whole weeks that have these days. A day or three of them are then there too. */
+function wholeWeeks({ from, to }: { from: PlainDate; to: PlainDate }) {
+  return { from: within(weekStart(from)), to: within(plus(weekStart(to), 6)) };
+}
+
+/**
+ * The days to read in advance for an address: those shown, before and after.
+ * For days and weeks in whole weeks, also those a week away, as a swipe over the
+ * week strip goes there.
+ */
+export function aheadRanges({ view, date }: { view: CalendarView | null; date: PlainDate }) {
+  const by = view ?? "week";
+  const dates = [date, stepDate(by, date, -1), stepDate(by, date, 1)];
+  const ranges = dates.map((each) => loadRange({ view, date: each }));
+  if (by !== "month") {
+    ranges.push(...[-7, 7].map((days) => loadRange({ view: "week", date: within(plus(date, days)) })));
+  }
+  const whole = by === "month" ? ranges : ranges.map(wholeWeeks);
+  return [...new Map(whole.map((range) => [`${range.from} ${range.to}`, range])).values()];
+}

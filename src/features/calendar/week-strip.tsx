@@ -1,14 +1,13 @@
 "use client";
 
 // The days of the week above the days on a phone. Those on screen are one band.
-import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useRef } from "react";
 
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, viewDays } from "./address";
+import { CalendarLink } from "./navigation";
 import type { CalendarView } from "./types";
 import { stepBy, type Steps } from "./use-steps";
 import { useSwipe } from "./use-swipe";
@@ -21,9 +20,8 @@ export function WeekStrip({ view, date: chosen, today, steps }: Props) {
   const format = (date: PlainDate, options: Intl.DateTimeFormatOptions) =>
     formatPlainDate(date, { locale, options });
   const shown = viewDays(view === "3days" ? "3days" : "day", chosen);
-  const router = useRouter();
   const nav = useRef<HTMLElement>(null);
-  useSwipe(nav, (direction) => stepBy("week", direction, steps, router));
+  useSwipe(nav, (direction) => stepBy("week", direction, steps));
 
   return (
     <nav ref={nav} aria-label={t("weekStrip")} className="-mx-4 data-swipes:[touch-action:pan-y_pinch-zoom] md:hidden">
@@ -35,9 +33,8 @@ export function WeekStrip({ view, date: chosen, today, steps }: Props) {
           const end = date === shown.at(-1) || index === 6 ? "rounded-r-card" : "";
           return (
             <li key={date} className="min-w-0">
-              <Link
+              <CalendarLink
                 href={calendarAddress({ view, date })}
-                onNavigate={() => steps.go({ view, date })}
                 aria-current={date === chosen ? "date" : undefined}
                 className={`flex min-h-14 flex-col items-center justify-center text-[0.8125rem] ${
                   on ? `bg-accent-soft text-accent-soft-ink ${start} ${end}` : "rounded-card text-muted"
@@ -59,7 +56,7 @@ export function WeekStrip({ view, date: chosen, today, steps }: Props) {
                 >
                   {Number(date.slice(8))}
                 </span>
-              </Link>
+              </CalendarLink>
             </li>
           );
         })}

@@ -543,6 +543,12 @@
       "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
     },
     "stepping": "Wird geladen …",
+    "notLoaded": {
+      "text": "Diese Tage konnten nicht geladen werden.",
+      "signedOut": "Du bist nicht mehr angemeldet, deshalb wurden diese Tage nicht geladen.",
+      "retry": "Erneut versuchen",
+      "login": "Erneut anmelden"
+    },
     "repeats": "Wiederholt sich",
     "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
     "scope": {

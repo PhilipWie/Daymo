@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithMessages } from "@/test/render";
 
+import { loadRange } from "./address";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { allDay, dueTask, timed } from "./test-events";
@@ -29,10 +30,16 @@ vi.mock("@/features/planning/planning-provider", async (original) => {
   return { ...actual, usePlanning: () => ({ ...actual.usePlanning(), planTask }) };
 });
 
+/** The addresses that were gone to. A dialog pushes without one. */
+const pushed = vi.fn();
+
 // Thursday, 31 December 2026, 14:00 in Berlin.
 const now = Date.parse("2026-12-31T13:00:00Z");
 
 beforeEach(() => {
+  vi.spyOn(window.history, "pushState").mockImplementation((_state, _title, url) => {
+    if (url) pushed(url);
+  });
   vi.useFakeTimers({ now });
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -79,7 +86,7 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
 
 const page = (view: View | null, date = "2026-12-31", data = snapshot()) => (
   <CalendarProvider>
-    <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
+    <CalendarView snapshot={{ ...data, ...loadRange({ view, date }) }} address={{ view, date }} followsToday={false} now={now} />
   </CalendarProvider>
 );
 const show = (...args: Parameters<typeof page>) => renderWithMessages(page(...args));
@@ -371,15 +378,15 @@ describe("the month of a phone", () => {
     show("month", "2026-12-15");
     expect(month().hasAttribute("data-swipes")).toBe(true);
     touch(month(), 300, 100);
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=month&date=2027-01-15");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=month&date=2027-01-15");
     touch(month(), 100, 300);
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=month&date=2026-12-15");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=month&date=2026-12-15");
   });
 
   it("does not go past the last day", () => {
     show("month", "2999-12-31");
     touch(month(), 300, 100);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(pushed).not.toHaveBeenCalled();
   });
 });
 
@@ -389,16 +396,16 @@ describe("swiping", () => {
   it("goes on by the days of the view, and by a week on the strip", () => {
     const view = show("3days");
     touch(grid(), 300, 100);
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=3days&date=2027-01-03");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=3days&date=2027-01-03");
     view.unmount();
 
     show("day");
     touch(grid(), 100, 300);
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-12-30");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-12-30");
     touch(screen.getByRole("navigation", { name: "Tage der Woche" }), 300, 100);
     // On from the day asked for last.
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=day&date=2027-01-06");
-    expect(router.push).toHaveBeenCalledTimes(3);
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=day&date=2027-01-06");
+    expect(pushed).toHaveBeenCalledTimes(3);
   });
 
   it("lets the browser scroll only up and down where a swipe works", () => {
@@ -411,7 +418,7 @@ describe("swiping", () => {
     show("day");
     expect(grid().hasAttribute("data-swipes")).toBe(false);
     touch(grid(), 300, 100);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(pushed).not.toHaveBeenCalled();
   });
 
   it("does not open what is under the finger on release", () => {
@@ -420,7 +427,7 @@ describe("swiping", () => {
     touch(entry, 300, 100);
     fireEvent.click(entry);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(pushed).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -432,12 +439,12 @@ describe("swiping", () => {
     show("day", date);
     prepare();
     touch(grid(), 300, 100, fingers);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(pushed).not.toHaveBeenCalled();
   });
 
   it("does not work in the week", () => {
     show("week");
     touch(grid(), 300, 100);
-    expect(router.push).not.toHaveBeenCalled();
+    expect(pushed).not.toHaveBeenCalled();
   });
 });

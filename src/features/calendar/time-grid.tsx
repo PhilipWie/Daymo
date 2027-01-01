@@ -2,7 +2,6 @@
 
 // The days of a week, three days or one day, over a time axis of 24 hours. Each day is a
 // section with its heading and its lists, so that the page reads in order.
-import Link from "next/link";
 import { Repeat } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, type FocusEvent, type PointerEvent } from "react";
@@ -18,6 +17,7 @@ import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { TimeAxis, useFreePlace } from "./free-place";
 import { capColumns, layoutDay, type Piece } from "./layout";
+import { CalendarLink } from "./navigation";
 import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
 import { eventKey, type EventView } from "./types";
@@ -475,13 +475,13 @@ export function TimeGrid({
                     ))}
                     {more > 0 && (
                       <li className={rowClasses[MAX_ROWS - 1]}>
-                        <Link
+                        <CalendarLink
                           href={calendarAddress({ view: "day", date })}
                           className="flex min-h-11 items-center rounded-chip px-2 text-sm font-semibold underline md:min-h-7"
                         >
                           <span aria-hidden="true">{t("more", { count: more })}</span>
                           <span className="sr-only">{t("moreLabel", { count: more, day: long })}</span>
-                        </Link>
+                        </CalendarLink>
                       </li>
                     )}
                   </ul>
@@ -525,13 +525,13 @@ export function TimeGrid({
                         box={{ top: start, height: end - start, left: column / columns, width: 1 / columns }}
                         className={`px-px ${gapFor(((end - start) / 60) * hourHeight(zoom))}`}
                       >
-                        <Link
+                        <CalendarLink
                           href={calendarAddress({ view: "day", date })}
                           className="flex size-full justify-center rounded-item bg-control py-0.5 text-sm font-semibold text-text-strong underline hover:brightness-95"
                         >
                           <span aria-hidden="true">{t("more", { count })}</span>
                           <span className="sr-only">{t("moreLabel", { count, day: long })}</span>
-                        </Link>
+                        </CalendarLink>
                       </Positioned>
                     ))}
                   </ul>

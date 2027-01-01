@@ -23,6 +23,17 @@ export function endingAfter(timeout: number, cancel?: AbortSignal): AbortSignal 
   return controller.signal;
 }
 
+const writes = new Set<() => void>();
+
+/**
+ * Hears after each request that may have changed something, before its answer is
+ * taken. What was read before can be out of date then. Returns how to stop.
+ */
+export function watchWrites(listener: () => void) {
+  writes.add(listener);
+  return () => void writes.delete(listener);
+}
+
 export async function request<T>(url: string, init: RequestInit): Promise<T | Failure> {
   // Nobody is signed in there, so nothing is sent.
   if (globalThis.location?.pathname === "/login") return { status: "signed_out" };
@@ -34,6 +45,9 @@ export async function request<T>(url: string, init: RequestInit): Promise<T | Fa
   } catch (error) {
     // Reading the answer can fail too, for example as not JSON.
     return { status: error instanceof SyntaxError ? "server_error" : "offline" };
+  } finally {
+    // Also without an answer, as the change may have been made.
+    if (init.method && init.method !== "GET") for (const listener of writes) listener();
   }
 }
 

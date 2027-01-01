@@ -1,53 +1,24 @@
-// The address that was asked for last. A step goes on from it, as the page has
-// the new address only when the navigation is done.
-import { useEffect, useState } from "react";
+// Steps by keys and swipes. The address is there at once, but the page renders
+// it later, so a second step goes on from what was asked for last.
+import { useEffect, useRef } from "react";
 
 import { calendarAddress, stepDate, type CalendarAddress } from "./address";
+import { navigate } from "./navigation";
 import type { CalendarView } from "./types";
 
-/** A navigation that takes longer than this is taken as lost. */
-const GIVE_UP_AFTER = 10_000;
-
-type Asked = {
-  to: CalendarAddress;
-  /** The address of the page when this was last looked at. */
-  seen: string;
-  /** All that were asked for since then, as some of them may still arrive. */
-  trail: string[];
-};
-
-export function useSteps(address: CalendarAddress) {
-  const here = calendarAddress(address);
-  const [asked, setAsked] = useState<Asked>();
-
-  // Adjusted while rendering, when another address has arrived.
-  if (asked && asked.seen !== here) {
-    // Done, or gone elsewhere by another way.
-    const over = calendarAddress(asked.to) === here || !asked.trail.includes(here);
-    setAsked(over ? undefined : { ...asked, seen: here });
-  }
-
+export function useSteps({ view, date }: CalendarAddress) {
+  const latest = useRef<CalendarAddress>({ view, date });
   useEffect(() => {
-    if (!asked) return;
-    const forget = () => setAsked(undefined);
-    window.addEventListener("popstate", forget);
-    const timer = setTimeout(forget, GIVE_UP_AFTER);
-    return () => {
-      window.removeEventListener("popstate", forget);
-      clearTimeout(timer);
-    };
-  }, [asked]);
+    latest.current = { view, date };
+  }, [view, date]);
 
   return {
     /** Where the next step starts. */
-    from: asked?.to ?? address,
-    pending: asked !== undefined && calendarAddress(asked.to) !== here,
-    go(to: CalendarAddress) {
-      setAsked((current) => ({
-        to,
-        seen: here,
-        trail: [...(current?.trail ?? []), calendarAddress(to)],
-      }));
+    from: () => latest.current,
+    /** With `followsToday`, the date is left out of the address. */
+    go(to: CalendarAddress, followsToday = false) {
+      latest.current = to;
+      navigate(calendarAddress(followsToday ? { view: to.view } : to));
     },
   };
 }
@@ -55,15 +26,9 @@ export function useSteps(address: CalendarAddress) {
 export type Steps = ReturnType<typeof useSteps>;
 
 /** For a swipe: one step of `by` on or back, in the view of the address. */
-export function stepBy(
-  by: CalendarView,
-  direction: -1 | 1,
-  { from, go }: Steps,
-  router: { push: (address: string) => void },
-) {
-  const to = { view: from.view, date: stepDate(by, from.date, direction) };
+export function stepBy(by: CalendarView, direction: -1 | 1, { from, go }: Steps) {
+  const { view, date } = from();
+  const to = { view, date: stepDate(by, date, direction) };
   // At the first or last day that there is.
-  if (to.date === from.date) return;
-  go(to);
-  router.push(calendarAddress(to));
+  if (to.date !== date) go(to);
 }

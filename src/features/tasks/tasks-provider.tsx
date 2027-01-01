@@ -40,6 +40,7 @@ import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useUnsaved } from "@/lib/changes/unsaved";
+import { useRefresh } from "@/lib/changes/use-refresh";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
@@ -140,15 +141,21 @@ export function useTasks(): Tasks {
 
 /**
  * The state to show: the newest of the server, from the page or from an answer,
- * with the pending changes. `list` is the one on screen.
+ * with the pending changes. `list` is the one on screen. It is read again every
+ * minute, and with `onReturn` also whenever the window comes back.
  */
-export function useTaskState(rendered: Snapshot, list?: ListKey): State {
+export function useTaskState(
+  rendered: Snapshot,
+  list?: ListKey,
+  { onReturn }: { onReturn?: boolean } = {},
+): State {
   const { store, coming, receive, show, reload } = useTasks();
   useEffect(() => receive(rendered), [rendered, receive]);
   useEffect(() => {
     if (list) show(list);
   }, [list, show]);
   const state = view(store, rendered, coming);
+  useRefresh(() => reload(), { onReturn });
   // Only the server knows which block of a task comes after the one that ends.
   useReloadAt(list && nextShownEnd(state.lists[list]), () => reload());
   return state;

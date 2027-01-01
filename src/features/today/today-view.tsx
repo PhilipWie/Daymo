@@ -43,7 +43,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const text = useTranslations("Tasks");
   const locale = useLocale();
   const now = useNow(serverNow);
-  const state = useTaskState(tasks, todayList);
+  const state = useTaskState(tasks, todayList, { onReturn: true });
   const calendar = useCalendar(rendered, todayIn(now, rendered.timeZone));
   const { events, timeZone } = calendar;
   const day = todayIn(now, timeZone);
@@ -52,23 +52,12 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const sameZone = knownZone(rendered.timeZone) === rendered.timeZone;
   const behind = sameZone && rendered.from !== day;
 
-  // The calendar reads again by itself. The tasks do on arriving, when the page
-  // comes to the front, and on a new day.
+  // The calendar reads again by itself. The tasks do on arriving and on a new
+  // day, and see above.
   const { reload, postpone } = useTasks();
   const again = useEffectEvent(() => void reload());
   useFollowToday(sameZone, rendered.from, day, () => void reload());
   useEffect(() => again(), [day]);
-  useEffect(() => {
-    const woken = () => {
-      if (document.visibilityState === "visible") again();
-    };
-    window.addEventListener("focus", woken);
-    document.addEventListener("visibilitychange", woken);
-    return () => {
-      window.removeEventListener("focus", woken);
-      document.removeEventListener("visibilitychange", woken);
-    };
-  }, []);
 
   const planning = usePlanning();
   const { events: editing } = useCalendarContext();
@@ -148,7 +137,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         calendar={calendar}
         day={day}
         now={now}
-        loading={behind}
+        loading={behind || !!calendar.missing}
         onOpen={open}
         className="h-112 max-md:hidden md:mt-6 lg:top-9 lg:mt-0 lg:h-[calc(100dvh-4.75rem)] lg:min-h-112 lg:[@media(min-height:36rem)]:sticky"
       />

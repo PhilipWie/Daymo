@@ -1,31 +1,34 @@
 "use client";
 
 // The calendar page: the header, and the day, three days, week or month.
-import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import Link from "next/link";
 import { useId, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { today as todayIn } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
-import { localTimeAt } from "@/lib/time-zone";
+import { knownZone, localTimeAt } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
-import { viewDays, type CalendarAddress } from "./address";
+import { loadRange, viewDays, type CalendarAddress } from "./address";
 import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
 import { useCalendarContext } from "./calendar-provider";
 import { DropQuestionDialog } from "./drop-question";
 import { MonthView } from "./month-view";
+import { InCalendar } from "./navigation";
 import { newEventAt, openingHour } from "./opening";
 import { PhoneMonth } from "./phone-month";
+import { newestOf, rangeKey } from "./state";
 import { TimeGrid } from "./time-grid";
 import { Unplanned } from "./unplanned";
 import { UnplannedSheet } from "./unplanned-sheet";
 import type { CalendarSnapshot, EventView, CalendarView as View } from "./types";
 import { useCalendar } from "./use-calendar";
 import { DragContext, useCalendarDrag } from "./use-drag";
-import { useFollowToday } from "./use-follow-today";
+import { useReadAhead } from "./use-read-ahead";
 import { useShortcuts } from "./use-shortcuts";
 import { stepBy, useSteps } from "./use-steps";
 import { WeekStrip } from "./week-strip";
@@ -34,7 +37,7 @@ type Props = {
   /** As the server rendered the page. */
   snapshot: CalendarSnapshot;
   address: CalendarAddress;
-  /** The address has no date, so it means today. */
+  /** The address has no date, so it means today, and the one of `address` does not count. */
   followsToday: boolean;
   /** The server's time, for the first render. */
   now: number;
@@ -44,17 +47,18 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const now = useNow(serverNow);
-  const today = todayIn(now, rendered.timeZone);
-  const snapshot = useCalendar(rendered, today);
-  const { events, tasks, timeZone } = snapshot;
-  // In the zone as last read.
-  const current = todayIn(now, timeZone);
-  const { view, date } = address;
-  useFollowToday(followsToday, date, current);
-  const steps = useSteps(address);
+  const { store, problem, reload, events: editing } = useCalendarContext();
+  // Today in the zone as last read.
+  const current = todayIn(now, knownZone(newestOf(store, rendered).timeZone));
+  const { view } = address;
+  const date = followsToday ? current : address.date;
+  const range = loadRange({ view, date });
+  const snapshot = useCalendar(rendered, current, range);
+  const { events, tasks, timeZone, missing } = snapshot;
+  useReadAhead(view, date);
+  const failed = missing && problem?.key === rangeKey(range) ? problem : null;
+  const steps = useSteps({ view, date });
   useShortcuts(steps, current);
-  const { events: editing } = useCalendarContext();
-  const router = useRouter();
   const [sheet, setSheet] = useState(false);
   // The list beside the grid stays as chosen while views and dates change.
   const [listOpen, setListOpen] = useState(false);
@@ -81,14 +85,14 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     return agenda(days).every(({ items }) => items.length === 0);
   }
   const hint = (shown: View, className = "") =>
-    isEmpty(shown) && !snapshot.tooMany && <p className={`mb-2 text-muted ${className}`}>{t(`empty.${shown}`)}</p>;
+    !missing && isEmpty(shown) && !snapshot.tooMany && <p className={`mb-2 text-muted ${className}`}>{t(`empty.${shown}`)}</p>;
 
   function grid(shown: "day" | "3days" | "week", className: string) {
     const days = viewDays(shown, date);
     return (
       <TimeGrid
-        // Other days open at their own hour.
-        key={`${shown} ${days[0]}`}
+        // Other days open at their own hour, also once their entries are there.
+        key={`${shown} ${days[0]} ${missing ?? ""}`}
         days={agenda(days)}
         events={events}
         timeZone={timeZone}
@@ -99,7 +103,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         onOpen={open}
         onNew={editing.openNew}
         // By the days of the view.
-        onSwipe={shown === "week" ? undefined : (direction) => stepBy(shown, direction, steps, router)}
+        onSwipe={shown === "week" ? undefined : (direction) => stepBy(shown, direction, steps)}
         className={className}
       />
     );
@@ -127,6 +131,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const fills = view !== "week";
 
   return (
+    <InCalendar value>
     <DragContext value={drag}>
     <div
       data-wide
@@ -137,8 +142,8 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
       }`}
     >
       <CalendarHeader
-        address={address}
-        steps={steps}
+        address={{ view, date }}
+        loading={!!missing && !failed}
         today={current}
         onNew={() => editing.openNew(newEventAt(view, date, current, followsToday))}
         unplanned={snapshot.unplanned?.total}
@@ -155,8 +160,28 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
           {t("tooMany")}
         </p>
       )}
+      {failed && (
+        <div
+          role="alert"
+          className="mb-2 flex flex-wrap items-center gap-3 rounded-control border border-danger-ink bg-surface p-3"
+        >
+          <p className="grow">{t(failed.signedOut ? "notLoaded.signedOut" : "notLoaded.text")}</p>
+          {failed.signedOut ? (
+            <Link href="/login" className="font-semibold underline">
+              {t("notLoaded.login")}
+            </Link>
+          ) : (
+            <Button variant="secondary" onClick={() => void reload()}>
+              {t("notLoaded.retry")}
+            </Button>
+          )}
+        </div>
+      )}
       {/* As high as what is left, and not lower than the grid can be. */}
-      <div className="max-md:contents md:flex md:grow md:basis-0 md:gap-3 lg:gap-4">
+      <div
+        aria-busy={(missing && !failed) || undefined}
+        className="max-md:contents md:flex md:grow md:basis-0 md:gap-3 lg:gap-4"
+      >
         <div className="max-md:contents md:flex md:min-w-0 md:flex-1 md:flex-col">
           {view === "month" ? (
             <>
@@ -167,8 +192,15 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
                 today={current}
                 onOpen={open}
                 onNew={editing.openNew}
+                loading={missing}
               />
-              <PhoneMonth days={monthDays} date={date} today={current} steps={steps} />
+              <PhoneMonth
+                days={monthDays}
+                date={date}
+                today={current}
+                steps={steps}
+                loading={missing}
+              />
             </>
           ) : view === "week" ? (
             <>
@@ -222,5 +254,6 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
       <DropQuestionDialog question={question} onClose={closeQuestion} />
     </div>
     </DragContext>
+    </InCalendar>
   );
 }

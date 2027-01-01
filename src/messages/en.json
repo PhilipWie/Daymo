@@ -543,6 +543,12 @@
       "projectGone": "This project no longer exists. Choose another one."
     },
     "stepping": "Loading …",
+    "notLoaded": {
+      "text": "These days could not be loaded.",
+      "signedOut": "You are not signed in anymore, so these days were not loaded.",
+      "retry": "Try again",
+      "login": "Sign in again"
+    },
     "repeats": "Repeats",
     "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
     "scope": {

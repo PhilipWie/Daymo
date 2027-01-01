@@ -4,7 +4,6 @@
 // the steps to before and after, and the button of the list of what is not
 // planned. Steps and views are links, so that back works.
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -14,8 +13,8 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
 import { CalendarMenu } from "./calendar-menu";
+import { CalendarLink } from "./navigation";
 import type { CalendarView } from "./types";
-import type { Steps } from "./use-steps";
 import { ZoomKeys } from "./zoom-controls";
 
 const stepClass =
@@ -23,7 +22,8 @@ const stepClass =
 
 type Props = {
   address: CalendarAddress;
-  steps: Steps;
+  /** The days are not there yet, and are being read. */
+  loading: boolean;
   today: PlainDate;
   onNew: () => void;
   /** How many tasks are not planned. Without it, there is no such list. */
@@ -35,7 +35,7 @@ type Props = {
 };
 
 export function CalendarHeader(props: Props) {
-  const { address, steps, today, onNew, unplanned, onUnplanned, list } = props;
+  const { address, loading, today, onNew, unplanned, onUnplanned, list } = props;
   const t = useTranslations("Calendar");
   const planning = useTranslations("Planning");
   const locale = useLocale();
@@ -78,21 +78,16 @@ export function CalendarHeader(props: Props) {
 
   /** The step of a wide screen, which shows the week without a view. */
   function step(direction: -1 | 1) {
-    const { from, go } = steps;
-    // The view that was asked for last, whose steps these are.
-    const by = from.view ?? "week";
-    const target = { view: from.view, date: stepDate(by, from.date, direction) };
+    const by = view ?? "week";
     const Icon = direction < 0 ? ChevronLeft : ChevronRight;
     return (
-      // A real link, which also remembers where it leads.
-      <Link
-        href={calendarAddress(target)}
-        onNavigate={() => go(target)}
+      <CalendarLink
+        href={calendarAddress({ view, date: stepDate(by, date, direction) })}
         aria-label={t(`${direction < 0 ? "previous" : "next"}.${by}`)}
         className={stepClass}
       >
         <Icon aria-hidden="true" className="size-5" />
-      </Link>
+      </CalendarLink>
     );
   }
 
@@ -134,8 +129,7 @@ export function CalendarHeader(props: Props) {
             open={open}
             onClose={() => setOpenAt(undefined)}
             view={view}
-            steps={steps}
-            today={today}
+            date={date}
             unplanned={unplanned}
             onUnplanned={onUnplanned}
           />
@@ -160,7 +154,7 @@ export function CalendarHeader(props: Props) {
       <div className="relative">
         {/* In the gap above, so that nothing moves. Always there, to be announced. */}
         <p role="status" className="absolute bottom-full left-0 text-xs leading-4 text-muted">
-          {steps.pending && t("stepping")}
+          {loading && t("stepping")}
         </p>
         {view !== "month" && <ZoomKeys />}
       </div>

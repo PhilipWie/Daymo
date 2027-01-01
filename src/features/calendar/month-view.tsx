@@ -1,7 +1,6 @@
 "use client";
 
 // The whole weeks of a month, from `md` up. A phone has `phone-month.tsx`.
-import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -13,6 +12,7 @@ import type { NewAt } from "./draft";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { useFreePlace } from "./free-place";
 import { CELL_LINES, cellLines } from "./month-fit";
+import { CalendarLink } from "./navigation";
 import { useDrag } from "./use-drag";
 
 type Props = {
@@ -23,9 +23,11 @@ type Props = {
   onOpen: OpenEvent;
   /** For a click on the free space of a cell. */
   onNew: (at: NewAt) => void;
+  /** The entries are not there yet. */
+  loading?: boolean;
 };
 
-export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
+export function MonthView({ days, date: chosen, today, onOpen, onNew, loading }: Props) {
   const free = useFreePlace();
   const { preview } = useDrag();
   const t = useTranslations("Calendar");
@@ -88,14 +90,14 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
               }`}
             >
               <h2 id={`month-${date}`} className="flex">
-                <Link
+                <CalendarLink
                   href={calendarAddress({ view: "day", date })}
-                  aria-label={t("dayCount", { day: long(date), count: items.length })}
+                  aria-label={loading ? long(date) : t("dayCount", { day: long(date), count: items.length })}
                   aria-current={current ? "date" : undefined}
                   className="flex rounded-item"
                 >
                   <span className={number}>{Number(date.slice(8))}</span>
-                </Link>
+                </CalendarLink>
               </h2>
               {/* Out of the flow, so that the entries have no say in the height of the week. */}
               <div ref={date === first ? room : undefined} className="relative min-h-6 flex-1">
@@ -119,13 +121,13 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
                       ))}
                       {more > 0 && (
                         <li>
-                          <Link
+                          <CalendarLink
                             href={calendarAddress({ view: "day", date })}
                             className="flex min-h-6 items-center px-2 text-sm font-semibold underline"
                           >
                             <span aria-hidden="true">{t("more", { count: more })}</span>
                             <span className="sr-only">{t("moreLabel", { count: more, day: long(date) })}</span>
-                          </Link>
+                          </CalendarLink>
                         </li>
                       )}
                     </ul>

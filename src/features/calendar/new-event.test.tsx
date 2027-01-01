@@ -9,6 +9,7 @@ import { ChangesProvider, useDialogTurn } from "@/components/changes/changes-pro
 import { renderWithMessages } from "@/test/render";
 
 import { loadCalendar, sendChange, type Answer, type EventRequest } from "./api";
+import { loadRange } from "./address";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { allDay, timed } from "./test-events";
@@ -60,7 +61,8 @@ function show(view: View | null, events: EventView[] = [], date = "2026-12-31") 
     <ChangesProvider>
       <CalendarProvider>
         <CalendarView
-          snapshot={snapshot(events)}
+          // As the server renders it, with the days of the view.
+          snapshot={{ ...snapshot(events), ...loadRange({ view, date }) }}
           address={{ view, date }}
           followsToday={false}
           now={now}

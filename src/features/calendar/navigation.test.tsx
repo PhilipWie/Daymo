@@ -1,0 +1,353 @@
+// @vitest-environment jsdom
+// The calendar in memory: steps in the page, reading in advance and again, and
+// what shows while days are missing.
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import type Link from "next/link";
+import { useSyncExternalStore, type ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { request } from "@/lib/request";
+import { renderWithMessages } from "@/test/render";
+
+import { loadRange, parseAddress } from "./address";
+import { loadCalendar } from "./api";
+import { CalendarProvider } from "./calendar-provider";
+import { CalendarScreen } from "./calendar-screen";
+import { timed } from "./test-events";
+import type { CalendarSnapshot, EventView } from "./types";
+
+type LinkProps = ComponentProps<typeof Link> & { href: string };
+
+const page = vi.hoisted(() => ({ path: "/calendar", listeners: new Set<() => void>() }));
+// As Next.js does: its hooks follow `history.pushState` and going back.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => page.path,
+  useSearchParams: () => {
+    const search = useSyncExternalStore(
+      (listener) => {
+        page.listeners.add(listener);
+        window.addEventListener("popstate", listener);
+        return () => {
+          page.listeners.delete(listener);
+          window.removeEventListener("popstate", listener);
+        };
+      },
+      () => window.location.search,
+    );
+    return new URLSearchParams(search);
+  },
+}));
+// The link of the app router cannot be loaded here. This one does with a click
+// what that one does: a plain one goes to `onNavigate`, others to the browser.
+vi.mock("next/link", () => ({
+  default: ({ onNavigate, onClick, prefetch, ...props }: LinkProps) => (
+    <a
+      {...props}
+      data-prefetch={String(prefetch)}
+      onClick={(event) => {
+        onClick?.(event);
+        const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0;
+        if (event.defaultPrevented || modified || !onNavigate) return;
+        event.preventDefault();
+        onNavigate({ preventDefault: () => {} });
+      }}
+    />
+  ),
+}));
+vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
+vi.mock("@/features/tasks/tasks-provider", () => ({
+  useTasks: () => ({ pending: [], watch: () => () => {} }),
+}));
+vi.mock("@/components/changes/changes-provider", () => ({
+  useParticipant: () => {},
+  useHoldErrors: () => {},
+  useDialogTurn: () => true,
+  useChanges: () => ({
+    stamp: () => 1,
+    quiet: () => {},
+    announce: () => {},
+    latestVersion: (_id: string, seen: number) => seen,
+    // Never sent, so a change stays on its way.
+    sendInTurn: () => {},
+  }),
+}));
+
+// Thursday, 31 December 2026, 14:00 in Berlin.
+const now = Date.parse("2026-12-31T13:00:00Z");
+let visibility: DocumentVisibilityState;
+
+/** One event on the Thursday of each week, named after the days that were read. */
+function served(from: string, to: string): CalendarSnapshot {
+  const events: EventView[] = [];
+  for (let at = Date.parse(from); at <= Date.parse(to); at += 7 * 86_400_000) {
+    const date = new Date(at + 3 * 86_400_000).toISOString().slice(0, 10);
+    events.push(timed(`Termin ${date}`, `${date}T09:00`, `${date}T10:00`));
+  }
+  const readAt = Date.now();
+  return { readAt, from, to, timeZone: "Europe/Berlin", series: {}, events, tasks: [] };
+}
+const serve = () => vi.mocked(loadCalendar).mockImplementation(async (from, to) => served(from, to));
+
+beforeEach(() => {
+  vi.useFakeTimers({ now });
+  visibility = "visible";
+  page.path = "/calendar";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  const push = window.history.pushState.bind(window.history);
+  push(null, "", "/calendar?view=week&date=2026-12-31");
+  vi.spyOn(window.history, "pushState").mockImplementation((...args) => {
+    push(...args);
+    for (const listener of page.listeners) listener();
+  });
+  serve();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+const pass = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
+
+async function show() {
+  const address = parseAddress(new URLSearchParams(window.location.search), "2026-12-31");
+  const { from, to } = loadRange(address);
+  const rendered = served(from, to);
+  const tree = () => (
+    <CalendarProvider>
+      <CalendarScreen snapshot={rendered} now={now} />
+    </CalendarProvider>
+  );
+  const result = renderWithMessages(tree());
+  await pass();
+  return { ...result, tree };
+}
+
+const next = () => screen.getByRole("link", { name: "Nächste Woche" });
+const previous = () => screen.getByRole("link", { name: "Vorige Woche" });
+async function step(link: () => HTMLElement = next) {
+  fireEvent.click(link());
+  await pass();
+}
+const entry = (date: string) => screen.queryByRole("button", { name: new RegExp(`Termin ${date}`) });
+const asked = () => vi.mocked(loadCalendar).mock.calls.map(([from]) => from);
+const status = () => screen.getByRole("status").textContent;
+
+describe("a step in the calendar", () => {
+  it("changes the address in the browser and reads the days", async () => {
+    await show();
+    await step();
+    expect(window.location.search).toBe("?view=week&date=2027-01-07");
+    expect(entry("2027-01-07")).toBeTruthy();
+    expect(asked()).toEqual(["2026-12-28", "2027-01-04"]);
+  });
+
+  it("shows days that were read in advance at once, without a request", async () => {
+    await show();
+    await pass(300);
+    expect(asked()).toEqual(["2026-12-28", "2026-12-21", "2027-01-04"]);
+    vi.mocked(loadCalendar).mockClear();
+    fireEvent.click(next());
+    expect(entry("2027-01-07")).toBeTruthy();
+    expect(status()).toBe("");
+    await pass();
+    expect(loadCalendar).not.toHaveBeenCalled();
+  });
+
+  it("shows a day of a week that was read without a request", async () => {
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Dezember" }));
+    vi.mocked(loadCalendar).mockClear();
+    await step(() => screen.getByRole("link", { name: "Tag" }));
+    expect(window.location.search).toBe("?view=day&date=2026-12-31");
+    expect(entry("2026-12-31")).toBeTruthy();
+    expect(loadCalendar).not.toHaveBeenCalled();
+  });
+
+  it("shows the frame and that it loads, and no entries of other days", async () => {
+    await show();
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    await step();
+    expect(screen.getByRole("region", { name: "Donnerstag, 7. Januar" })).toBeTruthy();
+    expect(status()).toBe("Wird geladen …");
+    expect(entry("2026-12-31")).toBeNull();
+    expect(screen.queryByText(/Keine Termine/)).toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeTruthy();
+  });
+
+  it("says that reading failed, and tries again on request", async () => {
+    await show();
+    vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+    await step();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Diese Tage konnten nicht geladen werden.");
+    expect(status()).toBe("");
+    serve();
+    fireEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
+    await pass();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(entry("2027-01-07")).toBeTruthy();
+  });
+
+  it("goes back and forth with the history of the browser", async () => {
+    await show();
+    await step();
+    await act(async () => {
+      window.history.back();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(window.location.search).toBe("?view=week&date=2026-12-31");
+    expect(entry("2026-12-31")).toBeTruthy();
+    await act(async () => {
+      window.history.forward();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(entry("2027-01-07")).toBeTruthy();
+  });
+
+  it("leaves a click with a modifier to the browser", async () => {
+    await show();
+    fireEvent.click(next(), { metaKey: true });
+    expect(window.location.search).toBe("?view=week&date=2026-12-31");
+  });
+
+  it("does not show a late answer for other days, but keeps it", async () => {
+    await show();
+    let answer!: () => void;
+    vi.mocked(loadCalendar).mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(served("2027-01-04", "2027-01-10")))),
+    );
+    await step();
+    await step(previous);
+    await act(async () => answer());
+    expect(entry("2027-01-07")).toBeNull();
+    expect(entry("2026-12-31")).toBeTruthy();
+    vi.mocked(loadCalendar).mockClear();
+    await step();
+    expect(entry("2027-01-07")).toBeTruthy();
+    expect(loadCalendar).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading in advance", () => {
+  it("asks for one range at a time", async () => {
+    await show();
+    let open = 0;
+    let most = 0;
+    vi.mocked(loadCalendar).mockImplementation(async (from, to) => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      open--;
+      return served(from, to);
+    });
+    await pass(5_000);
+    expect(most).toBe(1);
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("waits while stepping fast", async () => {
+    await show();
+    for (let count = 0; count < 5; count++) {
+      fireEvent.click(next());
+      await pass(100);
+    }
+    // The shown days only.
+    expect(asked()).toEqual([
+      "2026-12-28",
+      "2027-01-04",
+      "2027-01-11",
+      "2027-01-18",
+      "2027-01-25",
+      "2027-02-01",
+    ]);
+  });
+
+  it("asks for nothing while the window is hidden", async () => {
+    await show();
+    vi.mocked(loadCalendar).mockClear();
+    visibility = "hidden";
+    await pass(10 * 60_000);
+    expect(loadCalendar).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading again", () => {
+  it("reads the shown days every minute, and older ones when they are shown", async () => {
+    await show();
+    await pass(300);
+    vi.mocked(loadCalendar).mockClear();
+    await pass(61_000);
+    expect(asked()).toEqual(["2026-12-28"]);
+    vi.mocked(loadCalendar).mockClear();
+    fireEvent.click(next());
+    expect(entry("2027-01-07")).toBeTruthy();
+    await pass();
+    expect(asked()).toEqual(["2027-01-04"]);
+  });
+
+  it("takes other days as old after a change that was sent", async () => {
+    await show();
+    await pass(300);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
+    await act(() => request("/api/tasks", { method: "POST" }));
+    vi.mocked(loadCalendar).mockClear();
+    fireEvent.click(next());
+    expect(entry("2027-01-07")).toBeTruthy();
+    await pass();
+    expect(asked()).toEqual(["2027-01-04"]);
+  });
+});
+
+describe("a change on its way", () => {
+  it("stays on screen while the days are read again, and the dialog keeps its input", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    await show();
+    const title = () => screen.getByLabelText<HTMLInputElement>("Titel");
+    fireEvent.click(entry("2026-12-31")!);
+    fireEvent.change(title(), { target: { value: "Neu benannt" } });
+    await pass(61_000);
+    expect(title().value).toBe("Neu benannt");
+    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+    await pass();
+    vi.mocked(loadCalendar).mockClear();
+    await pass(61_000);
+    expect(loadCalendar).toHaveBeenCalled();
+    expect(screen.getAllByText("Neu benannt").length).toBeGreaterThan(0);
+    expect(entry("2026-12-31")).toBeNull();
+  });
+});
+
+describe("the end of the session", () => {
+  it("drops the other days at the login", async () => {
+    const { rerender, tree } = await show();
+    await pass(300);
+    vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
+    page.path = "/login";
+    rerender(tree());
+    await pass();
+    page.path = "/calendar";
+    rerender(tree());
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
+    expect(status()).toBe("Wird geladen …");
+  });
+
+  it("drops the other days after an answer that says so, and keeps what is on screen", async () => {
+    await show();
+    await pass(300);
+    vi.mocked(loadCalendar).mockResolvedValue({ status: "signed_out" });
+    await pass(61_000);
+    expect(entry("2026-12-31")).toBeTruthy();
+    await step();
+    expect(entry("2027-01-07")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Du bist nicht mehr angemeldet");
+  });
+});

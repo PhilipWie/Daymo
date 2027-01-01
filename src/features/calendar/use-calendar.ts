@@ -1,21 +1,21 @@
 // The calendar as it is on screen: what the page was rendered with, or what was
-// read again since, whichever is newer, with the pending changes.
+// read again since, whichever is newer, with the pending changes. It reads the
+// shown days again when they are old, and every minute.
 import { useEffect, useRef, useState } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { useTasks, type Watcher } from "@/features/tasks/tasks-provider";
 import type { TaskView } from "@/features/tasks/types";
+import { useRefresh } from "@/lib/changes/use-refresh";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 
 import { withBlocks, withDue, type TaskMark } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
-import { view } from "./state";
+import { rangeKey, view, type Shown } from "./state";
+import type { Range } from "./api";
 import type { CalendarSnapshot, DueTaskView } from "./types";
-
-/** A window that gets the focus again after this long reads again. */
-const STALE_AFTER = 60_000;
 
 function markOf(change: Parameters<Watcher>[0]): TaskMark | undefined {
   switch (change.type) {
@@ -32,29 +32,36 @@ export function useCalendar(
   rendered: CalendarSnapshot,
   /** The day that it is now. */
   today: PlainDate,
-): CalendarSnapshot {
-  const { store, pending, receive, show, reload } = useCalendarContext();
+  /** The days on screen, if not those that the page was rendered with. */
+  range: Range = rendered,
+): Shown {
+  const { store, pending, receive, show, reload, refresh, readSince, fresh } =
+    useCalendarContext();
+  const { from, to } = range;
   const snapshot = view(
     store,
     rendered,
     pending.map(({ change }) => change),
+    { from, to },
   );
 
   // Before the reload below, which reads the range that is shown. The zone is that
   // of what is on screen, which may have been read since the page was rendered.
-  const { timeZone } = snapshot;
-  useEffect(() => {
-    receive(rendered);
-    show({ ...rendered, timeZone });
-  }, [rendered, timeZone, receive, show]);
+  const { timeZone, missing } = snapshot;
+  useEffect(() => receive(rendered, true), [rendered, receive]);
+  useEffect(() => show({ from, to, timeZone }), [from, to, timeZone, show]);
   const readAt = useRef(snapshot.readAt);
   useEffect(() => {
     readAt.current = snapshot.readAt;
   });
 
-  // On arriving, as going back shows a page as it was rendered before.
-  const { from, to } = rendered;
-  useEffect(() => void reload(), [reload, from, to]);
+  // Always on arriving, as going back shows a page as it was rendered before.
+  // After that, only for days that are missing or old.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!arrived.current || missing || !fresh({ from, to })) void reload();
+    arrived.current = true;
+  }, [reload, fresh, from, to, missing]);
 
   // After a change of a task, and after an undo, which brings no calendar.
   const { watch, pending: taskChanges, meta } = useTasks();
@@ -108,18 +115,10 @@ export function useCalendar(
     reload: () => reload(),
   });
 
-  useEffect(() => {
-    const again = () => {
-      if (document.visibilityState !== "visible") return;
-      if (Date.now() - readAt.current > STALE_AFTER) void reload();
-    };
-    window.addEventListener("focus", again);
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      window.removeEventListener("focus", again);
-      document.removeEventListener("visibilitychange", again);
-    };
-  }, [reload]);
+  useRefresh(refresh, {
+    of: rangeKey({ from, to }),
+    readAt: () => readSince({ from, to }),
+  });
 
   // At midnight.
   const day = useRef(today);

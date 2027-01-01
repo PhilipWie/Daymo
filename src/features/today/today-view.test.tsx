@@ -791,6 +791,19 @@ describe("the list of TodayView", () => {
     expect(sendTask.mock.lastCall![0]).toMatchObject({ type: "reopen", id: "Due" });
   });
 
+  it("reads the tasks and the day again every minute", async () => {
+    vi.useFakeTimers({ now });
+    loadSnapshot.mockResolvedValue({ status: "signed_out" });
+    loadCalendar.mockResolvedValue({ status: "signed_out" });
+    await show(snapshot([task("One")]), calendar());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    loadSnapshot.mockClear();
+    loadCalendar.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+    expect(loadCalendar).toHaveBeenCalledTimes(1);
+  });
+
   it("takes the button for tomorrow away once the task has left the day", async () => {
     await show(snapshot([task("One")]), calendar());
     const dialog = openTask("One");
