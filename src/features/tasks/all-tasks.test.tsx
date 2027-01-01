@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
-import { QuickAddButton } from "@/features/quick-add/quick-add-button";
+import { QuickAddKey } from "@/features/quick-add/quick-add-key";
 import { renderWithMessages } from "@/test/render";
 
 import { AllTasksView } from "./all-tasks";
@@ -122,7 +122,7 @@ function Page({ shown }: { shown: Snapshot }) {
   }, [current]);
   return (
     <>
-      <QuickAddButton />
+      <QuickAddKey />
       {!gone && <AllTasksView snapshot={shown} timeZone="Europe/Berlin" now={now} />}
     </>
   );

@@ -325,7 +325,7 @@ export function TimeGrid({
       // the place itself. Where a swipe changes the days, the browser must not take
       // the movement to the side.
       data-flat-grid={flat || undefined}
-      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-(--grid-background,var(--surface)) pr-2 pb-4 shadow-card ${
+      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-(--grid-background,var(--surface)) pr-2 pb-4 shadow-card md:border md:border-border ${
         flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
       } ${className}`}
     >

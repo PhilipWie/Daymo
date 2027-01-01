@@ -22,6 +22,7 @@ import { activeTab, currentOf } from "./active";
 import { OpenListsContext } from "./lists-title";
 import { Logo } from "./logo";
 import { MenuLink, SheetContext } from "./menu-link";
+import { MoreMenu } from "./more-menu";
 
 const areas = [
   { href: "/", key: "today", icon: Sun },
@@ -32,27 +33,15 @@ const areas = [
 
 const icon = (Icon: LucideIcon) => <Icon aria-hidden="true" className="size-5" />;
 
-/** The settings, at the end of the menu. Trash and history are reached from there. */
-function MoreLinks() {
-  const t = useTranslations("Shell");
-  return (
-    <ul className="mt-auto flex flex-col gap-0.5">
-      <li className="flex">
-        <MenuLink href="/settings" icon={icon(Settings)} name={t("settings")} />
-      </li>
-    </ul>
-  );
-}
-
 type MenuSheetProps = {
-  /** What the tab bar does not have. */
+  /** What the bars do not have. */
   menu: ReactNode;
   onCover: (on: boolean) => void;
   /** The page, whose title can open the sheet. */
   children: ReactNode;
 };
 
-/** Below `md`: everything that the tab bar does not have, opened from a title. */
+/** What the bar and the tab bar do not have, opened from the title of a task page. */
 function MenuSheet({ menu, onCover, children }: MenuSheetProps) {
   const t = useTranslations("Shell");
   // Open on one address only, so that following a link closes it.
@@ -74,7 +63,6 @@ function MenuSheet({ menu, onCover, children }: MenuSheetProps) {
     <>
       <OpenListsContext value={() => setOpenAt(address)}>{children}</OpenListsContext>
       <Dialog variant="sheet" open={open} onClose={close} title={t("menu")}>
-        {/* Only while open: the sidebar has the same links. */}
         {open && (
           <SheetContext value={close}>
             <nav aria-label={t("menu")} className="mt-2 flex flex-col gap-6">
@@ -89,23 +77,22 @@ function MenuSheet({ menu, onCover, children }: MenuSheetProps) {
 
 type AppShellProps = {
   children: ReactNode;
-  /** Open tasks, shown next to the tasks. */
+  /** Open tasks, shown next to all tasks. */
   openTasks: number;
-  /** The projects and tags, shown in the sidebar and in the menu of the phone. */
+  /** The projects and tags, shown in the menu of the lists. */
   lists: ReactNode;
-  /** While the menu of the phone is open. */
+  /** While that menu is open. */
   onCover: (open: boolean) => void;
-  /**
-   * Place for quick add (M-TASK-04) in the sidebar. Also mounted on phones, for its
-   * key, where every page has its own way to it.
-   */
-  quickAdd?: ReactNode;
   /** Stands for the name of an area, for a feature that says more there. */
   names?: Partial<Record<(typeof areas)[number]["key"], ReactNode>>;
 };
 
-/** The frame of every page: a sidebar from `md` up, a tab bar below that. */
-export function AppShell({ children, openTasks, lists, onCover, quickAdd, names }: AppShellProps) {
+// The ring of the page does not show on the bar.
+const onNav = "[--focus-ring:var(--accent-ring)]";
+const barItem = `flex min-h-14 w-full shrink-0 flex-col items-center justify-center gap-1 rounded-item px-0.5 py-1.5 text-[0.8125rem] font-medium hover:bg-nav-hover aria-[current]:bg-nav-active aria-[current]:font-semibold aria-[current]:text-nav-active-text ${onNav}`;
+
+/** The frame of every page: a bar at the side from `md` up, a tab bar below that. */
+export function AppShell({ children, openTasks, lists, onCover, names }: AppShellProps) {
   const t = useTranslations("Shell");
   const projects = useTranslations("Projects");
   const pathname = usePathname();
@@ -118,34 +105,27 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
       >
         {t("skip")}
       </a>
-      {/* The sidebar. */}
-      <div className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-[calc(15.75rem+env(safe-area-inset-left))] md:shrink-0 md:flex-col md:gap-6 md:overflow-y-auto md:bg-nav md:pt-[calc(1.75rem+env(safe-area-inset-top))] md:pr-4 md:pb-[calc(1.25rem+env(safe-area-inset-bottom))] md:pl-[calc(1rem+env(safe-area-inset-left))] md:text-nav-text md:[--focus-ring:var(--accent-ring)]">
+      {/* The bar. Above the page, so that its menu is. */}
+      <div className="hidden md:sticky md:top-0 md:z-20 md:flex md:h-dvh md:w-[calc(5.75rem+env(safe-area-inset-left))] md:shrink-0 md:flex-col md:gap-4 md:overflow-y-auto md:bg-nav md:pt-[calc(1rem+env(safe-area-inset-top))] md:pr-2 md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pl-[calc(0.5rem+env(safe-area-inset-left))] md:text-nav-text">
         <Link
           href="/"
           aria-label={t("home", { name: appName })}
-          className="hidden min-h-11 shrink-0 items-center gap-2.5 rounded-item px-3 font-display text-[1.4375rem] font-bold text-on-accent hover:bg-nav-hover md:flex"
+          className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center self-center rounded-item hover:bg-nav-hover ${onNav}`}
         >
           <Logo />
-          {appName}
         </Link>
-        {/* Also on phones, where it is not seen, for its key. */}
-        {quickAdd && <div>{quickAdd}</div>}
-        <nav aria-label={t("navigation")} className="hidden flex-1 flex-col gap-6 md:flex">
-          <ul className="flex flex-col gap-0.5">
+        <nav aria-label={t("navigation")} className="flex flex-1 flex-col justify-between gap-4">
+          <ul className="flex flex-col gap-1">
             {areas.map(({ href, key, icon: Icon }) => (
-              <li key={href} className="flex">
-                <MenuLink
-                  href={href}
-                  icon={icon(Icon)}
-                  name={names?.[key] ?? t(key)}
-                  count={key === "tasks" ? openTasks : undefined}
-                  countText={projects("openTasks", { count: openTasks })}
-                />
+              <li key={href}>
+                <Link href={href} aria-current={currentOf(href, pathname, activeTab)} className={barItem}>
+                  {icon(Icon)}
+                  {names?.[key] ?? t(key)}
+                </Link>
               </li>
             ))}
           </ul>
-          {lists}
-          <MoreLinks />
+          <MoreMenu className={barItem} />
         </nav>
       </div>
       <div className="relative min-w-0 flex-1">
@@ -169,7 +149,11 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
                 </li>
               </ul>
               {lists}
-              <MoreLinks />
+              <ul className="mt-auto">
+                <li className="flex">
+                  <MenuLink href="/settings" icon={icon(Settings)} name={t("settings")} />
+                </li>
+              </ul>
             </>
           }
         >
@@ -179,7 +163,7 @@ export function AppShell({ children, openTasks, lists, onCover, quickAdd, names 
             className="pt-[calc(1.5rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(var(--bottom-bar-height)+env(safe-area-inset-bottom)+2rem)] pl-[calc(1rem+env(safe-area-inset-left))] focus:outline-none md:pt-[calc(2.25rem+env(safe-area-inset-top))] md:pr-[calc(2.5rem+env(safe-area-inset-right))] md:pb-10 md:pl-10"
           >
             {/* Wider for a page that says so, such as the calendar. */}
-            <div className="mx-auto md:max-w-3xl md:has-[[data-wide]]:max-w-6xl">{children}</div>
+            <div className="mx-auto md:max-w-3xl md:has-[[data-wide]]:max-w-7xl">{children}</div>
           </main>
         </MenuSheet>
       </div>

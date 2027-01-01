@@ -103,7 +103,7 @@ export function Ribbon({ events, day, timeZone, now, loading, onOpen, onNew }: P
   }
 
   return (
-    <section aria-label={t("ribbon")} className="rounded-panel bg-surface p-4 shadow-card">
+    <section aria-label={t("ribbon")} className="rounded-panel border border-border bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-start gap-3">
         <div className="min-w-0 flex-1 self-center">
           {above.length > 0 && (

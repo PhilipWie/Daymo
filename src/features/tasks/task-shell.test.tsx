@@ -96,50 +96,55 @@ beforeEach(() => {
   api.loadSnapshot.mockResolvedValue({ status: "offline" });
 });
 
-const sidebar = () => screen.getAllByRole("navigation", { name: "Hauptmenü" })[0]!;
-const link = (name: RegExp) => within(sidebar()).getByRole("link", { name }).textContent;
+const title = () => screen.getByRole("button", { name: "Seite, Listen öffnen" });
+const sheet = () => document.querySelector("dialog[open] nav")?.closest("dialog") ?? null;
+const openLists = () => fireEvent.click(title());
+const lists = () => within(sheet()!);
+const link = (name: RegExp) => lists().getByRole("link", { name }).textContent;
 
 it("shows the counts as they are now, also on a page without tasks", () => {
   const { rerender } = renderWithMessages(page(snapshot(1, 3)));
-  expect(link(/^Aufgaben/)).toContain("5 offene Aufgaben");
+  openLists();
+  expect(link(/^Alle Aufgaben/)).toContain("5 offene Aufgaben");
   expect(link(/^Eingang/)).toContain("3 offene Aufgaben");
   expect(link(/^Garten/)).toContain("2 offene Aufgaben");
 
   // The answer to a change, such as quick add or an undo.
   act(() => tasks.receive(snapshot(3, 1)));
-  expect(link(/^Aufgaben/)).toContain("3 offene Aufgaben");
+  expect(link(/^Alle Aufgaben/)).toContain("3 offene Aufgaben");
 
   // The layout was rendered earlier and arrives late.
   rerender(page(snapshot(2, 9)));
-  expect(link(/^Aufgaben/)).toContain("3 offene Aufgaben");
+  expect(link(/^Alle Aufgaben/)).toContain("3 offene Aufgaben");
 });
 
 it("counts no tasks of archived projects, as the list of all tasks leaves them out", () => {
   const shown = snapshot(1, 3);
   shown.meta.projects = [garden, { ...garden, id: tagId(99), name: "Keller", archived: true }];
   renderWithMessages(page(shown));
+  openLists();
 
-  expect(link(/^Aufgaben/)).toContain("5 offene Aufgaben");
+  expect(link(/^Alle Aufgaben/)).toContain("5 offene Aufgaben");
 });
 
 it("leads from a tag to the search, and to all tags if there are many", () => {
   const { rerender } = renderWithMessages(page(snapshot(1, 0, 12)));
-  const tag = within(sidebar()).getByRole("link", { name: "#tag3" });
+  openLists();
+  const tag = lists().getByRole("link", { name: "#tag3" });
   expect(tag.getAttribute("href")).toMatch(/^\/tasks\/search\?/);
   expect(tag.getAttribute("href")).toContain(tagId(3));
-  expect(within(sidebar()).queryByRole("link", { name: /^Alle/ })).toBeNull();
+  expect(lists().queryByRole("link", { name: /^Alle \d+ Tags/ })).toBeNull();
 
   rerender(page(snapshot(2, 0, 13)));
-  expect(within(sidebar()).getByRole("link", { name: "Alle 13 Tags" })).toBeTruthy();
-  expect(within(sidebar()).queryByRole("link", { name: "#tag12" })).toBeNull();
+  expect(lists().getByRole("link", { name: "Alle 13 Tags" })).toBeTruthy();
+  expect(lists().queryByRole("link", { name: "#tag12" })).toBeNull();
 });
 
-it("closes the menu of the phone for the page on screen, and one dialog per press of back", async () => {
+it("closes the menu of the lists for the page on screen, and one dialog per press of back", async () => {
   window.history.replaceState(null, "", "/settings");
   renderWithMessages(page(snapshot(1, 0)));
-  const button = screen.getByRole("button", { name: "Seite, Listen öffnen" });
+  const button = title();
   expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-  const sheet = () => document.querySelector("dialog[open] nav")?.closest("dialog") ?? null;
   const open = () => document.querySelectorAll("dialog[open]").length;
 
   fireEvent.click(button);
@@ -169,28 +174,33 @@ it("closes the menu of the phone for the page on screen, and one dialog per pres
   await waitFor(() => expect(open()).toBe(0));
 });
 
-it("leads with the logo to Today, and only to the settings for trash and history", () => {
+it("has trash and history only behind More, and marks it there", () => {
   window.history.replaceState(null, "", "/history");
   renderWithMessages(page(snapshot(1, 0)));
 
   const logo = screen.getByRole("link", { name: "Daymo, zu Heute" });
   expect(logo.getAttribute("href")).toBe("/");
   expect(screen.queryByRole("link", { name: /Papierkorb|Verlauf/ })).toBeNull();
-  const settings = within(sidebar()).getByRole("link", { name: "Einstellungen" });
+  expect(screen.getByRole("button", { name: "Mehr" }).getAttribute("aria-current")).toBe("true");
+  openLists();
+  const settings = lists().getByRole("link", { name: "Einstellungen" });
   expect(settings.getAttribute("aria-current")).toBe("true");
 });
 
 it.each([
   ["/settings", undefined],
   [`/tasks/projects/${garden.id}`, "Garten"],
-])("opens quick add from the header on %s", (path, project) => {
+])("opens quick add from the header and by its key on %s", (path, project) => {
   window.history.replaceState(null, "", path);
   renderWithMessages(page(snapshot(1, 0)));
-  const header = screen
-    .getAllByRole("button", { name: "Schnell erfassen" })
-    .find((button) => button.className.includes("md:hidden"))!;
-  fireEvent.click(header);
+  const dialog = () => document.querySelector<HTMLElement>("dialog[open]");
+  const button = screen.getByRole("button", { name: "Schnell erfassen" });
+  expect(button.getAttribute("title")).toBe("Schnell erfassen (Taste N)");
 
-  const dialog = within(document.querySelector<HTMLElement>("dialog[open]")!);
-  expect(!!dialog.queryByText(/Garten/)).toBe(!!project);
+  for (const open of [() => fireEvent.click(button), () => fireEvent.keyDown(window, { key: "n" })]) {
+    open();
+    expect(!!within(dialog()!).queryByText(/Garten/)).toBe(!!project);
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "Schließen" }));
+    expect(dialog()).toBeNull();
+  }
 });

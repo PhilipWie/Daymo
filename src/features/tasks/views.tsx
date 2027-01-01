@@ -42,10 +42,8 @@ export function InboxView({ snapshot, ...props }: ViewProps) {
             <HeaderQuickAdd />
           </>
         }
-        subtitle={<h2>{t("inbox")}</h2>}
-        wideSubtitle
       >
-        <ListsTitle name={t("inbox")}>{t("title")}</ListsTitle>
+        <ListsTitle name={t("inbox")} />
       </PageHeader>
       <TaskList list={inbox} state={state} {...props} />
     </>
@@ -60,9 +58,8 @@ export function ProjectNotFound() {
   const id = String(useParams().id ?? "").toLowerCase();
   return (
     <>
-      {/* From `md` up, the title is only read out. */}
-      <PageHeader headerClassName="md:sr-only" actions={<HeaderQuickAdd />}>
-        <ListsTitle name={tasks("title")}>{t("notFoundTitle")}</ListsTitle>
+      <PageHeader actions={<HeaderQuickAdd />}>
+        <ListsTitle name={tasks("title")} />
       </PageHeader>
       <OrphanSubtasks list={id} />
       <EmptyState

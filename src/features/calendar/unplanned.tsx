@@ -54,7 +54,7 @@ export function Unplanned({ tasks, total, onPlan, sheet }: Props) {
                 aria-label={t("unplanned.plan", { title: task.title })}
                 onPointerDown={press && ((event) => press({ type: "plan", task }, event))}
                 onClick={() => onPlan(task)}
-                className={`select-none [-webkit-touch-callout:none] inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover ${sheet ? "border border-border" : ""}`}
+                className={`select-none [-webkit-touch-callout:none] inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control border border-border bg-surface px-3 text-left font-medium shadow-card hover:bg-surface-hover`}
               >
                 <ColorDot color={task.projectColor ?? ""} />
                 <span className="min-w-0 break-words">{task.title}</span>

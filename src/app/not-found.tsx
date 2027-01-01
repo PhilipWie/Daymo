@@ -18,7 +18,7 @@ export default function NotFound() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center pt-[env(safe-area-inset-top)] pr-[calc(1rem+env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] pl-[calc(1rem+env(safe-area-inset-left))]">
-      <div className={`${cardClass} w-full max-w-md`}>
+      <div className={`${cardClass} w-full max-w-md md:border-0`}>
         <ErrorState
           headingLevel={1}
           icon={SearchX}

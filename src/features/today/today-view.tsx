@@ -20,6 +20,7 @@ import { useCalendar } from "@/features/calendar/use-calendar";
 import { useFollowToday } from "@/features/calendar/use-follow-today";
 import type { FocusSnapshot } from "@/features/focus/state";
 import { usePlanning } from "@/features/planning/planning-provider";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { searchPath } from "@/features/search/types";
 import { listOf } from "@/features/tasks/state";
 import { TaskRow } from "@/features/tasks/task-row";
@@ -205,6 +206,8 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
               <Plus aria-hidden="true" className="size-5" />
               {text("add")}
             </Button>
+            {/* Phones have the field below. */}
+            <HeaderQuickAdd className="max-md:hidden" />
           </>
         }
       >

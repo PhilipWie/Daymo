@@ -35,7 +35,7 @@ export function MonthView({ days, date: chosen, today, onOpen, onNew }: Props) {
     formatPlainDate(date, { locale, options: { weekday: "long", day: "numeric", month: "long" } });
 
   return (
-    <div className="bg-surface shadow-card max-md:hidden md:rounded-panel md:p-4">
+    <div className="bg-surface shadow-card max-md:hidden md:rounded-panel md:border md:border-border md:p-4">
       <div aria-hidden="true" className="grid grid-cols-7 md:gap-1.5">
         {days.slice(0, 7).map(({ date }) => (
           <div key={date} className="py-1 text-center text-muted md:px-2.5 md:text-left">

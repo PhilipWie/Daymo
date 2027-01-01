@@ -5,8 +5,8 @@
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useEffectEvent } from "react";
 
+import { useDisclosure } from "@/components/ui/use-disclosure";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import type { PlainDate } from "@/lib/format";
 
@@ -40,37 +40,7 @@ export function CalendarMenu(props: Props) {
   const { openQuickAdd } = useTasks();
   const { from, go } = steps;
 
-  const focusButton = () => document.getElementById(buttonId)?.focus({ preventScroll: true });
-
-  /** Also so that a dialog that follows gives the focus back to the button. */
-  function choose() {
-    focusButton();
-    onClose();
-  }
-
-  const escape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    event.preventDefault();
-    choose();
-  });
-  useEffect(() => {
-    if (!open) return;
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [open]);
-
-  // Closes once the focus goes on to something else. Without a target, as for a
-  // press in Safari, the press itself decides.
-  const leaves = useEffectEvent((next: EventTarget) => {
-    const menu = document.getElementById(id);
-    if (next instanceof Element && next.id !== buttonId && !menu?.contains(next)) onClose();
-  });
-  useEffect(() => {
-    if (!open) return;
-    const moved = (event: globalThis.FocusEvent) => leaves(event.target!);
-    document.addEventListener("focusin", moved);
-    return () => document.removeEventListener("focusin", moved);
-  }, [open]);
+  const choose = useDisclosure({ open, id, buttonId, onClose });
 
   /** A real link, which also remembers where it leads. */
   const to = (target: CalendarAddress) => ({

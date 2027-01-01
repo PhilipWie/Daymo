@@ -440,12 +440,12 @@
     color: var(--text);
   }
 
-  /* The pages in the frame of the app are white on phones. Same as in `theme.ts`. */
-  @media (width < 48rem) {
-    body:has([data-plain-page]) {
-      background-color: light-dark(#ffffff, var(--background));
-    }
+  /* The pages in the frame of the app are white. Same as for phones in `theme.ts`. */
+  body:has([data-plain-page]) {
+    background-color: light-dark(#ffffff, var(--background));
+  }
 
+  @media (width < 48rem) {
     /* A grid of the calendar without a card has the colour of the page. */
     [data-flat-grid] {
       --grid-background: light-dark(#ffffff, var(--background));

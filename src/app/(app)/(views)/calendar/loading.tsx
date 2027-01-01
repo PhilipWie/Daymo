@@ -9,7 +9,7 @@ export default function Loading() {
       {/* As over the grid, a wheel that starts here does not move the page, where CSS can stop it. */}
       <div
         data-keeps-wheel
-        className="h-[calc(100dvh-15rem)] min-h-96 overflow-y-auto rounded-panel bg-surface shadow-card"
+        className="h-[calc(100dvh-15rem)] min-h-96 overflow-y-auto rounded-panel bg-surface shadow-card md:border md:border-border"
       >
         <LoadingState />
       </div>

@@ -5,7 +5,7 @@ const inbox = "/tasks/inbox";
 const inSettings = ["/trash", "/history"];
 const project = /^\/tasks\/projects\/[^/]+/;
 
-/** The entry of the sidebar: search and the tags belong to the tasks. */
+/** The entry in the menu of the lists: search and the tags belong to the tasks. */
 export function activeEntry(pathname: string): string {
   if (pathname === "/") return "/";
   if (pathname === inbox) return inbox;
@@ -15,7 +15,7 @@ export function activeEntry(pathname: string): string {
   return `/${pathname.split("/")[1]}`;
 }
 
-/** The entry of the tab bar, which has no lists of its own. */
+/** The entry of the bar and the tab bar, which have no lists of their own. */
 export function activeTab(pathname: string): string {
   return pathname.startsWith("/tasks/") ? "/tasks" : activeEntry(pathname);
 }
