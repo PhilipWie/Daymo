@@ -548,9 +548,9 @@ It removes the untagged images of Daymo that no container uses, the previous ver
 
 ### Hermes in a container
 
-Inside a container, `127.0.0.1` is the container itself, and the address in the tailnet may not be reachable, as the server's firewall drops what comes from containers. So let Hermes join the network of Daymo's app. This assumes that Hermes runs with Compose, that its service is called `hermes`, and that its container is `hermes-hermes-1` (`docker ps` shows the name).
+Inside a container, `127.0.0.1` is the container itself, and the address in the tailnet may not be reachable, as the server's firewall drops what comes from containers. So let Hermes join the network of Daymo's app. This assumes that Hermes runs with Compose, that its service is called `hermes`, and that its container is `hermes-hermes-1` (`docker ps` shows the name). Run all commands here in the directory of Hermes.
 
-1. In the directory of Hermes, create `compose.override.yaml`, which Compose reads in addition to `compose.yaml`. If the service already names networks there, add those to the list too.
+1. Create `compose.override.yaml`, which Compose reads in addition to `compose.yaml`. If the service already names networks there, add those to the list too. If it has `network_mode: host`, remove that line first, and publish ports that you need on `127.0.0.1` only.
 
    ```yaml
    services:
@@ -574,7 +574,7 @@ Inside a container, `127.0.0.1` is the container itself, and the address in the 
    docker inspect hermes-hermes-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
    ```
 
-   Edit the existing files and keep their owner, so that Hermes can still read them.
+   They usually belong to the user of the container, so edit them with `sudo nano <directory>/.env` and `sudo nano <directory>/config.yaml`, and use `sudo chmod 600 <directory>/.env`. That keeps the owner of an existing file. Do not create a missing one this way: it would belong to root, and Hermes might not be able to read it.
 
 4. Restart Hermes and test. `hermes` commands run through `docker exec`:
 
@@ -583,7 +583,9 @@ Inside a container, `127.0.0.1` is the container itself, and the address in the 
    docker exec hermes-hermes-1 hermes mcp test daymo
    ```
 
-Hermes then reaches the app, with the rights of its token, but not the database, which is in another network. The connection is not encrypted, but it does not leave the server. Before `docker compose down` in the directory of Daymo, stop Hermes, or the shared network stays; updating Daymo needs no such step.
+Hermes then reaches the web app, including its login page, and at `/mcp` it has the rights of its token. It does not reach the database or the backups. The app also reaches Hermes, so let no other container join this network. The connection is not encrypted, but it does not leave the server. If Hermes publishes ports, repeat the [check](#6-check-that-nothing-is-open).
+
+Updating Daymo needs no step here. After a `docker compose down` in the directory of Daymo, start Daymo first, then run `docker compose up -d --force-recreate` in that of Hermes.
 
 ## Problems
 
