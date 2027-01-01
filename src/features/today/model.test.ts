@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { EventView } from "@/features/calendar/types";
 import type { BlockView } from "@/features/planning/types";
 import type { TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
 
-import { halfHourAt, postponementOf, todayRows } from "./model";
+import { halfHourAt, phoneEntries, postponementOf, todayRows } from "./model";
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -168,5 +169,78 @@ describe("halfHourAt", () => {
     expect(at(1300)).toBe(20 * 60 + 30);
     expect(at(2000)).toBe(20 * 60 + 30);
     expect(at(100, 0)).toBe(8 * 60);
+  });
+});
+
+describe("phoneEntries", () => {
+  const timed = (id: string, start: string, end: string, date = day) =>
+    ({ id, allDay: false, startsAt: at(start, date), endsAt: at(end) }) as EventView;
+  const allDay = (id: string, startDate: string, endDate: string) =>
+    ({ id, allDay: true, startDate, endDate }) as EventView;
+  const entries = (open: TaskView[], events: EventView[], blocks: BlockView[] = []) =>
+    phoneEntries(rows(open, blocks).open, events, { now, timeZone: zone });
+  const names = (list: ReturnType<typeof entries>) =>
+    list.map((item) => (item.kind === "task" ? item.row.task.id : item.event.id));
+
+  it("puts overdue first, then what has no time, then the rest by time", () => {
+    const list = entries(
+      [
+        task("untimed", { dueDate: day }),
+        task("due-17", { dueDate: day, dueTime: "17:00" }),
+        task("planned"),
+        task("yesterday", { dueDate: "2027-05-02" }),
+        task("late-today", { dueDate: day, dueTime: "09:00" }),
+      ],
+      [timed("dinner", "19:00", "20:00"), timed("call", "13:00", "13:30"), allDay("trip", day, day)],
+      [block("planned", "14:00", "15:00")],
+    );
+
+    expect(names(list)).toEqual([
+      "yesterday",
+      "late-today",
+      "trip",
+      "untimed",
+      "call",
+      "planned",
+      "due-17",
+      "dinner",
+    ]);
+    expect(list[0]).toMatchObject({ overdue: true, since: "2027-05-02" });
+    // Due earlier today: overdue, with its time and no date.
+    expect(list[1]).toMatchObject({ overdue: true, at: Date.parse(at("09:00")) });
+    expect(list[1]).toHaveProperty("since", undefined);
+  });
+
+  it("takes the running or next block of a task before its due time", () => {
+    const list = entries(
+      [task("both", { dueDate: day, dueTime: "18:00" }), task("over", { dueDate: day })],
+      [],
+      [
+        block("both", "08:00", "09:00"),
+        block("both", "11:30", "12:30"),
+        block("over", "08:00", "09:00"),
+      ],
+    );
+
+    expect(names(list)).toEqual(["over", "both"]);
+    expect(list[0]).not.toHaveProperty("at");
+    expect(list[1]).toMatchObject({ at: Date.parse(at("11:30")) });
+  });
+
+  it("leaves out what is over, and blocks, and keeps what is running", () => {
+    const list = entries(
+      [],
+      [
+        timed("over", "09:00", "10:00"),
+        timed("just-over", "11:00", "12:00"),
+        timed("running", "11:00", "13:00"),
+        timed("since-yesterday", "22:00", "13:00", "2027-05-02"),
+        { ...timed("block", "14:00", "15:00"), block: block("x", "14:00", "15:00") },
+        allDay("yesterday", "2027-05-02", "2027-05-02"),
+      ],
+    );
+
+    expect(names(list)).toEqual(["since-yesterday", "running"]);
+    expect(list[0]).toMatchObject({ until: Date.parse(at("13:00")) });
   });
 });

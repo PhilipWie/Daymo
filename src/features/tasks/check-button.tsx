@@ -11,10 +11,12 @@ type CheckButtonProps = {
   onToggle: (task: TaskView) => void;
   /** The colour of the project. Without one, as for the Inbox, it is grey. */
   color?: string;
+  /** The name of the project, where nothing else says it. */
+  project?: string;
 };
 
 /** Completes and reopens a task or subtask. */
-export function CheckButton({ task, onToggle, color = "" }: CheckButtonProps) {
+export function CheckButton({ task, onToggle, color = "", project }: CheckButtonProps) {
   const t = useTranslations("Tasks");
   const done = task.status === "completed";
   const [border, filled] = checkClasses[colorName(color)];
@@ -24,7 +26,9 @@ export function CheckButton({ task, onToggle, color = "" }: CheckButtonProps) {
       type="button"
       role="checkbox"
       aria-checked={done}
-      aria-label={t("done", { title: task.title })}
+      aria-label={
+        project ? t("doneIn", { title: task.title, project }) : t("done", { title: task.title })
+      }
       aria-disabled={task.pending || undefined}
       onClick={() => {
         if (!task.pending) onToggle(task);

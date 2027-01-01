@@ -16,7 +16,7 @@ import type {
   QuickAddRemoval,
   QuickAddResult,
 } from "@/lib/quick-add";
-import { isKnownTimeZone } from "@/lib/due-date";
+import { isKnownTimeZone, today } from "@/lib/due-date";
 import { defaultTimeZone } from "@/lib/time-zone";
 
 export type Typed = {
@@ -45,6 +45,8 @@ type Context = {
   tags: TagView[];
   /** The project that was open when quick add was, or `null` for the Inbox. */
   openProject: string | null;
+  /** A task without a date is due today, as on the Today view. */
+  dueToday?: boolean;
 };
 
 export function preview({ text, removed, at }: Typed, context: Context): Preview {
@@ -70,7 +72,7 @@ export function preview({ text, removed, at }: Typed, context: Context): Preview
     ...emptyDraft,
     title: result.title,
     priority: result.priority,
-    dueDate: result.dueDate ?? "",
+    dueDate: result.dueDate ?? (context.dueToday ? today(input.now, timeZone) : ""),
     dueTime: result.dueTime ?? "",
     repeat: repeatFrom(result.recurrenceRule),
     projectId,

@@ -106,7 +106,9 @@ function useRows(found: Preview | undefined, meta: Meta | undefined) {
   }));
 }
 
-export function useQuickAddForm(props: Omit<QuickAddFormProps, "quickAdd"> & { quickAdd?: QuickAdd }) {
+export function useQuickAddForm(
+  props: Omit<QuickAddFormProps, "quickAdd"> & { quickAdd?: QuickAdd; dueToday?: boolean },
+) {
   const { meta, field } = props;
   const t = useTranslations("QuickAdd");
   const tasks = useTranslations("Tasks");
@@ -126,6 +128,7 @@ export function useQuickAddForm(props: Omit<QuickAddFormProps, "quickAdd"> & { q
           projects: meta.projects,
           tags: meta.tags,
           openProject: quickAdd.openProject,
+          dueToday: props.dueToday,
         })
       : undefined;
   const rows = useRows(found, meta);

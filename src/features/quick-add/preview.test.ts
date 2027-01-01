@@ -33,6 +33,31 @@ const typed = (text: string, removed: Typed["removed"] = []) => ({ text, removed
 const read = (text: string, openProject: string | null = null) =>
   preview(typed(text), { ...context, openProject });
 
+describe("quick add for today", () => {
+  const forToday = (text: string, timeZone = context.timeZone) =>
+    preview(typed(text), { ...context, timeZone, dueToday: true });
+
+  it("is due today without a date, in the zone of the user", () => {
+    expect(forToday("Blumen").draft.dueDate).toBe("2026-12-31");
+    // Already the next day there.
+    expect(forToday("Blumen", "Asia/Tokyo").draft.dueDate).toBe("2027-01-01");
+    expect(previewRows(forToday("Blumen"), context)[0]).toEqual({
+      kind: "date",
+      value: "2026-12-31",
+      removals: [],
+    });
+  });
+
+  it("keeps the date that the text names", () => {
+    expect(forToday("Zahnarzt morgen").draft.dueDate).toBe("2027-01-01");
+    expect(forToday("Zahnarzt 5.3.").draft.dueDate).toBe("2027-03-05");
+  });
+
+  it("is not for the other fields", () => {
+    expect(read("Blumen").draft.dueDate).toBe("");
+  });
+});
+
 describe("quick add preview", () => {
   it("builds the draft of the task", () => {
     expect(read("Zahnarzt morgen 14 Uhr !hoch #büro #neu").draft).toMatchObject({

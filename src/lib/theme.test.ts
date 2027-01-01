@@ -104,6 +104,12 @@ describe("theme", () => {
     ]);
   });
 
+  it("keeps the page background on phones for a page with a plain header", () => {
+    expect(themeColorEntries("dark", "green", { plain: true })).toEqual([
+      { media: "all", color: themeColors.green.dark },
+    ]);
+  });
+
   it("follows the theme of the system", () => {
     expect(themeColorEntries("system", "green").map(({ media }) => media)).toEqual([
       "(max-width: 47.99rem) and (prefers-color-scheme: light)",

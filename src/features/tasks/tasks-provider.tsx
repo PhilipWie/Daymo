@@ -96,7 +96,8 @@ type Tasks = {
   toggle: (task: TaskView) => void;
   /** Moves a task to tomorrow. */
   postpone: (task: TaskView, move: Postponement) => void;
-  openTask: (task: TaskView) => void;
+  /** With `tomorrow`, the dialog offers to move the task there. */
+  openTask: (task: TaskView, tomorrow?: () => void) => void;
   /** A new task in this project, or in the Inbox. */
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
   /** `projectId` is the project that is open, if one is. */
@@ -583,9 +584,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     watch,
     toggle,
     postpone,
-    openTask: (task) => {
+    openTask: (task, tomorrow) => {
       quiet();
-      tasks.openTask(task);
+      tasks.openTask(task, tomorrow);
     },
     openNew: (projectId, input) => {
       quiet();

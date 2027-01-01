@@ -13,6 +13,7 @@ import type { BlockView } from "@/features/planning/types";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot, TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
+import type { ListedSessionView } from "@/lib/focus";
 import { renderWithMessages } from "@/test/render";
 
 import { TodayView } from "./today-view";
@@ -20,11 +21,12 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, sendEvent, loadSnapshot, loadCalendar } = vi.hoisted(() => ({
+const { sendTask, sendEvent, loadSnapshot, loadCalendar, sendUndo } = vi.hoisted(() => ({
   sendTask: vi.fn(),
   sendEvent: vi.fn(),
   loadSnapshot: vi.fn(),
   loadCalendar: vi.fn(),
+  sendUndo: vi.fn(),
 }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/features/calendar/api", () => ({
@@ -41,7 +43,7 @@ vi.mock("@/features/focus/api", () => ({
   loadTotal: vi.fn(async () => ({ total: 0 })),
   sendFocus: vi.fn(),
 }));
-vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
+vi.mock("@/components/changes/api", () => ({ sendUndo }));
 
 const zone = "Europe/Berlin";
 const day = "2027-05-03";
@@ -254,7 +256,8 @@ describe("TodayView", () => {
     cleanup();
 
     await show(snapshot([]), calendar());
-    expect(screen.getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
+    // Also the list of phones says it.
+    expect(screen.getAllByRole("heading", { name: "Für heute steht nichts an" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Fokus starten" })).toBeTruthy();
   });
 
@@ -307,7 +310,7 @@ describe("TodayView", () => {
   it("completes and reopens a task within the list of today", async () => {
     await show(snapshot([task("One"), task("Two")]), calendar());
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /One/ }));
+    fireEvent.click(within(openList()).getByRole("checkbox", { name: /One/ }));
     await act(async () => {});
     const done = () => screen.getByRole("list", { name: "Heute erledigt" });
     expect(within(done()).getByRole("button", { name: "One" })).toBeTruthy();
@@ -451,6 +454,238 @@ describe("TodayView", () => {
   });
 });
 
+describe("TodayView on phones", () => {
+  const phone = () => within(document.querySelector<HTMLElement>("[data-phone]")!);
+  const agenda = () => within(phone().getByRole("region", { name: "Heute anstehend" }));
+  const rows = () =>
+    [...document.querySelectorAll("[data-phone] [data-section=open] > li")].map((item) =>
+      item.querySelector("button:not([role])")!.textContent!.replace(/\s+/g, " "),
+    );
+  const done = () => document.querySelector<HTMLDetailsElement>("[data-phone] details");
+  const session = {
+    id: "session",
+    taskId: "One",
+    kind: "focus",
+    status: "running",
+    plannedSeconds: 1500,
+    startedAt: new Date(now - 1_021_000).toISOString(),
+    pausedAt: null,
+    pausedMs: 0,
+    endedAt: null,
+    version: 1,
+    title: "Write",
+    projectColor: null,
+    taskInTrash: false,
+  } as ListedSessionView;
+
+  async function showWith(values: Partial<ListedSessionView>) {
+    const running = { ...focus, state: { ...focus.state, session: { ...session, ...values } } };
+    renderWithMessages(
+      <ChangesProvider>
+        <PlanningProvider>
+          <TasksProvider>
+            <CalendarProvider>
+              <FocusProvider>
+                <TodayView tasks={snapshot([])} calendar={calendar()} focus={running} now={now} />
+              </FocusProvider>
+            </CalendarProvider>
+          </TasksProvider>
+        </PlanningProvider>
+      </ChangesProvider>,
+    );
+    await act(async () => {});
+  }
+
+  it("has a plain header with the settings, and one list in order", async () => {
+    const inProject = task("Report", { projectId: "p", dueTime: "16:00" });
+    const tasks = snapshot([
+      inProject,
+      task("Meter", { dueDate: "2027-05-02" }),
+      task("Old", { dueDate: "2027-04-20" }),
+      task("Planned task"),
+    ]);
+    tasks.meta.projects = [
+      { id: "p", name: "Haushalt", color: "#64748b", archived: false } as never,
+    ];
+    await show(
+      tasks,
+      calendar([event("Over", "09:00", "10:00"), event("Dinner", "19:00", "20:00")], [block]),
+    );
+
+    expect(screen.getByRole("link", { name: "Einstellungen" }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    expect(rows()).toEqual([
+      "Old, Überfällig: 20. Apr.",
+      "Meter, Überfällig: Gestern",
+      "Planned task 14:00",
+      "Report 16:00",
+      "Dinner, Termin, 19:00",
+    ]);
+    expect(
+      agenda().getByRole("checkbox", { name: "Erledigt: Report, Projekt: Haushalt" }),
+    ).toBeTruthy();
+    expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
+  });
+
+  it("opens an event", async () => {
+    await show(snapshot([]), calendar([event("Dinner", "19:00", "20:00")]));
+
+    fireEvent.click(agenda().getByRole("button", { name: /Dinner/ }));
+
+    expect(within(screen.getByRole("dialog")).getByRole("heading").textContent).toBe(
+      "Termin bearbeiten",
+    );
+  });
+
+  it("folds done tasks away, and completes and reopens", async () => {
+    await show(snapshot([task("One"), task("Two")]), calendar());
+    expect(done()).toBeNull();
+
+    const box = agenda().getByRole("checkbox", { name: "Erledigt: One" });
+    box.focus();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(done()!.open).toBe(false);
+    expect(done()!.querySelector("summary")!.textContent).toBe("Erledigt (1)");
+    expect(rows()).toEqual(["Two"]);
+    // The focus stays in this list.
+    expect(document.activeElement?.closest("[data-phone]")).toBeTruthy();
+    fireEvent.click(within(done()!).getByRole("checkbox", { name: "Erledigt: One", hidden: true }));
+    await act(async () => {});
+    expect(rows()).toContain("One");
+    expect(done()).toBeNull();
+  });
+
+  it("says the focus time, and has no focus line without a session", async () => {
+    await show(snapshot([]), calendar());
+
+    expect(phone().getByText("0 Minuten Fokus heute")).toBeTruthy();
+    expect(phone().queryByRole("link", { name: /Zum Timer/ })).toBeNull();
+    expect(agenda().getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
+  });
+
+  it.each([
+    [{}, "Zum Timer: Write 07:59"],
+    [
+      { status: "paused", pausedAt: new Date(now - 60_000).toISOString() },
+      "Zum Timer: WritePausiert 08:59",
+    ],
+    [{ kind: "short_break", taskId: null, title: null }, "Zum Timer: Kurze Pause 07:59"],
+  ] as const)("leads from the line of a session to the timer: %o", async (values, text) => {
+    await showWith(values);
+
+    const link = phone().getByRole("link", { name: /Zum Timer/ });
+    expect(link.getAttribute("href")).toBe("/focus");
+    expect(link.textContent).toBe(text);
+  });
+
+  const field = () => phone().getByRole<HTMLInputElement>("textbox", { name: "Neue Aufgabe" });
+  async function add(text: string) {
+    fireEvent.change(field(), { target: { value: text } });
+    await act(() => vi.dynamicImportSettled());
+  }
+
+  it.each([
+    ["Blumen", "Mo., 3. Mai 2027", "2027-05-03"],
+    ["Blumen morgen", "Di., 4. Mai 2027", "2027-05-04"],
+  ])("adds %s as due on the day that the preview says", async (text, shown, date) => {
+    await show(snapshot([]), calendar());
+    expect(field().placeholder).toBe("Was steht an?");
+    expect(phone().queryByRole("region", { name: "So wird gespeichert" })).toBeNull();
+
+    await add(text);
+    const preview = await phone().findByRole("region", { name: "So wird gespeichert" });
+    expect(preview.textContent).toContain(shown);
+    fireEvent.click(phone().getByRole("button", { name: "Anlegen" }));
+    await act(async () => {});
+
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({
+      type: "create",
+      input: { title: "Blumen", dueDate: date },
+    });
+    expect(field().value).toBe("");
+  });
+
+  it("hands the date of today to the details", async () => {
+    await show(snapshot([]), calendar());
+
+    await add("Blumen");
+    fireEvent.click(await phone().findByRole("button", { name: "Mehr Angaben" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector<HTMLInputElement>('[name="dueDate"]')!.value).toBe(day);
+  });
+
+  const openTask = (name: string) => {
+    fireEvent.click(agenda().getByRole("button", { name: new RegExp(`^${name}`) }));
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("moves a task to tomorrow from its dialog, with undo", async () => {
+    let answer: (reply: unknown) => void = () => {};
+    sendTask.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    sendUndo.mockResolvedValue({ outcome: { status: "offline" } });
+    await show(
+      snapshot([task("Planned task"), task("Stays")]),
+      calendar([], [block]),
+    );
+
+    const dialog = openTask("Planned task");
+    fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendTask.mock.calls[0]![0]).toEqual({
+      type: "postpone",
+      id: "Planned task",
+      input: { to: "2027-05-04", expectedVersion: 1, blocks: [{ id: "block", version: 1 }] },
+    });
+    expect(rows()).toEqual(["Stays"]);
+
+    const item = task("Planned task", { dueDate: "2027-05-04", version: 2 });
+    await act(async () =>
+      answer({ outcome: { status: "ok", item, changed: true, changeId: "change", versions: [] } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
+    await act(async () => {});
+    expect(sendUndo).toHaveBeenCalled();
+  });
+
+  it("asks about unsaved input instead of closing", async () => {
+    await show(snapshot([task("One")]), calendar());
+
+    const dialog = openTask("One");
+    fireEvent.change(dialog.getByLabelText("Titel"), { target: { value: "Changed" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
+
+    expect(screen.getByText("Deine Eingaben verwerfen?")).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>("Titel").value).toBe("Changed");
+    expect(sendTask).toHaveBeenCalledTimes(1);
+    // Moved already, so there is nothing left to move.
+    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
+  });
+
+  it("offers tomorrow also in the dialog of the other layout, but not for a done task", async () => {
+    await show(snapshot([task("One")], [task("Done", { status: "completed" })]), calendar());
+
+    fireEvent.click(within(openList()).getByRole("button", { name: "One" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Auf morgen" }),
+    ).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Schließen" }));
+    await act(async () => {});
+
+    fireEvent.click(within(done()!).getByRole("button", { name: "Done", hidden: true }));
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", { name: "Auf morgen" }),
+    ).toBeNull();
+  });
+});
+
+// Last, as its blocks and events are never answered, which holds up the queue.
 describe("new entries in the band", () => {
   const scroller = () => document.querySelector<HTMLElement>("[data-ribbon]")!;
   /** From 8 to 21 at 100 px an hour, scrolled 100 px to the right. */

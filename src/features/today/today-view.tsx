@@ -1,13 +1,16 @@
 "use client";
 
 // The start page: the day as a ribbon, what is to do today, and the focus timer.
-import { Plus, Sun } from "lucide-react";
+// Phones have one list instead, see `PhoneToday`. Both are rendered, as the
+// server does not know the width, and CSS hides one.
+import { Plus, Settings, Sun } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
 import { cardClass } from "@/components/ui/card";
 import { inkClasses } from "@/components/ui/color-dot";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -31,6 +34,7 @@ import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
 import { postponementOf, todayRows, type TodayRow } from "./model";
+import { PhoneToday } from "./phone-today";
 import { Ribbon } from "./ribbon";
 import { TodayFocus } from "./today-focus";
 
@@ -46,6 +50,7 @@ type Props = {
 
 export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: Props) {
   const t = useTranslations("Today");
+  const shell = useTranslations("Shell");
   const text = useTranslations("Tasks");
   const locale = useLocale();
   const now = useNow(serverNow);
@@ -86,6 +91,16 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const blocks = events.flatMap((event) => event.block ?? []);
   const list = listOf(state, todayList);
   const rows = todayRows(list, blocks, { now, timeZone });
+  // The dialog of a task outlives this render, so "tomorrow" in it looks again.
+  const latest = useRef({ rows: rows.open, now, day, postpone });
+  useEffect(() => {
+    latest.current = { rows: rows.open, now, day, postpone };
+  });
+  const tomorrow = (id: string) => {
+    const { rows, now, day, postpone } = latest.current;
+    const entry = rows.find(({ task }) => task.id === id);
+    if (entry) postpone(entry.task, postponementOf(entry, now, day));
+  };
   const { container, leave, expanded, props } = useTaskRows({
     shown: {
       open: rows.open.map(({ task }) => task),
@@ -94,6 +109,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
     state,
     now,
     timeZone,
+    tomorrow,
   });
 
   const next = events
@@ -106,6 +122,18 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
     )
     .sort()[0];
   const count = rows.open.length;
+  const date = formatPlainDate(day, {
+    locale,
+    options: { weekday: "long", day: "numeric", month: "long" },
+  });
+  const limit = list.more && (
+    <p className="mt-3 text-sm text-muted">
+      {text("openLimit", { count: formatNumber(list.open.length, { locale }) })}{" "}
+      <Link href={searchPath} className="font-semibold underline">
+        {text("openLimitSearch")}
+      </Link>
+    </p>
+  );
 
   function row(entry: TodayRow) {
     const { task, parent } = entry;
@@ -149,41 +177,72 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   }
 
   return (
-    <div data-wide ref={container}>
+    <div data-wide>
       <PageHeader
+        plain
         subtitle={
-          <p>
-            {next
-              ? t("summaryNext", { count, time: formatTime(new Date(next), { locale, timeZone }) })
-              : t("summary", { count })}
-          </p>
+          <>
+            <p className="max-md:hidden">
+              {next
+                ? t("summaryNext", { count, time: formatTime(new Date(next), { locale, timeZone }) })
+                : t("summary", { count })}
+            </p>
+            <p className="md:hidden">{date}</p>
+          </>
         }
         actions={
-          <Button className="max-md:hidden" onClick={() => openNew(null, { dueDate: day })}>
-            <Plus aria-hidden="true" className="size-5" />
-            {text("add")}
-          </Button>
+          <>
+            <Link
+              href="/settings"
+              aria-label={shell("settings")}
+              className={`${buttonClass("icon")} size-12 md:hidden`}
+            >
+              <Settings aria-hidden="true" className="size-5" />
+            </Link>
+            <Button className="max-md:hidden" onClick={() => openNew(null, { dueDate: day })}>
+              <Plus aria-hidden="true" className="size-5" />
+              {text("add")}
+            </Button>
+          </>
         }
       >
-        <span className="sr-only">{t("title")}: </span>
-        {formatPlainDate(day, {
-          locale,
-          options: { weekday: "long", day: "numeric", month: "long" },
-        })}
+        {/* The date is the title from `md` up, and stands below it on phones. */}
+        <span className="md:sr-only">
+          {t("title")}
+          <span className="max-md:hidden">: </span>
+        </span>
+        <span className="max-md:hidden">{date}</span>
       </PageHeader>
       {!isKnownTimeZone(tasks.meta.timeZone) && (
         <p className="mb-4">{text("unknownZone", { zone: tasks.meta.timeZone })}</p>
       )}
-      <Ribbon
+      <PhoneToday
+        rows={rows}
         events={events}
-        day={day}
-        timeZone={timeZone}
+        state={state}
+        focus={focus}
         now={now}
+        timeZone={timeZone}
         loading={behind}
-        onOpen={open}
-        onNew={editing.openNew}
+        limit={limit}
+        onOpenEvent={open}
+        tomorrow={tomorrow}
       />
-      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+      <div className="max-md:hidden">
+        <Ribbon
+          events={events}
+          day={day}
+          timeZone={timeZone}
+          now={now}
+          loading={behind}
+          onOpen={open}
+          onNew={editing.openNew}
+        />
+      </div>
+      <div
+        ref={container}
+        className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start max-md:hidden"
+      >
         <section aria-labelledby="today-tasks" className="min-w-0">
           <h2
             id="today-tasks"
@@ -211,14 +270,7 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
               )}
             </div>
           )}
-          {list.more && (
-            <p className="mt-3 text-sm text-muted">
-              {text("openLimit", { count: formatNumber(list.open.length, { locale }) })}{" "}
-              <Link href={searchPath} className="font-semibold underline">
-                {text("openLimitSearch")}
-              </Link>
-            </p>
-          )}
+          {limit}
         </section>
         <TodayFocus initial={focus} />
       </div>

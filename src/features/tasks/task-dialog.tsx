@@ -178,7 +178,7 @@ function TaskForm(props: TaskFormProps) {
     return false;
   }
 
-  /** Closes the dialog on the way to the timer, unless input would be lost. */
+  /** Closes the dialog on the way to the timer or to tomorrow, unless input would be lost. */
   function leave() {
     if (editor.confirming || !show(halfFilled())) return false;
     const clean = editor.saving || !isUnsaved(editor);
@@ -371,7 +371,19 @@ function TaskForm(props: TaskFormProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FocusTotal task={task} />
           {task.status === "open" && !task.pending && (
-            <span className="ml-auto">
+            <span className="ml-auto flex flex-wrap justify-end gap-2">
+              {editor.tomorrow && isOfToday(task, meta.timeZone) && (
+                <Button
+                  variant="secondary"
+                  aria-disabled={saving}
+                  onClick={() => {
+                    editor.tomorrow!();
+                    leave();
+                  }}
+                >
+                  {t("tomorrow")}
+                </Button>
+              )}
               <FocusButton task={task} leave={leave} labelled />
             </span>
           )}
@@ -436,6 +448,13 @@ function TaskForm(props: TaskFormProps) {
       )}
     </form>
   );
+}
+
+/** Due today or overdue, or planned today. Only then is there something to move. */
+function isOfToday({ dueDate, planned, postponed }: TaskView, timeZone: string) {
+  const day = today(new Date(), timeZone);
+  if (dueDate !== null && dueDate <= day) return true;
+  return !!planned && !postponed && today(new Date(planned.startsAt), timeZone) <= day;
 }
 
 /** When the task is planned, and the way to plan it. Its input stays meanwhile. */

@@ -1,7 +1,8 @@
 "use client";
 
-// Quick add at the top of the tasks page. Phones only have the button.
-import { X } from "lucide-react";
+// Quick add at the top of the tasks page, which phones only have as a button, and
+// at the top of the Today view on phones.
+import { ArrowUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 
@@ -11,13 +12,14 @@ import { useTasks } from "@/features/tasks/tasks-provider";
 import { QuickAddStatus } from "./quick-add-parts";
 import { useQuickAddForm } from "./use-quick-add-form";
 
-export function InlineQuickAdd() {
+/** With `forToday`, as on the Today view: a task without a date is due today. */
+export function InlineQuickAdd({ forToday }: { forToday?: boolean }) {
   const t = useTranslations("QuickAdd");
   const tasks = useTranslations("Tasks");
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const { quickAdd, open, onLeave, ...actions } = useTasks().inlineQuickAdd;
-  const form = useQuickAddForm({ ...actions, quickAdd, field });
+  const form = useQuickAddForm({ ...actions, quickAdd, field, dueToday: forToday });
   const { typed, found, rows, spoken, errorText, parser } = form;
 
   // It is always open: also again after its text was discarded.
@@ -32,7 +34,7 @@ export function InlineQuickAdd() {
     <form
       onSubmit={form.submit}
       noValidate
-      className="hidden flex-col gap-2 rounded-card bg-surface p-3 shadow-raised md:flex"
+      className={`flex-col gap-2 rounded-card bg-surface p-3 shadow-raised ${forToday ? "flex" : "hidden md:flex"}`}
     >
       <div className="flex items-center gap-3">
         <label htmlFor={id} className="sr-only">
@@ -43,7 +45,7 @@ export function InlineQuickAdd() {
           id={id}
           data-quick-inline
           value={quickAdd?.text ?? ""}
-          placeholder={t("placeholder")}
+          placeholder={t(forToday ? "todayPlaceholder" : "placeholder")}
           autoComplete="off"
           enterKeyHint="done"
           aria-invalid={errorText ? true : undefined}
@@ -55,7 +57,13 @@ export function InlineQuickAdd() {
           onBlur={form.forget}
           className="min-h-12 min-w-0 flex-1 rounded-chip bg-transparent px-2 text-lg font-medium placeholder:text-muted"
         />
-        <Button type="submit">{t("add")}</Button>
+        {forToday ? (
+          <Button type="submit" aria-label={t("add")} className="size-12 shrink-0 px-0!">
+            <ArrowUp aria-hidden="true" className="size-5" />
+          </Button>
+        ) : (
+          <Button type="submit">{t("add")}</Button>
+        )}
       </div>
       {errorText && (
         <p id={`${id}-error`} role="alert" className="px-2 text-sm text-danger-ink">
