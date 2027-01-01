@@ -19,7 +19,7 @@ In the commands, replace `<server>` with the server's public address, `you` with
 
 ### A user for daily work
 
-If your server comes with a user that may use `sudo`, such as `ubuntu`, it is your `you`: skip to the next heading. Else sign in as root (`ssh root@<server>`). On Debian, first run `apt update && apt install sudo`. Then:
+If your server comes with a user that may use `sudo`, such as `ubuntu`, it is your `you`: give it a password with `sudo passwd you`, as the web console may ask for one, and skip to the next heading. Else sign in as root (`ssh root@<server>`). On Debian, first run `apt update && apt install sudo`. Then:
 
 ```bash
 adduser you              # asks for a password; keep it, sudo and the web console need it
@@ -161,7 +161,7 @@ The server's full name is its machine name plus your tailnet's name, such as `da
 
 ### SSH through the tailnet only (recommended)
 
-Now SSH need not be open to the internet either. **Keep your session open.**
+Now SSH need not be open to the internet either. **Keep your session open**, and first log in once through the provider's web console with your user and its password: it is your only way back in if Tailscale fails.
 
 ```bash
 sudo ufw allow in on tailscale0
@@ -248,13 +248,13 @@ tailscale funnel status
 Then try from outside: on a computer with Tailscale **disconnected**.
 
 ```bash
-curl -m 10 http://<server>:3000/api/health
-curl -m 10 -k https://<server>/api/health
-curl -m 10 -k https://daymo.example.ts.net/api/health
+curl -i -m 10 http://<server>:3000/api/health
+curl -i -m 10 -k https://<server>/api/health
+curl -i -m 10 -k https://daymo.example.ts.net/api/health
 ssh -o ConnectTimeout=10 you@<server>          # if you closed public SSH
 ```
 
-Good is only a timeout, a refused connection or a name that is not found. An HTTP status, a certificate error or `Permission denied` means that something answered. If the server has a public IPv6 address (`ip -6 addr show scope global`, not one starting with `fd`), also try `curl -m 10 'http://[<ipv6-address>]:3000/api/health'` from a network with IPv6; "Network is unreachable" proves nothing.
+Good is only a timeout, a refused connection or a name that is not found. An answer such as `HTTP/1.1 200 OK`, a certificate error or `Permission denied` means that something answered. If the server has a public IPv6 address (`ip -6 addr show scope global`, not one starting with `fd`), also try `curl -m 10 'http://[<ipv6-address>]:3000/api/health'` from a network with IPv6; "Network is unreachable" proves nothing.
 
 ## Moving from another machine
 
@@ -277,7 +277,7 @@ This brings the data of, say, a trial on a laptop to the server, instead of crea
    It must list the new file, not empty, after no error.
 
 2. On the server, in `~/Daymo`: `mkdir -m 700 backups`.
-3. On the old machine, copy the file over the tailnet. Use its name from step 1, and `DAYMO_BACKUP_DIR` instead of `backups` if you set it. The server accepts keys only: if this machine's key is not on it, first add the line of its `~/.ssh/id_ed25519.pub` (create one with `ssh-keygen -t ed25519`) to `~/.ssh/authorized_keys` on the server, from a computer that can log in.
+3. On the old machine, copy the file over the tailnet. Use its name from step 1, and `DAYMO_BACKUP_DIR` instead of `backups` if you set it. The server accepts keys only: if this machine's key is not on it, first add the line of its `~/.ssh/id_ed25519.pub` (create one with `ssh-keygen -t ed25519`) to `~/.ssh/authorized_keys` on the server, from a computer that can log in. **Remove that line again after the copy**, unless you also log in from this machine: it gives full control of the server.
 
    ```bash
    scp backups/daymo-20270101T030000Z.dump you@daymo.example.ts.net:Daymo/backups/
@@ -419,13 +419,13 @@ scripts/restore.sh daymo-20270101T030000Z.dump          # restore one of them
 
 It only takes files in the backup directory named `daymo-YYYYMMDDTHHMMSSZ.dump`, given without a path. It needs free disk space for a second copy of the database and one more backup. It checks the file, says what will happen and waits for `yes`; `--yes` skips the question. It restores into a new database while Daymo keeps running, then stops Daymo, saves the present state as a backup and puts the new database in its place. If a step before that fails, your data stays as it was. A backup of an older version is migrated. For one of a newer version, update Daymo first.
 
-**Do not start Daymo by hand while a restore runs.** If a restore is cut off hard, by a restart of the server or `kill -9`, Daymo can stay stopped. Then run `docker compose up -d`, look at your data, and run the restore again if it was not done.
+**Do not start Daymo by hand while a restore runs.** If a restore is cut off hard, by a restart of the server or `kill -9`, Daymo can stay stopped. Then run `docker compose up -d`, look at your data, and run the restore again if it was not done. Only if you were [going back](#going-back) to an older version, follow what it says there instead.
 
 Afterwards:
 
 - Everything is as it was at the time of the backup. A focus session that was running then is running again.
 - All devices are signed out, and all tokens of agents are revoked, so that no access returns that you had taken away. Create new [tokens](mcp.md) for your agents.
-- The password is the one of that time.
+- The password is the one of that time. If you changed it since because somebody knew it, change it again at once.
 - The script names the backup of the state from before. Restoring that one takes you back.
 
 If the present database is too broken to be saved, the script stops and names `--without-backup`. The old database is then kept as `daymo_replaced`, and the script tells you how to save and remove it. A later restore does not start while such a database may hold the only copy of its data.
@@ -434,7 +434,7 @@ If the present database is too broken to be saved, the script stops and names `-
 
 1. If the new server is to have the old name, first remove the old machine under **Machines** in the Tailscale admin console.
 2. Follow this guide up to `.env`, with a new `POSTGRES_PASSWORD` and no `DAYMO_INITIAL_PASSWORD`.
-3. Run `mkdir -m 700 backups`. Copy the file from the machine with the copies; its backup key can only read, so add its own key to the new server first, as in [step 3 of Moving](#moving-from-another-machine). It also still knows the old server's host key: `ssh-keygen -R daymo.example.ts.net` forgets that.
+3. Run `mkdir -m 700 backups`. Copy the file from the machine with the copies; its backup key can only read, so add its own key to the new server first and remove it after the copy, as in [step 3 of Moving](#moving-from-another-machine). It also still knows the old server's host key: `ssh-keygen -R daymo.example.ts.net` forgets that.
 
    ```bash
    scp ~/daymo-backups/daymo-20270101T030000Z.dump you@daymo.example.ts.net:Daymo/backups/
@@ -453,7 +453,7 @@ cd ~/Daymo
 docker compose exec backup sh /scripts/backup.sh now
 ```
 
-**Go on only if it printed a file name.** Note that name. If the running version has no `backup` service yet, run this instead, which also creates the directory as yours, and go on only if it lists the new file, not empty:
+**Go on only if it printed a file name.** Note that name. Like every backup, the file is removed after 14 days once there are three newer ones, so copy it elsewhere if you may need it later. If the running version has no `backup` service yet, run this instead, which also creates the directory as yours, and go on only if it lists the new file, not empty:
 
 ```bash
 mkdir -p -m 700 backups
@@ -502,7 +502,7 @@ The script saves the present state, and all that [Restoring](#restoring) says ap
 
 ```bash
 docker compose stop app
-docker compose exec backup sh /scripts/backup.sh now     # the present state; must print a file name
+docker compose exec backup sh /scripts/backup.sh now --keep-all     # the present state; must print a file name
 docker compose rm --stop --force backup                  # before the checkout; the backups stay
 git checkout <version-from-before>
 docker compose build
@@ -514,7 +514,15 @@ docker compose exec -T db psql -U daymo -d postgres -1 -c 'alter database daymo 
 docker compose up -d
 ```
 
-Nothing is deleted: the newer data stays in the database `daymo_newer` until you remove it with `docker compose exec db dropdb -U daymo daymo_newer`. Logins and tokens are as at the time of the backup, so revoke in the settings what you had taken away since.
+Nothing is deleted: the newer data stays in the database `daymo_newer` until you remove it with `docker compose exec db dropdb -U daymo daymo_newer`. Logins and tokens are as at the time of the backup, so revoke in the settings what you had taken away since. The same goes for the password. Remove `daymo_newer` before you go back by hand another time, as its name must be free.
+
+**If a step fails or you change your mind** before the databases are exchanged, in either way, your newer data is unchanged. Do not run `up -d` with the old version then: it would work on the newer data. Return to the new version instead (before another try by hand, remove a left-over `daymo_old` with `dropdb` as above):
+
+```bash
+git checkout main
+docker compose build
+docker compose up -d
+```
 
 ### Freeing disk space
 
@@ -547,8 +555,8 @@ Run these in `~/Daymo`. `docker compose ps -a` shows all services.
 | What you see | Cause and remedy |
 |---|---|
 | The app does not start | `docker compose logs migrate app db`. A missing `POSTGRES_PASSWORD` is named at once; a changed one gives `password authentication failed`, so put the first one back. |
-| Daymo stays stopped after a restore was cut off | `docker compose up -d`, look at the data, and run the restore again if it was not done. |
-| The build is killed (`Killed`, exit code 137) | Not enough memory: [add swap](#memory-and-disk), then `docker compose up -d` again. |
+| Daymo stays stopped after a restore was cut off | `docker compose up -d`, look at the data, and run the restore again if it was not done. While going back to an older version, see [there](#going-back) instead. |
+| The build is killed (`Killed`, exit code 137) | Not enough memory: [add swap](#memory-and-disk), then repeat the command that failed. |
 | New installation, the password does not work | Only while there is **no data to keep**: `docker compose down -v` **deletes all data of Daymo**; then set `DAYMO_INITIAL_PASSWORD` in `.env` and run `docker compose up -d`. |
 | `migrate` exited with 1 | `docker compose logs migrate`. `DAYMO_INITIAL_PASSWORD is not set`: the first start needs it. After an update: [go back](#going-back). |
 | Login seems to do nothing | Use the `https://` address, not `http://` or `127.0.0.1`. |

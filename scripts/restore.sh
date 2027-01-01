@@ -232,10 +232,14 @@ read_state() {
 # gets a name that this script accepts. The second backup makes the present data
 # the newest one again, which the daily backup and the removal of old ones go by.
 left_over() {
-  local backup="${compose_command[*]} exec"
   echo "A database daymo_replaced is left from an earlier restore. It holds the data from before"
-  echo "that restore, which may be in no backup. To save it in the backup directory, then a"
-  echo "backup of the present data, so that this stays the newest one:"
+  echo "that restore, which may be in no backup."
+  save_replaced
+}
+save_replaced() {
+  local backup="${compose_command[*]} exec"
+  echo "To save it in the backup directory, then a backup of the present data, so that this"
+  echo "stays the newest one:"
   echo "  $backup -e DATABASE_URL=postgres://daymo@db:5432/daymo_replaced backup sh /scripts/backup.sh now --keep-all"
   echo "  $backup backup sh /scripts/backup.sh now --keep-all"
   echo "Then remove it:"
@@ -337,7 +341,7 @@ if [ -n "$mark" ]; then
   database drop-replaced ||
     echo "Could not drop the database daymo_replaced. The next run does that."
 else
-  echo "The data from before is kept in the database daymo_replaced. Once you do not need it:"
-  echo "  ${compose_command[*]} exec db dropdb -U daymo daymo_replaced"
+  echo "The data from before is kept in the database daymo_replaced. It may be the only copy."
+  save_replaced
 fi
 go_back
