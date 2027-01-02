@@ -57,6 +57,7 @@ const parts = [
 const others = [
   "actor",
   "api-tokens",
+  "assistant-settings",
   "auth",
   "health",
   "initial-user",
@@ -97,7 +98,7 @@ const auditedTables = [
   "time_blocks",
   "focus_sessions",
 ];
-const unauditedTables = ["users", "sessions", "login_failures", "api_tokens", "calendars", "converted_dates", "data_conversions"];
+const unauditedTables = ["users", "sessions", "login_failures", "api_tokens", "assistant_settings", "calendars", "converted_dates", "data_conversions"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;

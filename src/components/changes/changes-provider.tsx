@@ -85,7 +85,16 @@ type Changes = {
     snapshot: HistorySnapshot | null;
     receive: (snapshot: HistorySnapshot) => void;
     attempts: Record<string, Attempt>;
-    undo: (changeId: string, title: string, redo?: boolean) => void;
+    /** The changes that were undone since the page was loaded. */
+    undone: ReadonlySet<string>;
+    /** Those of them whose undo was taken back again. */
+    redone: ReadonlySet<string>;
+    undo: (
+      changeId: string,
+      title: string,
+      redo?: boolean,
+      then?: (done: boolean) => void,
+    ) => void;
     showPages: (pages: number) => void;
     dismiss: (changeId: string) => void;
   };
@@ -94,6 +103,11 @@ type Changes = {
    * not as a change. `ids` are the items that are known to be.
    */
   watchUndo: (listener: (ids: string[]) => void) => () => void;
+  /**
+   * Something was changed that this page did not send as a change, such as by the
+   * assistant: what is shown is read again.
+   */
+  changedElsewhere: () => Promise<void>;
   /** Returns how to leave. Use `useParticipant`. */
   join: (participant: Participant) => () => void;
   /** Returns how to let go. Use `useHoldErrors`. */
@@ -251,13 +265,14 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     setQuietUntil(nextKey());
     setInfo(undefined);
   }
+  const reloadAll = async () => {
+    await Promise.all([...participants].map((each) => each.reload()));
+  };
   const history = useUndo({
     ask: () => Object.assign({}, ...[...participants].map((each) => each.ask())),
     // All of them take their part, also after one that found none.
     take: (parts) => [...participants].map((each) => each.take(parts)).every(Boolean),
-    reload: async () => {
-      await Promise.all([...participants].map((each) => each.reload()));
-    },
+    reload: reloadAll,
     record: versions.record,
     report: (text, about, signedOut, link) =>
       setProblems((all) => [...all, { about, order: nextKey(), text, signedOut, link }]),
@@ -315,6 +330,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     sendInTurn,
     history,
     watchUndo,
+    changedElsewhere: async () => {
+      // As after an undo: anything may be different.
+      for (const listener of undoWatchers) listener([]);
+      await reloadAll();
+    },
     join,
     hold,
     ranks,

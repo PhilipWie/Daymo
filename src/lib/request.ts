@@ -43,6 +43,11 @@ export function watchWrites(listener: () => void) {
   return () => void writes.delete(listener);
 }
 
+/** For a write that did not go through `request`. */
+export function wrote() {
+  for (const listener of writes) listener();
+}
+
 export async function request<T>(url: string, init: RequestInit): Promise<T | Failure> {
   // Nobody is signed in there, so nothing is sent.
   if (globalThis.location?.pathname === "/login") return { status: "signed_out" };
@@ -62,7 +67,7 @@ export async function request<T>(url: string, init: RequestInit): Promise<T | Fa
   } finally {
     // Also without an answer, as the change may have been made.
     if (init.method && init.method !== "GET" && !changeNothing.includes(url)) {
-      for (const listener of writes) listener();
+      wrote();
     }
   }
 }

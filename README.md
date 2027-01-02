@@ -26,6 +26,7 @@ A self-hosted productivity app for one person. It connects tasks, a calendar and
 - A calendar for tasks with a day, a time and a length, also over several days and repeating
 - A focus timer that shows the same state on every device
 - An MCP endpoint for AI agents, see [Connecting an AI agent](docs/mcp.md)
+- An optional chat on Today with your own OpenRouter key, see [what it sends](docs/deployment.md#the-built-in-chat)
 - Trash, history and undo
 - Login, light and dark mode, German and English, installable as an app
 

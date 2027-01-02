@@ -8,11 +8,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { Chat } from "@/features/assistant/chat";
 import { useOpenEntry } from "@/features/calendar/entry-actions";
 import { entryOf, type CalendarSnapshot } from "@/features/calendar/types";
 import { useCalendar } from "@/features/calendar/use-calendar";
 import { useFollowToday } from "@/features/calendar/use-follow-today";
 import type { FocusSnapshot } from "@/features/focus/state";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { searchPath } from "@/features/search/types";
 import { listOf } from "@/features/tasks/state";
 import { rowId } from "@/features/tasks/dates";
@@ -24,8 +26,9 @@ import { addDays } from "@/lib/recurrence/dates";
 import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
+import { ChatStatus } from "./chat-status";
 import { DayPlan } from "./day-plan";
-import { todayRows } from "./model";
+import { dueOf, todayRows } from "./model";
 import { TodayList } from "./today-list";
 
 type Props = {
@@ -36,9 +39,11 @@ type Props = {
   focus: FocusSnapshot;
   /** The server's time, for the first render. */
   now: number;
+  /** The assistant can be asked, so the page is its chat. */
+  chat?: boolean;
 };
 
-export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: Props) {
+export function TodayView({ tasks, calendar: rendered, focus, now: serverNow, chat }: Props) {
   const t = useTranslations("Today");
   const shell = useTranslations("Shell");
   const text = useTranslations("Tasks");
@@ -95,22 +100,70 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
     </p>
   );
 
+  const entries = (
+    <TodayList
+      rows={rows}
+      state={state}
+      focus={focus}
+      now={now}
+      timeZone={timeZone}
+      loading={behind}
+      limit={limit}
+      tomorrow={tomorrow}
+      entriesOnly={chat}
+    />
+  );
+
+  // With the chat there is no list, so this says what the schedule does not.
+  const status = chat && (
+    <ChatStatus
+      overdue={rows.open.filter(({ task }) => dueOf(task, { now, timeZone }).since)}
+      state={state}
+      focus={focus}
+      now={now}
+      timeZone={timeZone}
+      tomorrow={tomorrow}
+    />
+  );
+  const plan = (
+    <DayPlan
+      calendar={calendar}
+      events={events}
+      day={day}
+      now={now}
+      loading={behind || !!calendar.missing}
+      onOpen={open}
+      className={
+        chat
+          ? "min-h-0 flex-1"
+          : "h-112 max-md:hidden md:mt-6 lg:top-9 lg:mt-0 lg:h-[calc(100dvh-4.75rem)] lg:min-h-112 lg:[@media(min-height:36rem)]:sticky"
+      }
+    />
+  );
+
   return (
     <div
       data-wide
       className="lg:grid lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] lg:items-start lg:gap-8"
     >
-      <div className="min-w-0">
+      {/* With the chat it is as high as the window, so that the input is at its end. */}
+      <div
+        className={`min-w-0 ${chat ? "-mb-4 flex min-h-[calc(100dvh-2.5rem-var(--bottom-bar-height)-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col md:-mb-6 md:min-h-[calc(100dvh-3.25rem-env(safe-area-inset-top))]" : ""}`}
+      >
         <PageHeader
           subtitle={<p>{date}</p>}
           actions={
-            <Link
-              href="/settings"
-              aria-label={shell("settings")}
-              className="inline-flex size-12 shrink-0 items-center justify-center rounded-control bg-control-soft text-text-strong hover:brightness-95 md:hidden"
-            >
-              <Settings aria-hidden="true" className="size-5" />
-            </Link>
+            <>
+              {/* The chat has no field for quick add. */}
+              {chat && <HeaderQuickAdd />}
+              <Link
+                href="/settings"
+                aria-label={shell("settings")}
+                className="inline-flex size-12 shrink-0 items-center justify-center rounded-control bg-control-soft text-text-strong hover:brightness-95 md:hidden"
+              >
+                <Settings aria-hidden="true" className="size-5" />
+              </Link>
+            </>
           }
         >
           {t("title")}
@@ -118,27 +171,24 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
         {!isKnownTimeZone(tasks.meta.timeZone) && (
           <p className="mb-4">{text("unknownZone", { zone: tasks.meta.timeZone })}</p>
         )}
-        <TodayList
-          rows={rows}
-          state={state}
-          focus={focus}
-          now={now}
-          timeZone={timeZone}
-          loading={behind}
-          limit={limit}
-          tomorrow={tomorrow}
-        />
+        {chat ? (
+          <Chat day={day} above={status}>
+            {entries}
+          </Chat>
+        ) : (
+          entries
+        )}
       </div>
       {/* Beside the list it stays in view, if the window is high enough. */}
-      <DayPlan
-        calendar={calendar}
-        events={events}
-        day={day}
-        now={now}
-        loading={behind || !!calendar.missing}
-        onOpen={open}
-        className="h-112 max-md:hidden md:mt-6 lg:top-9 lg:mt-0 lg:h-[calc(100dvh-4.75rem)] lg:min-h-112 lg:[@media(min-height:36rem)]:sticky"
-      />
+      {chat ? (
+        // Below the list there is no room for it under a chat.
+        <div className="flex flex-col gap-3 max-lg:hidden lg:top-9 lg:h-[calc(100dvh-4.75rem)] lg:min-h-112 lg:[@media(min-height:36rem)]:sticky">
+          {status}
+          {plan}
+        </div>
+      ) : (
+        plan
+      )}
     </div>
   );
 }

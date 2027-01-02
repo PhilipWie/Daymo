@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 
@@ -11,11 +11,25 @@ import { todayList } from "@/features/tasks/types";
 import { TodayView } from "@/features/today/today-view";
 import { today } from "@/lib/due-date";
 import { requireSession } from "@/server/auth/session";
+import type { Session } from "@/server/services/auth";
+import { readAssistantSettings } from "@/server/services/assistant-settings";
 import { getUserTimeZone } from "@/server/services/user-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Today");
   return { title: t("title") };
+}
+
+/** Only with a key that can be read and a model is there a chat. */
+async function hasChat(session: Session) {
+  const { readable, model } = await readAssistantSettings(session);
+  return readable && !!model;
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const session = await requireSession();
+  // The keyboard of a phone shrinks the page, so that the input stays above it.
+  return (await hasChat(session)) ? { interactiveWidget: "resizes-content" } : {};
 }
 
 export default async function TodayPage() {
@@ -33,6 +47,7 @@ export default async function TodayPage() {
         calendar={await readCalendarSnapshot(session, { from: day, to: day })}
         focus={await readFocusSnapshot(session, { withDay: true })}
         now={now.getTime()}
+        chat={await hasChat(session)}
       />
     </ZoomProvider>
   );

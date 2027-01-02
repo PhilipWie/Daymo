@@ -117,7 +117,7 @@ export function createMcpEndpoint(
     // the client goes away, while a tool that has started still works.
     const forwarded = new Request(request.url, { method: "POST", headers, body });
     const response = await handler.fetch(forwarded, { authInfo: authInfo(access) });
-    if (response.status >= 500) logFailure("request");
+    if (response.status >= 500) logFailure("MCP request");
     // An answer may be a stream that ends only when the work is done. Read to its
     // end here, it holds its place that long, also if nobody reads it.
     const complete = response.body && (await response.arrayBuffer());
@@ -130,7 +130,7 @@ export function createMcpEndpoint(
     try {
       return await answer(request);
     } catch (error) {
-      logFailure("request", error);
+      logFailure("MCP request", error);
       return json({ error: "internal" }, 500);
     }
   };

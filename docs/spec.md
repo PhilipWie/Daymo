@@ -34,6 +34,7 @@ The focus page shows where the time went, for this or the last week or month (th
 
 - `M-TODAY-01` One view with today's tasks, overdue ones and focus time so far. Of a repeating task it shows the last missed date and that of today. A click or tap on a free place of the day plan creates a task at that half hour, and dragging over free time one of that length. The day plan is a vertical schedule of the day beside or below the list, which phones do not have.
 - `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view. Rescheduling is "Tomorrow": it moves a task that is due today or overdue to tomorrow at the same time, of a repeating task only that date, in one change that one undo takes back.
+- `M-TODAY-03` With an OpenRouter API key, Today is a chat with an assistant that has the same tools as an agent over MCP. Its changes are in the history, marked as made by the assistant, and can be undone. Nothing of a chat is stored. Without a key, Today stays as it is and nothing leaves the tailnet. See [Assistant](#assistant).
 
 **MCP**
 
@@ -81,7 +82,7 @@ The focus page shows where the time went, for this or the last week or month (th
 - `W-01` Multiple users, teams or sharing. Several users are planned later, as a milestone of their own: every item gets an owner and everyone sees only their own data, without sharing.
 - `W-02` Access from the public internet, including Tailscale Funnel.
 - `W-03` Native iOS or Android apps.
-- `W-04` A built-in AI chat or LLM calls. The agent connects from outside through MCP.
+- `W-04` Other AI providers than OpenRouter, and voice, pictures or files in the chat. This ruled out a built-in chat before; the owner decided on one (`M-TODAY-03`). Agents still connect from outside through MCP.
 - `W-05` Email client or project management for teams.
 
 ## Data model
@@ -92,6 +93,7 @@ This is a starting point. Adjust it where the implementation calls for it.
 |---|---|
 | `users`, `sessions` | Login, password hash, timezone, locale, focus settings |
 | `api_tokens` | `user_id`, `name`, `token_hash`, `scope`, `last_used_at`, `revoked_at` |
+| `assistant_settings` | `user_id`, `encrypted_key`, `key_last4`, `model`. Settings, so not in the history |
 | `projects` | `name`, `color`, `position`, `archived_at`, `version` |
 | `tasks` | `title`, `notes`, `status`, `priority`, `due_date`, `due_time`, `last_date`, `estimate_minutes`, `project_id`, `parent_id`, `recurrence_rule`, `recurrence_start`, `skipped_dates`, `done_before`, `series_id`, `occurrence_date`, `position`, `completed_at`, `trashed_with`, `search_text`, `version` |
 | `tags`, `task_tags` | Tags (`name`, `version`) and their assignment |
@@ -118,6 +120,15 @@ Once a day the app sets `before` and `after` of all changes older than 6 months 
 At most one focus session is running or paused. A running one whose time is up is completed at its planned end by the next read or write, as a change of `system`. A finished session counts with its time without pauses, a cancelled one not at all. Only removing a session that is over can be undone. A session stays without its task when the task is deleted for good. After a completed focus session a short break is suggested, after every fourth of a day without a long break a long one. For this a session counts for the day, in the user's time zone, on which it ended, and in the first hour of a day also those of the last hour count, while the list of a day holds those that started on it. The lengths are settings of the user.
 
 The conventions for it are in [CLAUDE.md](../CLAUDE.md#data-conventions).
+
+## Assistant
+
+- **Key:** encrypted with AES-256-GCM. The encryption key is derived (HKDF-SHA-256) from the database password, as the database client takes it: from `DATABASE_URL`, else from `PGPASSWORD`, which Compose uses. A dump of the database alone does not reveal the key, unless that password is weak enough to guess. After a change of the password the key has to be entered again. It is never sent to the browser again; only its last four characters are shown.
+- **Requests:** only to `https://openrouter.ai`, only with a stored key: the check of a new key, the list of models when it is opened, and the messages of the chat. The chat asks for providers that do not collect the data (`provider.data_collection: "deny"`). Nothing that names the user or the tailnet is sent; the instructions for the model name the app. Only a model of the list can be chosen.
+- **Tools:** exactly those of a `read_write` token, with the same schemas and checks. The actor is `assistant`. Nothing can be deleted for good.
+- **Limits:** 12 requests to the model and 8 tool calls per request for one message, 20 calls that change something, 600,000 characters sent to the model, 3 minutes, and limits for the chat sent, the answer and the results of tools. One message at a time. The session and the key are checked again before each further step and each change; removing or replacing the key ends a running message.
+- **Undo:** every change is named on a card with its changes in the order made, also if the call failed afterwards. The history undoes them as all changes, so not the start and stop of the timer.
+- **Nothing of a chat is stored** or logged. Failures are logged by their kind and status.
 
 ## MCP tools
 

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import type { McpAuthor } from "../services/actor";
+import type { ToolAuthor } from "../services/actor";
 import { isDeletedForGood } from "../services/trash";
 
 import { ToolError, unwrap } from "./results";
@@ -22,9 +22,9 @@ export const idempotencyKey = z
   .optional();
 
 /** A UUID of version 8, which RFC 9562 leaves to the application. */
-function derivedId(author: McpAuthor, tool: string, key: string) {
+function derivedId(author: ToolAuthor, tool: string, key: string) {
   const bytes = createHash("sha256")
-    .update(JSON.stringify([author.tokenId, tool, key]))
+    .update(JSON.stringify([author.actor === "mcp" ? author.tokenId : author.runId, tool, key]))
     .digest()
     .subarray(0, 16);
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
@@ -39,7 +39,7 @@ type Active = { status: "already_active" };
 type Kind = "task" | "focus_session";
 
 /** Why the item of an earlier call is not there. */
-async function gone(author: McpAuthor, kind: Kind, id: string) {
+async function gone(author: ToolAuthor, kind: Kind, id: string) {
   if (kind === "focus_session") {
     return (
       "The session that this idempotencyKey started was removed by the user. Nothing was " +
@@ -60,7 +60,7 @@ async function gone(author: McpAuthor, kind: Kind, id: string) {
  * active is for the caller to explain.
  */
 export async function createOnce<Result extends Created | Active>(
-  author: McpAuthor,
+  author: ToolAuthor,
   { tool, kind, key }: { tool: string; kind: Kind; key: string | undefined },
   create: (id: string | undefined) => Promise<Result>,
 ) {

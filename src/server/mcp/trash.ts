@@ -2,7 +2,7 @@
 // the app.
 import { z } from "zod";
 
-import type { McpAuthor } from "../services/actor";
+import type { ToolAuthor } from "../services/actor";
 import { changedVersions } from "../services/history";
 import type { Project, Task } from "../services/records";
 import { restoreProject, trashProject } from "../services/projects";
@@ -67,21 +67,21 @@ const notFound: Record<Type, string> = {
 
 type Result = WriteResult<unknown> & Pick<CompletionResult, "occurrence" | "leftOut">;
 type Services = {
-  [T in Type]: (author: McpAuthor, id: string, input: object) => Promise<Result>;
+  [T in Type]: (author: ToolAuthor, id: string, input: object) => Promise<Result>;
 };
 
 const trashing: Services = { task: trashTask, project: trashProject };
 const restoring: Services = { task: restoreTask, project: restoreProject };
 
 /** The item in the compact form of its type. */
-const itemOf = async (author: McpAuthor, type: Type, item: unknown) =>
+const itemOf = async (author: ToolAuthor, type: Type, item: unknown) =>
   type === "task"
     ? { task: await compactTask(author, item as Task) }
     : { project: compactProject(item as Project) };
 
 async function apply(
   services: Services,
-  author: McpAuthor,
+  author: ToolAuthor,
   { type, id, version }: z.output<typeof input>,
   occurrenceDate?: string,
 ) {

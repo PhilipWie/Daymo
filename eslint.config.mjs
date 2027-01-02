@@ -161,7 +161,14 @@ const offered = {
  * that their rows, positions and state are not written a second time.
  */
 const composed = {
+  assistant: [
+    "calendar/calendar-provider",
+    "focus/focus-provider",
+    "tasks/(check-button|state)",
+  ],
   today: [
+    "assistant/(assistant-provider|chat)",
+    "quick-add/header-quick-add",
     "calendar/(agenda|calendar-provider|entry-actions|entry-check|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
     "focus/(focus-provider|state|use-remaining)",
     "quick-add/inline-quick-add",

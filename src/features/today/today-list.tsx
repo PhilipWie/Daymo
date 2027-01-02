@@ -32,6 +32,8 @@ type Props = {
   /** Says that not all open tasks are listed. */
   limit: ReactNode;
   tomorrow: (id: string) => (() => void) | undefined;
+  /** Without quick add and the focus time, as above the chat. */
+  entriesOnly?: boolean;
 };
 
 export function TodayList({ rows, state, now, timeZone, ...props }: Props) {
@@ -79,7 +81,7 @@ export function TodayList({ rows, state, now, timeZone, ...props }: Props) {
 
   return (
     <div ref={container} className="flex flex-col gap-3">
-      <InlineQuickAdd />
+      {!props.entriesOnly && <InlineQuickAdd />}
       <FocusLine initial={props.focus} />
       <section aria-label={t("agenda")} data-home tabIndex={-1}>
         {nothing && props.loading ? (
@@ -107,9 +109,11 @@ export function TodayList({ rows, state, now, timeZone, ...props }: Props) {
           </ul>
         </CompletedSection>
       </section>
-      <p className="px-2 text-sm text-muted">
-        {t("focusTotal", { count: Math.floor(focusSeconds(snapshot.day ?? []) / 60) })}
-      </p>
+      {!props.entriesOnly && (
+        <p className="px-2 text-sm text-muted">
+          {t("focusTotal", { count: Math.floor(focusSeconds(snapshot.day ?? []) / 60) })}
+        </p>
+      )}
     </div>
   );
 }

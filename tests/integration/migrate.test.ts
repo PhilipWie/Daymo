@@ -59,6 +59,7 @@ describe("migrations", () => {
     const tables = new Set(result.columns.map((column) => column.table_name));
     expect([...tables]).toEqual([
       "api_tokens",
+      "assistant_settings",
       "audit_log",
       "calendars",
       "converted_dates",

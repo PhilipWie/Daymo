@@ -18,7 +18,7 @@ import {
 } from "../../lib/task-input";
 import { taskPriorities, taskStatuses } from "../../lib/task-values";
 import { isoWithOffset } from "../../lib/time-zone";
-import type { McpAuthor } from "../services/actor";
+import type { ToolAuthor } from "../services/actor";
 import { listProjects } from "../services/projects";
 import { listTags } from "../services/tags";
 import type { Task } from "../services/records";
@@ -75,7 +75,7 @@ export const taskOutput = z.object({
   version: z.int().describe("Counts the changes of the task."),
 });
 
-async function compactHits(author: McpAuthor, hits: TaskHit[]) {
+async function compactHits(author: ToolAuthor, hits: TaskHit[]) {
   const nameById = (items: { id: string; name: string }[]) =>
     new Map(items.map(({ id, name }) => [id, { id, name }]));
   const projects = nameById(unwrap(await listProjects(author, { includeArchived: true })).value);
@@ -106,7 +106,7 @@ async function compactHits(author: McpAuthor, hits: TaskHit[]) {
 }
 
 /** The same form for a task that a service returned after a change. */
-export async function compactTask(author: McpAuthor, task: Task) {
+export async function compactTask(author: ToolAuthor, task: Task) {
   const found = task.parentId ? await getTask(author, task.parentId) : undefined;
   // By characters, as the search cuts them.
   const notes = [...task.notes];
@@ -133,7 +133,7 @@ const fullTaskOutput = taskOutput.extend({
 });
 
 /** A task with all that can be overwritten: nothing cut. */
-async function fullTask(author: McpAuthor, task: Task) {
+async function fullTask(author: ToolAuthor, task: Task) {
   return {
     ...(await compactTask(author, task)),
     notes: task.notes,
@@ -147,7 +147,7 @@ async function fullTask(author: McpAuthor, task: Task) {
 }
 
 /** The conflict of a change that does not overwrite notes. */
-async function taskConflict(author: McpAuthor, task: Task) {
+async function taskConflict(author: ToolAuthor, task: Task) {
   const current = await compactTask(author, task);
   return conflictError(current, cutNotesAdvice(current));
 }
@@ -344,7 +344,7 @@ const create = defineTool({
 });
 
 /** The task that the date of a series became. */
-const taskOf = async (id: string, author: McpAuthor) =>
+const taskOf = async (id: string, author: ToolAuthor) =>
   unwrap(await getTask(author, id), { notFound }).value;
 
 const update = defineTool({

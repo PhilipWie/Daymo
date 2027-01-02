@@ -455,7 +455,7 @@ export function runChange<T, F extends { status: string } = never>(
 ): Promise<WriteResult<T> | F> {
   return withoutQueryDetails(async () => {
     try {
-      return await db.transaction(async (tx) => {
+      const written = await db.transaction(async (tx) => {
         if (lockTimeoutMs) {
           await tx.execute(sql`select set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`);
         }
@@ -468,6 +468,9 @@ export function runChange<T, F extends { status: string } = never>(
         const { value } = outcome as { value: T };
         return { status: "ok" as const, value, changeId: await writeAudit(by) };
       });
+      // Only now, that it is committed.
+      if (written.changeId) by.onChange?.(written.changeId);
+      return written;
     } catch (error) {
       if (error instanceof Rejected) return error.outcome as WriteResult<T>;
       throw error;
