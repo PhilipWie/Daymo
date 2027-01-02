@@ -95,6 +95,18 @@ export function restartable(from: Draft, draft: Draft): boolean {
   );
 }
 
+/**
+ * The date that the series counts from, for the words of its rule. It keeps its
+ * start as long as the rule stays, unless it starts again.
+ */
+export function seriesStart(base: TaskView | null, draft: Draft) {
+  const kept = (ruleOf(draft.repeat) === base?.recurrenceRule && base?.recurrenceStart) || "";
+  // Offered where keeping the start and starting again differ.
+  const offered = !!base && restartable(toDraft(base), draft) && kept !== draft.dueDate;
+  const start = (!(offered && draft.restart) && kept) || draft.dueDate;
+  return { start, offered };
+}
+
 export const isChanged = (from: Draft, draft: Draft) =>
   fields.some((field) => !same(valueOf(from, field), valueOf(draft, field)));
 

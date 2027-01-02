@@ -156,6 +156,122 @@ const press = (name: string) => fireEvent.click(inPanel().getByRole("button", { 
 const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 const sent = (call: number) => api.sendChange.mock.calls[call]![0];
 
+describe("the order of the form", () => {
+  const dated = task("Erste", {
+    subtasks: [part],
+    notes: "Belege",
+    dueDate: "2030-05-13",
+    dueTime: "17:00",
+    estimateMinutes: 90,
+    recurrenceRule: "FREQ=WEEKLY",
+    recurrenceStart: "2030-05-13",
+    priority: "high",
+  });
+  const follows = (elements: Element[]) =>
+    elements.slice(1).forEach((next, index) => {
+      const position = elements[index]!.compareDocumentPosition(next);
+      expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+  it.each([
+    ["panel", true],
+    ["dialog", false],
+  ])("is closed in the %s with fields set, and says what they are", (_, wide) => {
+    screenSize.wide = wide;
+    show();
+    act(() => tasks.receive(snapshot([dated, second], 2)));
+    if (wide) choose("Erste");
+    else act(() => tasks.openTask(dated));
+    const root = within(wide ? panel() : dialog()!);
+    const field = (name: string) => (wide ? panel() : dialog()!).querySelector(`[name="${name}"]`)!;
+
+    const more = root.getByRole("button", { name: "Mehr" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const line = document.getElementById(more.getAttribute("aria-describedby")!)!;
+    expect(line.textContent).toBe(
+      "Mo., 13. Mai 2030, 17:00–18:30 · Notizen · Wöchentlich am Montag · Priorität: Hoch",
+    );
+    for (const name of ["dueDate", "dueTime", "estimateMinutes", "notes", "priority", "repeat"]) {
+      expect(field(name).closest("[hidden]")).not.toBeNull();
+    }
+
+    const title = field("title");
+    const project = root.getByRole("combobox", { name: "Projekt" });
+    const parts = root.getByRole("heading", { name: /^Unteraufgaben/ });
+    const complete = () => root.getByRole("button", { name: "Als erledigt markieren" });
+    const trash = root.getByRole("button", { name: "In den Papierkorb" });
+    const save = root.getByRole("button", { name: "Speichern" });
+    // The panel keeps the actions in view, the dialog has them under "More".
+    if (wide) follows([title, project, parts, complete(), trash, more, field("dueDate"), save]);
+    else {
+      expect(root.queryByRole("button", { name: "Als erledigt markieren" })).toBeNull();
+      fireEvent.click(more);
+      follows([title, project, parts, more, field("dueDate"), field("notes"), complete(), trash, save]);
+    }
+  });
+
+  it.each([
+    ["2020-05-13", "Zuletzt geplant: "],
+    ["2090-05-13", "Geplant: "],
+  ])("says in the line whether the block of %s is past", (date, words) => {
+    const planned = {
+      blockId: "block-1",
+      startsAt: `${date}T12:00:00.000Z`,
+      endsAt: `${date}T12:30:00.000Z`,
+      version: 1,
+      more: 2,
+    };
+    show();
+    act(() => tasks.receive(snapshot([task("Erste", { planned }), second], 2)));
+    choose("Erste");
+    const more = within(panel()).getByRole("button", { name: "Mehr" });
+    const line = document.getElementById(more.getAttribute("aria-describedby")!)!.textContent!;
+    expect(line.startsWith(words)).toBe(true);
+    expect(line.endsWith("+2")).toBe(true);
+  });
+
+  it.each([
+    ["FREQ=WEEKLY", "2030-05-14", "Wöchentlich am Montag", "Wöchentlich am Dienstag"],
+    ["FREQ=MONTHLY", "2030-05-20", "Monatlich am 13.", "Monatlich am 20."],
+  ])("names %s from the start of the series, until it starts again", (rule, date, kept, moved) => {
+    const repeating = task("Erste", {
+      dueDate: "2030-05-13",
+      recurrenceRule: rule,
+      recurrenceStart: "2030-05-13",
+    });
+    show();
+    act(() => tasks.receive(snapshot([repeating, second], 2)));
+    choose("Erste");
+    const more = () => inPanel().getByRole("button", { name: "Mehr" });
+    const line = () => document.getElementById(more().getAttribute("aria-describedby")!)!;
+    const inside = () => panel().querySelector("[data-repeat-summary]")!;
+    press("Mehr");
+    fireEvent.change(panel().querySelector('[name="dueDate"]')!, { target: { value: date } });
+    expect(inside().textContent).toContain(kept);
+    press("Mehr");
+    expect(line().textContent).toContain(kept);
+    press("Mehr");
+    fireEvent.click(panel().querySelector('[name="restart"]')!);
+    expect(inside().textContent).toContain(moved);
+    press("Mehr");
+    expect(line().textContent).toContain(moved);
+  });
+
+  it("opens More for an error in it, and puts the focus there", () => {
+    show();
+    choose("Erste");
+    press("Mehr");
+    const minutes = panel().querySelector<HTMLInputElement>('[name="estimateMinutes"]')!;
+    fireEvent.change(minutes, { target: { value: "abc" } });
+    press("Mehr");
+    save();
+    const more = inPanel().getByRole("button", { name: "Mehr" });
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(minutes);
+    expect(api.sendChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("without room for two columns", () => {
   it("has no panel and opens the dialog", () => {
     screenSize.wide = false;
@@ -466,6 +582,7 @@ it("forgets a removed repetition once that is saved", async () => {
   show();
   act(() => tasks.receive(snapshot([weekly, second], 2)));
   choose("Erste");
+  press("Mehr");
   press("Datum entfernen");
   await act(async () => save());
   expect(sent(0).input).toMatchObject({ dueDate: null, recurrenceRule: null });
@@ -625,4 +742,21 @@ describe("a dialog above the panel", () => {
     });
     expect(dialogTitle()).toBe("Neu");
   });
+});
+it("opens More for an error of the server in a dialog, and puts the focus there", async () => {
+  screenSize.wide = false;
+  api.sendChange.mockResolvedValue({
+    outcome: { status: "invalid", reason: "recurrence_without_date", fields: [] },
+    snapshot: snapshot([first, second], 2),
+  });
+  show();
+  act(() => tasks.openTask(first));
+  const inDialog = () => within(dialog()!);
+  fireEvent.change(inDialog().getByRole("textbox", { name: "Titel" }), { target: { value: "Neu" } });
+  await act(async () => void fireEvent.click(inDialog().getByRole("button", { name: "Speichern" })));
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
+  const more = inDialog().getByRole("button", { name: "Mehr" });
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.closest("[hidden]")).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true");
 });

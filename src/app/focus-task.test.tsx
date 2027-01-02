@@ -255,6 +255,8 @@ const openTask = async (id: string) => {
 };
 const types = () => sent.map((each) => each.type);
 const dialog = () => screen.getByRole("dialog");
+/** The focus of the task is under "More". */
+const openMore = () => click(within(dialog()).getByRole("button", { name: "Mehr" }));
 
 describe("from a row", () => {
   it("starts at once with the settings, links to the timer and marks the row", async () => {
@@ -429,6 +431,7 @@ describe("from the dialog of a task", () => {
     // No row asks for it.
     expect(totals).toBe(0);
     await openTask("filing");
+    await openMore();
     expect(totals).toBe(1);
     const text = () => dialog().textContent;
     expect(text()).toContain("Fokuszeit: 1 Std. 25 Min.");
@@ -480,6 +483,7 @@ describe("from the dialog of a task", () => {
     session = made();
     await open();
     await openTask("mail");
+    await openMore();
     const title = within(dialog()).getByRole("textbox", { name: de.Tasks.field.title });
     fireEvent.change(title, { target: { value: "Post holen" } });
     const toTimer = () => within(dialog()).getByRole("link", { name: name(t.active, "Post") });
@@ -495,6 +499,7 @@ describe("from the dialog of a task", () => {
   it("does the same for the link of the message", async () => {
     await open();
     await openTask("mail");
+    await openMore();
     const title = within(dialog()).getByRole("textbox", { name: de.Tasks.field.title });
     await click(within(dialog()).getByRole("button", { name: name(t.start, "Post") }));
     fireEvent.change(title, { target: { value: "Post holen" } });

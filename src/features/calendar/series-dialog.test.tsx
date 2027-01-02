@@ -247,12 +247,14 @@ describe("the dialog of an occurrence", () => {
     expect(sendChange).toHaveBeenCalledTimes(1);
   });
 
-  it("opens More once it holds what the series has", () => {
+  it("keeps More closed, and names the rule of the series beside it", () => {
     start();
-    const more = () => screen.getByRole("button", { name: "Mehr" });
-    expect(more().getAttribute("aria-expanded")).toBe("false");
+    const more = screen.getByRole("button", { name: "Mehr" });
+    const line = () => document.getElementById(more.getAttribute("aria-describedby")!)!;
+    expect(line().textContent).not.toContain("Wöchentlich");
     choose("Ganze Serie");
-    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(line().textContent).toContain("Wöchentlich am Donnerstag");
   });
 
   it("resets a changed occurrence", async () => {
@@ -405,7 +407,8 @@ describe("the dialog of a new event", () => {
     chooseOption(field("Wiederholen"), "Benutzerdefiniert");
     chooseOption(field("Endet"), "Nach einer Anzahl");
     type("Anzahl der Wiederholungen", "3");
-    expect(within(dialog()).getByText(/insgesamt 3 Mal/)).toBeDefined();
+    const summary = dialog().querySelector("[data-repeat-summary]")!;
+    expect(summary.textContent).toContain("insgesamt 3 Mal");
     await press("Speichern");
     expect(sent()).toMatchObject({
       type: "create",

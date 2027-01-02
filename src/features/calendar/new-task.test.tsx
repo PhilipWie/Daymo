@@ -163,8 +163,8 @@ const eventSaved = {
 };
 const sentence = /wird es ein Termin: ohne Projekt/;
 
-describe("the short form of a new entry", () => {
-  it("shows title, project, day and times, and the rest under More", async () => {
+describe("the form of a new entry", () => {
+  it("shows title, project and subtasks, and the rest under More", async () => {
     show();
     await openNew();
     expect(within(dialog()).getByRole("heading").textContent).toBe("Neuer Eintrag");
@@ -173,10 +173,16 @@ describe("the short form of a new entry", () => {
     expect([field("startDate")!.value, field("startTime")!.value, field("endTime")!.value]).toEqual(
       ["2026-12-31", "15:00", "16:00"],
     );
-    for (const name of ["notes", "endDate", "priority", "subtasks"]) {
-      expect(field(name)?.closest("[hidden]") ?? true).toBeTruthy();
-    }
     expect(more().getAttribute("aria-expanded")).toBe("false");
+    for (const name of ["title", "projectId", "subtasks"]) {
+      expect(field(name)!.closest("[hidden]")).toBeNull();
+    }
+    const behind = ["startDate", "startTime", "endTime", "endDate", "notes", "priority", "repeat"];
+    for (const name of behind) expect(field(name)!.closest("[hidden]")).not.toBeNull();
+    const order = [field("title")!, projectList(), field("subtasks")!, more(), field("startDate")!];
+    const after = (a: Element, b: Element) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    order.slice(1).forEach((next, index) => expect(after(order[index]!, next)).toBeTruthy());
     fireEvent.click(projectList());
     expect(optionsOf(projectList()).map((option) => option.textContent)).toEqual(["Eingang", "Home"]);
   });
@@ -226,6 +232,27 @@ describe("the short form of a new entry", () => {
     });
   });
 
+  it("says beside More what is set there, while it is closed", async () => {
+    await titled();
+    const line = () => {
+      const id = more().getAttribute("aria-describedby");
+      return id ? document.getElementById(id)!.textContent : null;
+    };
+    expect(line()).toBe("Do., 31. Dez., 15:00–16:00");
+    fireEvent.click(more());
+    expect(line()).toBeNull();
+    type("notes", "Belege");
+    chooseOption(combobox("Priorität"), "Hoch");
+    fireEvent.change(combobox("Tags"), { target: { value: "amt" } });
+    fireEvent.click(more());
+    expect(line()).toBe("Do., 31. Dez., 15:00–16:00 · Notizen · Priorität: Hoch · #amt");
+    fireEvent.click(more());
+    type("startDate", "2027-01-02");
+    repeat("Täglich");
+    fireEvent.click(more());
+    expect(line()).toContain("Sa., 2. Jan. 2027, 15:00–16:00 · Notizen · Täglich");
+  });
+
   it("is saved by Enter in the title", async () => {
     await titled();
     sendTask.mockResolvedValue(ok);
@@ -245,6 +272,7 @@ describe("the short form of a new entry", () => {
     fireEvent(place, new MouseEvent("pointerdown", { bubbles: true }));
     fireEvent.click(place);
     await answered();
+    fireEvent.click(more());
     expect(allDay().checked).toBe(true);
     expect(field("startTime")).toBeNull();
     type("title", "Miete");
@@ -270,6 +298,7 @@ describe("the short form of a new entry", () => {
     await titled();
     type("startTime", "23:00");
     type("endTime", "01:00");
+    fireEvent.click(more());
     fireEvent.click(allDay());
     expect(projectList()).toBeTruthy();
     expect(field("endDate")!.value).toBe("2026-12-31");
@@ -329,9 +358,15 @@ describe("the short form of a new entry", () => {
     const announced = within(dialog()).getAllByRole("status");
 
     set();
-    expect(announced.some((region) => sentence.test(region.textContent!))).toBe(true);
+    const saying = announced.filter((region) => sentence.test(region.textContent!));
+    expect(saying).toHaveLength(1);
+    // Right above the buttons, not where the project was.
+    const save = within(dialog()).getByRole("button", { name: "Speichern" });
+    expect(saying[0]!.nextElementSibling!.contains(save)).toBe(true);
     expect(within(dialog()).queryByRole("combobox", { name: "Projekt" })).toBeNull();
     expect(within(dialog()).queryByRole("combobox", { name: "Priorität" })).toBeNull();
+    // Kept like the project, and back once it is a task again.
+    expect(within(dialog()).queryByLabelText("Unteraufgaben")).toBeNull();
 
     unset();
     expect(field("projectId")!.value).toBe("Home");
@@ -379,7 +414,6 @@ describe("saving that fails", () => {
     sendTask.mockResolvedValueOnce({ outcome: { status: "timeout" } });
     sendTask.mockResolvedValue({ outcome: { ...ok.outcome, changed: false, changeId: null } });
     await titled();
-    fireEvent.click(more());
     typeIn("Unteraufgaben", "Ordner");
     await press("Speichern");
     await press("Speichern");

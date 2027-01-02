@@ -151,6 +151,7 @@ describe("the dialog of an event", () => {
   it("has only days for all day, with the end as the last day", async () => {
     answer(ok());
     start(demo);
+    await press("Mehr");
     fireEvent.click(screen.getByRole("switch", { name: "Ganztägig" }));
     expect(screen.queryByLabelText("Beginn")).toBeNull();
     type("Letzter Tag", "2027-01-02");
@@ -158,6 +159,44 @@ describe("the dialog of an event", () => {
     expect(sent()).toMatchObject({
       input: { startDate: "2026-12-31", endDate: "2027-01-02" },
     });
+  });
+
+  const line = () => {
+    const more = within(dialog()).getByRole("button", { name: "Mehr" });
+    return document.getElementById(more.getAttribute("aria-describedby")!)!.textContent;
+  };
+
+  it("names whole days, several days and a time past midnight beside More", async () => {
+    // The year is left out in the current one.
+    const said = () => line()!.replace(/ 20\d\d/g, "");
+    start(demo);
+    type("Beginn", "23:30");
+    expect(said()).toBe("Do., 31. Dez., 23:30–00:30");
+    type("Letzter Tag", "2027-01-03");
+    expect(said()).toBe("Do., 31. Dez., 23:30 – So., 3. Jan., 00:30");
+    await press("Mehr");
+    fireEvent.click(screen.getByRole("switch", { name: "Ganztägig" }));
+    await press("Mehr");
+    // A range of days without times is one of whole days.
+    expect(said()).toBe("Do., 31. Dez. – So., 3. Jan.");
+    type("Letzter Tag", "2026-12-31");
+    expect(said()).toBe("Do., 31. Dez., Ganztägig");
+  });
+
+  it("names the zone of the times beside More, if it is another one", () => {
+    start({ ...demo, timezone: "America/New_York" } as EventView);
+    expect(line()).toContain("America/New_York");
+  });
+
+  it("opens the closed More for an error behind it, and focuses the field", async () => {
+    start(demo);
+    type("Letzter Tag", "2026-12-30");
+    const more = within(dialog()).getByRole("button", { name: "Mehr" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await press("Speichern");
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(field("Letzter Tag"));
+    expect(sendChange).not.toHaveBeenCalled();
   });
 
   it("explains errors at their field and focuses the first", async () => {

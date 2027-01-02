@@ -547,7 +547,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     loading.delete(id);
     if ("status" in reply) return core.report(reply as Outcome, title);
     receive(reply.snapshot);
-    tasks.openTask(reply.task, undefined, true);
+    tasks.openTask(reply.task);
   }
 
   function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {

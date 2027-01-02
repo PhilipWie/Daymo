@@ -18,6 +18,7 @@ test("nothing scrolls sideways at 320 px", { tag: "@phone" }, async ({ page }) =
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: longTitle, exact: true }).first().click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Mehr", exact: true }).click();
   for (const [name, option] of [
     ["Projekt", "Haushalt"],
     ["Priorität", "Hoch"],
