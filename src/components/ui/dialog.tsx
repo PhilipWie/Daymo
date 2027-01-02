@@ -23,15 +23,20 @@ type DialogProps = {
   initialFocus?: RefObject<HTMLElement | null>;
   /** Places to try on closing, before the one that it was opened from. */
   returnFocus?: (opener: Element | null) => (Element | null)[];
-  /** "sheet" rises from the bottom, in the colours of the navigation. */
+  /**
+   * "sheet" is in the colours of the navigation and rises from the bottom, from
+   * `md` up it stands beside the bar. "drawer" is in those of the page.
+   */
   variant?: keyof typeof variants;
 };
 
 const variants = {
   dialog:
     "m-auto w-[min(28rem,calc(100%-2rem))] rounded-panel border border-border bg-surface p-5 text-text",
+  drawer:
+    "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-surface px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-text",
   sheet:
-    "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-nav px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-nav-text [--focus-ring:var(--accent-ring)]",
+    "mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg rounded-t-hero bg-nav px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-nav-text [--focus-ring:var(--accent-ring)] md:mt-[calc(1rem+env(safe-area-inset-top))] md:mr-auto md:mb-auto md:ml-[calc(6.75rem+env(safe-area-inset-left))] md:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:max-w-sm md:rounded-panel",
 };
 
 /** To the first place that takes the focus, or to the content if none does. */

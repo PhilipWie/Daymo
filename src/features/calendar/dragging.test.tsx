@@ -2,7 +2,7 @@
 // Dragging on the calendar page. jsdom has no layout, so the boxes are made up:
 // a day of the axis is 100 px wide and a minute 1 px high, a day above it or in
 // the month is a box of its own.
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
@@ -141,6 +141,13 @@ function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026
   );
 }
 
+/** The tasks that are not planned, beside the grid. */
+const openList = () => {
+  const button = screen.getByRole("button", { name: /Liste ein- oder ausblenden/ });
+  // As a press does, which ends the wait for the click of an earlier drag.
+  fireEvent.pointerDown(button);
+  fireEvent.click(button);
+};
 const entry = (key: string) => document.querySelector<HTMLElement>(`[data-event="${key}"]`)!;
 const handle = (key: string) =>
   entry(key).closest("li")!.querySelector<HTMLElement>("[data-resize]")!;
@@ -332,6 +339,7 @@ describe("blocks and tasks", () => {
   it("plans a task with its suggested length", async () => {
     answerBlock();
     show();
+    openList();
     expect(screen.getByText("In den Kalender ziehen")).toBeDefined();
     const button = screen.getByRole("button", { name: "Steuer einplanen" });
     press(button, { clientX: 50, clientY: 2500 });
@@ -343,6 +351,39 @@ describe("blocks and tasks", () => {
       input: { taskId: "open", start: "2027-01-02T14:00", minutes: 45, timeZone: "Europe/Berlin" },
     });
     expect(screen.getByText("„Steuer“ eingeplant")).toBeDefined();
+  });
+});
+
+describe("from the list beside the grid", () => {
+  const task = () => screen.getByRole("button", { name: "Steuer einplanen" });
+  const outside = { clientX: 5000, clientY: 100 };
+
+  it.each(["day", "week"] as const)("plans on the axis of the %s", async (view) => {
+    answerBlock();
+    show(view);
+    openList();
+    await drag(task(), outside, spot("2026-12-31", 11));
+    expect(sentBlock().input).toMatchObject({
+      taskId: "open",
+      start: "2026-12-31T11:00",
+      minutes: 45,
+    });
+  });
+
+  it("offers no dragging beside the month, which has no times", () => {
+    const hint = () => screen.queryByText(/^In den Kalender ziehen/);
+    show("week");
+    openList();
+    expect(hint()).toBeTruthy();
+    cleanup();
+
+    show("month");
+    openList();
+    expect(task()).toBeTruthy();
+    expect(hint()).toBeNull();
+    press(task(), outside);
+    moveTo({ clientX: 350, clientY: 450 });
+    expect(document.querySelector("[data-lifted]")).toBeNull();
   });
 });
 

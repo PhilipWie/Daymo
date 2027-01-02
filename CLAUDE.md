@@ -24,7 +24,7 @@ It runs with Docker Compose on a private VPS and is reachable only inside a Tail
 
 - Keep issues small. Leave out rare special cases and name them under "Out of scope", but never save on security or data safety.
 - Work in parallel only on areas that do not share files.
-- Locally, run lint, type checks and the tests of the changed area. CI runs everything before each merge.
+- Locally, run lint, type checks and the tests of the changed area. CI runs everything before each merge, the check of the Compose stack only if it can be affected.
 - Do not take screenshots. The owner checks the look in the browser.
 - Do not run `scripts/test-compose.sh` or build Docker images locally unless the change is about them. CI does it.
 
@@ -119,6 +119,7 @@ Compose services:
 | `app` | Next.js standalone build, non-root user, health check at `/api/health` |
 | `backup` | Daily `pg_dump` to a mounted host directory, with retention |
 
+- GitHub Actions publishes the images of `app` and `migrate` to `ghcr.io` for `develop` and `main`, after all checks. An installation builds them itself (default) or uses the published ones with `compose.images.yaml`.
 - Publish the app only on loopback: `127.0.0.1:3000:3000`. Docker's published ports can bypass host firewall rules, so never publish on `0.0.0.0`.
 - Tailscale runs on the host. `tailscale serve` provides HTTPS and forwards to the loopback port.
 - Check the documentation of the chosen Postgres image for the correct volume path. It differs between major versions, and a wrong path loses data when the container is recreated.
@@ -169,6 +170,7 @@ docker compose --env-file .env -f docker/compose.dev.yaml up -d --wait   # Postg
 docker compose pull db && docker compose build --pull && docker compose up -d   # build, update and start the deployment stack
 docker compose exec backup sh /scripts/backup.sh now   # back up the database at once
 scripts/restore.sh  # list the backups, or restore the one that is named
+scripts/update.sh   # update a stack with published images (COMPOSE_FILE in .env), with a backup
 bash scripts/test-compose.sh   # check the deployment stack as a throwaway project
 ```
 
@@ -178,7 +180,7 @@ bash scripts/test-compose.sh   # check the deployment stack as a throwaway proje
 - Always cover: recurrence, daylight saving changes, timer pause and resume, token scopes, audit and undo, trash and restore, German and English quick add.
 - Test MCP tools through a real MCP client, including missing, revoked and read-only tokens.
 - Playwright covers only security (login, sessions, headers, access without a login, origin checks), the offline page, accessibility, narrow screens and one main flow. New features get no browser test, but unit, component and integration tests. The owner tests by hand in the browser before accepting a milestone. The goal is this main flow: quick add, plan as a time block, run a focus session, complete, check Today.
-- GitHub Actions runs lint, type checks, tests and the Docker build on every pull request.
+- GitHub Actions runs lint, type checks and tests on every pull request. It checks the Compose stack too, unless only the user interface, translations, tests or documentation changed (`scripts/stack-affected.sh`), and always for `main`.
 
 ## Milestones
 

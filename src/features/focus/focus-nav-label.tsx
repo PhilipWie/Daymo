@@ -1,8 +1,8 @@
 "use client";
 
 // The name of the focus page in the navigation, with the time left while a
-// session is active. In the tab bar, below `md`, the time takes the place of the
-// name, which screen readers still get.
+// session is active. The time takes the place of the name, which screen readers
+// still get, as the bars are narrow.
 import { Pause } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -21,7 +21,7 @@ export function FocusNavLabel({ initial }: { initial: FocusSnapshot }) {
 
   return (
     <span className="flex items-center justify-between gap-2">
-      <span className="max-md:sr-only">{shell("focus")}</span>
+      <span className="sr-only">{shell("focus")}</span>
       <span className="flex items-center gap-1 tabular-nums">
         {paused && <Pause aria-hidden="true" className="size-3.5" />}
         <span aria-hidden="true">{clockText(remaining)}</span>

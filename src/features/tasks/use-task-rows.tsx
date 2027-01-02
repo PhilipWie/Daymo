@@ -4,10 +4,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
+import { focusFirst, lastResort, titleButton } from "@/components/focus-beside";
 import { formatNumber } from "@/lib/format";
 
 import { useTasks } from "./tasks-provider";
 import type { State, TaskView } from "./types";
+import type { Tomorrow } from "./use-task-editors";
 
 type Options = {
   /** The tasks of each section, in the order of the screen. */
@@ -15,6 +17,8 @@ type Options = {
   state: State;
   now: Date;
   timeZone: string;
+  /** Of the Today view: how to move the task with this ID to tomorrow. */
+  tomorrow?: (id: string) => ReturnType<Tomorrow>;
 };
 
 /** Which element gets the focus once another one has left the page. */
@@ -23,14 +27,11 @@ type FocusMove = { gone: string; then: string[]; afterDialog: boolean };
 const row = (section: "open" | "completed", id: string) =>
   `[data-section="${section}"] [data-task="${id}"]`;
 
-/** What every list keeps: its button to add, or the chosen filter. */
-const lastResort = "[data-add], [data-home]";
-
 /** Above this number, the subtasks of a task start collapsed. */
 const SHOWN_SUBTASKS = 5;
 
-export function useTaskRows({ shown, state, now, timeZone }: Options) {
-  const { toggle, openTask, reorder, subtasks } = useTasks();
+export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) {
+  const { toggle, openTask, openInPanel, chosen, reorder, subtasks } = useTasks();
   const { announce } = useChanges();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
@@ -52,9 +53,10 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
     const focused = document.activeElement;
     if (focused && focused !== document.body && focused.tagName !== "MAIN") return;
     for (const selector of move.then) {
-      const next = root.querySelector<HTMLElement>(selector);
-      if (next) return next.focus();
+      if (focusFirst(root, selector)) return;
     }
+    // A filter can stand outside of the list, and phones hide the button to add.
+    if (!focusFirst(document, lastResort)) focusFirst(document, titleButton);
   });
 
   /** Where the focus goes when a task leaves its place. */
@@ -109,21 +111,19 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
   }
 
   function openRow(task: TaskView) {
+    // The panel sees to the focus itself.
+    if (openInPanel(task)) {
+      focusMove.current = null;
+      return;
+    }
     // In case it goes to the trash in the dialog.
     moveFocus(task, "[data-title]", lastResort, true);
-    openTask(task);
-  }
-
-  /** Before the button `control` of a row takes its task away. */
-  function leave(task: TaskView, control: string) {
-    if (document.activeElement?.closest(`[data-task="${task.id}"]`)) {
-      moveFocus(task, control, lastResort);
-    }
+    const open = task.status === "open" && !task.pending;
+    openTask(task, tomorrow && open ? () => tomorrow(task.id) : undefined);
   }
 
   return {
     container,
-    leave,
     /** Forgets where the focus was to go. */
     stay: () => {
       focusMove.current = null;
@@ -134,6 +134,8 @@ export function useTaskRows({ shown, state, now, timeZone }: Options) {
       (expanded[task.id] ??
         ((task.subtasks.length > 0 && task.subtasks.length <= SHOWN_SUBTASKS) ||
           !!subtasks.adds[task.id]?.text)),
+    /** Whether the panel shows this task. */
+    chosen: (task: TaskView) => chosen?.id === task.id,
     /** What every row of the list gets. */
     props: {
       now,

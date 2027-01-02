@@ -23,8 +23,12 @@
     "calendar": "Calendar",
     "focus": "Focus",
     "settings": "Settings",
+    "more": "More",
     "menu": "Menu",
-    "home": "{name}, go to Today"
+    "home": "{name}, go to Today",
+    "allTasks": "All tasks",
+    "search": "Search",
+    "listsOf": "{name}, open lists"
   },
   "Common": {
     "close": "Close",
@@ -34,24 +38,17 @@
   },
   "Today": {
     "title": "Today",
-    "summary": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}}.",
-    "summaryNext": "{count, plural, =0 {No task left} one {One task left} other {# tasks left}} and an event at {time}.",
-    "toDo": "To do today",
     "emptyTitle": "Nothing is up today",
     "emptyDescription": "Tasks that are due or planned for today show up here.",
-    "openList": "Open tasks for today",
-    "doneList": "Completed today",
-    "tomorrow": "Tomorrow",
-    "tomorrowNamed": "Move “{title}” to tomorrow",
     "partOf": "Part of “{title}”",
-    "ribbon": "Your day",
-    "timeline": "Timeline",
-    "entries": "Entries of the day",
+    "dayPlan": "Day plan",
     "noEntries": "No events and no planned time today.",
-    "now": "Now: {time}",
-    "focus": "Focus",
-    "focusStart": "Start focus",
-    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}"
+    "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}",
+    "agenda": "Coming up today",
+    "yesterday": "Yesterday",
+    "overdue": "Overdue",
+    "event": "Event",
+    "until": "until {time}"
   },
   "Tasks": {
     "title": "Tasks",
@@ -60,6 +57,7 @@
     "completedList": "Completed tasks",
     "emptyTitle": "No tasks yet",
     "emptyDescription": "Add your first task with “New task”.",
+    "emptyDescriptionPhone": "Add your first task with the plus above.",
     "allDone": "All done.",
     "completed": "Completed ({count})",
     "completedLimit": "Only the {count} most recently completed tasks are shown.",
@@ -97,6 +95,10 @@
     },
     "removeDate": "Remove date",
     "save": "Save",
+    "panel": {
+      "name": "Chosen task",
+      "empty": "Choose a task to see and edit it here."
+    },
     "trash": "Move to trash",
     "error": {
       "titleRequired": "Enter a title.",
@@ -182,6 +184,7 @@
     "loginAgain": "Sign in in a new tab",
     "inbox": "Inbox",
     "emptyProject": "Add the first task of this project with “New task”.",
+    "emptyProjectPhone": "Add the first task of this project with the plus above.",
     "editSubtask": "Edit subtask",
     "subtaskOf": "Subtask",
     "unknownProject": "Unknown project",
@@ -199,6 +202,7 @@
     "addShort": "Add",
     "removeSubtask": "Remove “{title}”",
     "subtasksAtOnce": "Changes to subtasks apply at once.",
+    "subtaskWaits": "Subtask not added yet",
     "progress": "{done} of {total} done",
     "failedSubtasks": "Subtasks that are not saved",
     "retry": "Try again",
@@ -264,7 +268,9 @@
       "upcoming": "Upcoming",
       "none": "No date"
     },
-    "openAtLeast": "at least {count} open"
+    "openAtLeast": "at least {count} open",
+    "doneIn": "Done: {title}, project: {project}",
+    "tomorrow": "Tomorrow"
   },
   "Trash": {
     "title": "Trash",
@@ -415,6 +421,9 @@
     },
     "unplanned": {
       "title": "Not planned yet",
+      "toggle": "{count, plural, =0 {All planned} other {# not planned}}",
+      "toggleHint": "show or hide the list",
+      "close": "Close list",
       "total": "{count, plural, one {# task} other {# tasks}}",
       "showAll": "Show all ({count})",
       "showLess": "Show fewer",
@@ -429,18 +438,26 @@
     "today": "Today",
     "previous": {
       "day": "Previous day",
+      "3days": "Previous 3 days",
       "week": "Previous week",
       "month": "Previous month"
     },
     "next": {
       "day": "Next day",
+      "3days": "Next 3 days",
       "week": "Next week",
       "month": "Next month"
     },
-    "viewLabel": "View",
     "view": {
       "day": "Day",
+      "3days": "3 days",
       "week": "Week",
+      "month": "Month"
+    },
+    "menu": {
+      "label": "View and dates",
+      "day": "1 day",
+      "3days": "3 days",
       "month": "Month"
     },
     "allDayList": "All day and due",
@@ -455,16 +472,18 @@
       "label": "Size of the hours",
       "in": "Zoom in",
       "out": "Zoom out",
+      "reset": "Original size",
       "level": "Size {level} of {count}"
     },
     "gridLabel": "Schedule",
     "weekStrip": "Days of the week",
+    "shown": "shown",
     "empty": {
       "day": "Nothing on this day.",
+      "3days": "Nothing is planned for these three days.",
       "week": "Nothing this week.",
       "month": "Nothing this month."
     },
-    "dayEmpty": "Nothing on this day.",
     "notes": "Notes",
     "field": {
       "start": "Start",
@@ -523,7 +542,6 @@
       "invalidLength": "Enter a length from 1 to 1440 minutes.",
       "projectGone": "This project no longer exists. Choose another one."
     },
-    "due": "Due",
     "stepping": "Loading …",
     "repeats": "Repeats",
     "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
@@ -1188,8 +1206,8 @@
     "signedOut": "Your session has ended. Your text stays.",
     "failures": "{count, plural, one {One task was not saved.} other {# tasks were not saved.}}",
     "showFailure": "Show",
-    "placeholder": "What is on your mind? For example: Dentist tomorrow 2pm",
-    "found": "Recognised:"
+    "found": "Recognised:",
+    "todayPlaceholder": "What is on?"
   },
   "ApiTokens": {
     "title": "Access for agents",

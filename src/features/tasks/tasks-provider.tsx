@@ -1,7 +1,8 @@
 "use client";
 
 // Everything about tasks that must survive navigation inside the app: changes
-// on their way, what the server last sent, and the dialogs with their input.
+// on their way, what the server last sent, and the dialogs and the panel with
+// their input.
 // Messages, undo and the queue are shared, see `ChangesProvider`. It sits in the
 // root layout: an ended session leads to the login without loading a new
 // document, and after signing in it is all still there. The login shows none of
@@ -23,6 +24,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
 import {
   useChanges,
@@ -54,11 +56,12 @@ import {
   type Store,
 } from "./state";
 import { TaskDialog } from "./task-dialog";
+import { PanelTask } from "./task-panel";
 import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
-import { useTaskEditors, type Editor } from "./use-task-editors";
+import { useTaskEditors, type Editor, type Tomorrow } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
 export type Watcher = (change: Change, outcome: Outcome) => void;
@@ -96,12 +99,21 @@ type Tasks = {
   toggle: (task: TaskView) => void;
   /** Moves a task to tomorrow. */
   postpone: (task: TaskView, move: Postponement) => void;
-  openTask: (task: TaskView) => void;
+  /** With `tomorrow`, the dialog offers to move the task there. */
+  openTask: (task: TaskView, tomorrow?: Tomorrow) => void;
+  /** Shows the task in the panel of the page. False if it has none. */
+  openInPanel: (task: TaskView) => boolean;
+  /** The task that the panel shows. */
+  chosen: { id: string; title: string } | undefined;
+  /** For the panel of a page: where its task is shown. */
+  offerPanel: (node: HTMLElement | null) => void;
+  /** The panel of a page is gone. */
+  leavePanel: () => void;
   /** A new task in this project, or in the Inbox. */
   openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
   /** `projectId` is the project that is open, if one is. */
   openQuickAdd: (projectId: string | null) => void;
-  /** Quick add at the top of the tasks page. */
+  /** Quick add at the top of the Today view. */
   inlineQuickAdd: ReturnType<typeof useQuickAdds>["inline"];
   /** Moves a task or subtask behind `after`, or to the first place with `null`. */
   reorder: (task: TaskView, after: string | null) => void;
@@ -328,6 +340,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const subtasks = useSubtaskAdds(core);
   const tasks = useTaskEditors(core, subtasks);
+  const [panelNode, setPanelNode] = useState<HTMLElement | null>(null);
+  const { panelEditor } = tasks;
   // The opened tasks follow their changes too.
   const follow = useEffectEvent<Watcher>((change, outcome) => {
     if (outcome.status !== "ok") return;
@@ -365,9 +379,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   usePlanningParticipant({
     // Also the list of the task in the dialog, which may not be the one on screen.
     ask: (change) => {
-      const base = tasks.editor?.base;
       const made = change.type === "create" ? change.created?.task : undefined;
-      const also = [base, made].flatMap((task) => (task ? listKey(task.projectId) : []));
+      const also = [tasks.editor?.base, panelEditor?.base, made].flatMap((task) =>
+        task ? listKey(task.projectId) : [],
+      );
       return { lists: listsFor(also) };
     },
     take: ({ tasks }) => {
@@ -377,7 +392,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     reload: () => void reload(),
     openTask: (task, snapshot) => {
       receive(snapshot);
-      tasks.openTask(task);
+      // Not a second time, beside the panel that has it.
+      if (panelNode && panelEditor?.base?.id === task.id) tasks.openPanel(task);
+      else tasks.openTask(task);
     },
   });
 
@@ -538,15 +555,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   const { editor } = tasks;
-  // The task of the dialog, for its subtasks. Of this render, not of the last
+  // The task of an editor, for its subtasks. Of this render, not of the last
   // one: a list can arrive with the dialog. A completed task may be behind the
   // newest, which are all that a list has.
-  const base = editor?.base;
-  const opened = base?.status === "completed" ? tasks.opened[base.id] : undefined;
-  const dialogTask =
-    base &&
-    (findTask(state.lists, base.id)?.task ??
-      (opened && pending.reduce((task, { change }) => followTask(task, change), opened)));
+  function taskOf(base: TaskView | null | undefined) {
+    if (!base) return;
+    const opened = base.status === "completed" ? tasks.opened[base.id] : undefined;
+    return (
+      findTask(state.lists, base.id)?.task ??
+      (opened && pending.reduce((task, { change }) => followTask(task, change), opened))
+    );
+  }
+  const panelTask = taskOf(panelEditor?.base);
+  tasks.sync(panelTask);
   const nameEditor = names.editor;
   const { quickAdd } = quick;
   // One dialog at a time. The others wait, whatever they are about.
@@ -564,9 +585,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useHoldErrors(open);
   const isFront = (rank: number | undefined) => turn && !onLogin && rank === front?.rank;
 
-  /** Closes the dialog of a task and drops what was typed, also to add subtasks. */
+  /** Closes the editor of a task and drops what was typed, also to add subtasks. */
   function discard(editor: Editor) {
-    tasks.remove(editor);
+    if (editor.panel) tasks.discardPanel(editor);
+    else tasks.remove(editor);
     // What could not be added stays: it reports a failed save.
     if (editor.base) subtasks.clearText(editor.base.id);
   }
@@ -583,10 +605,25 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     watch,
     toggle,
     postpone,
-    openTask: (task) => {
+    openTask: (task, tomorrow) => {
       quiet();
-      tasks.openTask(task);
+      tasks.openTask(task, tomorrow);
     },
+    openInPanel: (task) => {
+      if (!panelNode) return false;
+      quiet();
+      tasks.openPanel(task);
+      return true;
+    },
+    chosen:
+      panelNode && panelEditor
+        ? {
+            id: panelEditor.base?.id ?? panelEditor.newId,
+            title: panelEditor.base?.title ?? panelEditor.draft.title,
+          }
+        : undefined,
+    offerPanel: setPanelNode,
+    leavePanel: tasks.leavePanel,
     openNew: (projectId, input) => {
       quiet();
       tasks.openNew(projectId, input);
@@ -616,9 +653,27 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={value}>
       {children}
+      {panelNode &&
+        panelEditor &&
+        createPortal(
+          <PanelTask
+            key={panelEditor.key}
+            asked={tasks.asked}
+            editor={panelEditor}
+            task={panelTask}
+            meta={state.meta}
+            onClose={tasks.closePanel}
+            onChange={tasks.put}
+            onSubmit={tasks.save}
+            onTrash={tasks.trash}
+            onDiscard={discard}
+            onSaveAsNew={tasks.saveAsNew}
+          />,
+          panelNode,
+        )}
       <TaskDialog
         editor={isFront(editor?.rank) ? editor : undefined}
-        task={dialogTask ?? undefined}
+        task={taskOf(editor?.base)}
         meta={state.meta}
         onClose={tasks.close}
         onChange={tasks.put}

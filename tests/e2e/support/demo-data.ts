@@ -19,6 +19,7 @@ const running = "/focus?running";
 export const dataPaths = [
   ...paths,
   "/calendar?view=day",
+  "/calendar?view=3days",
   "/calendar?view=week",
   "/calendar?view=month",
   "/tasks/tags",
@@ -121,6 +122,9 @@ export async function openWithData(page: Page, path: string) {
     await expect(page.getByRole("timer")).toBeVisible();
   } else if (path === "/tasks/search?q=nichtvorhanden") {
     await expect(page.getByRole("heading", { name: "Keine Aufgaben gefunden" })).toBeVisible();
+  } else if (path === "/calendar?view=month") {
+    // On a phone the entries of the month are no buttons.
+    await expect(page.getByText(/Betriebsausflug/).filter({ visible: true }).first()).toBeVisible();
   } else if (path.startsWith("/calendar")) {
     await expect(button(/Betriebsausflug/)).toBeVisible();
   } else if (path === "/trash") {

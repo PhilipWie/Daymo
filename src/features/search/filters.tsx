@@ -286,7 +286,7 @@ export function SearchFilters({
       <div
         id={panel}
         hidden={!open}
-        className="flex flex-col gap-4 rounded-card bg-surface shadow-card p-3"
+        className="flex flex-col gap-4 rounded-card bg-surface shadow-card p-3 md:border md:border-border"
       >
           <Checks
             legend={t("priorities")}

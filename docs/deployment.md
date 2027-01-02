@@ -2,12 +2,12 @@
 
 This guide leads from an empty Linux server to a running Daymo that only your own devices reach. You need to be able to use a terminal, not to be an administrator.
 
-[What you need](#what-you-need) · [Server](#1-the-server) · [Docker](#2-docker) · [Tailscale](#3-tailscale) · [Daymo](#4-daymo) · [HTTPS](#5-https-and-the-first-login) · [Check](#6-check-that-nothing-is-open) · [Moving](#moving-from-another-machine) · [Backups](#backups) · [Restoring](#restoring) · [Updating](#updating) · [Agents](#connecting-an-agent) · [Problems](#problems)
+[What you need](#what-you-need) · [Server](#1-the-server) · [Docker](#2-docker) · [Tailscale](#3-tailscale) · [Daymo](#4-daymo) · [Published images](#published-images) · [HTTPS](#5-https-and-the-first-login) · [Check](#6-check-that-nothing-is-open) · [Moving](#moving-from-another-machine) · [Backups](#backups) · [Restoring](#restoring) · [Updating](#updating) · [Agents](#connecting-an-agent) · [Problems](#problems)
 
 ## What you need
 
 - A private virtual server with Ubuntu or Debian, root access and its provider's web console (your way back in if SSH fails).
-- On it, 4 GB of memory, or 2 GB with [swap](#memory-and-disk), and 10 GB of free disk: building Daymo is the hungry part.
+- On it, 4 GB of memory, or 2 GB with [swap](#memory-and-disk), and 10 GB of free disk: building Daymo is the hungry part, which [published images](#published-images) spare you.
 - A [Tailscale](https://tailscale.com/) account. Tailscale is a private network between your devices, your *tailnet*.
 - Your own computer with SSH.
 
@@ -203,9 +203,47 @@ docker compose ps
 curl http://127.0.0.1:3000/api/health
 ```
 
-Create `backups` yourself before the first start: if Docker creates it, it and the backups belong to root. The first start builds the images, which downloads packages and two fonts and takes a while. After a minute or so, `ps` shows `db`, `app` and `backup` as `healthy`, and `curl` prints `{"status":"ok"}`. The `migrate` service has done its work and exited.
+Create `backups` yourself before the first start: if Docker creates it, it and the backups belong to root. The first start builds the images (unless you use [published images](#published-images)), which downloads packages and two fonts and takes a while. After a minute or so, `ps` shows `db`, `app` and `backup` as `healthy`, and `curl` prints `{"status":"ok"}`. The `migrate` service has done its work and exited.
 
 `DAYMO_PORT` in `.env` chooses another port than 3000. The data lives in the Docker volume `daymo_db-data`: `docker compose down` keeps it, **`docker compose down -v` deletes it**. All containers but `migrate` start again by themselves after a restart of the server.
+
+### Published images
+
+Instead of building, Daymo can run the images that GitHub builds after all checks have passed, for x86 and ARM servers. They are public and contain only the code of the public repository and what it depends on, no settings, secrets or data. The server then needs no memory for a build (about 2 GB, see [Memory and disk](#memory-and-disk)), only what the running services need: together about 100 MB right after the start in a measurement on a developer's machine, and more in use.
+
+To choose them, set in `.env`:
+
+```bash
+COMPOSE_FILE=compose.yaml:compose.images.yaml
+```
+
+`DAYMO_VERSION` says which images: `main` (the default, the accepted versions), `develop`, or the full SHA of a commit, which `git rev-parse HEAD` prints. There are images for commits of these two branches since publishing began. Choose none that is older than the version that runs now, see [Going back](#going-back).
+
+To build again later, remove `COMPOSE_FILE` and run `docker compose build --pull` **before** `docker compose up -d`: otherwise an old image that you once built starts, on newer data.
+
+You still need the clone: Compose reads its files, and the backup and restore scripts come from it. The commands of this guide change as follows:
+
+- To start for the first time: as above, `docker compose up -d` fetches the images.
+- To update: `scripts/update.sh`, see [Updating](#updating). The images of a commit appear only some minutes after it reached the branch.
+- New patches of PostgreSQL, from time to time: `docker compose pull db`, then `docker compose up -d`. Those of Node.js and Alpine come with the next published version.
+- To go back: see [Going back](#going-back), which also names what is different with published images. A version from before publishing began has no images: remove `COMPOSE_FILE` and build it.
+
+**An installation that was built on the server** changes over once by hand. It keeps its data, its volume and its backups. Stay on the branch that it is on, `main` or `develop`:
+
+```bash
+cd ~/Daymo
+git rev-parse HEAD      # note the version, in case you go back
+git pull
+git rev-parse HEAD      # the version to change to
+nano .env               # add COMPOSE_FILE=compose.yaml:compose.images.yaml
+                        # and DAYMO_VERSION=<the version to change to>
+docker compose exec backup sh /scripts/backup.sh now    # must print a file name
+docker compose pull app migrate
+docker compose up -d
+docker compose ps       # healthy again
+```
+
+If `pull` does not find the images, they are not there yet: repeat it some minutes later, and do not go on before it works. From then on, `scripts/update.sh` updates. It cannot do this first change itself, as it does not know which version a build on the server is from.
 
 ## 5. HTTPS and the first login
 
@@ -289,7 +327,7 @@ This brings the data of, say, a trial on a laptop to the server, instead of crea
    scripts/restore.sh daymo-20270101T030000Z.dump
    ```
 
-   It builds the images, restores and starts Daymo, see [Restoring](#restoring).
+   It builds or fetches the images, restores and starts Daymo, see [Restoring](#restoring).
 5. Continue with [HTTPS](#5-https-and-the-first-login) and the [check](#6-check-that-nothing-is-open). Log in with the old password, create new [tokens](mcp.md) for your agents, and install the app on your phone from the new address.
 6. When all is there, shut the old one down, so that there are not two: `docker compose down` on the old machine. Its data stays in its volume, and the dump in its backup directory: delete it or keep it as private as other copies. If it used `tailscale serve`, also run `sudo tailscale serve reset` there.
 
@@ -440,11 +478,64 @@ If the present database is too broken to be saved, the script stops and names `-
    scp ~/daymo-backups/daymo-20270101T030000Z.dump you@daymo.example.ts.net:Daymo/backups/
    ```
 
-4. Run `scripts/restore.sh` with that name. It builds the images and starts Daymo. Then set up [HTTPS](#5-https-and-the-first-login), new tokens and the fetching key again.
+4. Run `scripts/restore.sh` with that name. It builds or fetches the images and starts Daymo. Then set up [HTTPS](#5-https-and-the-first-login), new tokens and the fetching key again.
 
 **Try it once** while nothing is wrong: restore your newest backup on the server (the state from before is saved), or better, on a spare machine from a fetched copy. A backup that was never restored is only a hope.
 
 ## Updating
+
+### With published images
+
+```bash
+cd ~/Daymo
+scripts/update.sh
+```
+
+Run it as `you`, or with `sudo`. On the branch `main` or `develop`, it gets the newest commit and the [published images](#published-images) of exactly that commit while Daymo keeps running, makes a backup, and starts the new version. It sets `DAYMO_VERSION` in `.env` to that commit, so that `docker compose up -d` by hand runs the same. Then it says from which to which commit it went and names the backup. It keeps the images of the version from before and removes older ones.
+
+It changes nothing if there is nothing new, if the images are not there yet (they never appear for a commit whose checks failed), if the network or the backup fails, if files of the clone were changed by hand, if the Compose files of the new version do not work with your `.env`, or while a restore runs. It also refuses if the branch does not contain the version that runs, as an older version must not work on newer data: for example on `main` while a newer one of `develop` runs. To change branches, check out the other one and run the script: it goes ahead if that branch holds the version that runs, for `main` once a release holds it. It does not know the version of an app that was built on the server, or that has no container: then start Daymo first.
+
+If the new version does not start, Daymo can stay down: the script then says how to look, and names the commit and the backup to [go back](#going-back) to. A run by hand tries again.
+
+### Updating by itself
+
+A systemd timer can run the script every 5 minutes. It is off until you turn it on.
+
+**Know what you trust then**: whatever is merged into the branch runs on your server without another look, in effect as root. Protect the GitHub account that can merge there with two-factor authentication. Whoever can act as `you` on the server can also change the script that the timer runs as root.
+
+Turn it on once, in the directory of Daymo, after `scripts/update.sh` has run through by hand:
+
+```bash
+cd ~/Daymo
+for unit in daymo-update.service daymo-update.timer; do
+  sed "s|@DAYMO_DIR@|$PWD|g" "docker/systemd/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now daymo-update.timer
+```
+
+The two files are copies: repeat this if they change, or if you move the directory. To look:
+
+```bash
+systemctl list-timers daymo-update.timer        # the next run
+systemctl status daymo-update.service           # the last run
+journalctl -u daymo-update.service --since today
+```
+
+To turn it off, and to wait for a run that is going:
+
+```bash
+sudo systemctl disable --now daymo-update.timer
+sudo systemctl stop daymo-update.service        # returns once no run is left
+```
+
+The service runs as root and runs `git` as the owner of the directory. Nobody needs to reach the server from outside for it.
+
+After an update that failed, it does not try that commit again, as that would stop Daymo every time. The service stays failed (`systemctl --failed`) until a newer commit or a run of `scripts/update.sh` by hand works. **Nothing else tells you**, so Daymo may stay down until you look.
+
+Turn the timer off before you want Daymo to stay stopped or on an older version: before [going back](#going-back), and before [moving](#moving-from-another-machine) away.
+
+### Building on the server
 
 First make a backup:
 
@@ -477,6 +568,10 @@ The image tags only name the major versions of PostgreSQL and Node.js, so withou
 Do not combine them into `up -d --build`: Compose 2.37.1 to 2.38.2 then keep the old version running without any message. The running app is removed before the migrations run, so if one fails, Daymo stays down, with its data unchanged, until you fix the cause or go back.
 
 ### Going back
+
+**Turn the timer off first**, if it is on, else it updates again: `sudo systemctl disable --now daymo-update.timer`, then `sudo systemctl stop daymo-update.service`, which waits for a run that is going. With [published images](#published-images), `scripts/update.sh` names the version and the backup from before. Set `DAYMO_VERSION` in `.env` to that full SHA, and use `docker compose pull app migrate` wherever the steps below say `docker compose build`. Once a fixed version is there: `git checkout` of the branch that you use, `scripts/update.sh`, and turn the timer on again.
+
+If the version from before was built on this server, as you have only just changed over: remove `COMPOSE_FILE` and `DAYMO_VERSION` from `.env` **before** the checkout, and build as below. To go forward again, repeat the [change by hand](#published-images).
 
 If the migration failed, the data is unchanged:
 
@@ -524,6 +619,8 @@ docker compose build
 docker compose up -d
 ```
 
+With published images, set `DAYMO_VERSION` in `.env` back to the full SHA of the new version **before** any `up -d`, else the old one starts: after `git checkout` of your branch, `git rev-parse HEAD` prints it. Use `docker compose pull app migrate` instead of `build`.
+
 ### Freeing disk space
 
 Once the new version works:
@@ -532,7 +629,7 @@ Once the new version works:
 docker image prune --force --filter label=org.opencontainers.image.title=daymo
 ```
 
-It removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
+With published images, `scripts/update.sh` removes the old ones itself. This removes the untagged images of Daymo that no container uses, the previous version among them, so going back then needs a new build or fetch. Other projects are left alone. Replaced PostgreSQL and Node.js images stay, as do images built before Daymo labelled them; `docker image prune` without the filter removes these, together with the untagged images of all other projects. With BuildKit, the normal case here, the build stages are not images but build cache: `docker buildx du` shows it, and `docker builder prune` clears it, for every project on the machine. With the classic builder, used without the Buildx plugin, the first command also removes the build stages, so the next build starts from the base image again. With Docker in Colima on a Mac, `colima ssh -- sudo fstrim -v /var/lib/docker` gives freed space back to macOS.
 
 ## Connecting an agent
 
@@ -542,11 +639,50 @@ It removes the untagged images of Daymo that no container uses, the previous ver
 |---|---|
 | Another machine in the tailnet | `https://daymo.example.ts.net/mcp` |
 | The same server, without a container | the same, or `http://127.0.0.1:3000/mcp`, which stays on the server |
-| The same server, in a container | as above, with the container on the host's network |
+| The same server, in a container | `http://daymo-app-1:3000/mcp`, over a shared Docker network, see below |
 
-Inside a container, `127.0.0.1` is the container itself, not the server. Start it with [`--network host`](https://hermesagent.com/docs/user-guide/docker) instead of published ports; it then reaches the server's loopback. Whatever Hermes listens on is then opened on the server directly, so repeat the [check](#6-check-that-nothing-is-open). The files that [mcp.md](mcp.md) names are in the data directory that you mount into the container, and `hermes` commands run through `docker exec`.
+**On the same server, give Hermes its own user, without `sudo` and outside the `docker` group**, or run it in a container. An agent that can run commands as `you` controls Daymo, including the database and the backups, whatever the rights of its token. The same goes for a container with the Docker socket, or one that mounts your home directory or that of Daymo.
 
-**On the same server, give Hermes its own user, without `sudo` and outside the `docker` group.** An agent that can run commands as `you` controls Daymo, including the database and the backups, whatever the rights of its token. The same goes for a container with the Docker socket.
+### Hermes in a container
+
+Inside a container, `127.0.0.1` is the container itself, and the address in the tailnet may not be reachable, as the server's firewall drops what comes from containers. So let Hermes join the network of Daymo's app. This assumes that Hermes runs with Compose, that its service is called `hermes`, and that its container is `hermes-hermes-1` (`docker ps` shows the name). Run all commands here in the directory of Hermes.
+
+1. Create `compose.override.yaml`, which Compose reads in addition to `compose.yaml`. If the service already names networks there, add those to the list too. If it has `network_mode: host`, remove that line first, and publish ports that you need on `127.0.0.1` only.
+
+   ```yaml
+   services:
+     hermes:
+       networks: [default, daymo_frontend]
+   networks:
+     daymo_frontend:
+       external: true
+   ```
+
+2. Start it and check the way to Daymo. Without a token, `401` is the right answer:
+
+   ```bash
+   docker compose up -d
+   docker exec hermes-hermes-1 curl -sS -m 10 -o /dev/null -w '%{http_code}\n' http://daymo-app-1:3000/mcp
+   ```
+
+3. Follow [mcp.md](mcp.md) with the address `http://daymo-app-1:3000/mcp`. The files `.env` and `config.yaml` that it names are in the data directory that you mount into the container; this shows which one that is:
+
+   ```bash
+   docker inspect hermes-hermes-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
+   ```
+
+   They usually belong to the user of the container, so edit them with `sudo nano <directory>/.env` and `sudo nano <directory>/config.yaml`, and use `sudo chmod 600 <directory>/.env`. That keeps the owner of an existing file. Do not create a missing one this way: it would belong to root, and Hermes might not be able to read it.
+
+4. Restart Hermes and test. `hermes` commands run through `docker exec`:
+
+   ```bash
+   docker compose restart
+   docker exec hermes-hermes-1 hermes mcp test daymo
+   ```
+
+Hermes then reaches the web app, including its login page, and at `/mcp` it has the rights of its token. It does not reach the database or the backups. The app also reaches Hermes, so let no other container join this network. The connection is not encrypted, but it does not leave the server. If Hermes publishes ports, repeat the [check](#6-check-that-nothing-is-open).
+
+Updating Daymo needs no step here. After a `docker compose down` in the directory of Daymo, start Daymo first, then run `docker compose up -d --force-recreate` in that of Hermes.
 
 ## Problems
 

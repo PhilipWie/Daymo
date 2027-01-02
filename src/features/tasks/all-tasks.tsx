@@ -7,25 +7,23 @@ import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/page-header";
-import { cardClass } from "@/components/ui/card";
+import { ListsTitle } from "@/components/shell/lists-title";
 import { EmptyState } from "@/components/ui/empty-state";
-import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
+import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { searchPath } from "@/features/search/types";
 import { isKnownTimeZone, today } from "@/lib/due-date";
 import { formatNumber } from "@/lib/format";
-import { colorName } from "@/lib/project-colors";
 
-import { inkClasses } from "@/components/ui/color-dot";
 import { groupTasks, taskFilters, toFilter, type TaskFilter } from "./groups";
 import { OrphanSubtasks } from "./orphan-subtasks";
 import { tasksPath } from "./paths";
 import { SearchLink } from "./search-link";
 import { listOf } from "./state";
-import { TaskRow } from "./task-row";
+import { TaskLines } from "./task-lines";
+import { WithPanel } from "./task-panel";
 import { useTaskState } from "./tasks-provider";
 import { all, type Snapshot, type TaskView } from "./types";
 import { useNow } from "@/lib/use-now";
-import { CompletedSection, useTaskRows } from "./use-task-rows";
 
 type AllTasksProps = {
   /** As the server rendered the page. */
@@ -59,39 +57,40 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
   const completed = lists.completed.filter(listed);
   const groups = groupTasks(open, today(now, timeZone));
   const shown = filter === "all" ? groups : groups.filter(({ group }) => group === filter);
-  const { container, expanded, props } = useTaskRows({
-    shown: { open: shown.flatMap(({ tasks }) => tasks), completed },
-    state,
-    now,
-    timeZone,
-  });
-
-  const row = (task: TaskView) => {
-    const project = task.projectId ? projects.get(task.projectId) : undefined;
-    return (
-      <TaskRow
-        key={task.id}
-        {...props}
-        task={task}
-        color={project?.color}
-        expanded={expanded(task)}
-        context={
-          <span
-            className={`min-w-0 font-semibold break-words ${inkClasses[colorName(project?.color ?? "")]}`}
-          >
-            {project?.name ?? t("inbox")}
-          </span>
-        }
-      />
-    );
-  };
+  const heading = (id: string, { group, tasks }: (typeof groups)[number]) => (
+    <div className="mb-2 flex items-baseline gap-2.5 px-1">
+      <h2 id={id} className="font-display text-xl font-semibold">
+        {t(`filter.${group}`)}
+      </h2>
+      <span className="text-muted">
+        {t(lists.more && group === groups.at(-1)!.group ? "openAtLeast" : "openCount", {
+          count: formatNumber(tasks.length, { locale }),
+        })}
+      </span>
+    </div>
+  );
+  const limit = lists.more && (
+    <p className="text-sm text-muted">
+      {t("openLimit", { count: formatNumber(lists.open.length, { locale }) })}{" "}
+      <Link href={searchPath} className="font-semibold underline">
+        {t("openLimitSearch")}
+      </Link>
+    </p>
+  );
 
   return (
-    <>
-      <PageHeader actions={<SearchLink href={searchPath} inHeader />}>{t("title")}</PageHeader>
-      <div ref={container} className="flex flex-col gap-5">
-        <InlineQuickAdd />
-
+    <WithPanel>
+      <PageHeader
+        actions={
+          <>
+            <SearchLink href={searchPath} className="max-md:hidden" />
+            <HeaderQuickAdd />
+          </>
+        }
+      >
+        <ListsTitle name={t("title")} />
+      </PageHeader>
+      <div className="flex flex-col gap-5">
         <div role="group" aria-label={t("filter.label")} className="flex flex-wrap gap-1.5">
           {taskFilters.map((value) => (
             <button
@@ -124,44 +123,17 @@ export function AllTasksView({ snapshot, timeZone, now: serverNow }: AllTasksPro
           )
         )}
 
-        {shown.map(({ group, tasks }) => (
-          <section key={group} aria-labelledby={`group-${group}`}>
-            <div className="mb-2 flex items-baseline gap-2.5 px-1">
-              <h2 id={`group-${group}`} className="font-display text-xl font-semibold">
-                {t(`filter.${group}`)}
-              </h2>
-              <span className="text-muted">
-                {t(lists.more && group === groups.at(-1)!.group ? "openAtLeast" : "openCount", {
-                  count: formatNumber(tasks.length, { locale }),
-                })}
-              </span>
-            </div>
-            <ul
-              data-section="open"
-              data-group={group}
-              aria-labelledby={`group-${group}`}
-              className={cardClass}
-            >
-              {tasks.map(row)}
-            </ul>
-          </section>
-        ))}
-
-        {lists.more && (
-          <p className="text-sm text-muted">
-            {t("openLimit", { count: formatNumber(lists.open.length, { locale }) })}{" "}
-            <Link href={searchPath} className="font-semibold underline">
-              {t("openLimitSearch")}
-            </Link>
-          </p>
-        )}
-
-        <CompletedSection total={lists.completedTotal} shown={completed.length}>
-          <ul data-section="completed" aria-label={t("completedList")} className={cardClass}>
-            {completed.map(row)}
-          </ul>
-        </CompletedSection>
+        <TaskLines
+          groups={shown}
+          completed={completed}
+          completedTotal={lists.completedTotal}
+          state={state}
+          now={now}
+          timeZone={timeZone}
+          heading={heading}
+          limit={limit}
+        />
       </div>
-    </>
+    </WithPanel>
   );
 }

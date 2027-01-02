@@ -1,9 +1,9 @@
-// Quick add as a dialog and at the top of the tasks page, each with its own text.
+// Quick add as a dialog and at the top of the Today view, each with its own text.
 import type { Draft } from "@/features/tasks/draft";
 import type { Core } from "@/features/tasks/core";
 import type { Meta } from "@/features/tasks/types";
 
-import { inlineFieldBusy, inlineFieldSelector } from "./inline-field";
+import { inlineFieldBusy, visibleInlineField } from "./inline-field";
 import { useQuickAdd } from "./use-quick-add";
 import type { QuickAddActions } from "./use-quick-add-form";
 import type { Quiet } from "@/features/tasks/use-task-editors";
@@ -23,7 +23,7 @@ export function useQuickAdds(
   editors: Editors,
 ) {
   const dialog = useQuickAdd(core, load);
-  const inline = useQuickAdd(core, load, () => !!document.querySelector(inlineFieldSelector));
+  const inline = useQuickAdd(core, load, () => !!visibleInlineField());
 
   const actions = (quick: typeof dialog): QuickAddActions => ({
     meta,

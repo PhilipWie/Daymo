@@ -153,7 +153,7 @@ const offered = {
   focus: ["task-focus"],
   tasks: ["tasks-provider", "types", "paths"],
   planning: ["planning-provider", "planned-time", "types"],
-  "quick-add": ["shortcut"],
+  "quick-add": ["shortcut", "header-quick-add"],
   search: ["api"],
 };
 
@@ -163,10 +163,11 @@ const offered = {
  */
 const composed = {
   today: [
-    "calendar/(agenda|entry|free-place|layout|positioned|calendar-provider|use-calendar|use-follow-today)",
-    "focus/(focus-panel|focus-provider|state|use-remaining)",
+    "calendar/(agenda|calendar-provider|drop-question|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
+    "focus/(focus-provider|state|use-remaining)",
+    "quick-add/inline-quick-add",
     "search/types",
-    "tasks/(state|task-row|use-task-rows)",
+    "tasks/(compact-row|state|use-task-rows)",
   ],
 };
 
@@ -225,6 +226,12 @@ export default defineConfig([
     // Tests can hold such writes as examples.
     files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", textRule, styleRule, selectRule] },
+  },
+  {
+    // Pages and features also run on the server, whose log must not hold what
+    // tasks and events say. CI relies on this, see `scripts/stack-affected.sh`.
+    files: ["src/{features,components}/**/*.{ts,tsx}", "src/app/**/*.tsx"],
+    rules: { "no-console": "error" },
   },
   // A later `no-restricted-imports` replaces an earlier one, so each repeats the
   // formatter paths.

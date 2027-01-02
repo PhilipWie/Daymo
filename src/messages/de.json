@@ -23,8 +23,12 @@
     "calendar": "Kalender",
     "focus": "Fokus",
     "settings": "Einstellungen",
+    "more": "Mehr",
     "menu": "Menü",
-    "home": "{name}, zu Heute"
+    "home": "{name}, zu Heute",
+    "allTasks": "Alle Aufgaben",
+    "search": "Suche",
+    "listsOf": "{name}, Listen öffnen"
   },
   "Common": {
     "close": "Schließen",
@@ -34,24 +38,17 @@
   },
   "Today": {
     "title": "Heute",
-    "summary": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}}.",
-    "summaryNext": "{count, plural, =0 {Keine Aufgabe mehr offen} one {Noch eine Aufgabe} other {Noch # Aufgaben}} und ein Termin um {time}.",
-    "toDo": "Heute erledigen",
     "emptyTitle": "Für heute steht nichts an",
     "emptyDescription": "Fällige und für heute eingeplante Aufgaben erscheinen hier.",
-    "openList": "Offene Aufgaben für heute",
-    "doneList": "Heute erledigt",
-    "tomorrow": "Auf morgen",
-    "tomorrowNamed": "„{title}“ auf morgen verschieben",
     "partOf": "Teil von „{title}“",
-    "ribbon": "Tagesverlauf",
-    "timeline": "Zeitleiste",
-    "entries": "Einträge des Tages",
+    "dayPlan": "Tagesplan",
     "noEntries": "Heute keine Termine und keine eingeplante Zeit.",
-    "now": "Jetzt: {time}",
-    "focus": "Fokus",
-    "focusStart": "Fokus starten",
-    "focusTotal": "{count, plural, one {# Minute Fokus heute} other {# Minuten Fokus heute}}"
+    "focusTotal": "{count, plural, one {# Minute Fokus heute} other {# Minuten Fokus heute}}",
+    "agenda": "Heute anstehend",
+    "yesterday": "Gestern",
+    "overdue": "Überfällig",
+    "event": "Termin",
+    "until": "bis {time}"
   },
   "Tasks": {
     "title": "Aufgaben",
@@ -60,6 +57,7 @@
     "completedList": "Erledigte Aufgaben",
     "emptyTitle": "Noch keine Aufgaben",
     "emptyDescription": "Leg mit „Neue Aufgabe“ deine erste Aufgabe an.",
+    "emptyDescriptionPhone": "Leg mit dem Plus oben deine erste Aufgabe an.",
     "allDone": "Alles erledigt.",
     "completed": "Erledigt ({count})",
     "completedLimit": "Nur die {count} zuletzt erledigten Aufgaben werden angezeigt.",
@@ -97,6 +95,10 @@
     },
     "removeDate": "Datum entfernen",
     "save": "Speichern",
+    "panel": {
+      "name": "Gewählte Aufgabe",
+      "empty": "Wähle eine Aufgabe, um sie hier zu sehen und zu bearbeiten."
+    },
     "trash": "In den Papierkorb",
     "error": {
       "titleRequired": "Gib einen Titel ein.",
@@ -182,6 +184,7 @@
     "loginAgain": "In neuem Tab anmelden",
     "inbox": "Eingang",
     "emptyProject": "Lege die erste Aufgabe dieses Projekts mit „Neue Aufgabe“ an.",
+    "emptyProjectPhone": "Lege die erste Aufgabe dieses Projekts mit dem Plus oben an.",
     "editSubtask": "Unteraufgabe bearbeiten",
     "subtaskOf": "Unteraufgabe",
     "unknownProject": "Unbekanntes Projekt",
@@ -199,6 +202,7 @@
     "addShort": "Hinzufügen",
     "removeSubtask": "„{title}“ entfernen",
     "subtasksAtOnce": "Änderungen an Unteraufgaben gelten sofort.",
+    "subtaskWaits": "Unteraufgabe noch nicht hinzugefügt",
     "progress": "{done} von {total} erledigt",
     "failedSubtasks": "Nicht gespeicherte Unteraufgaben",
     "retry": "Erneut versuchen",
@@ -264,7 +268,9 @@
       "upcoming": "Demnächst",
       "none": "Ohne Datum"
     },
-    "openAtLeast": "mindestens {count} offen"
+    "openAtLeast": "mindestens {count} offen",
+    "doneIn": "Erledigt: {title}, Projekt: {project}",
+    "tomorrow": "Auf morgen"
   },
   "Trash": {
     "title": "Papierkorb",
@@ -415,6 +421,9 @@
     },
     "unplanned": {
       "title": "Noch nicht eingeplant",
+      "toggle": "{count, plural, =0 {Alles eingeplant} other {# nicht eingeplant}}",
+      "toggleHint": "Liste ein- oder ausblenden",
+      "close": "Liste schließen",
       "total": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
       "showAll": "Alle anzeigen ({count})",
       "showLess": "Weniger anzeigen",
@@ -429,18 +438,26 @@
     "today": "Heute",
     "previous": {
       "day": "Voriger Tag",
+      "3days": "Vorige 3 Tage",
       "week": "Vorige Woche",
       "month": "Voriger Monat"
     },
     "next": {
       "day": "Nächster Tag",
+      "3days": "Nächste 3 Tage",
       "week": "Nächste Woche",
       "month": "Nächster Monat"
     },
-    "viewLabel": "Ansicht",
     "view": {
       "day": "Tag",
+      "3days": "3 Tage",
       "week": "Woche",
+      "month": "Monat"
+    },
+    "menu": {
+      "label": "Ansicht und Termine",
+      "day": "1 Tag",
+      "3days": "3 Tage",
       "month": "Monat"
     },
     "allDayList": "Ganztägig und fällig",
@@ -455,16 +472,18 @@
       "label": "Größe der Stunden",
       "in": "Vergrößern",
       "out": "Verkleinern",
+      "reset": "Originalgröße",
       "level": "Größe {level} von {count}"
     },
     "gridLabel": "Zeitplan",
     "weekStrip": "Tage der Woche",
+    "shown": "angezeigt",
     "empty": {
       "day": "An diesem Tag steht nichts an.",
+      "3days": "An diesen drei Tagen steht nichts an.",
       "week": "In dieser Woche steht nichts an.",
       "month": "In diesem Monat steht nichts an."
     },
-    "dayEmpty": "An diesem Tag steht nichts an.",
     "notes": "Notizen",
     "field": {
       "start": "Beginn",
@@ -523,7 +542,6 @@
       "invalidLength": "Gib eine Dauer von 1 bis 1440 Minuten ein.",
       "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
     },
-    "due": "Fällig",
     "stepping": "Wird geladen …",
     "repeats": "Wiederholt sich",
     "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
@@ -1188,8 +1206,8 @@
     "signedOut": "Deine Sitzung ist beendet. Dein Text bleibt stehen.",
     "failures": "{count, plural, one {Eine Aufgabe wurde nicht gespeichert.} other {# Aufgaben wurden nicht gespeichert.}}",
     "showFailure": "Ansehen",
-    "placeholder": "Was steht an? Zum Beispiel: Zahnarzt morgen 14 Uhr",
-    "found": "Erkannt:"
+    "found": "Erkannt:",
+    "todayPlaceholder": "Was steht an?"
   },
   "ApiTokens": {
     "title": "Zugang für Agenten",

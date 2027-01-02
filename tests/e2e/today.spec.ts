@@ -18,16 +18,16 @@ test("a task goes from quick add through a time block and focus to done", async 
   );
   await open(page, "/");
 
-  await button(page, "Schnell erfassen").click();
-  const sentence = page.getByRole("textbox", { name: "Neue Aufgabe in einem Satz" });
+  const sentence = page.getByRole("textbox", { name: "Neue Aufgabe" });
   await sentence.fill(`${title} heute`);
   await expect(page.getByRole("region", { name: "So wird gespeichert" })).toBeVisible();
   await sentence.press("Enter");
   await expect(sentence).toHaveValue("");
-  await page.keyboard.press("Escape");
 
-  const todo = page.getByRole("list", { name: "Offene Aufgaben für heute" });
-  await button(todo, title).click();
+  const todo = page.getByRole("region", { name: "Heute anstehend" });
+  // The name of the row also has the time, once it is planned.
+  const row = todo.getByRole("button", { name: new RegExp(`^${title}`) });
+  await row.click();
   await button(page.getByRole("dialog"), "Einplanen").click();
   const form = page.getByRole("dialog", { name: "Aufgabe einplanen" });
   // The form suggests the next half hour, which late in the evening is tomorrow.
@@ -39,20 +39,33 @@ test("a task goes from quick add through a time block and focus to done", async 
   // The dialog of the task is still there.
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  const entries = page.getByRole("list", { name: "Einträge des Tages" });
+  const entries = page
+    .getByRole("region", { name: "Tagesplan" })
+    .getByRole("list", { name: "Termine" });
   await expect(entries.getByRole("button", { name: new RegExp(`${title} 23:00`) })).toBeVisible();
 
-  await button(todo, `Fokus starten: ${title}`).click();
-  const focus = page.getByRole("region", { name: "Fokus", exact: true });
+  await row.click();
+  await button(page.getByRole("dialog"), `Fokus starten: ${title}`).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  const line = page.getByRole("main").getByRole("link", { name: new RegExp(`Zum Timer: ${title}`) });
+  await line.click();
+  const focus = page.getByRole("region", { name: "Im Fokus", exact: true });
   await expect(focus.getByRole("timer")).toBeVisible();
   await expect(focus.getByText(title)).toBeVisible();
   await button(focus, "Beenden").click();
-  await expect(button(focus, "Fokus starten")).toBeVisible();
+  await expect(button(page, "Starten")).toBeVisible();
 
+  await open(page, "/");
+  await expect(line).toHaveCount(0);
   await todo.getByRole("checkbox", { name: new RegExp(title) }).click();
-  const done = page.getByRole("list", { name: "Heute erledigt" });
-  await expect(button(done, title)).toHaveCSS("text-decoration-line", "line-through");
+  // Completed tasks are folded away.
+  const done = todo.locator("details");
+  const struck = done.getByText(title, { exact: true });
+  await done.locator("summary").click();
+  await expect(struck).toHaveCSS("text-decoration-line", "line-through");
   // Also as the server has it.
   await page.reload();
-  await expect(button(done, title)).toHaveCSS("text-decoration-line", "line-through");
+  await done.locator("summary").click();
+  await expect(struck).toHaveCSS("text-decoration-line", "line-through");
 });

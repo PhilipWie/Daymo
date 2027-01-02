@@ -9,11 +9,11 @@ import { formatNumber } from "@/lib/format";
 
 import { currentOf } from "./active";
 
-/** Set around the menu of the phone, with how to close it. */
+/** Set around the menu of the lists, with how to close it. */
 export const SheetContext = createContext<(() => void) | null>(null);
 
 /**
- * For every link of the menu. In the sheet of the phone, a link takes the place
+ * For every link of the menu. In its sheet, a link takes the place
  * of the history entry of the sheet, and one to the page on screen only closes it.
  */
 export function useMenuLink() {
@@ -37,11 +37,15 @@ type MenuLinkProps = {
   count?: number;
   /** The count in words, for screen readers. */
   countText?: string;
+  /** Current only on its own page, not on those below it. */
+  exact?: boolean;
 };
 
-export function MenuLink({ href, icon, name, count, countText }: MenuLinkProps) {
+export function MenuLink({ href, icon, name, count, countText, exact }: MenuLinkProps) {
   const locale = useLocale();
-  const current = currentOf(href, usePathname());
+  const pathname = usePathname();
+  const own = pathname === href ? "page" : undefined;
+  const current = exact ? own : currentOf(href, pathname);
 
   return (
     <Link

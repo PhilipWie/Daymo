@@ -58,7 +58,10 @@ test("the caches hold the offline page and nothing about the user", async ({ pag
   // Navigation inside the app and a server action.
   await page.goto(`${server.url}/`);
   for (const { name, heading: title = name } of destinations) {
-    // A link with a count has it in its name.
+    // Not in the bar itself.
+    if (name === "Einstellungen") {
+      await page.getByRole("button", { name: "Mehr", exact: true }).click();
+    }
     await page.getByRole("link", { name: new RegExp(`^${name}($| |,)`) }).click();
     await expect(heading(page)).toHaveText(title);
   }

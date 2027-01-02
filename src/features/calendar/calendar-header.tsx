@@ -1,32 +1,67 @@
 "use client";
 
-// The title with the days shown, the steps to before and after, and the switch
-// between the views. All of them are links, so that back works.
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+// The month, which opens a menu, and a button for a new entry. From `md` up also
+// the steps to before and after, and the button of the list of what is not
+// planned. Steps and views are links, so that back works.
+import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, viewDays, type CalendarAddress } from "./address";
+import { CalendarMenu } from "./calendar-menu";
 import type { CalendarView } from "./types";
 import type { Steps } from "./use-steps";
-import { ZoomButtons, ZoomKeys } from "./zoom-controls";
+import { ZoomKeys } from "./zoom-controls";
 
-const views = ["day", "week", "month"] as const;
+const stepClass =
+  "flex size-11 shrink-0 items-center justify-center rounded-control text-text-strong hover:bg-surface-hover";
 
-const linkClass =
-  "flex min-h-11 min-w-11 items-center justify-center rounded-control bg-control px-4 font-semibold text-text-strong hover:brightness-95 aria-[current]:bg-selected aria-[current]:text-on-selected";
+type Props = {
+  address: CalendarAddress;
+  steps: Steps;
+  today: PlainDate;
+  onNew: () => void;
+  /** How many tasks are not planned. Without it, there is no such list. */
+  unplanned?: number;
+  /** Opens the sheet of a phone. */
+  onUnplanned: () => void;
+  /** The list beside the grid, from `md` up. */
+  list: { id: string; buttonId: string; open: boolean; onToggle: () => void };
+};
 
-type Props = { address: CalendarAddress; steps: Steps; today: PlainDate; onNew: () => void };
-
-export function CalendarHeader({ address, steps, today, onNew }: Props) {
+export function CalendarHeader(props: Props) {
+  const { address, steps, today, onNew, unplanned, onUnplanned, list } = props;
   const t = useTranslations("Calendar");
+  const planning = useTranslations("Planning");
   const locale = useLocale();
   const { view, date } = address;
+  const buttonId = useId();
+  const menuId = useId();
+  // Open on one address only, so that going elsewhere closes it.
+  const here = calendarAddress(address);
+  const [openAt, setOpenAt] = useState<string>();
+  if (openAt !== undefined && openAt !== here) setOpenAt(undefined);
+  const open = openAt === here;
+  // A key that leads elsewhere closes the menu too, and its entries had the focus.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && document.activeElement === document.body) {
+      document.getElementById(buttonId)?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open, buttonId]);
+  // Only another year than this one is said.
+  const month = formatPlainDate(date, {
+    locale,
+    options: { month: "long", year: date.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" },
+  });
 
+  /** The days that a wide screen shows. */
   function title(shown: CalendarView) {
     const format = (day: PlainDate, options: Intl.DateTimeFormatOptions) =>
       formatPlainDate(day, { locale, options });
@@ -41,86 +76,90 @@ export function CalendarHeader({ address, steps, today, onNew }: Props) {
     return `${format(days[0]!, short)} – ${format(days.at(-1)!, { ...short, year })}`;
   }
 
-  /** For one of the widths if no view is given, else for all. */
-  function controls(shown: CalendarView, className: string) {
+  /** The step of a wide screen, which shows the week without a view. */
+  function step(direction: -1 | 1) {
     const { from, go } = steps;
-    /** A real link, which also remembers where it leads. */
-    const to = (target: CalendarAddress) => ({
-      href: calendarAddress(target),
-      onNavigate: () => go(target),
-    });
     // The view that was asked for last, whose steps these are.
-    const by = from.view ?? shown;
-    const step = (direction: -1 | 1) =>
-      to({ view: from.view, date: stepDate(by, from.date, direction) });
+    const by = from.view ?? "week";
+    const target = { view: from.view, date: stepDate(by, from.date, direction) };
+    const Icon = direction < 0 ? ChevronLeft : ChevronRight;
     return (
-      // On a phone, the steps and the zoom buttons fit one row also at 320 px.
-      <div className={`flex-wrap items-center gap-x-2 gap-y-3 md:gap-x-3 ${className}`}>
-        <div className="flex gap-1.5">
-          <Link {...step(-1)} aria-label={t(`previous.${by}`)} className={`${linkClass} max-md:px-0`}>
-            <ChevronLeft aria-hidden="true" className="size-5" />
-          </Link>
-          <Link
-            href={calendarAddress({ view: from.view })}
-            onNavigate={() => go({ view: from.view, date: today })}
-            className={linkClass}
-          >
-            {t("today")}
-          </Link>
-          <Link {...step(1)} aria-label={t(`next.${by}`)} className={`${linkClass} max-md:px-0`}>
-            <ChevronRight aria-hidden="true" className="size-5" />
-          </Link>
-        </div>
-        {/* Beside the steps, where there is room on a phone. Not moved by CSS, so
-            that the tab order is the order that is seen. */}
-        {shown !== "month" && <ZoomButtons />}
-        <nav aria-label={t("viewLabel")} className="flex gap-1.5">
-          {views.map((value) => (
-            <Link
-              key={value}
-              {...to({ view: value, date: from.date })}
-              aria-current={value === shown ? "page" : undefined}
-              className={linkClass}
-            >
-              {t(`view.${value}`)}
-            </Link>
-          ))}
-        </nav>
-      </div>
+      // A real link, which also remembers where it leads.
+      <Link
+        href={calendarAddress(target)}
+        onNavigate={() => go(target)}
+        aria-label={t(`${direction < 0 ? "previous" : "next"}.${by}`)}
+        className={stepClass}
+      >
+        <Icon aria-hidden="true" className="size-5" />
+      </Link>
     );
   }
 
   return (
     <>
       <PageHeader
+        headerClassName="max-md:mb-4 md:mb-4"
+        beside={
+          <div className="flex shrink-0 max-md:hidden">
+            {step(-1)}
+            {step(1)}
+          </div>
+        }
         actions={
-          // Only the plus on phones, where the title needs the room.
-          <Button data-new-event onClick={onNew} className="shrink-0 max-md:w-11 max-md:px-0!">
-            <Plus aria-hidden="true" className="size-5" />
-            <span className="max-md:sr-only">{t("newEntry")}</span>
-          </Button>
+          <>
+            {unplanned !== undefined && (
+              <button
+                id={list.buttonId}
+                type="button"
+                aria-expanded={list.open}
+                aria-controls={list.id}
+                onClick={list.onToggle}
+                className="min-h-11 shrink-0 cursor-pointer rounded-control px-3 text-[0.9375rem] font-semibold text-muted hover:bg-surface-hover aria-expanded:bg-control-soft aria-expanded:text-text-strong max-md:hidden"
+              >
+                {planning("unplanned.toggle", { count: unplanned })}
+                <span className="sr-only">, {planning("unplanned.toggleHint")}</span>
+              </button>
+            )}
+            <Button data-new-event onClick={onNew} className="size-12 shrink-0 rounded-card! px-0!">
+              <Plus aria-hidden="true" className="size-5" />
+              <span className="sr-only">{t("newEntry")}</span>
+            </Button>
+          </>
+        }
+        popup={
+          <CalendarMenu
+            id={menuId}
+            buttonId={buttonId}
+            open={open}
+            onClose={() => setOpenAt(undefined)}
+            view={view}
+            steps={steps}
+            today={today}
+            unplanned={unplanned}
+            onUnplanned={onUnplanned}
+          />
         }
       >
-        {view ? (
-          title(view)
-        ) : (
-          <>
-            <span className="md:hidden">{title("day")}</span>
-            <span className="max-md:hidden">{title("week")}</span>
-          </>
+        <button
+          id={buttonId}
+          type="button"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpenAt(open ? undefined : here)}
+          // Above what closes the menu, so that it can close it too.
+          className={`inline-flex min-h-12 max-md:-ml-1 max-w-full cursor-pointer items-center gap-2 rounded-control px-1 text-left ${open ? "relative z-50" : ""}`}
+        >
+          <span className="min-w-0 break-words">{month}</span>
+          <ChevronDown aria-hidden="true" className="size-5 shrink-0" />
+        </button>{" "}
+        {view !== "month" && (
+          <span className="sr-only max-md:hidden">{title(view ?? "week")}</span>
         )}
       </PageHeader>
-      <div className="relative mb-4">
-        {view ? (
-          controls(view, "flex")
-        ) : (
-          <>
-            {controls("day", "flex md:hidden")}
-            {controls("week", "hidden md:flex")}
-          </>
-        )}
-        {/* In the gap below, so that nothing moves. Always there, to be announced. */}
-        <p role="status" className="absolute top-full left-0 text-xs leading-4 text-muted">
+      <div className="relative">
+        {/* In the gap above, so that nothing moves. Always there, to be announced. */}
+        <p role="status" className="absolute bottom-full left-0 text-xs leading-4 text-muted">
           {steps.pending && t("stepping")}
         </p>
         {view !== "month" && <ZoomKeys />}

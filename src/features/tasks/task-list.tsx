@@ -30,7 +30,8 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
   const now = useNow(serverNow);
   const lists = listOf(state, list);
   const { openNew } = useTasks();
-  const { container, stay, expanded, props } = useTaskRows({ shown: lists, state, now, timeZone });
+  const rows = useTaskRows({ shown: lists, state, now, timeZone });
+  const { container, stay, expanded, chosen, props } = rows;
   const color = state.meta.projects.find((project) => project.id === list)?.color;
   const order = lists.open.map((task) => task.id);
   const section = (name: "open" | "completed") => (
@@ -48,6 +49,7 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
           color={color}
           order={name === "open" ? order : undefined}
           expanded={expanded(task)}
+          chosen={chosen(task)}
         />
       ))}
     </ul>
@@ -57,6 +59,8 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
     <div ref={container} className="mt-6">
       <Button
         data-add
+        // Phones have the plus of the header.
+        className="max-md:hidden"
         onClick={() => {
           stay();
           openNew(list === inbox ? null : list);
@@ -74,10 +78,19 @@ export function TaskList({ list, state, timeZone, now: serverNow }: TaskListProp
         <EmptyState
           icon={ListTodo}
           title={t("emptyTitle")}
-          description={t(list === inbox ? "emptyDescription" : "emptyProject")}
+          description={
+            <>
+              <span className="max-md:hidden">
+                {t(list === inbox ? "emptyDescription" : "emptyProject")}
+              </span>
+              <span className="md:hidden">
+                {t(list === inbox ? "emptyDescriptionPhone" : "emptyProjectPhone")}
+              </span>
+            </>
+          }
         />
       ) : (
-        <div className="mt-4">
+        <div className="md:mt-4">
           {lists.open.length > 0 ? (
             section("open")
           ) : (

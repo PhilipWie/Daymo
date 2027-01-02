@@ -138,8 +138,6 @@
     0 8px 24px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   /* Height of the bar on phones, without the safe area. */
   --bottom-bar-height: 3.5rem;
-  /* What the quick add button covers above the bar, see below. */
-  --quick-add-space: 0px;
   /* What a message covers, set by `notification.tsx`. */
   --message-space: 0px;
   /* The height of an hour on the time axis of the calendar. */
@@ -415,13 +413,6 @@
   }
 }
 
-/* Only on phones, and only on pages that have the button. */
-@media (width < 48rem) {
-  :root:has([data-quick-add]) {
-    --quick-add-space: 4.5rem;
-  }
-}
-
 :root[data-theme="light"] {
   color-scheme: light;
 }
@@ -434,8 +425,7 @@
   html {
     /* Keeps focused elements above the bottom bar. */
     scroll-padding-bottom: calc(
-      var(--bottom-bar-height) + var(--quick-add-space) + var(--message-space) +
-        env(safe-area-inset-bottom) + 1rem
+      var(--bottom-bar-height) + var(--message-space) + env(safe-area-inset-bottom) + 1rem
     );
   }
 
@@ -448,6 +438,30 @@
   body {
     background-color: var(--background);
     color: var(--text);
+  }
+
+  /* The pages in the frame of the app are white. Same as for phones in `theme.ts`. */
+  body:has([data-plain-page]) {
+    background-color: light-dark(#ffffff, var(--background));
+  }
+
+  @media (width < 48rem) {
+    /* A grid of the calendar without a card has the colour of the page. */
+    [data-flat-grid] {
+      --grid-background: light-dark(#ffffff, var(--background));
+    }
+  }
+
+  @media (width >= 48rem) {
+    /* On a computer, the grid of the calendar page has no card. */
+    [data-open-grid] {
+      --grid-background: light-dark(#ffffff, var(--background));
+    }
+
+    /* It makes room for a message itself, so the page does not scroll for it. */
+    body:has([data-open-grid]) {
+      padding-bottom: 0 !important;
+    }
   }
 
   time {

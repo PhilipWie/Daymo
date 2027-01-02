@@ -8,7 +8,7 @@ This folder is the visual specification for Daymo. The HTML pages show the targe
 |---|---|
 | `tokens.css` | Colours for light and dark, fonts, shadows, calendar scale |
 | `components.css` | Every component as a plain CSS class |
-| `today.html` | Today: day ribbon, tasks due, focus timer |
+| `today.html` | Today: day ribbon, tasks due, focus timer. Replaced, see the rules for Today |
 | `tasks.html` | Tasks: quick add, groups, day panel |
 | `calendar.html` | Calendar: day, week and month views |
 | `focus.html` | Focus: large timer, sessions, lengths |
@@ -29,8 +29,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 ## How to port it
 
-- Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the sidebar.
-- Turn each group of classes into one React component. Suggested: `AppShell`, `Sidebar`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `DayRibbon`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
+- Copy the tokens into the app's global CSS and map them to Tailwind theme values. Components use token names, never raw colours. Exceptions are the values that stay fixed in both themes, such as white text on the accent.
+- Turn each group of classes into one React component. Suggested: `AppShell`, `QuickAdd`, `TaskRow`, `TaskGroup`, `DayTimeline`, `CalendarWeek`, `CalendarDay`, `CalendarMonth`, `EventBlock`, `UnplannedTray`, `FocusTimer`, `PhoneShell`, `TabBar`.
 - Load Bricolage Grotesque and Instrument Sans with `next/font` so they are served by the app. The Google Fonts link in these pages is only for the reference.
 - The app allows no `style` attributes, unlike these pages. Fixed values become classes, and computed ones, such as the position of a block, are set with `element.style.setProperty()`.
 - All text goes through the message files, in German and English. The German text here is the default copy.
@@ -41,8 +41,10 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Layout**
 - Quick add is reachable from every screen, also from those that are drawn without it.
-- One sidebar holds main navigation, projects, tags and settings. Trash and history are reached from the settings, unlike in the reference pages, and lead back there. There is no second menu inside a page. The logo leads to Today.
-- Below 768 px, `PhoneShell` replaces the sidebar with a tab bar and a round add button. The settings, and through them trash and history, stay reachable there through the menu button in the page header.
+- From 768 px up, a narrow dark bar holds the logo, which leads to Today, then Today, Tasks, Calendar and Focus, each an icon above its name, and “More” at the bottom. “More” opens a small menu with the settings, the trash and the history. This replaces the sidebar of the reference pages.
+- The inbox, the projects, the tags and search are in a sheet, which the title of a task page opens. It has all tasks, search, the inbox, projects, tags and the settings, and from 768 px up it stands beside the bar. There is no other menu inside a page. Trash and history lead back to the settings.
+- Every page is white with a plain header, which has a button for quick add. A card on it has a thin border. Dark mode keeps its background.
+- Below 768 px, `PhoneShell` replaces the bar with a tab bar. There is no menu button and no round add button. Every page has its own button to add. Through the settings in the sheet of the title, trash and history stay reachable. Today has a button to the settings. The reference pages do not show this yet.
 - Wide content such as the week view scrolls inside its own card, never the whole page.
 
 **Colour**
@@ -53,11 +55,11 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 
 **Type**
 - Bricolage Grotesque for page titles, section titles, dates and the timer. Instrument Sans for everything else.
-- Sentence case. Minimum 13 px, and 16 px for task titles.
+- Sentence case. Minimum 13 px, and 16 px for task titles. The one exception: the entries of the month below 768 px are 12 px (0.75rem) semibold, as a column is only about 50 px wide.
 - Timers and times use tabular figures.
 
 **Controls**
-- Touch targets are at least 44 px. The sidebar tag chips are 32 px high and need extra hit area.
+- Touch targets are at least 44 px. The tag chips of the sheet are 32 px high and need extra hit area.
 - Keep a visible focus ring in the shape of `components.css`, in a colour with a contrast of at least 3:1.
 - Icon-only buttons need an accessible name.
 - Values are chosen from the list of `src/components/ui/select.tsx`, never from a native `select`.
@@ -67,21 +69,31 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 **Tasks** (`M-TASK-*`)
 - Quick add shows what it recognised while the user types. The recognised row is hidden when the field is empty.
 - Groups: today including overdue, upcoming, no date. Empty groups are hidden.
-- The play button starts a focus session for that task. The task in focus has a highlighted row.
+- The play button of a row, in the inbox and the projects, starts a focus session for that task. The task in focus has a highlighted row.
+- All widths have one list of all tasks, without cards and with one line for each task, as on Today: check box, title, and the time of today or else the date, overdue in the danger colour. Filters are above it. There is no quick add field; the button in the header and the key open the dialog. The inbox and the projects keep their rows in a card, as tasks are moved there by hand. This replaces `tasks.html`.
+- From 1024 px, all tasks, the inbox and the projects have the chosen task in a panel beside the list, about 45 % of the width, on a soft panel that stays in view and scrolls by itself. Its row is highlighted and outlined. The panel has the form of the dialog with the planned time, project, subtasks, focus and trash first, and a save button that stays in view and is quiet while nothing changed. Without a chosen task it says what it is for. Escape and its X close it.
+- Input in the panel is never dropped unasked: another task or closing asks first. If the page is left or the window narrows, what is not saved goes on in the dialog. Narrower windows, new tasks, subtasks and other pages use the dialog.
 - The day panel shows time blocks and events. A task can be dragged into a free slot.
 
 **Today** (`M-TODAY-*`)
-- The ribbon shows the whole day with a marker for the current time.
-- "Auf morgen" moves the due date by one day and can be undone.
+- All widths have one list of one line each: overdue tasks, then what has no time, then by time. Above it are a quick add field and one line for a running session. Done tasks are folded below, and the focus time is the last line. The date is below the title. There are no cards. This replaces the reference page.
+- From 768 px up, the day is also shown as a vertical schedule, the time grid of the calendar for one day, in place of the ribbon. It is on a soft panel without a card, has a button for a new entry and a marker for now, and opens, creates, moves and zooms as in the calendar. Due tasks without a time block are not above its axis. From 1024 px it stands beside the list with about 45 % of the width and stays in view on a high window; below that it follows the list, 28 rem high.
+- Below 768 px there is no schedule. Beside the date is a button to the settings.
+- "Auf morgen" moves the due date by one day and can be undone. It is in the dialog of a task that is opened from Today, as is the start of a focus session.
 
 **Calendar** (`M-CAL-*`)
+- From 768 px up the header is one line: the name of the month (with the year if it is another one) opens the same menu as on phones, with links for before and after beside it, and at the end the button "n nicht eingeplant" and a plus for a new entry. The menu has day, week and month, today, larger, smaller and original size (not in the month) and quick add. There is no second plus for quick add. This replaces `calendar.html`.
+- From 768 px up the grid has no card, border or shadow, is white like the page and fills the window down to its lower edge, as does the month, whose weeks share the height. The days are one line above the grid, short weekday and number side by side, today on a soft accent surface. A very low window keeps a small height for the grid and scrolls.
+- Below 768 px the header has the name of the month, which opens a menu, and a button for a new entry. The menu has 1 day, 3 days and month, a step back and forth, today, the tasks that are not planned (in a sheet) and quick add.
+- Below it a strip of the week, with the days on screen as one band and a line below today. Day and three days have no card, no zoom buttons and no check box in the narrow columns, and a swipe to the side goes on. The reference pages do not show this yet.
+- Below 768 px the month has no strip and no card. It fills the screen above the tab bar with weeks of equal height, each below a thin line, and scrolls on a very low screen. A day is one link to that day; its name says how many entries it has. Today’s number is filled with the accent, the days of other months are quieter. The entries are small blocks in the colour of their project, without icons, completed ones struck through. As many lines as fit are shared out among them, and the last line says how many are left out. Words are hyphenated or end with “…”, never cut within a letter. A swipe goes to the next or previous month. Nothing is dragged here. The reference pages do not show this yet.
 - Block position is `(start hour - first hour) * var(--hour)`, height is `duration in hours * var(--hour)`.
 - A pinch or Ctrl with the wheel moves the hours freely and then settles on a step; a button or key slides to the next one, not with reduced motion. With a mouse, the wheel over the grid never scrolls the page.
 - The hours can be zoomed, so a block follows the height that it is drawn with, not its length: up to 52 px it shows the title on one line, and under 46 px it hides the time and keeps it in the accessible name.
 - The reference shows 8:00 to 21:00. The app must also make earlier and later times reachable. Scroll to the current time on load.
 - Overlapping blocks are not drawn here. Place them side by side in equal widths.
-- "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative.
-- Month cells show up to three entries. With more than three, show two and a "weitere" link to the day.
+- "Noch nicht eingeplant" lists open tasks without a time block. Drag them into the calendar, with a keyboard and touch alternative. From 768 px up the button in the header shows and hides the list as a column beside the grid, closed at first, with its own scrolling and a button to close it. Phones have it in a sheet.
+- From 768 px up, month cells show up to three entries, fewer in a lower window. If there are more than fit, the last line is a "weitere" link to the day.
 
 **Focus** (`M-FOCUS-*`)
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.

@@ -16,7 +16,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 **Calendar**
 
-- `M-CAL-01` Day, week and month views. The hours of day and week can be zoomed in fixed steps, which a gesture moves between without jumps, and each device remembers its size.
+- `M-CAL-01` Day, week and month views, and on phones also three days from the chosen one; there a swipe goes to the next or previous days or month, and the month shows the entries of each day as far as they fit. The hours of day and week can be zoomed in fixed steps, which a gesture moves between without jumps, and each device remembers its size.
 - `M-CAL-02` Create, edit and delete events, including all-day, multi-day and recurring events. Recurring events can be changed for one occurrence or the whole series.
 - `M-CAL-03` Drag a task into the calendar to plan it as a time block. Move and resize blocks and events by dragging, with a non-drag alternative for keyboard and touch. A new entry in the calendar is an event or a task: a task gets its time block in the same step, or without a time the day as its due date.
 - `M-CAL-04` Standalone calendar. The data model is ready for later sync, but no sync is built in version 1.
@@ -30,7 +30,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 
 **Today**
 
-- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day band creates an event or a task at that half hour. The "New entry" button above it does so for the next full hour, as in the calendar.
+- `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day plan creates an event or a task at that half hour. The "New entry" button above it does so for the next full hour, as in the calendar. All widths have one list of tasks and events without those that are over: overdue tasks, then all-day events and tasks without a time, then the rest by the time of the block of today, else the due time. A subtask of a listed task has a line of its own there if it would keep a task in this view by itself, also among the done ones when it was completed today. Its quick add makes a task without a date due today. The day plan is a vertical schedule of the day beside or below the list, which phones do not have.
 - `M-TODAY-02` Complete a task, reschedule it or start a focus session directly from this view. Rescheduling is "Tomorrow": it moves the due date of a task that is due today or overdue, and the blocks of today that have not ended, to tomorrow at the same wall time, also a block that began yesterday, in one change that one undo takes back. For a task that is only planned and whose blocks of today are over, the last one moves.
 
 **MCP**

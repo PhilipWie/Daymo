@@ -73,9 +73,8 @@ if [ -z "$file" ]; then
   exit
 fi
 
-# The lock is a container that never starts: Docker gives a name only once.
-lock=$project-restore-lock
-lock_id=""
+# Shared with scripts/update.sh. Sets `lock` and `lock_id`.
+. scripts/lock.sh
 # Services that ran before, to start them again after a failure.
 running=""
 # `preparing`, `exchanging`, `exchanged` or `restored`.
@@ -157,49 +156,28 @@ trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 db_image=$(compose config --images db | grep '^postgres:' | head -n 1) || fail "Could not find the image of db."
-# When a process started. With its ID, this names one process for good: the ID
-# alone is used again, above all after a restart of the machine. Prints nothing
-# if there is no such process.
-process_start() {
-  if [ -d /proc/self ]; then
-    # Ticks since this start of the machine, which the clock does not move.
-    [ -r "/proc/$1/stat" ] &&
-      echo "$(cat /proc/sys/kernel/random/boot_id) $(sed 's/.*) //' "/proc/$1/stat" | cut -d ' ' -f 20)"
-  else
-    LC_ALL=C TZ=UTC ps -o lstart= -p "$1"
-  fi
-}
-started_at=$(process_start $$)
-take_lock() {
-  # The image would otherwise bring a volume with it.
-  lock_id=$(docker create --name "$lock" --label "daymo.restore.pid=$$" \
-    --label "daymo.restore.started=$started_at" --tmpfs /var/lib/postgresql "$db_image")
-}
-lock_label() { docker inspect --format "{{index .Config.Labels \"daymo.restore.$2\"}}" "$1"; }
-locked="Another restore of $project is running. Nothing was changed.
+take_lock "$db_image" || fail "Another restore or update of $project is running. Nothing was changed.
 If you are sure that none is, remove its lock: docker rm $lock"
-if ! take_lock 2>/dev/null; then
-  lock_id=""
-  other=$(docker inspect --format '{{.Id}}' "$lock") || fail "Could not create the container $lock."
-  pid=$(lock_label "$other" pid)
-  start=$(lock_label "$other" started)
-  now=$(process_start "$pid" 2>/dev/null) || now=""
-  if [ -n "$now" ] && [ "$now" = "$start" ]; then fail "$locked"; fi
-  # Left by a run that was killed. By its ID, so that no newer lock goes.
-  docker rm --volumes "$other" >/dev/null
-  take_lock || fail "$locked"
-fi
 docker rm --force --volumes "$work" >/dev/null 2>&1 || true
 
-# Before anything is stopped, as this can take long or fail.
+# Before anything is stopped, as this can take long or fail. A name with a slash
+# is a published image, see compose.images.yaml. The others are built here.
 images=$(compose config --images)
+build=false
 for image in $images; do
-  if ! docker image inspect "$image" >/dev/null 2>&1; then
-    step "Build the missing images"
-    compose build
-    break
-  fi
+  if docker image inspect "$image" >/dev/null 2>&1; then continue; fi
+  case $image in
+    */*)
+      step "Fetch $image"
+      docker pull "$image"
+      ;;
+    *) build=true ;;
+  esac
 done
+if "$build"; then
+  step "Build the missing images"
+  compose build
+fi
 
 running=$(compose ps --quiet --status running --status restarting app backup)
 

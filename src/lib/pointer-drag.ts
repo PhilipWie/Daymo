@@ -11,7 +11,7 @@ const PRESS_SLOP = 8;
 const EDGE = 72;
 const SCROLL_STEP = 10;
 /** After a finger, the click can come this much later than the release. */
-const LATE_CLICK = 400;
+export const LATE_CLICK = 400;
 
 export type Point = { x: number; y: number };
 
@@ -50,7 +50,7 @@ export function edgeStep(at: number, from: number, to: number): number {
 }
 
 /** The release is also a click, which must not open or create anything. */
-function swallowClick(wait: number) {
+export function swallowClick(wait: number) {
   const swallow = (click: Event) => {
     click.stopPropagation();
     click.preventDefault();

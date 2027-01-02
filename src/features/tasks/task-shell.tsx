@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { AppShell } from "@/components/shell/app-shell";
-import { QuickAddButton } from "@/features/quick-add/quick-add-button";
+import { QuickAddKey } from "@/features/quick-add/quick-add-key";
 
 import { SideLists } from "./side-lists";
 import { useTaskState } from "./tasks-provider";
@@ -28,14 +28,16 @@ export function TaskShell({ snapshot, names, children }: TaskShellProps) {
   );
 
   return (
-    <AppShell
-      openTasks={openTasks}
-      names={names}
-      lists={<SideLists meta={meta} />}
-      onCover={cover}
-      quickAdd={<QuickAddButton />}
-    >
-      {children}
-    </AppShell>
+    <>
+      <QuickAddKey />
+      <AppShell
+        openTasks={openTasks}
+        names={names}
+        lists={<SideLists meta={meta} />}
+        onCover={cover}
+      >
+        {children}
+      </AppShell>
+    </>
   );
 }

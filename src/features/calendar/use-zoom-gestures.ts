@@ -1,7 +1,7 @@
 // Zooming the time grid with the wheel, a trackpad or two fingers. The hours
 // follow the movement, and then settle on a step. The time under the pointer
 // stays in place. Outside the grid, the browser zooms. Without Ctrl, the wheel
-// scrolls the grid and never the page.
+// scrolls the grid, and never the page where the grid says so.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { beforeZoom, presentZoom, zoomBy, zoomTo } from "./use-zoom";
@@ -117,6 +117,7 @@ export function useZoomGestures(area: RefObject<HTMLDivElement | null>, zoom: nu
      * up and down: sideways is for the week and for going back.
      */
     function keep(event: WheelEvent) {
+      if (!element.hasAttribute("data-keeps-wheel")) return;
       const { deltaX, deltaY, shiftKey, target } = event;
       if (shiftKey || Math.abs(deltaY) <= Math.abs(deltaX)) return;
       // The list above the axis of a day scrolls first.

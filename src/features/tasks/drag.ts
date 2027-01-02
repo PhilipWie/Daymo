@@ -4,7 +4,7 @@
 // styles only through the CSSOM, which the content security policy allows.
 import { edgeStep, startPointerDrag, type Press } from "@/lib/pointer-drag";
 
-/** What scrolls around the item: a panel such as the sidebar, a dialog, or the page. */
+/** What scrolls around the item: a panel, a dialog, or the page. */
 export function scrollerOf(item: HTMLElement): HTMLElement | null {
   for (let box = item.parentElement; box && box !== document.body; box = box.parentElement) {
     if (box.tagName === "DIALOG") return box;

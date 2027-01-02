@@ -98,6 +98,8 @@ export function useQuickAdd(
       saved: () => {
         const open = latest.current;
         if (!open || !onScreen()) {
+          // Else it says "being saved" when the field is seen again.
+          change((old) => (old.sent?.id === id ? { sent: undefined } : {}));
           return core.inform(t("created", { title }), {
             href: listPath(projectId),
             text: t("showList"),

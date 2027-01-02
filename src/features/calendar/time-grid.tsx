@@ -1,6 +1,6 @@
 "use client";
 
-// The days of a week, or one day, over a time axis of 24 hours. Each day is a
+// The days of a week, three days or one day, over a time axis of 24 hours. Each day is a
 // section with its heading and its lists, so that the page reads in order.
 import Link from "next/link";
 import { Repeat } from "lucide-react";
@@ -22,6 +22,7 @@ import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
 import { eventKey, type EventView } from "./types";
 import { useDrag } from "./use-drag";
+import { useSwipe } from "./use-swipe";
 import { useZoom } from "./use-zoom";
 import { useZoomGestures } from "./use-zoom-gestures";
 import { hourHeight, hourLabelEvery, minPieceMinutes } from "./zoom";
@@ -70,12 +71,15 @@ function PieceButton({
   piece,
   item,
   single,
+  narrow,
   onOpen,
 }: {
   piece: Piece;
   item: AgendaItem;
   /** In the view of one day. */
   single: boolean;
+  /** In the view of three days, whose columns are narrow on a phone. */
+  narrow: boolean;
   onOpen: OpenEvent;
 }) {
   const repeats = useTranslations("Calendar")("repeats");
@@ -87,6 +91,7 @@ function PieceButton({
   const line = height <= 52;
   // Room for the time below the title.
   const timed = height >= 46;
+  const time = !timed ? "sr-only" : narrow ? "max-md:sr-only" : undefined;
   const { block } = event;
   const box = { top: start, height: length, left: column / columns, width: 1 / columns };
   const { press } = useDrag();
@@ -120,7 +125,7 @@ function PieceButton({
             <BlockCheck
               block={block}
               wide={check.wide}
-              className={`h-11 max-h-full ${check.className}`}
+              className={`h-11 max-h-full ${check.className} ${narrow ? "max-md:hidden" : ""}`}
             />
           )}
           {/* The lower edge lies over this only, not over the check box. */}
@@ -134,7 +139,7 @@ function PieceButton({
               onClick={() => {
                 if (!event.pending) onOpen(event);
               }}
-              className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${check ? "" : "pl-1"} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
+              className={`select-none [-webkit-touch-callout:none] flex min-w-0 flex-1 cursor-pointer flex-col overflow-hidden pr-1 text-left ${!check ? "pl-1" : narrow ? "max-md:pl-1" : ""} aria-disabled:cursor-default ${line ? "py-0.5" : "py-1.5"}`}
             >
               <span
                 className={`font-semibold ${line ? "w-full truncate" : "break-words"} ${block.completed ? "text-muted line-through" : ""}`}
@@ -143,7 +148,7 @@ function PieceButton({
                 {event.title}
                 {block.completed && <span className="sr-only">, {planning("done")}</span>}
               </span>{" "}
-              <span className={timed ? undefined : "sr-only"}>{item.time}</span>
+              <span className={time}>{item.time}</span>
               {block.projectName && <span className="sr-only">, {block.projectName}</span>}
             </button>
             {handle}
@@ -176,7 +181,7 @@ function PieceButton({
           )}
           {event.title}
         </span>{" "}
-        <span className={timed ? undefined : "sr-only"}>{item.time}</span>
+        <span className={time}>{item.time}</span>
       </button>
       {handle}
     </Positioned>
@@ -197,6 +202,10 @@ type Props = {
   onOpen: OpenEvent;
   /** For a click on a free place. */
   onNew: (at: NewAt) => void;
+  /** For a swipe on a phone, to the days before (-1) or after (1). */
+  onSwipe?: (direction: -1 | 1) => void;
+  /** Of one day: on a soft panel without a card, and without the heading of the day. */
+  plain?: boolean;
   className?: string;
 };
 
@@ -210,6 +219,8 @@ export function TimeGrid({
   openAt,
   onOpen,
   onNew,
+  onSwipe,
+  plain = false,
   className = "",
 }: Props) {
   const free = useFreePlace();
@@ -221,6 +232,16 @@ export function TimeGrid({
   useZoomGestures(scroller, zoom);
   const min = minPieceMinutes(zoom);
   const single = days.length === 1;
+  const three = days.length === 3;
+  // Below `md`, one and three days have no card, and less above the axis.
+  const flat = single || three;
+  const headHeight = single ? "max-md:h-0" : three ? "max-md:h-10" : "";
+  const headTop = single ? "max-md:top-0" : three ? "max-md:top-10" : "";
+  // Where the heading and the row below it stick.
+  const headClass = plain ? "h-0" : `h-14 ${headHeight}`;
+  const belowHead = plain ? "top-0" : `top-14 ${headTop}`;
+  // The usual line hardly shows on the panel.
+  const line = plain ? "border-text/10" : "border-border";
   const dates = days.map(({ date }) => date);
   const bars = layoutBars(events, dates, timeZone);
   // Sideways, a week that does not fit starts at this day.
@@ -257,6 +278,8 @@ export function TimeGrid({
     // The hour column, and 26 px for each, of which 24 are the target.
     if (single) grid.style.setProperty("min-width", `calc(3.25rem + ${dayColumns * 1.625}rem)`);
   }, [single, dayColumns]);
+  // After the width above, which says whether it scrolls sideways.
+  useSwipe(scroller, onSwipe);
 
   // How much the headings and the row below them cover, for scrolling to what
   // gets the focus. The row is as high as its items.
@@ -304,23 +327,43 @@ export function TimeGrid({
       // It scrolls, so it has to be reachable with the keyboard.
       tabIndex={0}
       data-scrolls
-      data-keeps-wheel
+      // A plain one is beside a list, which the wheel has to reach.
+      data-keeps-wheel={plain ? undefined : true}
       data-zoom={zoom}
       // One finger scrolls, two zoom the hours and not the page. The zoom keeps
-      // the place itself.
-      className={`relative touch-pan-x touch-pan-y [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto rounded-panel bg-surface pr-2 pb-4 shadow-card ${className}`}
+      // the place itself. Where a swipe changes the days, the browser must not take
+      // the movement to the side.
+      data-flat-grid={flat || undefined}
+      // Without a card, in the colour of the page, from `md` up.
+      data-open-grid={!plain || undefined}
+      className={`relative touch-pan-x touch-pan-y max-md:data-swipes:[touch-action:pan-y] [overflow-anchor:none] scroll-pt-(--covered) scroll-pl-13 overflow-auto bg-(--grid-background,var(--surface)) pr-2 pb-4 ${
+        plain
+          ? // The ring keeps the edge of an entry visible, as some are nearly the colour of the panel.
+            "rounded-card [--grid-background:var(--control-soft)] [&_:is([data-drag-box],[data-above]_button)]:ring-1 [&_:is([data-drag-box],[data-above]_button)]:ring-current/20 [&_:is([data-drag-box],[data-above]_button)]:ring-inset"
+          : // What a message covers can be scrolled out from under it.
+            "rounded-panel shadow-card md:rounded-none md:pb-[calc(1rem+var(--message-space))] md:scroll-pb-(--message-space) md:shadow-none"
+      } ${
+        flat ? "max-md:-mx-4 max-md:rounded-none max-md:border-t max-md:border-border max-md:shadow-none" : ""
+      } ${className}`}
     >
       <div
         className={`grid grid-rows-[auto_auto_auto] ${
           single
             ? "grid-cols-[3.25rem_minmax(0,1fr)]"
-            : "min-w-[50rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]"
+            : three
+              ? "grid-cols-[3.25rem_repeat(3,minmax(0,1fr))]"
+              : "min-w-[50rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]"
         }`}
       >
         <div aria-hidden="true" className="col-start-1 row-span-3 row-start-1 grid grid-rows-subgrid">
-          <div data-corner className="sticky top-0 left-0 z-30 h-14 bg-surface" />
-          <div className="sticky top-14 left-0 z-30 border-b border-border bg-surface" />
-          <div className="sticky left-0 z-10 mt-2 bg-surface">
+          <div
+            data-corner
+            className={`sticky top-0 left-0 z-30 bg-(--grid-background,var(--surface)) ${headClass}`}
+          />
+          <div
+            className={`sticky left-0 z-30 border-b ${line} bg-(--grid-background,var(--surface)) ${belowHead} ${single ? "max-md:border-b-0" : ""}`}
+          />
+          <div className="sticky left-0 z-10 mt-2 bg-(--grid-background,var(--surface))">
             {Array.from({ length: 24 }, (_, hour) => (
               <div key={hour} data-hour className="relative h-(--hour)">
                 {hour % hourLabelEvery(zoom) === 0 && (
@@ -358,20 +401,50 @@ export function TimeGrid({
             >
               <h2
                 id={heading}
-                className="sticky top-0 z-20 flex h-14 items-center gap-2 bg-surface px-2 text-[0.9375rem] text-muted"
+                // One day is seen in the strip above it, so it is only read out.
+                className={`sticky top-0 z-20 flex items-center bg-(--grid-background,var(--surface)) text-[0.9375rem] text-muted ${headClass} ${
+                  plain
+                    ? "overflow-hidden"
+                    : `gap-2 px-2 md:px-1 ${single ? "" : "md:justify-center"}`
+                } ${
+                  single ? "max-md:overflow-hidden max-md:p-0" : three ? "max-md:justify-center max-md:gap-1 max-md:px-0" : ""
+                }`}
               >
                 <span className="sr-only">{current ? `${long}, ${t("today")}` : long}</span>
-                <span aria-hidden="true">
-                  {formatPlainDate(date, { locale, options: { weekday: "short" } })}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold ${
-                    current ? "bg-accent text-on-accent" : "text-text"
-                  }`}
-                >
-                  {Number(date.slice(8))}
-                </span>
+                {!plain && (
+                  // From `md` up in one piece, which marks today.
+                  <span
+                    className={`contents md:flex md:items-baseline md:justify-center md:gap-2 md:rounded-card md:py-2 ${
+                      single ? "md:px-4" : "md:w-full"
+                    } ${current ? "md:bg-accent-soft md:font-semibold md:text-accent-soft-ink" : ""}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={single ? "max-md:hidden" : three ? "max-md:font-bold max-md:text-text" : ""}
+                    >
+                      {formatPlainDate(date, { locale, options: { weekday: "short" } })}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`grid h-9 min-w-10 place-items-center rounded-control font-display text-[1.375rem] font-semibold md:h-auto md:min-w-0 ${
+                        current ? "bg-accent text-on-accent md:bg-transparent md:text-accent-soft-ink" : "text-text"
+                      } ${
+                        single
+                          ? "max-md:hidden"
+                          : three
+                            ? `max-md:h-auto max-md:min-w-0 max-md:font-sans max-md:text-[0.9375rem] max-md:font-bold ${
+                                // A line, which does not depend on colour.
+                                current
+                                  ? "max-md:rounded-none max-md:border-b-[3px] max-md:border-current max-md:bg-transparent max-md:text-accent-soft-ink"
+                                  : ""
+                              }`
+                            : ""
+                      }`}
+                    >
+                      {Number(date.slice(8))}
+                    </span>
+                  </span>
+                )}
               </h2>
               <div
                 data-above
@@ -379,9 +452,9 @@ export function TimeGrid({
                 data-drop-over={over || undefined}
                 {...free(() => onNew({ day: date }))}
                 // They stick, so there is nothing to scroll to from above.
-                className={`sticky top-14 z-20 min-h-12 min-w-0 border-b border-border bg-surface px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${
-                  single ? "max-h-40 overflow-y-auto" : ""
-                }`}
+                className={`sticky z-20 min-h-12 min-w-0 border-b ${line} bg-(--grid-background,var(--surface)) px-px pb-1 [&_:is(a,button)]:scroll-mt-[calc(var(--covered)*-1)] ${belowHead} ${
+                  flat ? "max-md:min-h-7" : ""
+                } ${single ? "max-h-40 overflow-y-auto max-md:border-b-0 max-md:in-data-swipes:[touch-action:pan-y]" : ""}`}
               >
                 {over && preview.days[0] === date && (
                   <p aria-hidden="true" data-preview className="truncate text-sm font-semibold">
@@ -397,7 +470,7 @@ export function TimeGrid({
                   >
                     {shown.map(({ item, row }) => (
                       <li key={itemKey(item)} className={`min-w-0 ${rowClasses[row] ?? ""}`}>
-                        <Entry item={item} onOpen={onOpen} variant="chip" />
+                        <Entry item={item} onOpen={onOpen} />
                       </li>
                     ))}
                     {more > 0 && (
@@ -415,12 +488,18 @@ export function TimeGrid({
                 )}
               </div>
               <TimeAxis
-                className={`relative mt-2 rounded-control ${current ? "bg-surface-active" : ""}`}
+                // A plain grid is today alone, which needs no tint to say so.
+                className={`relative mt-2 rounded-control ${current && !plain ? "bg-surface-active" : ""} ${
+                  flat ? "max-md:rounded-none max-md:bg-transparent" : ""
+                } ${three ? "max-md:border-l max-md:border-border" : ""} ${
+                  // Without a card, lines part the days.
+                  plain ? "" : "md:rounded-none md:border-l md:border-border md:bg-transparent"
+                }`}
                 onPick={(minute) => onNew({ day: date, minute })}
                 day={date}
               >
                 {Array.from({ length: 24 }, (_, hour) => (
-                  <div key={hour} aria-hidden="true" className="h-(--hour) border-t border-border" />
+                  <div key={hour} aria-hidden="true" className={`h-(--hour) border-t ${line}`} />
                 ))}
                 {timed.length > 0 && (
                   <ul aria-label={t("timedList")} className="absolute inset-0">
@@ -433,6 +512,7 @@ export function TimeGrid({
                             piece={piece}
                             item={item}
                             single={single}
+                            narrow={three}
                             onOpen={onOpen}
                           />
                         )

@@ -22,6 +22,8 @@ export type CalendarAddress = {
   date: PlainDate;
 };
 
+const views: CalendarView[] = ["day", "3days", "week", "month"];
+
 type Params = URLSearchParams | Record<string, string | string[] | undefined>;
 
 function single(params: Params, name: string): string | undefined {
@@ -35,7 +37,7 @@ export function parseAddress(params: Params, today: PlainDate): CalendarAddress 
   const view = single(params, "view");
   const { data: date } = z.iso.date().safeParse(single(params, "date"));
   return {
-    view: view === "day" || view === "week" || view === "month" ? view : null,
+    view: views.find((each) => each === view) ?? null,
     // Plain dates of four digits compare as text.
     date: date !== undefined && date >= firstDay && date <= lastDay ? date : today,
   };
@@ -71,6 +73,8 @@ const range = (first: PlainDate, count: number) =>
  */
 export function viewDays(view: CalendarView, date: PlainDate): PlainDate[] {
   if (view === "day") return [date];
+  // From the chosen day on, not from a Monday.
+  if (view === "3days") return range(date, 3);
   if (view === "week") return range(weekStart(date), 7);
   const first = weekStart(monthStart(date));
   const last = plus(weekStart(plus(monthStart(date, 1), -1)), 6);
@@ -86,9 +90,11 @@ export function loadRange({ view, date }: CalendarAddress): { from: PlainDate; t
   return { from: within(days[0]!), to: within(days.at(-1)!) };
 }
 
-/** The date one day, week or month before (-1) or after (1). */
+const stepDays = { day: 1, "3days": 3, week: 7 };
+
+/** The date one day, three days, week or month before (-1) or after (1). */
 export function stepDate(view: CalendarView, date: PlainDate, direction: -1 | 1): PlainDate {
-  if (view !== "month") return within(plus(date, direction * (view === "week" ? 7 : 1)));
+  if (view !== "month") return within(plus(date, direction * stepDays[view]));
   const start = monthStart(date, direction);
   const length = daysBetween(start, monthStart(start, 1));
   const day = Math.min(Number(date.slice(8)), length);

@@ -22,6 +22,7 @@ import { colorName } from "@/lib/project-colors";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 
 import { CheckButton } from "./check-button";
+import { chosenClass } from "./compact-row";
 import { fillClasses } from "@/components/ui/color-dot";
 import { tagLabel } from "./draft";
 import { OrderMenu } from "./order-menu";
@@ -38,6 +39,8 @@ type TaskRowProps = {
   /** The colour of the project of the task. */
   color?: string;
   expanded: boolean;
+  /** The panel beside the list shows it. */
+  chosen?: boolean;
   onExpand: (task: TaskView, expanded: boolean, focusAdd?: boolean) => void;
   onMove: (task: TaskView, after: string | null) => void;
   onToggle: (task: TaskView) => void;
@@ -50,8 +53,6 @@ type TaskRowProps = {
   note?: ReactNode;
   /** The ID of a text that describes the task, for its button. */
   describedBy?: string;
-  /** A button of the view, which goes below the task where there is no room. */
-  action?: ReactNode;
 };
 
 export function TaskRow({
@@ -62,6 +63,7 @@ export function TaskRow({
   order,
   color = "",
   expanded,
+  chosen,
   onExpand,
   onMove,
   onToggle,
@@ -71,7 +73,6 @@ export function TaskRow({
   context,
   note,
   describedBy,
-  action,
 }: TaskRowProps) {
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
@@ -104,7 +105,7 @@ export function TaskRow({
     <li
       data-task={task.id}
       data-sort-id={order ? task.id : undefined}
-      className={`min-h-16 rounded-control py-1 ${inFocus ? "bg-surface-active" : "hover:bg-surface-hover"} ${sortItemClass}`}
+      className={`min-h-16 rounded-control py-1 ${chosen ? chosenClass : inFocus ? "bg-surface-active" : "hover:bg-surface-hover"} ${sortItemClass}`}
     >
       <div className="flex items-start gap-1">
         {order ? (
@@ -135,11 +136,11 @@ export function TaskRow({
           !context && <span className="w-11 shrink-0" />
         )}
         <CheckButton task={task} color={color} onToggle={onToggle} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-1">
-        <div className={`min-w-0 flex-1 ${action ? "basis-44" : ""}`}>
+        <div className="min-w-0 flex-1">
           <button
             type="button"
             data-title
+            aria-current={chosen || undefined}
             aria-describedby={
               [describedBy, hasDetails && detailsId].filter(Boolean).join(" ") || undefined
             }
@@ -234,8 +235,6 @@ export function TaskRow({
             </div>
           )}
           {note}
-        </div>
-        {action}
         </div>
         {!done && !task.pending && <FocusButton task={task} />}
       </div>
