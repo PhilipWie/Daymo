@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 
 import { loadRange, parseAddress } from "@/features/calendar/address";
-import { CalendarView } from "@/features/calendar/calendar-view";
+import { CalendarScreen } from "@/features/calendar/calendar-screen";
 import { readCalendarSnapshot } from "@/features/calendar/snapshot";
 import { ZoomProvider } from "@/features/calendar/use-zoom";
 import { parseZoom, zoomCookieName } from "@/features/calendar/zoom";
@@ -28,10 +28,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
 
   return (
     <ZoomProvider initial={zoom}>
-      <CalendarView
+      <CalendarScreen
         snapshot={await readCalendarSnapshot(session, loadRange(address))}
-        address={address}
-        followsToday={params.date === undefined}
         now={now.getTime()}
       />
     </ZoomProvider>

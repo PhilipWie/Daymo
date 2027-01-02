@@ -74,7 +74,7 @@ const others = [
   "trash-content",
   "user-settings",
 ];
-const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "timeBlocks", "focusSessions", "auditLog"];
+const auditedImports = ["projects", "tasks", "tags", "taskTags", "events", "eventExceptions", "eventCompletions", "timeBlocks", "focusSessions", "auditLog"];
 
 /** The audited tables that this source can reach at run time. */
 function auditedTablesImported(source: string): string[] {
@@ -97,6 +97,7 @@ const auditedTables = [
   "task_tags",
   "events",
   "event_exceptions",
+  "event_completions",
   "time_blocks",
   "focus_sessions",
 ];
@@ -413,6 +414,43 @@ const scenarios: Record<string, Scenario[]> = {
       ];
     },
   ],
+  "events.completeEvent": [
+    async () => {
+      const one = await event();
+      return [[the(one, "event", "complete")], () => events.completeEvent(ui, one.id, {}, db())];
+    },
+    async () => {
+      const one = await event();
+      await events.completeEvent(ui, one.id, {}, db());
+      return [[], () => events.completeEvent(ui, one.id, {}, db())];
+    },
+  ],
+  "events.reopenEvent": [
+    async () => {
+      const one = await event();
+      await events.completeEvent(ui, one.id, {}, db());
+      return [[the(one, "event", "reopen")], () => events.reopenEvent(ui, one.id, {}, db())];
+    },
+  ],
+  "events.completeOccurrence": [
+    async () => {
+      const one = await series();
+      return [
+        [the(one, "event", "complete")],
+        () => events.completeOccurrence(ui, one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
+  "events.reopenOccurrence": [
+    async () => {
+      const one = await series();
+      await events.completeOccurrence(ui, one.id, "2027-03-02", {}, db());
+      return [
+        [the(one, "event", "reopen")],
+        () => events.reopenOccurrence(ui, one.id, "2027-03-02", {}, db()),
+      ];
+    },
+  ],
   "events.trashEvent": [
     async () => {
       const one = await event();
@@ -690,6 +728,12 @@ const scenarios: Record<string, Scenario[]> = {
       const { parent } = await family();
       await trash(parent.id);
       return [[], () => trashService.listTrash(ui, {}, db())];
+    },
+  ],
+  "trash.isDeletedForGood": [
+    async () => {
+      const { parent } = await family();
+      return [[], () => trashService.isDeletedForGood(ui, "task", parent.id, db())];
     },
   ],
   "trash.deleteTaskForGood": [

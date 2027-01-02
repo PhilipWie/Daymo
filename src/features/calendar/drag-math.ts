@@ -179,3 +179,17 @@ export function carried(
     endTime: at(to).slice(11, 16),
   };
 }
+
+/**
+ * What is marked on the axis of a day, from the press to where the pointer is,
+ * up or down, each at the nearest step. At least one step in that direction.
+ */
+export function markedRange(anchor: number, minute: number): { start: number; end: number } {
+  const near = (of: number) =>
+    Math.min(Math.max(Math.round(of / stepMinutes) * stepMinutes, 0), dayMinutes);
+  const from = near(anchor);
+  let to = near(minute);
+  if (to === from) to += minute < anchor ? -stepMinutes : stepMinutes;
+  const start = Math.min(Math.max(Math.min(from, to), 0), dayMinutes - stepMinutes);
+  return { start, end: Math.min(Math.max(from, to, start + stepMinutes), dayMinutes) };
+}

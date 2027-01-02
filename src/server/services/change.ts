@@ -1,15 +1,23 @@
 // The only module that writes to projects, tasks, tags, task_tags, events,
-// event_exceptions, time_blocks, focus_sessions and audit_log.
+// event_exceptions, event_completions, time_blocks, focus_sessions and audit_log.
 // A lint rule rejects such writes elsewhere. Services get read access and the
 // methods of `Change`, which record the state before and after every write.
 import { randomUUID } from "node:crypto";
 
-import { and, eq, or, sql, SQL } from "drizzle-orm";
+import { and, eq, isNotNull, lt, or, sql, SQL } from "drizzle-orm";
 import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
-import type { Database } from "../db/client";
-import { auditLog, eventExceptions, events, tags, tasks, taskTags } from "../db/schema";
+import { getDb, type Database } from "../db/client";
+import {
+  auditLog,
+  eventCompletions,
+  eventExceptions,
+  events,
+  tags,
+  tasks,
+  taskTags,
+} from "../db/schema";
 
 import type { Author } from "./actor";
 import { kindNames, kindOf, kinds } from "./kinds";
@@ -22,6 +30,14 @@ import { same, touchedOnly } from "./snapshot";
 // Arbitrary, but it must stay the same across releases.
 const LOCK_ID = 3_270_003;
 const AUDIT_BATCH = 1_000;
+/** How many changes lose their content in one transaction. */
+const FORGET_BATCH = 200;
+
+/**
+ * The history is kept for 6 months. Changes that are older than this are not
+ * listed, cannot be undone and lose their content.
+ */
+export const historyStart = sql`(now() - interval '6 months')`;
 
 type Table<E extends AuditedEntity> = (typeof kinds)[E]["table"];
 
@@ -44,6 +60,15 @@ export type Change = {
     action: AuditAction,
     eventId: string,
     exceptions: EventExceptions,
+  ): Promise<void>;
+  /**
+   * Makes these the completed occurrences of the series. Writes only the dates
+   * that differ. `now` completes at the time of this action.
+   */
+  setEventCompletions(
+    action: AuditAction,
+    eventId: string,
+    completions: Record<string, string | SQL>,
   ): Promise<void>;
   /**
    * The IDs for a set of tags, given by ID and by name. Missing names become new
@@ -197,6 +222,37 @@ function recorder(tx: Transaction, now: SQL) {
         exceptions[date] ? [exceptionRow(eventId, date, exceptions[date])] : [],
       );
       if (rows.length > 0) await tx.insert(eventExceptions).values(rows);
+      // An event that this action created keeps its first version.
+      if (tracked.get(eventId)!.before) {
+        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
+      }
+    },
+
+    async setEventCompletions(action, eventId, completions) {
+      const event = (await loadItem(tx, "event", eventId))!;
+      const dates = [
+        ...new Set([...Object.keys(event.completions), ...Object.keys(completions)]),
+      ].filter((date) => !same(event.completions[date], completions[date]));
+      if (dates.length === 0) return;
+      await track(action, "event", [eventId]);
+      await tx
+        .delete(eventCompletions)
+        .where(
+          and(
+            eq(eventCompletions.eventId, eventId),
+            sql`${eventCompletions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
+          ),
+        );
+      const rows = dates.flatMap((occurrenceDate) => {
+        const at = completions[occurrenceDate];
+        if (!at) return [];
+        const completedAt = at instanceof SQL ? at : new Date(at);
+        return [{ eventId, occurrenceDate, completedAt }];
+      });
+      // Not all in one statement, which takes a limited number of parameters.
+      for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
+        await tx.insert(eventCompletions).values(rows.slice(start, start + AUDIT_BATCH));
+      }
       // An event that this action created keeps its first version.
       if (tracked.get(eventId)!.before) {
         await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
@@ -375,6 +431,43 @@ function recorder(tx: Transaction, now: SQL) {
   }
 
   return { change, writeAudit };
+}
+
+/**
+ * Removes the content of all changes older than the history is kept. Their rows
+ * stay with their facts, as for items that were deleted for good. A change is
+ * emptied as a whole. Returns the number of changes.
+ */
+export function forgetOldChanges(db: Database = getDb(), batch = FORGET_BATCH): Promise<number> {
+  return withoutQueryDetails(async () => {
+    let total = 0;
+    for (;;) {
+      const count = await db.transaction(async (tx) => {
+        // As an action, so that no undo reads a change that is being emptied.
+        await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_ID})`);
+        // All rows of a change have the same time.
+        const old = await tx
+          .selectDistinct({ changeId: auditLog.changeId })
+          .from(auditLog)
+          .where(
+            and(
+              lt(auditLog.createdAt, historyStart),
+              or(isNotNull(auditLog.before), isNotNull(auditLog.after)),
+            ),
+          )
+          .limit(batch);
+        if (old.length === 0) return 0;
+        const ids = old.map((row) => row.changeId);
+        await tx
+          .update(auditLog)
+          .set({ before: null, after: null })
+          .where(isAnyOf(auditLog.changeId, ids));
+        return ids.length;
+      });
+      if (count === 0) return total;
+      total += count;
+    }
+  });
 }
 
 /** Carries a failure out of the transaction, which rolls it back. */

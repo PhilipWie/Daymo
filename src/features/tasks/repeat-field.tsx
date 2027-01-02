@@ -8,7 +8,7 @@ import { formatPlainDate } from "@/lib/format";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import { parseRule } from "@/lib/recurrence/rule";
 
-import { restartable, toDraft, type Draft, type FieldName } from "./draft";
+import { seriesStart, type Draft, type FieldName } from "./draft";
 import { ruleOf, type Repeat } from "@/lib/recurrence/repeat";
 import type { TaskView } from "./types";
 import { useNextDates } from "./use-next-dates";
@@ -39,12 +39,7 @@ export function RepeatField(props: RepeatFieldProps) {
 
   const rule = ruleOf(repeat);
   const valid = rule !== null && "rule" in parseRule(rule);
-  // The series keeps its start as long as the rule stays, unless it starts again.
-  const kept = (rule === base?.recurrenceRule && base?.recurrenceStart) || "";
-  // Offered where keeping the start and starting again differ.
-  const offered = !!base && restartable(toDraft(base), draft) && kept !== dueDate;
-  const restarts = offered && draft.restart;
-  const start = (!restarts && kept) || dueDate;
+  const { start, offered } = seriesStart(base, draft);
   const parts = valid ? describeRule(rule, start || null) : null;
   const query =
     valid && dueDate && start

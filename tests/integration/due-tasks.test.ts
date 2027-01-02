@@ -73,11 +73,82 @@ describe("listDueTasks", () => {
       projectColor: "#112233",
       priority: "high",
       version: parent.version,
+      estimateMinutes: null,
+      completed: false,
+      repeats: false,
     });
     expect(found.find(({ title }) => title === "Inbox")).toMatchObject({
       projectId: null,
       projectName: null,
       projectColor: null,
+    });
+  });
+
+  it("brings completed ones when asked, in the same order, with what a calendar needs", async () => {
+    const dueDate = "2027-03-01";
+    await task("late", { dueDate, dueTime: "18:00" });
+    const done = await task("done", { dueDate, dueTime: "08:00", estimateMinutes: 45 });
+    value(await tasks.completeTask(ui, done.id, {}, db()));
+    await task("weekly", { dueDate, recurrenceRule: "FREQ=WEEKLY" });
+    const trashed = await task("trashed", { dueDate });
+    value(await tasks.completeTask(ui, trashed.id, {}, db()));
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
+
+    const range = { from: dueDate, to: dueDate };
+    const found = value(await tasks.listDueTasks(ui, range, db(), { completed: true }));
+
+    expect(found).toMatchObject([
+      { title: "weekly", completed: false, repeats: true, estimateMinutes: null },
+      { title: "done", completed: true, repeats: false, estimateMinutes: 45 },
+      { title: "late", completed: false },
+    ]);
+    expect(titles(await due(dueDate, dueDate))).toEqual(["weekly", "late"]);
+  });
+
+  describe("a weekly task of Mondays at 17:00 that is moved, then completed", () => {
+    // Far ahead, so that today plays no part. 2031-03-17 is a Monday.
+    async function moved(dueDate: string) {
+      const weekly = await task("Report", {
+        dueDate: "2031-03-17",
+        dueTime: "17:00",
+        recurrenceRule: "FREQ=WEEKLY",
+      });
+      const changed = value(
+        await tasks.updateTask(
+          ui,
+          weekly.id,
+          { dueDate, dueTime: "18:00", estimateMinutes: 60, expectedVersion: weekly.version },
+          db(),
+        ),
+      );
+      expect(changed).toMatchObject({
+        dueDate,
+        recurrenceRule: "FREQ=WEEKLY",
+        recurrenceStart: "2031-03-17",
+      });
+      const completed = await tasks.completeTask(ui, weekly.id, {}, db());
+      if (completed.status !== "ok") throw new Error(completed.status);
+      const [next] = value(
+        await tasks.listDueTasks(
+          ui,
+          { from: completed.nextOccurrence!.dueDate!, to: completed.nextOccurrence!.dueDate! },
+          db(),
+        ),
+      );
+      return next;
+    }
+
+    // The series keeps its days. Time and length are copied from the moved one.
+    it.each([
+      ["a day later", "2031-03-18", "2031-03-24"],
+      ["past the next Monday", "2031-03-25", "2031-03-31"],
+      ["a day earlier", "2031-03-16", "2031-03-17"],
+    ])("goes on after the moved date: %s", async (_name, to, expected) => {
+      expect(await moved(to)).toMatchObject({
+        dueDate: expected,
+        dueTime: "18:00:00",
+        estimateMinutes: 60,
+      });
     });
   });
 

@@ -1,5 +1,5 @@
 // The requests of the browser to `/api/tasks`. They never throw.
-import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
+import { endingAfter, post, request, type Failure } from "@/lib/request";
 
 import type { ListKey, Snapshot, TaskReply, TaskResult } from "./types";
 
@@ -36,12 +36,7 @@ export async function sendChange(
   lists: ListKey[],
   cancel: AbortSignal,
 ): Promise<Answer> {
-  const reply = await request<TaskReply>("/api/tasks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...change, lists }),
-    signal: endingAfter(ABORT_AFTER, cancel),
-  });
+  const reply = await post<TaskReply>("/api/tasks", { ...change, lists }, cancel);
   return "status" in reply
     ? { outcome: reply }
     : { outcome: reply.result, snapshot: reply.snapshot };

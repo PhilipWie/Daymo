@@ -1,6 +1,6 @@
 // The requests of the browser to `/api/calendar`. They never throw.
 import type { PlainDate } from "@/lib/format";
-import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
+import { endingAfter, post, request, type Failure } from "@/lib/request";
 
 import type { CalendarSnapshot, EventInput, EventReply, EventResult } from "./types";
 
@@ -11,6 +11,13 @@ export type EventRequest =
   | { type: "create"; input: EventInput & { id: string } }
   | { type: "update"; id: string; input: EventInput & { expectedVersion: number } }
   | { type: "trash"; id: string; input: { expectedVersion: number } }
+  | { type: "complete" | "reopen"; id: string; input: { expectedVersion: number } }
+  | {
+      type: "completeOccurrence" | "reopenOccurrence";
+      id: string;
+      date: PlainDate;
+      input: { expectedVersion: number };
+    }
   | {
       type: "updateOccurrence";
       id: string;
@@ -45,12 +52,7 @@ export async function sendChange(
   { from, to }: Range,
   cancel: AbortSignal,
 ): Promise<Answer> {
-  const reply = await request<EventReply>("/api/calendar", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...change, range: { from, to } }),
-    signal: endingAfter(ABORT_AFTER, cancel),
-  });
+  const reply = await post<EventReply>("/api/calendar", { ...change, range: { from, to } }, cancel);
   return "status" in reply
     ? { outcome: reply }
     : { outcome: reply.result, snapshot: reply.snapshot };

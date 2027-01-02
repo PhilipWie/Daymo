@@ -82,6 +82,7 @@ const event = (title: string, start: string, end: string): EventView => ({
   version: 1,
   occurrenceDate: null,
   changed: false,
+  completed: false,
   allDay: false,
   startsAt: at(start),
   endsAt: at(end),
@@ -200,9 +201,18 @@ const openTask = (name: string) => {
   fireEvent.click(agenda().getByRole("button", { name: new RegExp(`^${name}`) }));
   return within(screen.getByRole("dialog"));
 };
-/** "Tomorrow" is in the dialog of a task. */
+/** Opens "More" of the dialog, which is closed at first. */
+const openMore = () =>
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Mehr" }));
+/** The dialog of a task with what is under "More". */
+const openAll = (name: string) => {
+  const dialog = openTask(name);
+  openMore();
+  return dialog;
+};
+/** "Tomorrow" is in the dialog of a task, under "More". */
 const postpone = (name: string) =>
-  fireEvent.click(openTask(name).getByRole("button", { name: "Auf morgen" }));
+  fireEvent.click(openAll(name).getByRole("button", { name: "Auf morgen" }));
 
 describe("TodayView", () => {
   it("has the title and the date, and one list in the page", async () => {
@@ -561,6 +571,50 @@ describe("the list of TodayView", () => {
     expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
   });
 
+  it("ticks an event off in the list, at once and without opening it", async () => {
+    const dinner = event("Dinner", "19:00", "20:00");
+    const item = { ...dinner, completed: true };
+    sendEvent.mockResolvedValueOnce({
+      outcome: { status: "ok", item, changed: true, changeId: null, versions: [] },
+    });
+    await show(snapshot([]), calendar([dinner]));
+
+    const box = agenda().getByRole("checkbox", { name: "Dinner erledigt" });
+    expect(box.closest("button:not([role])")).toBeNull();
+    fireEvent.click(box);
+    await act(async () => {});
+
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(sendEvent.mock.calls[0]![0]).toMatchObject({ type: "complete", id: "Dinner" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rows()).toEqual(["Dinner, Termin, erledigt, 19:00"]);
+  });
+
+  it("lists a task at a time once, and shows it in the schedule", async () => {
+    const due = {
+      id: "Report",
+      title: "Report",
+      priority: "none" as const,
+      version: 1,
+      projectId: null,
+      projectName: null,
+      projectColor: null,
+      dueDate: day,
+      dueTime: "16:00:00",
+      estimateMinutes: null,
+      completed: false,
+      repeats: false,
+    };
+    await show(snapshot([task("Report", { dueTime: "16:00" })]), {
+      ...calendar([event("Dinner", "19:00", "20:00")]),
+      tasks: [due],
+    });
+
+    expect(rows()).toEqual(["Report 16:00", "Dinner, Termin, 19:00"]);
+    expect(within(planList()).getByRole("checkbox", { name: "Report erledigt" })).toBeTruthy();
+    expect(planList().textContent).toContain("16:00 – 16:30");
+  });
+
   it("opens an event", async () => {
     await show(snapshot([]), calendar([event("Dinner", "19:00", "20:00")]));
 
@@ -662,7 +716,7 @@ describe("the list of TodayView", () => {
       calendar([], [block]),
     );
 
-    const dialog = openTask("Planned task");
+    const dialog = openAll("Planned task");
     fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
 
@@ -686,7 +740,7 @@ describe("the list of TodayView", () => {
   it("asks about unsaved input, and moves nothing until that is decided", async () => {
     await show(snapshot([task("One")]), calendar());
 
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     fireEvent.change(dialog.getByLabelText("Titel"), { target: { value: "Changed" } });
     fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
@@ -698,7 +752,7 @@ describe("the list of TodayView", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Verwerfen" }));
     await act(async () => {});
     expect(sendTask).not.toHaveBeenCalled();
-    fireEvent.click(openTask("One").getByRole("button", { name: "Auf morgen" }));
+    fireEvent.click(openAll("One").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
     expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "postpone", id: "One" });
   });
@@ -708,7 +762,7 @@ describe("the list of TodayView", () => {
     sendFocus.mockImplementation(() => new Promise(() => {}));
     await show(snapshot([task("One")]), calendar());
 
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     fireEvent.click(dialog.getByRole("button", { name: "Fokus starten: One" }));
     await act(async () => {});
 
@@ -740,7 +794,7 @@ describe("the list of TodayView", () => {
     await act(async () => {});
     expect(rows()).toHaveLength(3);
 
-    fireEvent.click(openTask("Planned task").getByRole("button", { name: "Auf morgen" }));
+    fireEvent.click(openAll("Planned task").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
     expect(rows()).toHaveLength(2);
   });
@@ -791,9 +845,23 @@ describe("the list of TodayView", () => {
     expect(sendTask.mock.lastCall![0]).toMatchObject({ type: "reopen", id: "Due" });
   });
 
+  it("reads the tasks and the day again every minute", async () => {
+    vi.useFakeTimers({ now });
+    loadSnapshot.mockResolvedValue({ status: "signed_out" });
+    loadCalendar.mockResolvedValue({ status: "signed_out" });
+    await show(snapshot([task("One")]), calendar());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    loadSnapshot.mockClear();
+    loadCalendar.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    // Not a count: loops of earlier tests try again in real time.
+    expect(loadSnapshot).toHaveBeenCalled();
+    expect(loadCalendar).toHaveBeenCalled();
+  });
+
   it("takes the button for tomorrow away once the task has left the day", async () => {
     await show(snapshot([task("One")]), calendar());
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     expect(dialog.getByRole("button", { name: "Auf morgen" })).toBeTruthy();
 
     const moved = snapshot([task("One", { dueDate: "2027-05-10", version: 2 })]);
@@ -806,7 +874,7 @@ describe("the list of TodayView", () => {
   it("keeps the dialog open if nothing is left to move at the press", async () => {
     const planned = task("Planned task", { dueDate: null });
     await show(snapshot([planned]), calendar([], [block]));
-    const dialog = openTask("Planned task");
+    const dialog = openAll("Planned task");
     const button = dialog.getByRole("button", { name: "Auf morgen" });
 
     // The next day, on which the block is over and the task not of today.
@@ -919,6 +987,7 @@ describe("the list of TodayView", () => {
     await show(snapshot([task("One")], [task("Done", { status: "completed" })]), calendar());
 
     fireEvent.click(within(openList()).getByRole("button", { name: "One" }));
+    openMore();
     expect(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Auf morgen" }),
     ).toBeTruthy();
@@ -926,6 +995,7 @@ describe("the list of TodayView", () => {
     await act(async () => {});
 
     fireEvent.click(within(done()!).getByRole("button", { name: "Done", hidden: true }));
+    openMore();
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", { name: "Auf morgen" }),
     ).toBeNull();
@@ -983,6 +1053,10 @@ describe("new entries in the schedule", () => {
     await show(snapshot([]), calendar());
 
     click(axis());
+    // Only an entry of several days is an event.
+    fireEvent.change(within(dialog()).getByLabelText("Letzter Tag"), {
+      target: { value: "2027-05-04" },
+    });
     await save("Lunch");
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -994,7 +1068,6 @@ describe("new entries in the schedule", () => {
     await show(snapshot([]), calendar());
 
     click(axis());
-    fireEvent.click(within(dialog()).getByRole("radio", { name: "Aufgabe" }));
     await save("Report");
 
     expect(
@@ -1010,6 +1083,24 @@ describe("new entries in the schedule", () => {
 
     expect(within(dialog()).getByRole("heading").textContent).toBe("Termin bearbeiten");
     expect(value("startTime")).toBe("09:00");
+  });
+
+  it("have the time that was dragged over in the schedule", async () => {
+    await show(snapshot([]), calendar());
+    const element = axis();
+    const mouse = { pointerId: 1, pointerType: "mouse" };
+    const at = (hours: number) => -100 + hours * 100;
+
+    fireEvent.pointerDown(element, { ...mouse, button: 0, clientY: at(12) });
+    act(() => void fireEvent.pointerMove(window, { ...mouse, buttons: 1, clientY: at(14) }));
+    act(() => void fireEvent.pointerUp(window, { ...mouse, clientY: at(14) }));
+
+    expect(times()).toEqual([day, "12:00", "14:00"]);
+  });
+
+  it("have no row above the schedule that entries are dropped on", async () => {
+    await show(snapshot([]), calendar());
+    expect(plan().querySelector("[data-drop-day]")).toBeNull();
   });
 
   it("are not made by dragging or scrolling the schedule", async () => {

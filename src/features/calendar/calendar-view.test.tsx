@@ -33,16 +33,23 @@ vi.mock("@/components/changes/changes-provider", () => ({
   useChanges: () => ({ stamp: () => 1, quiet: () => {} }),
 }));
 
+/** The addresses that were gone to. A dialog pushes without one. */
+const pushed = vi.fn();
+
 // Thursday, 31 December 2026, 14:00 in Berlin.
 const now = Date.parse("2026-12-31T13:00:00Z");
 
 beforeEach(() => {
+  vi.spyOn(window.history, "pushState").mockImplementation((_state, _title, url) => {
+    if (url) pushed(url);
+  });
   vi.useFakeTimers({ now });
   vi.mocked(loadCalendar).mockResolvedValue({ status: "signed_out" });
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
@@ -112,10 +119,10 @@ describe("CalendarView", () => {
     expect(screen.queryByRole("link", { name: "Nächster Tag" })).toBeNull();
     expect(href("Nächste Woche")).toBe("/calendar?date=2027-01-07");
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?date=2027-01-01");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?date=2027-01-01");
     matches.mockReturnValue({ matches: true });
     fireEvent.keyDown(document.body, { key: "ArrowLeft" });
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?date=2026-12-25");
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?date=2026-12-25");
     vi.unstubAllGlobals();
   });
 
@@ -168,28 +175,29 @@ describe("CalendarView", () => {
   it("moves with the keys, but not while something is typed", () => {
     show("week");
     for (const key of ["ArrowRight", "t", "m"]) fireEvent.keyDown(document.body, { key });
-    expect(router.push.mock.calls.map(([address]) => address)).toEqual([
+    expect(pushed.mock.calls.map(([address]) => address)).toEqual([
       "/calendar?view=week&date=2027-01-07",
       "/calendar?view=week",
       "/calendar?view=month&date=2026-12-31",
     ]);
     const input = document.body.appendChild(document.createElement("input"));
     fireEvent.keyDown(input, { key: "d" });
-    expect(router.push).toHaveBeenCalledTimes(3);
+    expect(pushed).toHaveBeenCalledTimes(3);
     input.remove();
   });
 
-  it("reads the page again at midnight if the address has no date", async () => {
-    show("week", snapshot(), "2026-12-31", true);
-    expect(router.refresh).not.toHaveBeenCalled();
+  it("goes on to the new day at midnight if the address has no date", async () => {
+    show("day", snapshot(), "2026-12-31", true);
     await act(async () => void vi.advanceTimersByTime(10 * 60 * 60_000 + 5_000));
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("region", { name: "Freitag, 1. Januar, Heute" })).toBeTruthy();
+    expect(loadCalendar).toHaveBeenLastCalledWith("2027-01-01", "2027-01-01", expect.any(Number));
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("reads an older page again when it appears, and only once", () => {
-    const view = show("week", snapshot(), "2026-12-30", true);
-    view.rerender(page("week", snapshot(), "2026-12-29", true));
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+  it("shows today, not the date of an older page, without a date in the address", () => {
+    show("week", snapshot(), "2026-12-30", true);
+    expect(screen.getByRole("region", { name: todayName })).toBeTruthy();
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
   it("leaves a date in the address as it is", () => {
@@ -197,30 +205,11 @@ describe("CalendarView", () => {
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("steps on from the date asked for last", () => {
-    const view = show("week");
-    fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-14");
-    expect(screen.getByRole("status").textContent).toBe("Wird geladen …");
-    fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    expect(router.push).toHaveBeenLastCalledWith("/calendar?view=week&date=2027-01-14");
-
-    // The first one arrives, then the second.
-    view.rerender(page("week", snapshot(), "2027-01-07"));
-    expect(href("Nächste Woche")).toBe("/calendar?view=week&date=2027-01-21");
-    view.rerender(page("week", snapshot(), "2027-01-14"));
-    expect(screen.getByRole("status").textContent).toBe("");
-  });
-
-  it("forgets a step after back and after a navigation that never arrives", () => {
+  it("steps on from the date asked for last, also before the address has arrived", () => {
     show("week");
-    const next = "/calendar?view=week&date=2027-01-07";
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
-    expect(href("Nächste Woche")).toBe(next);
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    act(() => void vi.advanceTimersByTime(10_000));
-    expect(href("Nächste Woche")).toBe(next);
+    expect(pushed).toHaveBeenLastCalledWith("/calendar?view=week&date=2027-01-14");
   });
 
   const four = ["A", "B", "C", "D"].map((id) =>

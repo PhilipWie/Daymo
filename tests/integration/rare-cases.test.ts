@@ -272,5 +272,11 @@ describe("limits in combination", () => {
     const tooMany = { status: "invalid", reason: "too_many_entries" };
     expect(await events.listEvents(ui, march, db())).toMatchObject(tooMany);
     expect(await tasks.listDueTasks(ui, march, db())).toMatchObject(tooMany);
+
+    // Completed ones are left out instead.
+    await query(`update tasks set status = 'completed', completed_at = now()
+      where title = 'One more'`);
+    const withDone = await tasks.listDueTasks(ui, march, db(), { completed: true });
+    expect(value(withDone)).toHaveLength(events.maxListedEntries);
   });
 });

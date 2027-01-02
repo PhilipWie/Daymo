@@ -1,7 +1,7 @@
 // Reads the audit log: the history, one entry for each change, and the versions
 // that a change left behind. Writing it is the job of `change.ts`, undoing that
-// of `undo.ts`.
-import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+// of `undo.ts`. Only the changes of the last 6 months are listed.
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 import type { FocusKind, FocusStatus } from "../../lib/focus";
 import { listHistorySchema } from "../../lib/task-input";
@@ -10,6 +10,7 @@ import { getDb, type Database } from "../db/client";
 import { apiTokens, auditLog } from "../db/schema";
 
 import type { Actor, Author } from "./actor";
+import { historyStart } from "./change";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf } from "./kinds";
@@ -110,6 +111,20 @@ type Position = { change_id: string; first_seq: string };
 type ItemFilter = { kind: AuditedEntity; id: string } | undefined;
 
 /**
+ * The first number that is young enough to be listed. Found by time, so that the
+ * older rows are not read one by one.
+ */
+async function lowestListed(read: Pick<Database, "select">) {
+  const [first] = await read
+    .select({ seq: auditLog.seq })
+    .from(auditLog)
+    .where(gte(auditLog.createdAt, historyStart))
+    .orderBy(asc(auditLog.createdAt), asc(auditLog.seq))
+    .limit(1);
+  return first?.seq ?? null;
+}
+
+/**
  * The changes below `before`, newest first. The rows of one change have numbers
  * in a row, because actions take turns, so this jumps from change to change
  * instead of grouping the whole log.
@@ -120,6 +135,8 @@ async function changesBefore(
   item: ItemFilter,
   limit: number,
 ) {
+  const lowest = await lowestListed(read);
+  if (lowest === null) return [];
   if (item) {
     // An item has one row in a change.
     const rows = await read
@@ -129,6 +146,7 @@ async function changesBefore(
         and(
           eq(auditLog.entityType, item.kind),
           eq(auditLog.entityId, item.id),
+          gte(auditLog.seq, lowest),
           before ? lt(auditLog.seq, before) : undefined,
         ),
       )
@@ -139,15 +157,17 @@ async function changesBefore(
   const newest = (below: ReturnType<typeof sql>) => sql`
     select found.change_id,
       (select min(seq) from audit_log where change_id = found.change_id) as first_seq
-    from (select change_id from audit_log ${below} order by seq desc limit 1) as found`;
+    from (
+      select change_id from audit_log where seq >= ${lowest} ${below} order by seq desc limit 1
+    ) as found`;
   const result = await read.execute<Position>(sql`
     with recursive page(change_id, first_seq, n) as (
       select start.change_id, start.first_seq, 1
-      from (${newest(before ? sql`where seq < ${before}` : sql``)}) as start
+      from (${newest(before ? sql`and seq < ${before}` : sql``)}) as start
       union all
       select next.change_id, next.first_seq, page.n + 1
       from page
-      cross join lateral (${newest(sql`where seq < page.first_seq`)}) as next
+      cross join lateral (${newest(sql`and seq < page.first_seq`)}) as next
       where page.n < ${limit}
     )
     select change_id, first_seq from page order by n`);

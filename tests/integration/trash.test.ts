@@ -282,6 +282,19 @@ describe("deleting a project for good", () => {
 
     expect(await stored()).toEqual({ One: { parent: null, project: null, trashed: false } });
   });
+
+  it("does not come back when the request to create it is repeated", async () => {
+    value(await projects.createProject(ui, { id: unknownId, name: "Home" }, db()));
+    await trashProject(unknownId);
+    value(await deleteProject(unknownId));
+    const before = await query("select count(*)::int as n from audit_log");
+
+    const again = await projects.createProject(ui, { id: unknownId, name: "Home" }, db());
+
+    expect(again).toEqual({ status: "not_found" });
+    expect(await query("select * from projects")).toEqual([]);
+    expect(await query("select count(*)::int as n from audit_log")).toEqual(before);
+  });
 });
 
 describe("emptying the trash", () => {

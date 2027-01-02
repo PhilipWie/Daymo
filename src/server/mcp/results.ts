@@ -69,6 +69,10 @@ const hints: Partial<Record<InvalidReason, string>> = {
   break_with_task: "A break has no task. Leave taskId out, or use kind focus.",
   session_over: "The session is over already, so nothing was changed. Call get_focus_status.",
   session_active: "The session is still running or paused. Stop it first with stop_focus.",
+  event_repeats:
+    "This event repeats. Give the occurrenceDate of the occurrence, from list_events.",
+  too_many_completions:
+    "This series has as many completed occurrences as it can hold. Nothing was changed.",
   too_many_entries: "Too many entries. Ask for fewer days.",
 };
 

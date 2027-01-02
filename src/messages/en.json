@@ -34,7 +34,8 @@
     "close": "Close",
     "dismiss": "Dismiss notification",
     "loading": "Loading …",
-    "pending": "Working …"
+    "pending": "Working …",
+    "more": "More"
   },
   "Today": {
     "title": "Today",
@@ -51,6 +52,7 @@
     "until": "until {time}"
   },
   "Tasks": {
+    "summaryMinutes": "{minutes} min",
     "title": "Tasks",
     "add": "New task",
     "openList": "Open tasks",
@@ -91,7 +93,8 @@
       "dueTime": "Time",
       "project": "Project",
       "tags": "Tags",
-      "repeat": "Repeat"
+      "repeat": "Repeat",
+      "estimate": "Estimate in minutes"
     },
     "removeDate": "Remove date",
     "save": "Save",
@@ -127,7 +130,8 @@
         "until": "Enter the last date.",
         "count": "Enter a whole number from 1 to 999.",
         "count_and_until": "Choose either a last date or a number of times."
-      }
+      },
+      "invalidEstimate": "Enter 1 to 10000 minutes."
     },
     "discardQuestion": "Discard what you entered?",
     "keepEditing": "Keep editing",
@@ -270,7 +274,9 @@
     },
     "openAtLeast": "at least {count} open",
     "doneIn": "Done: {title}, project: {project}",
-    "tomorrow": "Tomorrow"
+    "tomorrow": "Tomorrow",
+    "completeEntry": "Mark as done",
+    "reopenEntry": "Open again"
   },
   "Trash": {
     "title": "Trash",
@@ -486,21 +492,20 @@
     },
     "notes": "Notes",
     "field": {
+      "day": "Day",
       "start": "Start",
-      "startTime": "Start time",
       "end": "End",
-      "endTime": "End time",
       "lastDay": "Last day"
     },
     "form": {
-      "new": "New event",
+      "new": "New entry",
       "edit": "Edit event",
       "timesIn": "Times in {zone}",
       "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
       "saveAsNew": "Save as a new event",
       "reset": "Reset to the series",
       "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
-      "newTask": "New task"
+      "endsOn": "Ends on {date}"
     },
     "conflict": {
       "title": "This event was changed elsewhere",
@@ -529,7 +534,8 @@
       "resized": "Length of “{title}” changed: {when}",
       "seriesMoved": "Series “{title}” moved",
       "seriesResized": "Length of series “{title}” changed",
-      "plannedTask": "“{title}” planned as a task"
+      "completed": "“{title}” is done.",
+      "reopened": "“{title}” is open again."
     },
     "error": {
       "titleMissing": "Enter a title.",
@@ -539,10 +545,15 @@
       "rejected": "This input was not accepted.",
       "ruleEndsBeforeStart": "The repetition ends before the start.",
       "seriesTooLong": "An event of a series may end at most 31 days after it starts.",
-      "invalidLength": "Enter a length from 1 to 1440 minutes.",
       "projectGone": "This project no longer exists. Choose another one."
     },
     "stepping": "Loading …",
+    "notLoaded": {
+      "text": "These days could not be loaded.",
+      "signedOut": "You are not signed in anymore, so these days were not loaded.",
+      "retry": "Try again",
+      "login": "Sign in again"
+    },
     "repeats": "Repeats",
     "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
     "scope": {
@@ -569,7 +580,9 @@
       "too_much_changed_text": "“{title}” was not saved: the changed dates of this series would hold more than 200,000 characters of title and notes. Shorten them or change the whole series.",
       "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
       "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
-      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series."
+      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series.",
+      "event_repeats": "“{title}” was not saved: The event repeats. Tick off its days one by one.",
+      "too_many_completions": "“{title}” was not saved: The series has too many completed dates."
     },
     "drag": {
       "title": "Change a repeating event",
@@ -577,11 +590,6 @@
     },
     "newEntry": "New entry",
     "entry": {
-      "legend": "Kind of entry",
-      "event": "Event",
-      "task": "Task",
-      "noTime": "Without a time",
-      "dueDay": "Due on",
       "projectsLoading": "Loading projects …",
       "projectsFailed": "The projects could not be loaded.",
       "retry": "Try again",
@@ -589,7 +597,9 @@
       "maybeEvent": "The event may already have been saved. Check the calendar before saving.",
       "maybeTask": "The task may already have been saved. Check your tasks before saving.",
       "savedEvent": "The event was saved.",
-      "savedTask": "The task was saved."
+      "savedTask": "The task was saved.",
+      "eventOnly": "Repeating or lasting several days, it is an event: without project, priority, tags and subtasks.",
+      "saveAnyway": "Save anyway"
     }
   },
   "Focus": {
@@ -1011,7 +1021,7 @@
   },
   "History": {
     "title": "History",
-    "intro": "Every change, newest first. What was deleted for good cannot be brought back.",
+    "intro": "The changes of the last 6 months, newest first. What was deleted for good cannot be brought back.",
     "list": "Changes",
     "emptyTitle": "No changes yet",
     "emptyDescription": "What you change in tasks, events, projects and tags appears here and can be undone.",
@@ -1035,7 +1045,7 @@
       "system": "System"
     },
     "kindName": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} focus_session {Focus} other {Task}}",
-    "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} event {Event “{title}” {action, select, create {created} trash {moved to the trash} restore {restored} delete {deleted} other {changed}}} time_block {Time block for “{title}” {action, select, create {planned} delete {removed} other {changed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
+    "did": "{kind, select, project {Project “{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}} tag {Tag “{title}” {action, select, create {created} delete {deleted} other {renamed}}} event {Event “{title}” {action, select, create {created} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} delete {deleted} other {changed}}} time_block {Time block for “{title}” {action, select, create {planned} delete {removed} other {changed}}} other {“{title}” {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}}}",
     "untitled": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} {action, select, create {created} move {moved} reorder {reordered} complete {completed} reopen {reopened} trash {moved to the trash} restore {restored} archive {archived} unarchive {unarchived} delete {deleted} other {changed}}, since deleted for good",
     "deletedForGood": "{kind, select, project {Project} tag {Tag} event {Event} time_block {Time block} other {Task}} deleted for good",
     "withOthers": "{text}, with {count, plural, one {# more item} other {# more items}}",
@@ -1063,6 +1073,7 @@
       "endDate": "Last day",
       "timezone": "Time zone",
       "exceptions": "Single events",
+      "completions": "Completed dates",
       "other": "Other detail",
       "deletedAt": "Trash",
       "completedAt": "Completed on",
@@ -1088,6 +1099,7 @@
       "no": "No",
       "notCompleted": "Not completed",
       "occurrence": "{date}: {what, select, cancelled {cancelled} reset {follows the series again} other {changed}}",
+      "completion": "{date}: {what, select, completed {completed} other {not completed}}",
       "moreDates": "and {count, plural, one {# more event} other {# more events}}",
       "duration": "{minutes} min{seconds, plural, =0 {} other { # s}}",
       "sessionKind": {
@@ -1104,6 +1116,7 @@
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
+      "too_old": "This change is older than 6 months and can no longer be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
       "block_removed": "The time block was removed. Undo the removal first.",
       "task_planned": "A task that this would move to the trash is planned in the calendar by now. Remove its time blocks first.",
@@ -1130,6 +1143,8 @@
       "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
       "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
       "event_too_many_exceptions": "The series would have too many changed dates.",
+      "event_completion_without_occurrence": "The series has changed since, so a completed date would no longer be part of it. Change the event yourself.",
+      "event_too_many_completions": "The series would have more than 5,000 completed dates.",
       "event_too_much_text": "The changed dates of the series would hold more than 200,000 characters of title and notes.",
       "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself.",
       "session_not_undoable": "Only removing a focus session or break can be undone.",
@@ -1177,7 +1192,7 @@
     "detailsLabel": "Details: {text}",
     "today": "Today",
     "yesterday": "Yesterday",
-    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} other {changed}}",
+    "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} completed {completed} reopened {reopened} other {changed}}",
     "didSession": "{titled, select, yes {Focus on “{title}” {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}} other {{session, select, short_break {Short break} long_break {Long break} other {Focus session}} {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}}}"
   },
   "QuickAdd": {

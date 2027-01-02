@@ -8,9 +8,9 @@ import { listsSchema, readSnapshot } from "@/features/tasks/snapshot";
 import { listKey, maxLists, type UndoAsked } from "@/features/tasks/types";
 import { authorOf } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
-import { json, readChange } from "@/server/change-route";
+import { json, readChange, versionsOf } from "@/server/change-route";
 import type { Session } from "@/server/services/auth";
-import { changedLists, changedVersions } from "@/server/services/history";
+import { changedLists } from "@/server/services/history";
 import { undoChange } from "@/server/services/undo";
 
 const bodySchema = z.strictObject({
@@ -27,16 +27,7 @@ async function answer(session: Session, changeId: string): Promise<[UndoView, st
   const result = await undoChange(by, changeId);
   if (result.status !== "ok") return [await undoView(session, result), null];
   const made = result.changeId;
-  // Without them the page only expects older versions, and asks the user.
-  const versions = made ? await changedVersions(by, made).catch(() => undefined) : undefined;
-  return [
-    {
-      status: "ok",
-      changeId: made,
-      versions: versions?.status === "ok" ? versions.value : [],
-    },
-    made,
-  ];
+  return [{ status: "ok", changeId: made, versions: await versionsOf(by, made) }, made];
 }
 
 /** The lists asked for, and those that the undo changed. */

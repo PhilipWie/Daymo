@@ -300,6 +300,7 @@ describe("list_events", () => {
         start: "2031-03-23",
         end: "2031-03-25",
         version: trip.version,
+        completed: false,
         repeats: false,
         notes: `${"🌱".repeat(200)}…`,
         notesTruncated: true,
@@ -313,6 +314,7 @@ describe("list_events", () => {
         version: expect.any(Number),
         occurrenceDate: "2031-03-24",
         changed: false,
+        completed: false,
       },
       {
         kind: "time_block",

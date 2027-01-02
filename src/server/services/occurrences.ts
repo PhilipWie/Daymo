@@ -1,7 +1,21 @@
 // The next occurrence of a repeating task. Everything here runs inside the action
 // of the caller and writes only through its `Change`, so that it is part of the
 // same transaction and the same entry in the history.
-import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { today } from "../../lib/due-date";
 import { addDays, daysBetween, lastDate } from "../../lib/recurrence/dates";
@@ -35,12 +49,18 @@ async function nextOf(read: Reader, id: string): Promise<Task | undefined> {
 const subtasksOf = (read: Reader, id: string, where: SQL) =>
   selectTasks(read, and(eq(tasks.parentId, id), where), asc(tasks.position), asc(tasks.id));
 
+// A row of an old change, or of an item that was deleted for good.
+const blank = and(isNull(auditLog.before), isNull(auditLog.after))!;
+
 /**
  * The changes in which the task was completed as a repeating task of its own. A
  * completion as a subtask wrote the next occurrence of its parent, not its own.
+ * A blank row does not say which it was. The task that was acted on comes first
+ * in its change, before its subtasks.
  */
-const completionsOf = (read: Reader, id: string) =>
-  read
+const completionsOf = (read: Reader, id: string) => {
+  const earlier = alias(auditLog, "earlier");
+  return read
     .select({ changeId: auditLog.changeId })
     .from(auditLog)
     .where(
@@ -48,10 +68,31 @@ const completionsOf = (read: Reader, id: string) =>
         eq(auditLog.entityType, "task"),
         eq(auditLog.entityId, id),
         eq(auditLog.action, "complete"),
-        sql`${auditLog.before}->>'parentId' is null`,
-        sql`${auditLog.before}->>'recurrenceRule' is not null`,
+        or(
+          and(
+            sql`${auditLog.before}->>'parentId' is null`,
+            sql`${auditLog.before}->>'recurrenceRule' is not null`,
+          ),
+          and(
+            blank,
+            notExists(
+              read
+                .select({ id: earlier.id })
+                .from(earlier)
+                .where(
+                  and(
+                    eq(earlier.changeId, auditLog.changeId),
+                    eq(earlier.entityType, "task"),
+                    eq(earlier.action, "complete"),
+                    lt(earlier.seq, auditLog.seq),
+                  ),
+                ),
+            ),
+          ),
+        ),
       ),
     );
+};
 
 /**
  * The next occurrence that a completion of `previousId` wrote last, also if it
@@ -92,6 +133,7 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
       changeId: auditLog.changeId,
       // Null in a row without content.
       cause: sql<string | null>`${auditLog.after}->>'trashedWith'`,
+      blank: sql<boolean>`${blank}`,
     })
     .from(auditLog)
     .where(
@@ -106,6 +148,10 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
   if (!trashed) return false;
   // Also how undoing a restore puts a taken back one into the trash again.
   if (trashed.cause === previousId) return true;
+  // An old row says nothing, but the task in the trash still does.
+  if (trashed.blank && (await loadItem(read, "task", nextId))?.trashedWith === previousId) {
+    return true;
+  }
   const [reopened] = await read
     .select({ id: auditLog.id })
     .from(auditLog)
@@ -125,7 +171,9 @@ async function takenBack(read: Reader, previousId: string, nextId: string): Prom
  * The last time the user changed the rule or started the series again. A change
  * that is undone does not count, and an undo of it does not either: together
  * they leave the series as it was. A redo brings the change back, so from then
- * on it counts again.
+ * on it counts again. A blank row no longer says what the change was, so it counts
+ * too: a next occurrence too many can be seen and deleted, but nobody would
+ * notice that a series has ended.
  */
 async function lastNewSeries(read: Reader, id: string): Promise<number | undefined> {
   const differs = (key: string) =>
@@ -139,7 +187,7 @@ async function lastNewSeries(read: Reader, id: string): Promise<number | undefin
         ofTask,
         eq(auditLog.action, "update"),
         isNull(auditLog.undoOf),
-        sql`(${differs("recurrenceRule")} or ${differs("recurrenceStart")})`,
+        or(blank, differs("recurrenceRule"), differs("recurrenceStart")),
       ),
     );
   if (found.length === 0) return undefined;

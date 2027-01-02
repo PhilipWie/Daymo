@@ -54,11 +54,11 @@ import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,
-  inHistory,
   isAnyOf,
   loadItem,
   loadItems,
   notTrashed,
+  repeated,
   selectTasks,
   taskList as list,
   type Reader,
@@ -69,6 +69,7 @@ import {
   notFound,
   ok,
   parse,
+  parseTarget,
   type Invalid,
   type ReadResult,
   type WriteResult,
@@ -157,12 +158,11 @@ export async function insertTask(
   if ("status" in repeats) return repeats;
 
   if (givenId) {
-    const existing = await loadItem(change.read, "task", givenId);
-    if (existing) return existing.deletedAt ? notFound : ok(existing);
-    if (await inHistory(change.read, "task", givenId)) return notFound;
+    const again = await repeated(change.read, "task", givenId);
+    if (again) return again;
   }
-  const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
-  if (await idOfAnotherKind(change.read, "task", newIds)) {
+  const givenSubIds = subtasks.flatMap((subtask) => subtask.id ?? []);
+  if (await idOfAnotherKind(change.read, "task", givenSubIds)) {
     return invalid("invalid_input", { fields: ["id"] });
   }
   let projectId = values.projectId ?? null;
@@ -247,13 +247,11 @@ export async function updateTask(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Task>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(updateTaskSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(updateTaskSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, ...rest } = data;
 
-  const target = { entity: "task" as const, id: item.data, expectedVersion };
+  const target = { entity: "task" as const, id: itemId, expectedVersion };
   return changeItem(by, db, target, (change, task) => writeUpdate(change, task, rest));
 }
 
@@ -297,16 +295,14 @@ export async function completeTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
   let none: NoNext | null = null;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     done: (task: Task) => task.status === "completed",
   };
@@ -341,15 +337,13 @@ export async function reopenTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     done: (task: Task) => task.status === "open",
   };
@@ -436,13 +430,11 @@ export async function moveTask(
   input: unknown,
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(moveTaskSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(moveTaskSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, ...placement } = data;
 
-  const target = { entity: "task" as const, id: item.data, expectedVersion };
+  const target = { entity: "task" as const, id: itemId, expectedVersion };
 
   let next: NextOccurrence | null = null;
   const result = await changeItem(by, db, target, (change, task) =>
@@ -458,13 +450,11 @@ export async function trashTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<WriteResult<Task>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     withTrashed: true,
     done: (task: Task) => !!task.deletedAt,
@@ -490,13 +480,11 @@ export async function restoreTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     withTrashed: true,
     done: (task: Task) => !task.deletedAt,
@@ -742,8 +730,14 @@ function readTopLevel(
   );
 }
 
-/** An open task or subtask as a calendar shows it on its due date. */
-export type DueTask = Pick<Task, "id" | "title" | "priority" | "version" | "projectId"> & {
+/** A task or subtask as a calendar shows it on its due date. */
+export type DueTask = Pick<
+  Task,
+  "id" | "title" | "priority" | "version" | "projectId" | "estimateMinutes"
+> & {
+  completed: boolean;
+  /** It has a recurrence rule. */
+  repeats: boolean;
   dueDate: string;
   /** `HH:MM:SS` */
   dueTime: string | null;
@@ -756,13 +750,15 @@ export type DueTask = Pick<Task, "id" | "title" | "priority" | "version" | "proj
 
 /**
  * The open tasks and subtasks that are due from `from` to `to`, both included,
- * by date and time (without one first). As `listAllTasks`, it leaves out the
- * trash and archived projects.
+ * by date and time (without one first), with `completed` also the completed
+ * ones. As `listAllTasks`, it leaves out the trash and archived projects.
+ * Completed ones never make the range too large: they are left out first.
  */
 export async function listDueTasks(
   _by: Author,
   input: unknown,
   db: Database = getDb(),
+  { completed = false }: { completed?: boolean } = {},
 ): Promise<ReadResult<DueTask[]>> {
   const { data, failure } = parse(listDueTasksSchema, input);
   if (failure) return failure;
@@ -781,13 +777,16 @@ export async function listDueTasks(
         projectColor: projects.color,
         priority: tasks.priority,
         version: tasks.version,
+        estimateMinutes: tasks.estimateMinutes,
+        completed: sql<boolean>`${tasks.status} = 'completed'`,
+        repeats: sql<boolean>`${tasks.recurrenceRule} is not null`,
       })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
       .leftJoin(parent, and(eq(parent.id, tasks.parentId), notTrashed(parent as unknown as typeof tasks)))
       .where(
         and(
-          eq(tasks.status, "open"),
+          completed ? undefined : eq(tasks.status, "open"),
           gte(tasks.dueDate, data.from),
           lte(tasks.dueDate, data.to),
           notTrashed(tasks),
@@ -796,11 +795,21 @@ export async function listDueTasks(
           isNull(projects.deletedAt),
         ),
       )
-      .orderBy(asc(tasks.dueDate), sql`${tasks.dueTime} asc nulls first`, asc(tasks.id))
+      // Open ones first, so that the limit cuts off completed ones.
+      .orderBy(
+        sql`${tasks.status} = 'completed'`,
+        asc(tasks.dueDate),
+        sql`${tasks.dueTime} asc nulls first`,
+        asc(tasks.id),
+      )
       // One more says that there are too many, without reading them all.
       .limit(maxListedEntries + 1);
-    if (rows.length > maxListedEntries) return invalid("too_many_entries");
-    const found = rows.map(({ parentId, parentTitle, ...task }) =>
+    const last = rows[maxListedEntries];
+    if (last && !last.completed) return invalid("too_many_entries");
+    const key = (task: (typeof rows)[number]) =>
+      `${task.dueDate} ${task.dueTime ?? ""} ${task.id}`;
+    const listed = rows.slice(0, maxListedEntries).sort((a, b) => (key(a) < key(b) ? -1 : 1));
+    const found = listed.map(({ parentId, parentTitle, ...task }) =>
       parentId ? { ...task, parent: { id: parentId, title: parentTitle! } } : task,
     );
     // The range leaves out tasks without a date.

@@ -29,8 +29,10 @@ export type EventDraft = {
   repeat: Repeat;
   /** The last start that was complete, while it is being typed, see `setStart`. */
   movedFrom?: { date: string; time: string };
-  /** An end at midnight, whose day was left out on switching to all day. */
-  endsAtMidnight?: boolean;
+  /** What the times were before the draft was all day. */
+  timed?: Pick<EventDraft, "startTime" | "endTime" | "rolled"> & { span: number; days: number };
+  /** The end is on the next day only because of its time, so that a time takes it back. */
+  rolled?: boolean;
 };
 
 export type FieldName =
@@ -63,6 +65,9 @@ export function draftOf(event: EventView, userZone: string): EventDraft {
   const timeZone = isKnownTimeZone(event.timezone) ? event.timezone : userZone;
   const start = localTimeAt(new Date(event.startsAt), timeZone);
   const end = localTimeAt(new Date(event.endsAt), timeZone);
+  // Ends with its day, which a time before the midnight keeps it on.
+  const next = addDays(start.slice(0, 10), 1);
+  const rolled = !!next && end === `${next}T00:00`;
   return {
     title,
     notes,
@@ -73,11 +78,15 @@ export function draftOf(event: EventView, userZone: string): EventDraft {
     endTime: end.slice(11),
     timeZone,
     repeat,
+    ...(rolled && { rolled }),
   };
 }
 
-/** A day is all day, a minute of it is an hour from there, `now` the next full hour. */
-export type NewAt = { day: PlainDate; minute?: number } | "now";
+/**
+ * A day is all day, a minute of it starts `minutes` from there, else an hour,
+ * and `now` is the next full hour.
+ */
+export type NewAt = { day: PlainDate; minute?: number; minutes?: number } | "now";
 
 /** Local times as if they were UTC, to count with them. */
 const wall = (date: string, time: string) => Date.parse(`${date}T${time}:00Z`);
@@ -101,7 +110,8 @@ export function newDraft(at: NewAt, userZone: string, now = new Date()): EventDr
     from = wall(at.day, "00:00") + at.minute! * MINUTE;
   }
   const start = atWall(from);
-  const end = atWall(from + HOUR);
+  const length = at !== "now" && at.minutes ? at.minutes * MINUTE : HOUR;
+  const end = atWall(from + length);
   return {
     ...empty,
     allDay: false,
@@ -109,6 +119,7 @@ export function newDraft(at: NewAt, userZone: string, now = new Date()): EventDr
     startTime: start.time,
     endDate: end.date,
     endTime: end.time,
+    ...(end.date > start.date && end.time <= start.time && { rolled: true }),
   };
 }
 
@@ -144,26 +155,38 @@ export function setStart(
   if (!isTime(draft.endTime) || !isTime(from.time)) return next;
   const by = wall(next.startDate, next.startTime) - wall(from.date, from.time);
   const end = atWall(wall(draft.endDate, draft.endTime) + by);
-  return { ...next, endDate: end.date, endTime: end.time };
+  // An end that the start has carried over midnight was not chosen.
+  const one = draft.rolled || draft.endDate === from.date;
+  const rolled = one && end.date > next.startDate && end.time <= next.startTime;
+  return { ...next, endDate: end.date, endTime: end.time, rolled };
 }
 
 /**
- * The days stay, without one that the event only touches by ending at midnight.
- * Back to times, the earlier ones return if they still fit.
+ * The days stay, without one that the event only touches by ending at midnight,
+ * or by a time after it. Back to times, the earlier ones return.
  */
 export function setAllDay(draft: EventDraft, allDay: boolean): EventDraft {
   // `movedFrom` stays, to keep the length of a start that is being typed.
-  const next = { ...draft, allDay, endsAtMidnight: undefined };
-  const { endDate, endTime } = draft;
+  const next: EventDraft = { ...draft, allDay, timed: undefined, rolled: undefined };
+  const { endDate, endTime, timed } = draft;
   const startDate = isDay(draft.startDate) ? draft.startDate : (draft.movedFrom?.date ?? "");
+  const known = isDay(startDate) && isDay(endDate);
   if (allDay) {
-    const touched = endTime === "00:00" && isDay(startDate) && isDay(endDate);
-    const before = touched && endDate > startDate ? addDays(endDate, -1) : null;
-    return before ? { ...next, endDate: before, endsAtMidnight: true } : next;
+    if (!known) return next;
+    const touched = !!draft.rolled || endTime === "00:00";
+    const before = touched && endDate > startDate ? addDays(endDate, -1)! : endDate;
+    const span = daysBetween(startDate, endDate);
+    const days = daysBetween(startDate, before);
+    const { startTime, rolled } = draft;
+    return { ...next, endDate: before, timed: { startTime, endTime, rolled, span, days } };
   }
-  // Ends at the midnight after the last day, whichever that is now.
-  if (draft.endsAtMidnight && isDay(endDate)) {
-    return { ...next, endDate: addDays(endDate, 1) ?? endDate };
+  if (timed && known) {
+    const { span, days, ...times } = timed;
+    const same = daysBetween(startDate, endDate) === days;
+    // Ends at the midnight after the last day, whichever that is now.
+    const after = times.endTime === "00:00" && span > days;
+    const end = same ? addDays(startDate, span) : after ? addDays(endDate, 1) : null;
+    if (end) return { ...next, ...times, rolled: same && times.rolled, endDate: end };
   }
   const reversed = draft.startDate === endDate && endTime < draft.startTime;
   return reversed ? { ...next, ...usualTimes } : next;
@@ -244,6 +267,7 @@ export function viewOf(
     version: base?.version ?? 1,
     occurrenceDate: base?.occurrenceDate ?? null,
     changed: !!base?.occurrenceDate,
+    completed: base?.completed ?? false,
   };
   const dated = input.startDate !== undefined || input.endDate !== undefined;
   const timed = input.start !== undefined || input.end !== undefined;
@@ -366,10 +390,10 @@ export function switchDraft(
     draft.allDay !== from.allDay ||
     (!draft.allDay && (draft.startTime !== from.startTime || draft.endTime !== from.endTime));
   if (retimed || longer) {
-    const { allDay, startTime, endTime } = draft;
+    const { allDay, startTime, endTime, rolled, timed } = draft;
     const days = length ?? span(to)!;
     const endDate = addDays(to.startDate, days) ?? to.endDate;
-    Object.assign(next, { allDay, startTime, endTime, endDate });
+    Object.assign(next, { allDay, startTime, endTime, endDate, rolled, timed });
   }
   const dropped =
     draft.startDate !== from.startDate || ruleOf(draft.repeat) !== ruleOf(from.repeat);

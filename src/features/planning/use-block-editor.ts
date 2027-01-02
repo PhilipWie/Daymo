@@ -59,6 +59,8 @@ export type BlockEditor = {
   timeZone: string;
   /** Not from the dialog of the task itself. */
   offersTask: boolean;
+  /** Completes the task of the block, or opens it again. */
+  toggle?: () => void;
   errors: Partial<Record<BlockField, string>>;
   saving: boolean;
   confirming: boolean;
@@ -110,7 +112,14 @@ export function useBlockEditor(core: Core) {
   const remove = ({ key }: BlockEditor) =>
     setEditors((all) => all.filter((other) => other.key !== key));
 
-  function open(task: PlanTask, base: PlanBlock | null, timeZone: string, draft: BlockDraft, offersTask: boolean) {
+  function open(
+    task: PlanTask,
+    base: PlanBlock | null,
+    timeZone: string,
+    draft: BlockDraft,
+    offersTask: boolean,
+    toggle?: () => void,
+  ) {
     const key = core.nextKey();
     const editor: BlockEditor = {
       key,
@@ -123,6 +132,7 @@ export function useBlockEditor(core: Core) {
       draft,
       timeZone,
       offersTask,
+      toggle,
       errors: {},
       saving: false,
       confirming: false,
@@ -132,13 +142,19 @@ export function useBlockEditor(core: Core) {
   }
   const openNew = (task: PlanTask, timeZone: string, at?: PlanAt) =>
     open(task, null, timeZone, newBlockDraft(task.estimateMinutes, timeZone, at), false);
-  const openBlock = (block: PlanBlock, timeZone: string, offersTask = false) =>
+  const openBlock = (
+    block: PlanBlock,
+    timeZone: string,
+    offersTask = false,
+    toggle?: () => void,
+  ) =>
     open(
       { id: block.taskId, title: block.title },
       block,
       timeZone,
       blockDraft(block, timeZone),
       offersTask,
+      toggle,
     );
 
   /** `planned` says that the block is new, whatever the editor knows by now. */

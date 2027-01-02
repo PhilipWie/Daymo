@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { getDb, type Database } from "@/server/db/client";
 import { migrateDatabase } from "@/server/db/migrate";
+import { withoutQueryDetails } from "@/server/services/query-error";
 import { createTask } from "@/server/services/tasks";
 
 import { createTestDatabase, withClient } from "./support/database";
@@ -52,23 +53,24 @@ const rows = async () => {
 };
 
 describe("a connection of the app", () => {
-  it("limits lock waits and idle transactions, not statements", async () => {
+  it("limits lock waits, idle transactions and statements", async () => {
     const shown = await db.$client.query(
       `select current_setting('lock_timeout') as lock,
          current_setting('idle_in_transaction_session_timeout') as idle,
          current_setting('statement_timeout') as statement`,
     );
-    expect(shown.rows).toEqual([{ lock: "5s", idle: "30s", statement: "0" }]);
+    expect(shown.rows).toEqual([{ lock: "5s", idle: "30s", statement: "30s" }]);
   });
 
   it("leaves other connections without the limits", async () => {
     const shown = await withClient(database.url, (client) =>
       client.query(
         `select current_setting('lock_timeout') as lock,
-           current_setting('idle_in_transaction_session_timeout') as idle`,
+           current_setting('idle_in_transaction_session_timeout') as idle,
+           current_setting('statement_timeout') as statement`,
       ),
     );
-    expect(shown.rows).toEqual([{ lock: "0", idle: "0" }]);
+    expect(shown.rows).toEqual([{ lock: "0", idle: "0", statement: "0" }]);
   });
 
   it.each([
@@ -94,6 +96,26 @@ describe("a connection of the app", () => {
     expect(await rows()).toEqual({ tasks: 0, audit: 0 });
     await expect(change()).resolves.toMatchObject({ status: "ok" });
     expect(await rows()).toEqual({ tasks: 1, audit: 1 });
+  });
+
+  it("ends a statement that runs too long, without its content", async () => {
+    const run = withoutQueryDetails(() =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = 100`);
+        await tx.execute(sql`select pg_sleep(1), ${"Secret title"}::text`);
+      }),
+    );
+
+    const error = await run.then(
+      () => {
+        throw new Error("Expected an error");
+      },
+      (failure: Error) => failure,
+    );
+
+    expect(error.message).toBe("Database query failed (57014).");
+    expect(error.cause).toBeUndefined();
+    expect(JSON.stringify(error) + error.stack).not.toContain("Secret");
   });
 
   it("survives that the database ends an idle transaction, and logs only the code", async () => {

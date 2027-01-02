@@ -30,6 +30,7 @@ import {
   notFound,
   ok,
   parse,
+  parseTarget,
   type Invalid,
   type Outcome,
   type ReadResult,
@@ -146,7 +147,8 @@ async function insertBlock(
   data: z.output<typeof createBlockSchema>,
 ): Promise<Outcome<TimeBlock>> {
   const { id: givenId, taskId } = data;
-  // The same request again, as for tasks. See `createTask`.
+  // The same request again, as for tasks. See `createTask`. Without `repeated`,
+  // because a block also counts as gone while its task is in the trash.
   if (givenId) {
     const existing = await loadItem(change.read, "time_block", givenId);
     if (existing) {
@@ -249,12 +251,10 @@ export async function updateBlock(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<TimeBlock>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(updateBlockSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(updateBlockSchema, id, input);
   if (failure) return failure;
 
-  return blockAction(by, item.data, data.expectedVersion, db, async (change, block) => {
+  return blockAction(by, itemId, data.expectedVersion, db, async (change, block) => {
     const found = await timesOf(by, change.read, data, block);
     if (found.failure) return found.failure;
     if (found.times) await change.update("update", "time_block", [block.id], found.times);
@@ -269,12 +269,10 @@ export async function removeBlock(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<WriteResult<TimeBlock>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
-  return blockAction(by, item.data, data.expectedVersion, db, async (change, block) => {
+  return blockAction(by, itemId, data.expectedVersion, db, async (change, block) => {
     await change.remove("time_block", block.id);
     return ok(block);
   });
@@ -293,16 +291,14 @@ export async function postponeTask(
   db: Database = getDb(),
   now = new Date(),
 ): Promise<WriteResult<Items["task"]>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(postponeTaskSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(postponeTaskSchema, id, input);
   if (failure) return failure;
   const { to, expectedVersion, blocks: seen } = data;
   const day = addDays(to, -1);
   if (!day) return invalid("invalid_input", { fields: ["to"] });
 
   return runChange<Items["task"]>(by, db, async (change) => {
-    const task = await loadItem(change.read, "task", item.data);
+    const task = await loadItem(change.read, "task", itemId);
     if (!task || task.deletedAt) return notFound;
     if (task.status !== "open") return invalid("task_completed", { fields: ["id"] });
     const zone = parseTimeZone(await readTimeZone(by, change.read)) ?? defaultTimeZone;

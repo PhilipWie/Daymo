@@ -1,7 +1,7 @@
 // The trash: what the user put into it, and deleting it for good. Restoring is
 // done by `restoreTask`, `restoreProject` and `restoreEvent`.
 import type { EventWhen } from "../../lib/event-time";
-import { deleteForGoodSchema, itemIdSchema, listTrashSchema } from "../../lib/task-input";
+import { deleteForGoodSchema, listTrashSchema } from "../../lib/task-input";
 import { getDb, type Database } from "../db/client";
 import { projects, tasks } from "../db/schema";
 
@@ -16,6 +16,7 @@ import {
   notFound,
   ok,
   parse,
+  parseTarget,
   type Forbidden,
   type Outcome,
   type ReadResult,
@@ -71,6 +72,16 @@ export type Trash = {
 
 /** What was deleted for good, or what would be if the caller confirms again. */
 export type Deleted = { projects: number; tasks: number; events: number; mark: string };
+
+/** Of an item that existed: whether it is gone, and not only in the trash. */
+export function isDeletedForGood(
+  _by: Author,
+  kind: ItemKind,
+  id: string,
+  db: Database = getDb(),
+): Promise<ReadResult<boolean>> {
+  return withoutQueryDetails(async () => ok(!(await loadItem(db, kind, id))));
+}
 
 export type DeleteForGoodResult = WriteResult<Deleted> | Forbidden;
 
@@ -251,13 +262,11 @@ async function deleteEntry(
   db: Database,
 ): Promise<DeleteForGoodResult> {
   if (!mayDelete(by)) return forbidden;
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(deleteForGoodSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(deleteForGoodSchema, id, input);
   if (failure) return failure;
 
   return deleteNow(by, db, data.mark, async (change, trash) => {
-    const found = await loadItem(change.read, entity, item.data);
+    const found = await loadItem(change.read, entity, itemId);
     if (!found) return notFound;
     if (!("deletedAt" in found) || !found.deletedAt) return invalid("not_in_trash");
     // Clients choose IDs, so items of two kinds can have the same one.

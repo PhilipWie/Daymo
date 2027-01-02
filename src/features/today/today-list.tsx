@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Spinner } from "@/components/ui/spinner";
+import { EntryCheck } from "@/features/calendar/entry-check";
 import { eventKey, type EventView } from "@/features/calendar/types";
 import { useFocus } from "@/features/focus/focus-provider";
 import { clockText, focusSeconds, type FocusSnapshot } from "@/features/focus/state";
@@ -40,6 +41,7 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
   const t = useTranslations("Today");
   const text = useTranslations("Tasks");
   const common = useTranslations("Common");
+  const planning = useTranslations("Planning");
   const locale = useLocale();
   const { snapshot = props.focus } = useFocus(props.focus);
   const { container, props: row } = useTaskRows({
@@ -83,9 +85,7 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
       const { event, at, until } = item;
       return (
         <li key={`event ${eventKey(event)}`} className={rowClass}>
-          <span aria-hidden="true" className="flex w-11 shrink-0 justify-center">
-            <span className="h-7 w-1.5 rounded-chip bg-accent-ink" />
-          </span>
+          <EntryCheck event={event} className="size-11 items-center *:mt-0" />
           <button
             type="button"
             aria-disabled={event.pending || undefined}
@@ -94,8 +94,15 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
             }}
             className={`${openClass} aria-disabled:opacity-60`}
           >
-            <span className="min-w-0 flex-1 truncate font-medium">{event.title}</span>
-            <span className="sr-only">, {t("event")}, </span>
+            <span
+              className={`min-w-0 flex-1 truncate font-medium ${event.completed ? "text-muted line-through" : ""}`}
+            >
+              {event.title}
+            </span>
+            <span className="sr-only">
+              , {t("event")}
+              {event.completed && `, ${planning("done")}`},{" "}
+            </span>
             {when(at, until) && (
               <span className="shrink-0 text-sm text-muted tabular-nums">{when(at, until)}</span>
             )}

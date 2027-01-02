@@ -19,6 +19,11 @@ export const LOCK_TIMEOUT_MS = 5_000;
  * a request open (`ABORT_AFTER`).
  */
 export const IDLE_IN_TRANSACTION_TIMEOUT_MS = 30_000;
+/**
+ * How long one statement of the app may run. Changes take turns, so one that
+ * hangs would hold up all others.
+ */
+export const STATEMENT_TIMEOUT_MS = 30_000;
 
 // Kept on `globalThis`, so that hot reloads in development reuse one pool.
 const globalForDb = globalThis as typeof globalThis & { daymoDb?: Database };
@@ -29,6 +34,7 @@ function createDatabase(): Database {
     connectionTimeoutMillis: 10_000,
     // Only for the app: migrations open their own connection.
     lock_timeout: LOCK_TIMEOUT_MS,
+    statement_timeout: STATEMENT_TIMEOUT_MS,
     idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
   });
   // Without a listener, an error on an idle connection ends the process.

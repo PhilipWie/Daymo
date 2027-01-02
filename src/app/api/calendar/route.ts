@@ -8,9 +8,8 @@ import { listDueTasksSchema } from "@/lib/event-input";
 import { authorOf, type Author } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import { protectedRoute } from "@/server/auth/protected";
-import { json, readChange } from "@/server/change-route";
+import { json, readChange, versionsOf } from "@/server/change-route";
 import * as events from "@/server/services/events";
-import { changedVersions } from "@/server/services/history";
 import { inKnownZones, occurrenceOf } from "@/server/services/series";
 import { readTimeZone } from "@/server/services/user-settings";
 
@@ -33,6 +32,12 @@ const bodySchema = z.discriminatedUnion("type", [
     range,
   }),
   z.strictObject({
+    type: z.enum(["complete", "reopen"]),
+    id,
+    input: z.strictObject({ expectedVersion: z.int().min(1) }),
+    range,
+  }),
+  z.strictObject({
     type: z.literal("updateOccurrence"),
     id,
     date: id,
@@ -40,7 +45,12 @@ const bodySchema = z.discriminatedUnion("type", [
     range,
   }),
   z.strictObject({
-    type: z.enum(["cancelOccurrence", "resetOccurrence"]),
+    type: z.enum([
+      "cancelOccurrence",
+      "resetOccurrence",
+      "completeOccurrence",
+      "reopenOccurrence",
+    ]),
     id,
     date: id,
     input: z.strictObject({ expectedVersion: z.int().min(1) }),
@@ -56,12 +66,20 @@ function write(by: Author, body: z.output<typeof bodySchema>) {
       return events.updateEvent(by, body.id, body.input);
     case "trash":
       return events.trashEvent(by, body.id, body.input);
+    case "complete":
+      return events.completeEvent(by, body.id, body.input);
+    case "reopen":
+      return events.reopenEvent(by, body.id, body.input);
     case "updateOccurrence":
       return events.updateOccurrence(by, body.id, body.date, body.input);
     case "cancelOccurrence":
       return events.cancelOccurrence(by, body.id, body.date, body.input);
     case "resetOccurrence":
       return events.resetOccurrence(by, body.id, body.date, body.input);
+    case "completeOccurrence":
+      return events.completeOccurrence(by, body.id, body.date, body.input);
+    case "reopenOccurrence":
+      return events.reopenOccurrence(by, body.id, body.date, body.input);
   }
 }
 
@@ -71,16 +89,12 @@ async function answer(session: Session, body: z.output<typeof bodySchema>): Prom
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
-      // Without them the page only expects older versions, and asks the user.
-      const versions = changeId
-        ? await changedVersions(by, changeId).catch(() => undefined)
-        : undefined;
       return {
         status: "ok",
         item: toEventView(result.value),
         changed: changeId !== null,
         changeId,
-        versions: versions?.status === "ok" ? versions.value : [],
+        versions: await versionsOf(by, changeId),
       };
     }
     case "conflict": {

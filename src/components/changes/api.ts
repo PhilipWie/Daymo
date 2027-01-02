@@ -1,5 +1,5 @@
 // The request of the browser to undo a change. It never throws.
-import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
+import { post, type Failure } from "@/lib/request";
 
 import type { HistorySnapshot, UndoAnswer, UndoRequest, UndoView } from "./types";
 
@@ -19,12 +19,11 @@ export async function sendUndo(
   asked: object,
   cancel: AbortSignal,
 ): Promise<Answer> {
-  const reply = await request<UndoAnswer & Record<string, unknown>>("/api/history", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...change, pages, ...asked }),
-    signal: endingAfter(ABORT_AFTER, cancel),
-  });
+  const reply = await post<UndoAnswer & Record<string, unknown>>(
+    "/api/history",
+    { ...change, pages, ...asked },
+    cancel,
+  );
   if ("status" in reply) return { outcome: reply as Failure };
   const { result, history, ...parts } = reply;
   return { outcome: result, history, parts };

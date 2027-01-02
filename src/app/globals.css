@@ -408,6 +408,13 @@
  * There, and where all hours fit, `use-zoom-gestures.ts` does it for the wheel.
  */
 @media (pointer: fine) and (not (any-pointer: coarse)) {
+  /* A swipe to the side over the days steps, and does not go back in the history. */
+  @media (min-width: 48rem) {
+    html:has([data-swipe-days]) {
+      overscroll-behavior-x: none;
+    }
+  }
+
   [data-keeps-wheel] {
     overscroll-behavior-y: contain;
   }

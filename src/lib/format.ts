@@ -25,11 +25,6 @@ function formatInstant(
   return new Intl.DateTimeFormat(formatLocales[locale], { ...(options ?? defaults), timeZone }).format(instant);
 }
 
-/** The date on which a point in time falls in the given time zone. */
-export function formatDate(instant: Date, settings: InstantSettings): string {
-  return formatInstant(instant, settings, { dateStyle: "medium" });
-}
-
 export function formatTime(instant: Date, settings: InstantSettings): string {
   return formatInstant(instant, settings, { timeStyle: "short" });
 }

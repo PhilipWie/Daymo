@@ -10,6 +10,8 @@ import type { RuleProblem } from "@/lib/recurrence/rule";
 import type { TaskPriority, TaskStatus } from "@/lib/task-values";
 import type { PlannedView } from "@/features/planning/types";
 
+import type { Watcher } from "./tasks-provider";
+
 /** The parts of a task that the lists and the dialog show. */
 export type TaskView = {
   id: string;
@@ -176,3 +178,9 @@ export function toTagView(
 ): TagView {
   return { id: tag.id, name: tag.name, version: tag.version, taskCount: tag.taskCount ?? 0 };
 }
+
+/**
+ * Hears every answer to a change of a task, like `watch` of the provider, also
+ * from outside it. For what has to note a change wherever it is made.
+ */
+export const taskListeners = new Set<Watcher>();

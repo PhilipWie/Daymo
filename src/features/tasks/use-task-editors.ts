@@ -12,6 +12,7 @@ import {
   emptyDraft,
   isChanged,
   isOwnChange,
+  pendingTask,
   rebase,
   resolveTags,
   restartable,
@@ -476,43 +477,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
 
     if (!base) {
       const input = { ...createInput(draft, tags), id: newId };
-      const { title, notes, priority, dueDate, dueTime, projectId } = input;
-      const view: TaskView = {
-        id: newId,
-        title: title.trim(),
-        notes,
-        priority,
-        dueDate,
-        dueTime,
-        recurrenceRule: input.recurrenceRule,
-        recurrenceStart: input.recurrenceRule && dueDate,
-        projectId,
-        parentId: null,
-        tags: resolveTags(draft.tags, tags),
-        status: "open",
-        position: Number.MAX_SAFE_INTEGER,
-        createdAt: new Date().toISOString(),
-        version: 1,
-        pending: true,
-        subtasks: [],
-      };
-      view.subtasks = draft.subtasks.map((subtask, index) => ({
-        ...view,
-        ...subtask,
-        notes: "",
-        priority: "none",
-        dueDate: null,
-        dueTime: null,
-        recurrenceRule: null,
-        recurrenceStart: null,
-        tags: [],
-        parentId: newId,
-        position: index + 1,
-        subtasks: [],
-      }));
-      change = { type: "create", task: view };
+      change = { type: "create", task: pendingTask(input, draft, tags) };
       request = () => ({ type: "create", input });
-      lists = [listKey(projectId)];
+      lists = [listKey(input.projectId)];
     } else {
       const from = toDraft(base);
       const values = changedValues(from, draft, editor.lost, tags, editor.restarting);

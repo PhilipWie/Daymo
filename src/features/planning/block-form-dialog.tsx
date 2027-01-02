@@ -201,6 +201,22 @@ function BlockForm({ editor, editors, opening, onOpenTask, onSave }: FormProps) 
         timeZone={timeZone}
         onChange={(minutes) => set({ minutes })}
       />
+      {editor.toggle && base && !gone && (
+        <Button
+          variant="secondary"
+          className="self-start"
+          aria-disabled={saving}
+          onClick={() => {
+            if (saving) return;
+            editor.toggle!();
+            // Input stays, and the form with it.
+            if (!isUnsaved(editor)) editors.close();
+            else editors.put({ ...editor, toggle: undefined });
+          }}
+        >
+          {tasks(base.completed ? "reopenEntry" : "completeEntry")}
+        </Button>
+      )}
       {editor.offersTask && (
         <Button
           variant="quiet"

@@ -1,110 +1,104 @@
 "use client";
 
-// One event or due task, as a button that opens it or as a link, on one line.
-import { CalendarRange, ListTodo, Repeat } from "lucide-react";
-import Link from "next/link";
+// One event, block or due task on one line: its check box, and a button that
+// opens it.
+import { Repeat } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { PointerEvent } from "react";
 
 import { softClasses } from "@/components/ui/color-dot";
-import { inboxPath, projectPath } from "@/features/tasks/paths";
 import { colorName } from "@/lib/project-colors";
 
 import type { AgendaItem } from "./agenda";
+import { dueEvent } from "./blocks";
+import { EntryCheck } from "./entry-check";
 import { eventKey, type EventView } from "./types";
 import { useDrag } from "./use-drag";
 
 export type OpenEvent = (event: EventView) => void;
 
-type Props = {
-  item: AgendaItem;
-  onOpen: OpenEvent;
-  className?: string;
-};
+/** A task without a time as the event that the others are. */
+export const eventOf = (item: AgendaItem): EventView =>
+  // A whole day has no zone.
+  item.kind === "task" ? dueEvent(item.task, "UTC") : item.event;
 
-/** The colour of its project, and without one by what it is. */
-export function entryColors(item: AgendaItem): string {
-  if (item.kind === "task") return softClasses[colorName(item.task.projectColor ?? "")];
-  const { block } = item.event;
-  if (block) return softClasses[colorName(block.projectColor ?? "")];
-  return item.kind === "bar" ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
+/** The colour of its project, and for an event by how long it is. */
+export function entryColors(event: EventView, bar = false): string {
+  const task = event.block ?? event.due;
+  if (task) return softClasses[colorName(task.projectColor ?? "")];
+  return bar ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
 }
 
-export function Entry({ item, onOpen, className = "" }: Props) {
+/** The title of an entry with what is said beside it. */
+export function EntryTitle({ event }: { event: EventView }) {
   const t = useTranslations("Calendar");
   const planning = useTranslations("Planning");
-  const { press } = useDrag();
-  // By whole days. Due tasks stay where they are.
-  const onPointerDown =
-    press && item.kind !== "task" && !item.event.pending
-      ? (pointer: PointerEvent<HTMLElement>) => press({ type: "days", event: item.event }, pointer)
-      : undefined;
-  const base = `select-none [-webkit-touch-callout:none] flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-chip text-left font-semibold hover:brightness-95 min-h-11 px-2 text-sm md:min-h-7 ${className}`;
-  const title = item.kind === "task" ? item.task.title : item.event.title;
-  const text = (
-    <span className="min-w-0 flex-1">
-      <span className="block truncate">{title}</span>
-      {item.time && <span className="sr-only"> {item.time}</span>}
-    </span>
-  );
-
-  if (item.kind === "task") {
-    const { projectId, projectName } = item.task;
-    return (
-      <Link
-        href={projectId ? projectPath(projectId) : inboxPath}
-        className={`${base} ${entryColors(item)} ${item.task.pending ? "opacity-60" : ""}`}
-      >
-        <ListTodo aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="sr-only">{t("task")}: </span>
-        {text}
-        {projectName && <span className="sr-only">, {projectName}</span>}
-      </Link>
-    );
-  }
-  const { block } = item.event;
-  if (block) {
-    return (
-      <button
-        type="button"
-        data-event={eventKey(item.event)}
-        data-event-id={item.event.id}
-        aria-disabled={item.event.pending || undefined}
-        onPointerDown={onPointerDown}
-        onClick={() => {
-          if (!item.event.pending) onOpen(item.event);
-        }}
-        className={`${base} ${entryColors(item)} ${block.completed ? "line-through" : ""} aria-disabled:cursor-default aria-disabled:opacity-60`}
-      >
-        <CalendarRange aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="sr-only">{planning("plannedTask")}: </span>
-        {text}
-        {block.completed && <span className="sr-only">, {planning("done")}</span>}
-        {block.projectName && <span className="sr-only">, {block.projectName}</span>}
-      </button>
-    );
-  }
+  const repeats = !!event.occurrenceDate || !!event.due?.repeats;
   return (
-    <button
-      type="button"
-      data-event={eventKey(item.event)}
-      data-event-id={item.event.id}
-      // Not until the server has it, as with tasks.
-      aria-disabled={item.event.pending || undefined}
-      onPointerDown={onPointerDown}
-      onClick={() => {
-        if (!item.event.pending) onOpen(item.event);
-      }}
-      className={`${base} ${entryColors(item)} aria-disabled:cursor-default aria-disabled:opacity-60`}
-    >
-      {item.event.occurrenceDate && (
+    <>
+      {repeats && (
         <>
-          <Repeat aria-hidden="true" className="size-3.5 shrink-0" />
+          <Repeat aria-hidden="true" className="mr-1 inline size-3 align-[-1px]" />
           <span className="sr-only">{t("repeats")}: </span>
         </>
       )}
-      {text}
-    </button>
+      {event.block && <span className="sr-only">{planning("plannedTask")}: </span>}
+      {event.due && <span className="sr-only">{t("task")}: </span>}
+      {event.title}
+      {event.completed && <span className="sr-only">, {planning("done")}</span>}
+    </>
+  );
+}
+
+type Props = {
+  item: AgendaItem;
+  onOpen: OpenEvent;
+  /** In a column that has no room for a check box on a phone. */
+  narrow?: boolean;
+  className?: string;
+};
+
+export function Entry({ item, onOpen, narrow = false, className = "" }: Props) {
+  const { press } = useDrag();
+  const event = eventOf(item);
+  const project = (event.block ?? event.due)?.projectName;
+  // By whole days.
+  const onPointerDown =
+    press && !event.pending
+      ? (pointer: PointerEvent<HTMLElement>) => press({ type: "days", event }, pointer)
+      : undefined;
+
+  return (
+    <div
+      data-drag-box
+      className={`flex w-full min-w-0 rounded-chip ${entryColors(event, item.kind === "bar")} ${event.pending ? "opacity-60" : ""}`}
+    >
+      <EntryCheck
+        event={event}
+        wide={!narrow}
+        className={`items-center *:mt-0 ${narrow ? "max-md:hidden" : ""}`}
+      />
+      <button
+        type="button"
+        data-event={eventKey(event)}
+        data-event-id={event.id}
+        // Not until the server has it, as with tasks.
+        aria-disabled={event.pending || undefined}
+        onPointerDown={onPointerDown}
+        onClick={() => {
+          if (!event.pending) onOpen(event);
+        }}
+        className={`select-none [-webkit-touch-callout:none] flex min-h-11 min-w-0 flex-1 cursor-pointer items-center rounded-chip pr-2 pl-1 text-left text-sm font-semibold hover:brightness-95 aria-disabled:cursor-default md:min-h-7 ${narrow ? "max-md:pl-2" : ""} ${className}`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate ${event.completed ? "text-muted line-through" : ""}`}>
+            <EntryTitle event={event} />
+          </span>
+          {item.time && <span className="sr-only"> {item.time}</span>}
+        </span>
+        {project && <span className="sr-only">, {project}</span>}
+      </button>
+    </div>
   );
 }
 

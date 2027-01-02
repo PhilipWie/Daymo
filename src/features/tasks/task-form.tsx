@@ -4,9 +4,10 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEven
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { More } from "@/components/ui/more";
 import { ColorDot } from "@/components/ui/color-dot";
 import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
-import { PlannedTime } from "@/features/planning/planned-time";
+import { PlannedTime, usePlannedLabel } from "@/features/planning/planned-time";
 import { usePlanning } from "@/features/planning/planning-provider";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
@@ -18,10 +19,19 @@ import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
 import { maxLength, maxTagsPerTask } from "@/lib/task-input";
 import { taskPriorities, type TaskPriority } from "@/lib/task-values";
 
-import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./draft";
+import {
+  checkDraft,
+  seriesStart,
+  tagLabel,
+  toDraft,
+  type Draft,
+  type FieldName,
+} from "./draft";
+import { useMoreSummary } from "./more-summary";
 import { NewSubtasks } from "./new-subtasks";
 import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
 import { RepeatField } from "./repeat-field";
+import { useTasks } from "./tasks-provider";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
@@ -33,7 +43,7 @@ export type TaskFormProps = {
   task: TaskView | undefined;
   meta: Meta;
   titleField: React.RefObject<HTMLInputElement | null>;
-  /** In the panel beside a list: it stays open, and is ordered for it. */
+  /** In the panel beside a list: it stays open, and keeps the actions in view. */
   panel?: boolean;
   onClose: () => void;
   onChange: (editor: Editor) => void;
@@ -45,6 +55,9 @@ export type TaskFormProps = {
 
 const noChanges = () => () => {};
 
+/** What the form shows without "More". */
+const shownFields = ["title", "projectId", "subtasks"];
+
 const inputClass =
   "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
@@ -52,6 +65,9 @@ export function TaskForm(props: TaskFormProps) {
   const { editor, task, meta, titleField, panel, onChange, onSubmit, onTrash, onDiscard } = props;
   const { onClose, onSaveAsNew } = props;
   const t = useTranslations("Tasks");
+  const { toggle } = useTasks();
+  const plannedLabel = usePlannedLabel();
+  const summaryText = useMoreSummary();
   const notesId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
@@ -100,6 +116,13 @@ export function TaskForm(props: TaskFormProps) {
   useEffect(() => {
     if (conflict) conflictBox.current?.focus();
   }, [conflict]);
+  // Errors of the server open "More" too. Not while the focus is elsewhere.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active !== document.body && !form.current?.contains(active)) return;
+    if (active?.matches('[aria-invalid="true"]')) return;
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [errors]);
 
   function set(values: Partial<Draft>) {
     if (!saving) onChange({ ...editor, draft: { ...draft, ...values }, errors: {} });
@@ -192,7 +215,26 @@ export function TaskForm(props: TaskFormProps) {
     (project) => !project.archived || project.id === draft.projectId,
   );
 
-  /** What stands first in both orders. */
+  const planned = task?.planned;
+  const summary = [
+    summaryText({
+      date: draft.dueDate,
+      time: draft.dueTime,
+      minutes: draft.estimateMinutes,
+      repeat: draft.repeat,
+      start: seriesStart(editor.base, draft).start,
+      notes: draft.notes,
+      priority: draft.priority,
+      tags: [
+        ...draft.tags.flatMap((key) => tagLabel(key, meta.tags) ?? []),
+        ...(draft.tagText.trim() ? [draft.tagText.trim()] : []),
+      ],
+    }),
+    planned && plannedLabel(planned, meta.timeZone, new Date()),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const top = (
     <>
       {conflict && (
@@ -272,9 +314,8 @@ export function TaskForm(props: TaskFormProps) {
       onChange={(projectId) => set({ projectId })}
     />
   );
-  const otherFields = (
-    <>
-      <Select<TaskPriority>
+  const priorityField = (
+    <Select<TaskPriority>
         name="priority"
         label={t("field.priority")}
         value={draft.priority}
@@ -284,7 +325,10 @@ export function TaskForm(props: TaskFormProps) {
           label: t(`priority.${priority}`),
         }))}
         onChange={(priority) => set({ priority })}
-      />
+    />
+  );
+  const dueFields = (
+    <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           ref={dateField}
@@ -323,6 +367,16 @@ export function TaskForm(props: TaskFormProps) {
           onChange={(event) => set({ dueTime: event.target.value })}
         />
       </div>
+      <TextField
+        name="estimateMinutes"
+        inputMode="numeric"
+        autoComplete="off"
+        label={t("field.estimate")}
+        value={draft.estimateMinutes}
+        error={message("estimateMinutes")}
+        readOnly={saving}
+        onChange={(event) => set({ estimateMinutes: event.target.value })}
+      />
       {draft.dueDate && (
         <Button
           variant="quiet"
@@ -337,7 +391,10 @@ export function TaskForm(props: TaskFormProps) {
           {t("removeDate")}
         </Button>
       )}
-
+    </>
+  );
+  const repeatFields = (
+    <>
       {parentId ? (
         <p className="text-sm text-muted">{t("repeat.notForSubtasks")}</p>
       ) : (
@@ -351,20 +408,36 @@ export function TaskForm(props: TaskFormProps) {
           onRestart={(restart) => set({ restart })}
         />
       )}
-
-      <TagField
+    </>
+  );
+  const tagField = (
+    <TagField
         tags={draft.tags}
         text={draft.tagText}
         known={meta.tags}
         error={message("tags")}
         readOnly={saving}
         onChange={(tags, tagText) => set({ tags, tagText })}
-      />
-    </>
+    />
   );
   const planningRow = task && !gone && (
     // The form of the block takes this one's place, which drops half filled fields.
     <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+  );
+  const doneRow = editor.base && task && !gone && !task.pending && (
+    <Button
+      variant="secondary"
+      className="self-start"
+      aria-disabled={saving}
+      onClick={() => {
+        if (saving) return;
+        toggle(task);
+        // The panel stays on its task, and so does a dialog with input.
+        if (!panel && !isUnsaved(editor)) onClose();
+      }}
+    >
+      {t(task.status === "completed" ? "reopenEntry" : "completeEntry")}
+    </Button>
   );
   const focusRow = editor.base && task && !gone && (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -461,35 +534,45 @@ export function TaskForm(props: TaskFormProps) {
     )
   );
 
+  const bottom = (
+    <>
+      {problems}
+      {footer}
+    </>
+  );
+
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       {top}
-      {panel ? (
+      {projectField}
+      {subtaskList}
+      {panel && (
         <>
-          {planningRow}
-          {projectField}
-          {subtaskList}
+          {doneRow}
           {focusRow}
           {!conflict && !confirming && trashButton && <div>{trashButton}</div>}
-          {notesField}
-          {otherFields}
-          {/* Stays in view while the panel scrolls. */}
-          <div className="sticky bottom-0 flex flex-col gap-4 bg-control-soft pt-2 pb-5">
-            {problems}
-            {footer}
-          </div>
         </>
+      )}
+      <More
+        summary={summary}
+        force={Object.keys(errors).some((field) => !shownFields.includes(field))}
+      >
+        {dueFields}
+        {notesField}
+        {repeatFields}
+        {priorityField}
+        {tagField}
+        {planningRow}
+        {!panel && doneRow}
+        {!panel && focusRow}
+      </More>
+      {panel ? (
+        // Stays in view while the panel scrolls.
+        <div className="sticky bottom-0 flex flex-col gap-4 bg-control-soft pt-2 pb-5">
+          {bottom}
+        </div>
       ) : (
-        <>
-          {notesField}
-          {projectField}
-          {otherFields}
-          {planningRow}
-          {focusRow}
-          {subtaskList}
-          {problems}
-          {footer}
-        </>
+        bottom
       )}
     </form>
   );

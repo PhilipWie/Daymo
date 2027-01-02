@@ -2,7 +2,6 @@
 
 // Creates, changes and deletes an event. The input and what happens to it are in
 // `use-event-editor.ts`.
-import { Check } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   useEffect,
@@ -19,24 +18,32 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
+import { More } from "@/components/ui/more";
 import { TextField } from "@/components/ui/text-field";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { eventYears } from "@/lib/event-input";
 import { eventTimeText } from "@/lib/event-time";
 import { formatPlainDate } from "@/lib/format";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
-import { ruleOf } from "@/lib/recurrence/repeat";
-import { parseRule } from "@/lib/recurrence/rule";
+import { noRepeat } from "@/lib/recurrence/repeat";
 import { maxLength } from "@/lib/task-input";
+import { tagLabel } from "@/features/tasks/draft";
+import { useMoreSummary, useRuleText } from "@/features/tasks/more-summary";
+import { NewSubtasks } from "@/features/tasks/new-subtasks";
+import { useTasks } from "@/features/tasks/tasks-provider";
 
 import { NotesField } from "./notes-field";
-import { draftOf, setAllDay, setStart, type EventDraft, type FieldName } from "./draft";
-import { TaskEntryForm } from "./task-entry-form";
+import { draftOf, isDay, setAllDay, setStart, type EventDraft, type FieldName } from "./draft";
+import { ProjectField, TaskFields, useSaveTask } from "./new-entry-fields";
+import { isEvent, pastMidnight, setEnd, taskDraft, type TaskEntry } from "./task-entry";
 import { isUnsaved, type EventEditor, type useEventEditor } from "./use-event-editor";
 
 type Events = ReturnType<typeof useEventEditor>;
 
 const days = { min: `${eventYears.first}-01-01`, max: `${eventYears.last}-12-31` };
+
+/** What the form shows without "More". */
+const shownFields = ["title", "projectId", "subtasks"];
 
 type Props = {
   events: Events;
@@ -50,8 +57,6 @@ export function EventFormDialog({ events, hidden }: Props) {
   const editor = hidden ? undefined : events.editor;
   useHoldErrors(!!events.editor);
   useBackCloses(!!editor, events.close);
-
-  const asTask = !!editor?.task?.selected;
 
   /** After saving or deleting: to the event if it is there, else to "New entry". */
   function returnFocus(opener: Element | null) {
@@ -72,74 +77,28 @@ export function EventFormDialog({ events, hidden }: Props) {
       open={!!editor}
       onClose={events.close}
       onDismiss={editor && (() => events.remove(editor))}
-      title={t(editor?.base ? "form.edit" : asTask ? "form.newTask" : "form.new")}
+      title={t(editor?.base ? "form.edit" : "form.new")}
       initialFocus={editor && !editor.base ? titleField : undefined}
       returnFocus={returnFocus}
     >
-      {editor && (
-        <div className="flex flex-col gap-4">
-          {!editor.base && (
-            <div>
-              <KindChoice editor={editor} events={events} />
-              <OtherKindWarning editor={editor} />
-            </div>
-          )}
-          {asTask ? (
-            <TaskEntryForm editor={editor} events={events} titleField={titleField} />
-          ) : (
-            <EventForm editor={editor} events={events} titleField={titleField} />
-          )}
-        </div>
-      )}
+      {editor &&
+        // Only a new entry can be saved as a task, and stays one also after a conflict.
+        (editor.task ? (
+          <NewEntryForm editor={editor} events={events} titleField={titleField} />
+        ) : (
+          <EventForm editor={editor} events={events} titleField={titleField} />
+        ))}
     </Dialog>
   );
 }
 
-/** Whether the new entry is an event or a task. */
-function KindChoice({ editor, events }: { editor: EventEditor; events: Events }) {
-  const t = useTranslations("Calendar");
-  return (
-    <fieldset>
-      <legend className="sr-only">{t("entry.legend")}</legend>
-      <div className="grid grid-cols-2 gap-1 rounded-control bg-control p-1">
-        {(["event", "task"] as const).map((kind) => (
-          <label key={kind} className="cursor-pointer">
-            <input
-              type="radio"
-              name="kind"
-              checked={(kind === "task") === !!editor.task?.selected}
-              aria-disabled={editor.saving || undefined}
-              onChange={() => events.setKind(editor, kind === "task")}
-              className="peer sr-only"
-            />
-            {/* The mark does not rely on colour, and keeps its place while hidden. */}
-            <span className="flex min-h-11 items-center justify-center gap-2 rounded-control font-medium peer-checked:bg-surface peer-checked:text-text-strong peer-focus-visible:outline-3 peer-focus-visible:outline-focus-ring peer-checked:[&>svg]:visible">
-              <Check aria-hidden="true" className="invisible size-4 shrink-0" />
-              {t(`entry.${kind}`)}
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-/** An attempt of the kind that is not chosen may have been saved, or was. */
-function OtherKindWarning({ editor }: { editor: EventEditor }) {
-  const t = useTranslations("Calendar");
-  const other = editor.task?.selected ? "Event" : "Task";
-  const saved = editor.savedLate?.[other === "Event" ? "event" : "task"];
-  const lost = other === "Event" ? editor.lost : (editor.task?.lost ?? []);
-  const state = saved ? "saved" : lost.length > 0 ? "maybe" : null;
-  // There before the text, so that it is announced.
-  return (
-    <p
-      role="status"
-      className={state ? "mt-3 rounded-control border border-danger-ink bg-surface p-3" : undefined}
-    >
-      {state && t(`entry.${state}${other}`)}
-    </p>
-  );
+/** An attempt of the other kind may have been saved, or was. */
+function otherKind(editor: EventEditor) {
+  if (!editor.task) return null;
+  const other = isEvent(editor.draft) ? "Task" : "Event";
+  if (editor.savedLate?.[other === "Event" ? "event" : "task"]) return `saved${other}` as const;
+  const lost = other === "Event" ? editor.lost : editor.task.lost;
+  return lost.length > 0 ? (`maybe${other}` as const) : null;
 }
 
 type FormProps = {
@@ -148,10 +107,24 @@ type FormProps = {
   titleField: RefObject<HTMLInputElement | null>;
 };
 
-function EventForm({ editor, events, titleField }: FormProps) {
+function NewEntryForm(props: FormProps) {
+  const saveTask = useSaveTask(props.events);
+  return <EventForm {...props} saveTask={saveTask} />;
+}
+
+/** The form of a new entry and of an event. */
+function EventForm({
+  editor,
+  events,
+  titleField,
+  saveTask,
+}: FormProps & { saveTask?: ReturnType<typeof useSaveTask> }) {
   const t = useTranslations("Calendar");
   const tasks = useTranslations("Tasks");
   const cancel = useTranslations("Projects");
+  const locale = useLocale();
+  const summaryText = useMoreSummary();
+  const { meta } = useTasks();
   const form = useRef<HTMLFormElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
@@ -160,6 +133,30 @@ function EventForm({ editor, events, titleField }: FormProps) {
   // One occurrence follows the rule of its series.
   const hasRule = gone || scope !== "one";
   const scoped = !!occurrence && !gone;
+  // A new entry is a task as long as it can be one.
+  const entry = editor.base || gone ? undefined : editor.task;
+  const task = entry && !isEvent(draft) ? entry : undefined;
+  const other = gone ? null : otherKind(editor);
+  const multiDay = draft.endDate > draft.startDate && !pastMidnight(draft);
+  const inZone = !draft.allDay && draft.timeZone !== userZone;
+  const summary = [
+    summaryText({
+      date: draft.startDate,
+      time: draft.allDay ? t("allDay") : draft.startTime,
+      endDate: multiDay ? draft.endDate : undefined,
+      endTime: draft.allDay ? undefined : draft.endTime,
+      repeat: hasRule ? draft.repeat : noRepeat,
+      notes: draft.notes,
+      priority: task?.priority,
+      tags: task && [
+        ...task.tags.flatMap((key) => tagLabel(key, meta?.tags ?? []) ?? []),
+        ...(task.tagText.trim() ? [task.tagText.trim()] : []),
+      ],
+    }),
+    inZone && t("form.timesIn", { zone: draft.timeZone }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -180,12 +177,16 @@ function EventForm({ editor, events, titleField }: FormProps) {
     events.put({ ...editor, draft: next, errors: {}, asking: undefined, dates: undefined });
   }
   const set = (values: Partial<EventDraft>) => change({ ...draft, ...values });
+  function setEntry(values: Partial<TaskEntry>) {
+    if (!saving) events.put({ ...editor, task: { ...entry!, ...values }, errors: {} });
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     // Saving on top of a change elsewhere takes the button that says so.
     if (saving || conflict || asking || dates) return;
     if (gone) return events.saveAsNew(editor);
+    if (task) return saveTask!(editor, task);
     events.save(editor);
   }
 
@@ -251,64 +252,101 @@ function EventForm({ editor, events, titleField }: FormProps) {
         autoComplete="off"
         onChange={(event) => set({ title: event.target.value })}
       />
-      <label className="flex min-h-11 items-center gap-3 self-start font-medium">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={draft.allDay}
-          aria-disabled={saving || undefined}
-          onChange={(event) => change(setAllDay(draft, event.target.checked))}
-          className="size-5 accent-accent-ink"
+      {task && <ProjectField entry={task} editor={editor} onChange={setEntry} />}
+      {task && (
+        <NewSubtasks
+          draft={taskDraft(draft, task)}
+          error={errors.subtasks}
+          readOnly={saving}
+          onChange={setEntry}
         />
-        {t("allDay")}
-      </label>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <TextField
-          type="date"
-          {...field("startDate")}
-          {...days}
-          label={t("field.start")}
-          onChange={(event) => change(setStart(draft, { startDate: event.target.value }))}
-        />
+      )}
+      <More
+        summary={summary}
+        force={Object.keys(errors).some((name) => !shownFields.includes(name))}
+      >
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+            <TextField
+              type="date"
+              {...field("startDate")}
+              {...days}
+              label={t("field.day")}
+              onChange={(event) => change(setStart(draft, { startDate: event.target.value }))}
+            />
+          </div>
+          <label className="flex min-h-11 items-center gap-3 font-medium">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.allDay}
+              aria-disabled={saving || undefined}
+              onChange={(event) => change(setAllDay(draft, event.target.checked))}
+              className="size-5 accent-accent-ink"
+            />
+            {t("allDay")}
+          </label>
+        </div>
         {!draft.allDay && (
-          <TextField
-            type="time"
-            {...field("startTime")}
-            label={t("field.startTime")}
-            onChange={(event) => change(setStart(draft, { startTime: event.target.value }))}
-          />
+          <div className="grid grid-cols-2 gap-4">
+            <TextField
+              type="time"
+              {...field("startTime")}
+              label={t("field.start")}
+              onChange={(event) => change(setStart(draft, { startTime: event.target.value }))}
+            />
+            <TextField
+              type="time"
+              {...field("endTime")}
+              label={t("field.end")}
+              onChange={(event) => change(setEnd(draft, event.target.value))}
+            />
+          </div>
         )}
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {!draft.allDay && isDay(draft.endDate) && draft.endDate > draft.startDate && (
+          <p className="text-sm text-muted">
+            {t("form.endsOn", { date: formatPlainDate(draft.endDate, { locale }) })}
+          </p>
+        )}
+        {inZone && (
+          <p className="text-sm break-words text-muted">
+            {t("form.timesIn", { zone: draft.timeZone })}
+          </p>
+        )}
         <TextField
           type="date"
           {...field("endDate")}
           {...days}
-          label={t(draft.allDay ? "field.lastDay" : "field.end")}
-          onChange={(event) => set({ endDate: event.target.value })}
+          label={t("field.lastDay")}
+          onChange={(event) => set({ endDate: event.target.value, rolled: false })}
         />
-        {!draft.allDay && (
-          <TextField
-            type="time"
-            {...field("endTime")}
-            label={t("field.endTime")}
-            onChange={(event) => set({ endTime: event.target.value })}
-          />
+        <NotesField
+          value={draft.notes}
+          error={errors.notes}
+          readOnly={saving}
+          onChange={(notes) => set({ notes })}
+        />
+        {hasRule && <EventRepeat draft={draft} errors={errors} saving={saving} onChange={set} />}
+        {task && <TaskFields entry={task} editor={editor} onChange={setEntry} />}
+        {/* A series is completed one occurrence at a time. */}
+        {editor.base && !gone && !conflict && !editor.base.recurrenceRule && (
+          <Button
+            variant="secondary"
+            className="self-start"
+            aria-disabled={saving}
+            onClick={() => events.toggleFrom(editor)}
+          >
+            {tasks(editor.base.completed ? "reopenEntry" : "completeEntry")}
+          </Button>
         )}
-      </div>
-      {!draft.allDay && draft.timeZone !== userZone && (
-        <p className="text-sm break-words text-muted">
-          {t("form.timesIn", { zone: draft.timeZone })}
-        </p>
-      )}
-      {hasRule && <EventRepeat draft={draft} errors={errors} saving={saving} onChange={set} />}
-      <NotesField
-        value={draft.notes}
-        error={errors.notes}
-        readOnly={saving}
-        onChange={(notes) => set({ notes })}
-      />
-
+      </More>
+      {/* There before the text, so that it is announced. */}
+      <p
+        role="status"
+        className={other ? "rounded-control border border-danger-ink bg-surface p-3" : "sr-only"}
+      >
+        {other && t(`entry.${other}`)}
+      </p>
       {gone && (
         <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">
           {t("form.gone")}
@@ -316,6 +354,12 @@ function EventForm({ editor, events, titleField }: FormProps) {
       )}
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
       {failure && !saving && <FailureMessage failure={failure} signedOut={editor.signedOut} />}
+      {/* By the buttons, where it is seen. There before the sentence, so that it is announced. */}
+      {entry && (
+        <p role="status" className={task ? "sr-only" : "text-sm text-muted"}>
+          {!task && t("entry.eventOnly")}
+        </p>
+      )}
 
       {dates ? (
         <Question
@@ -385,7 +429,7 @@ function EventForm({ editor, events, titleField }: FormProps) {
                 {cancel("cancel")}
               </Button>
               <Button type="submit" pending={saving}>
-                {gone ? t("form.saveAsNew") : tasks("save")}
+                {gone ? t("form.saveAsNew") : other ? t("entry.saveAnyway") : tasks("save")}
               </Button>
             </div>
           </div>
@@ -406,12 +450,10 @@ type RepeatProps = {
 function EventRepeat({ draft, errors, saving, onChange }: RepeatProps) {
   const t = useTranslations("Calendar");
   const tasks = useTranslations("Tasks");
-  const words = useTranslations("Recurrence");
-  const locale = useLocale();
+  const ruleText = useRuleText();
   const { repeat, startDate } = draft;
-  const rule = ruleOf(repeat);
-  const valid = rule !== null && "rule" in parseRule(rule);
-  const parts = valid ? describeRule(rule, startDate || null) : null;
+  const words = ruleText(repeat, startDate);
+  const parts = words?.parts;
 
   return (
     <RepeatInputs
@@ -425,7 +467,7 @@ function EventRepeat({ draft, errors, saving, onChange }: RepeatProps) {
           {repeat.mode === "other" && (
             <p className="break-words">{t("form.unsupportedRule", { rule: repeat.stored })}</p>
           )}
-          {parts && <p className="font-medium">{recurrenceText(parts, words, locale)}</p>}
+          {words && <p className="font-medium">{words.text}</p>}
           {parts?.frequency === "MONTHLY" && parts.day !== null && parts.day > 28 && (
             <p className="text-muted">{tasks("repeat.shortMonths", { day: parts.day })}</p>
           )}

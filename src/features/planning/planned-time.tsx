@@ -31,13 +31,27 @@ export function usePlannedText() {
   };
 }
 
+const isPast = (planned: PlannedView, now: Date) => Date.parse(planned.endsAt) <= now.getTime();
+
+/** "Planned: today, 14:00 – 14:30 +2", or that it was planned last. */
+export function usePlannedLabel() {
+  const t = useTranslations("Planning");
+  const text = usePlannedText();
+  return (planned: PlannedView, timeZone: string, now: Date) => {
+    const label = t(isPast(planned, now) ? "past" : "planned", {
+      when: text(planned, timeZone, now),
+    });
+    return planned.more > 0 ? `${label} ${t("more", { count: planned.more })}` : label;
+  };
+}
+
 type Props = { planned: PlannedView; timeZone: string; now: Date };
 
 /** The last block of a task is muted, and says that it is past. */
 export function PlannedTime({ planned, timeZone, now }: Props) {
   const t = useTranslations("Planning");
   const text = usePlannedText();
-  const past = Date.parse(planned.endsAt) <= now.getTime();
+  const past = isPast(planned, now);
 
   return (
     <span className={`inline-flex min-w-0 items-center gap-1 ${past ? "text-muted" : "text-text"}`}>

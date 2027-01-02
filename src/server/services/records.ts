@@ -7,6 +7,7 @@ import { auditLog } from "../db/schema";
 
 import { kindNames, kinds, type ItemKind } from "./kinds";
 import type { Reader } from "./queries";
+import { invalid, notFound, ok } from "./results";
 
 export * from "./queries";
 
@@ -59,4 +60,18 @@ export async function inHistory(read: Reader, entity: AuditedEntity, id: string)
     .where(and(eq(auditLog.entityType, entity), eq(auditLog.entityId, id)))
     .limit(1);
   return !!row;
+}
+
+/**
+ * The answer to the same request again, for an item that is created with an ID
+ * of the caller. Undefined if it can be created.
+ */
+export async function repeated<E extends ItemKind>(read: Reader, entity: E, givenId: string) {
+  const existing = await loadItem(read, entity, givenId);
+  if (existing) return "deletedAt" in existing && existing.deletedAt ? notFound : ok(existing);
+  // Deleted for good or removed: a late repetition must not bring it back.
+  if (await inHistory(read, entity, givenId)) return notFound;
+  if (await idOfAnotherKind(read, entity, [givenId])) {
+    return invalid("invalid_input", { fields: ["id"] });
+  }
 }

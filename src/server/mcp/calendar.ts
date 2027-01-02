@@ -37,6 +37,13 @@ export const entrySchema = z.object({
     .optional()
     .describe("Of a series: the date that names this occurrence, also if it was moved."),
   changed: z.boolean().optional().describe("Of a series: this occurrence differs from it."),
+  completed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Of an event: it is marked as done. Of a series, that of this occurrence, and always " +
+        "false for the series as a whole.",
+    ),
   taskId: z.string().optional().describe("Of a time block."),
   taskCompleted: z.boolean().optional().describe("Of a time block."),
 });
@@ -58,7 +65,7 @@ type EventShown = Pick<
   ListedEvent,
   "id" | "title" | "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate" | "version"
 > &
-  Pick<ListedEvent, "recurrenceRule"> &
+  Pick<ListedEvent, "recurrenceRule" | "completedAt"> &
   Partial<Pick<ListedEvent, "occurrenceDate" | "changed">>;
 
 /** An event, or one occurrence of a series, without its notes. */
@@ -71,6 +78,7 @@ export const eventEntry = (event: EventShown, timeZone: string) =>
     start: event.allDay ? event.startDate! : isoWithOffset(event.startsAt!, timeZone),
     end: event.allDay ? event.endDate! : isoWithOffset(event.endsAt!, timeZone),
     version: event.version,
+    completed: !!event.completedAt,
     repeats: !!event.recurrenceRule,
     ...(event.occurrenceDate && {
       occurrenceDate: event.occurrenceDate,
@@ -137,6 +145,7 @@ const list = defineTool({
     "before you change it. A repeating event is listed once per occurrence.",
     "Timed entries have ISO 8601 times with offset, all-day events have dates, the last",
     "one included. Everything that touches the range is listed, also if it starts before.",
+    "`completed` says whether an event or occurrence is marked as done, see complete_event.",
     `Notes are cut after ${NOTES_LENGTH} characters, marked with '…' and \`notesTruncated\`.`,
     "To find free time, call find_free_slots instead of working it out from this list.",
   ].join(" "),

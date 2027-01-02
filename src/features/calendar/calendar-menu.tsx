@@ -4,7 +4,6 @@
 // its own. A disclosure with links and buttons, not an ARIA menu. CSS alone says
 // which entries a phone has and which a wide screen.
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { useDisclosure } from "@/components/ui/use-disclosure";
@@ -12,8 +11,8 @@ import { useTasks } from "@/features/tasks/tasks-provider";
 import type { PlainDate } from "@/lib/format";
 
 import { calendarAddress, stepDate, type CalendarAddress } from "./address";
+import { CalendarLink } from "./navigation";
 import type { CalendarView } from "./types";
-import type { Steps } from "./use-steps";
 import { ZoomEntries } from "./zoom-controls";
 
 const itemClass =
@@ -25,32 +24,25 @@ type Props = {
   buttonId: string;
   open: boolean;
   onClose: () => void;
+  /** Of the address. */
   view: CalendarView | null;
-  steps: Steps;
-  today: PlainDate;
+  date: PlainDate;
   unplanned?: number;
   onUnplanned: () => void;
 };
 
 export function CalendarMenu(props: Props) {
-  const { id, buttonId, open, onClose, view, steps, today, unplanned, onUnplanned } = props;
+  const { id, buttonId, open, onClose, view, date, unplanned, onUnplanned } = props;
   const t = useTranslations("Calendar");
   const planning = useTranslations("Planning");
   const quickAdd = useTranslations("QuickAdd");
   const { openQuickAdd } = useTasks();
-  const { from, go } = steps;
 
   const choose = useDisclosure({ open, id, buttonId, onClose });
 
-  /** A real link, which also remembers where it leads. */
-  const to = (target: CalendarAddress) => ({
-    href: calendarAddress(target),
-    onNavigate: () => go(target),
-    onClick: choose,
-  });
-  const by = from.view === "month" ? "month" : "week";
-  const step = (direction: -1 | 1) =>
-    to({ view: from.view, date: stepDate(by, from.date, direction) });
+  const to = (target: CalendarAddress) => ({ href: calendarAddress(target), onClick: choose });
+  const by = view === "month" ? "month" : "week";
+  const step = (direction: -1 | 1) => to({ view, date: stepDate(by, date, direction) });
   // Without a view, a phone shows the day and a wide screen the week, so the
   // day has an entry for each, of which one is marked.
   const views = [
@@ -85,39 +77,38 @@ export function CalendarMenu(props: Props) {
           <ul className="flex flex-col gap-0.5">
             {views.map(({ value, name, marked, only }) => (
               <li key={`${value} ${only}`} className={only}>
-                <Link
-                  {...to({ view: value, date: from.date })}
+                <CalendarLink
+                  {...to({ view: value, date })}
                   aria-current={marked ? "page" : undefined}
                   className={`${itemClass} aria-[current]:bg-accent-soft aria-[current]:font-semibold aria-[current]:text-accent-soft-ink`}
                 >
                   <span className="flex-1">{name}</span>
                   {marked && <Check aria-hidden="true" className="size-5 shrink-0" />}
-                </Link>
+                </CalendarLink>
               </li>
             ))}
             <li className="mt-1 flex gap-1 border-t border-border pt-1.5 md:hidden">
-              <Link {...step(-1)} aria-label={t(`previous.${by}`)} className={`${itemClass} px-3!`}>
+              <CalendarLink {...step(-1)} aria-label={t(`previous.${by}`)} className={`${itemClass} px-3!`}>
                 <ChevronLeft aria-hidden="true" className="size-5 shrink-0" />
                 {t(`view.${by}`)}
-              </Link>
-              <Link
+              </CalendarLink>
+              <CalendarLink
                 {...step(1)}
                 aria-label={t(`next.${by}`)}
                 className={`${itemClass} justify-end px-3!`}
               >
                 {t(`view.${by}`)}
                 <ChevronRight aria-hidden="true" className="size-5 shrink-0" />
-              </Link>
+              </CalendarLink>
             </li>
             <li className="md:mt-1 md:border-t md:border-border md:pt-1.5">
-              <Link
-                href={calendarAddress({ view: from.view })}
-                onNavigate={() => go({ view: from.view, date: today })}
+              <CalendarLink
+                href={calendarAddress({ view })}
                 onClick={choose}
                 className={itemClass}
               >
                 {t("today")}
-              </Link>
+              </CalendarLink>
             </li>
             {view !== "month" && (
               <li className="max-md:hidden">

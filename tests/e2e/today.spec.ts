@@ -28,6 +28,7 @@ test("a task goes from quick add through a time block and focus to done", async 
   // The name of the row also has the time, once it is planned.
   const row = todo.getByRole("button", { name: new RegExp(`^${title}`) });
   await row.click();
+  await button(page.getByRole("dialog"), "Mehr").click();
   await button(page.getByRole("dialog"), "Einplanen").click();
   const form = page.getByRole("dialog", { name: "Aufgabe einplanen" });
   // The form suggests the next half hour, which late in the evening is tomorrow.
@@ -45,6 +46,7 @@ test("a task goes from quick add through a time block and focus to done", async 
   await expect(entries.getByRole("button", { name: new RegExp(`${title} 23:00`) })).toBeVisible();
 
   await row.click();
+  await button(page.getByRole("dialog"), "Mehr").click();
   await button(page.getByRole("dialog"), `Fokus starten: ${title}`).click();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);

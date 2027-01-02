@@ -6,9 +6,8 @@ import { listFocusSchema } from "@/lib/focus-input";
 import { itemIdSchema } from "@/lib/task-input";
 import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
-import { json, readChange } from "@/server/change-route";
+import { json, readChange, versionsOf } from "@/server/change-route";
 import * as focus from "@/server/services/focus";
-import { changedVersions } from "@/server/services/history";
 import { setFocusLengths } from "@/server/services/user-settings";
 import type { Session } from "@/server/services/auth";
 
@@ -59,15 +58,12 @@ async function answer(session: Session, body: Body): Promise<FocusResult> {
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
-      const versions = changeId
-        ? await changedVersions(by, changeId).catch(() => undefined)
-        : undefined;
       return {
         status: "ok",
         item: wire(result.value),
         changed: changeId !== null,
         changeId,
-        versions: versions?.status === "ok" ? versions.value : [],
+        versions: await versionsOf(by, changeId),
       };
     }
     case "conflict":

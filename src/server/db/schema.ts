@@ -340,6 +340,13 @@ export const events = pgTable(
     // For a later sync. Empty for now.
     externalId: text(),
     externalEtag: text(),
+    /**
+     * When a single event was completed. A series has its completions per
+     * occurrence, in `eventCompletions`, and no meaning here. No check: a
+     * version of the app from before this column may turn a completed event
+     * into a series.
+     */
+    completedAt: timestamptz(),
     deletedAt: timestamptz(),
     version: version(),
     ...timestamps,
@@ -417,6 +424,20 @@ export const eventExceptions = pgTable(
     check("event_exceptions_ends_at_check", sql`${table.endsAt} >= ${table.startsAt}`),
     check("event_exceptions_end_date_check", sql`${table.endDate} >= ${table.startDate}`),
   ],
+);
+
+// The completed occurrences of series, named as in `eventExceptions`.
+export const eventCompletions = pgTable(
+  "event_completions",
+  {
+    eventId: uuid()
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    occurrenceDate: date().notNull(),
+    completedAt: timestamptz().notNull(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.occurrenceDate] })],
 );
 
 // Time that is planned for a task. It has no content of its own, and it goes
@@ -499,10 +520,11 @@ export const focusSessions = pgTable(
 );
 
 // One row for each changed item. Content of items is only in `before` and
-// `after`. Rows are never updated, with one exception: deleting an item for good
+// `after`. Rows are never updated, with two exceptions. Deleting an item for good
 // sets both to null in all its rows, and clears `taskId` in the rows of focus
-// sessions of a task that goes. A row without content is exactly one where
-// both are null, any other row has at least one of them.
+// sessions of a task that goes. A change older than 6 months gets both set to
+// null too. A row without content is exactly one where both are null, any other
+// row has at least one of them.
 export const auditLog = pgTable(
   "audit_log",
   {

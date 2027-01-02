@@ -1,4 +1,6 @@
 import { eq } from "drizzle-orm";
+import { PgTransaction } from "drizzle-orm/pg-core";
+import { cache } from "react";
 
 import type { FocusLengths } from "../../lib/focus";
 import { focusLengthsSchema } from "../../lib/focus-input";
@@ -21,15 +23,26 @@ export function setUserLocale(
   });
 }
 
-/** The time zone in which "today" and "overdue" are meant. */
-export function readTimeZone(by: Author, db: Pick<Database, "select"> = getDb()): Promise<string> {
+function selectTimeZone(userId: string, db: Pick<Database, "select">): Promise<string> {
   return withoutQueryDetails(async () => {
     const [user] = await db
       .select({ timeZone: users.timezone })
       .from(users)
-      .where(eq(users.id, by.userId));
+      .where(eq(users.id, userId));
     return user?.timeZone ?? defaultTimeZone;
   });
+}
+
+// A page asks for it many times. React keeps the answer while it renders one
+// page, and nowhere else.
+const onceForEachRender = cache(selectTimeZone);
+
+/** The time zone in which "today" and "overdue" are meant. */
+export function readTimeZone(by: Author, db: Pick<Database, "select"> = getDb()): Promise<string> {
+  // A change reads through its own transaction, every time.
+  return db instanceof PgTransaction
+    ? selectTimeZone(by.userId, db)
+    : onceForEachRender(by.userId, db);
 }
 
 export function getUserTimeZone(session: Session, db: Database = getDb()): Promise<string> {
