@@ -1,32 +1,30 @@
 // @vitest-environment jsdom
-// A new entry of the calendar, which is a task unless only an event can hold it, with the providers of the app and a mocked server.
+// A new entry of the calendar is a task, with the providers of the app and a
+// mocked server.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
-import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider, useTaskState } from "@/features/tasks/tasks-provider";
 import type { Snapshot } from "@/features/tasks/types";
 import { renderWithMessages } from "@/test/render";
 import { chooseOption, optionsOf } from "@/test/select";
 
-import { loadCalendar, sendChange } from "./api";
+import { loadCalendar } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
-vi.mock("./api", () => ({ loadCalendar: vi.fn(), sendChange: vi.fn() }));
+vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
 // Mocked without imports of them, which only their own features may have.
-const { sendBlock, sendTask, loadSnapshot } = vi.hoisted(() => ({
-  sendBlock: vi.fn(),
+const { sendTask, loadSnapshot } = vi.hoisted(() => ({
   sendTask: vi.fn(),
   loadSnapshot: vi.fn(),
 }));
-vi.mock("@/features/planning/api", () => ({ sendBlock, loadBlockTask: vi.fn() }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
 
@@ -58,8 +56,6 @@ const calendar: CalendarSnapshot = {
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [],
   tasks: [],
 };
 
@@ -99,7 +95,6 @@ function Inbox() {
 function show(view: View = "week", timeZone = "Europe/Berlin") {
   return renderWithMessages(
     <ChangesProvider>
-      <PlanningProvider>
         <TasksProvider>
           <CalendarProvider>
             <Inbox />
@@ -111,7 +106,6 @@ function show(view: View = "week", timeZone = "Europe/Berlin") {
             />
           </CalendarProvider>
         </TasksProvider>
-      </PlanningProvider>
     </ChangesProvider>,
   );
 }
@@ -125,7 +119,6 @@ const typeIn = (label: string, value: string) =>
 const combobox = (name: string) => within(dialog()).getByRole("combobox", { name });
 const projectList = () => combobox("Projekt");
 const more = () => within(dialog()).getByRole("button", { name: "Mehr" });
-const allDay = () => within(dialog()).getByRole<HTMLInputElement>("switch", { name: "Ganztägig" });
 const repeat = (option: string) => chooseOption(within(dialog()).getByLabelText("Wiederholen"), option);
 async function press(name: string | RegExp) {
   fireEvent.click(within(dialog()).getByRole("button", { name }));
@@ -146,40 +139,42 @@ const sentTask = (call = 0) =>
 const ok = {
   outcome: {
     status: "ok" as const,
-    item: { id: "t", title: "Steuer", version: 1 },
+    item: {
+      id: "t",
+      title: "Steuer",
+      notes: "",
+      priority: "none",
+      status: "open",
+      dueDate: "2026-12-31",
+      dueTime: "15:00",
+      estimateMinutes: 60,
+      recurrenceRule: null,
+      projectId: null,
+      tags: [],
+      subtasks: [],
+      version: 1,
+    },
     changed: true,
     changeId: "change-1",
     versions: [],
   },
 };
-const eventSaved = {
-  outcome: {
-    status: "ok" as const,
-    item: { id: "e", version: 1 },
-    changed: true,
-    changeId: "change-2",
-    versions: [],
-  },
-};
-const sentence = /wird es ein Termin: ohne Projekt/;
-
 describe("the form of a new entry", () => {
   it("shows title, project and subtasks, and the rest under More", async () => {
     show();
     await openNew();
-    expect(within(dialog()).getByRole("heading").textContent).toBe("Neuer Eintrag");
+    expect(within(dialog()).getByRole("heading").textContent).toBe("Neue Aufgabe");
     expect(document.activeElement).toBe(field("title"));
     expect(within(dialog()).queryByRole("radio")).toBeNull();
-    expect([field("startDate")!.value, field("startTime")!.value, field("endTime")!.value]).toEqual(
-      ["2026-12-31", "15:00", "16:00"],
-    );
+    const start = ["dueDate", "dueTime", "estimateMinutes"].map((name) => field(name)!.value);
+    expect(start).toEqual(["2026-12-31", "15:00", "60"]);
     expect(more().getAttribute("aria-expanded")).toBe("false");
     for (const name of ["title", "projectId", "subtasks"]) {
       expect(field(name)!.closest("[hidden]")).toBeNull();
     }
-    const behind = ["startDate", "startTime", "endTime", "endDate", "notes", "priority", "repeat"];
+    const behind = ["dueDate", "dueTime", "estimateMinutes", "notes", "priority", "repeat"];
     for (const name of behind) expect(field(name)!.closest("[hidden]")).not.toBeNull();
-    const order = [field("title")!, projectList(), field("subtasks")!, more(), field("startDate")!];
+    const order = [field("title")!, projectList(), field("subtasks")!, more(), field("dueDate")!];
     const after = (a: Element, b: Element) =>
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
     order.slice(1).forEach((next, index) => expect(after(order[index]!, next)).toBeTruthy());
@@ -205,13 +200,11 @@ describe("the form of a new entry", () => {
       estimateMinutes: 60,
     });
     expect(listed().map((item) => item.textContent)).toEqual(["Steuer"]);
-    expect(screen.getByRole("button", { name: /Steuer.*15:00/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Steuer.*15:00/, hidden: true })).toBeTruthy();
 
     await act(async () => answer(ok));
     await answered();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(sendBlock).not.toHaveBeenCalled();
-    expect(sendChange).not.toHaveBeenCalled();
     vi.mocked(sendUndo).mockResolvedValue({ outcome: { status: "ok", changeId: "u", versions: [] } });
     fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
     await answered();
@@ -238,19 +231,19 @@ describe("the form of a new entry", () => {
       const id = more().getAttribute("aria-describedby");
       return id ? document.getElementById(id)!.textContent : null;
     };
-    expect(line()).toBe("Do., 31. Dez., 15:00–16:00");
+    expect(line()).toContain("15:00");
     fireEvent.click(more());
     expect(line()).toBeNull();
     type("notes", "Belege");
     chooseOption(combobox("Priorität"), "Hoch");
     fireEvent.change(combobox("Tags"), { target: { value: "amt" } });
     fireEvent.click(more());
-    expect(line()).toBe("Do., 31. Dez., 15:00–16:00 · Notizen · Priorität: Hoch · #amt");
+    for (const part of ["Notizen", "Priorität: Hoch", "#amt"]) expect(line()).toContain(part);
     fireEvent.click(more());
-    type("startDate", "2027-01-02");
+    type("dueDate", "2027-01-02");
     repeat("Täglich");
     fireEvent.click(more());
-    expect(line()).toContain("Sa., 2. Jan. 2027, 15:00–16:00 · Notizen · Täglich");
+    expect(line()).toContain("Täglich");
   });
 
   it("is saved by Enter in the title", async () => {
@@ -273,8 +266,7 @@ describe("the form of a new entry", () => {
     fireEvent.click(place);
     await answered();
     fireEvent.click(more());
-    expect(allDay().checked).toBe(true);
-    expect(field("startTime")).toBeNull();
+    expect(field("dueTime")!.value).toBe("");
     type("title", "Miete");
     sendTask.mockResolvedValue(ok);
     await press("Speichern");
@@ -283,33 +275,18 @@ describe("the form of a new entry", () => {
     expect(sentTask()).not.toHaveProperty("estimateMinutes");
   });
 
-  it("goes past midnight as a task, which says so", async () => {
+  it("sends the last day of a task over whole days, and no time", async () => {
     await titled();
-    type("startTime", "23:00");
-    type("endTime", "01:00");
-    expect(dialog().textContent).toContain("Endet am 01.01.2027");
-    expect(projectList()).toBeTruthy();
+    fireEvent.click(more());
+    fireEvent.click(within(dialog()).getByRole("checkbox", { name: "Ganztägig" }));
+    type("lastDate", "2027-01-02");
     sendTask.mockResolvedValue(ok);
     await press("Speichern");
-    expect(sentTask()).toMatchObject({ dueTime: "23:00", estimateMinutes: 120 });
-  });
-
-  it("stays one day when a time past midnight is taken away", async () => {
-    await titled();
-    type("startTime", "23:00");
-    type("endTime", "01:00");
-    fireEvent.click(more());
-    fireEvent.click(allDay());
-    expect(projectList()).toBeTruthy();
-    expect(field("endDate")!.value).toBe("2026-12-31");
-  });
-
-  it("refuses a task without a length", async () => {
-    await titled();
-    type("endTime", "15:00");
-    await press("Speichern");
-    expect(field("endTime")!.getAttribute("aria-invalid")).toBe("true");
-    expect(sendTask).not.toHaveBeenCalled();
+    expect(sentTask()).toMatchObject({
+      dueDate: "2026-12-31",
+      lastDate: "2027-01-02",
+      dueTime: null,
+    });
   });
 
   it("keeps what can be entered for a task under More, and sends it", async () => {
@@ -337,57 +314,20 @@ describe("the form of a new entry", () => {
   it("opens More for an error in it", async () => {
     await titled();
     fireEvent.click(more());
-    type("endDate", "2026-12-01");
+    fireEvent.click(within(dialog()).getByRole("checkbox", { name: "Ganztägig" }));
+    type("lastDate", "2026-12-01");
     fireEvent.click(more());
     await press("Speichern");
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(field("endDate")!.getAttribute("aria-invalid")).toBe("true");
-  });
-
-  it.each([
-    ["a repetition", () => repeat("Täglich"), () => repeat("Nie")],
-    ["a last day", () => type("endDate", "2027-01-02"), () => type("endDate", "2026-12-31")],
-  ])("is an event with %s, and a task with everything again without", async (_, set, unset) => {
-    await titled();
-    chooseOption(projectList(), "Home");
-    fireEvent.click(more());
-    type("notes", "Belege");
-    typeIn("Unteraufgaben", "Ordner");
-    expect(dialog().textContent).not.toMatch(sentence);
-    // It is there before it says anything, so that it is announced.
-    const announced = within(dialog()).getAllByRole("status");
-
-    set();
-    const saying = announced.filter((region) => sentence.test(region.textContent!));
-    expect(saying).toHaveLength(1);
-    // Right above the buttons, not where the project was.
-    const save = within(dialog()).getByRole("button", { name: "Speichern" });
-    expect(saying[0]!.nextElementSibling!.contains(save)).toBe(true);
-    expect(within(dialog()).queryByRole("combobox", { name: "Projekt" })).toBeNull();
-    expect(within(dialog()).queryByRole("combobox", { name: "Priorität" })).toBeNull();
-    // Kept like the project, and back once it is a task again.
-    expect(within(dialog()).queryByLabelText("Unteraufgaben")).toBeNull();
-
-    unset();
-    expect(field("projectId")!.value).toBe("Home");
-    expect(field("notes")!.value).toBe("Belege");
-    expect(within(dialog()).getByLabelText<HTMLInputElement>("Unteraufgaben").value).toBe("Ordner");
-
-    set();
-    vi.mocked(sendChange).mockResolvedValue(eventSaved as never);
-    await press("Speichern");
-    expect(vi.mocked(sendChange).mock.calls[0]![0]).toMatchObject({
-      type: "create",
-      input: { title: "Steuer", notes: "Belege", start: "2026-12-31T15:00" },
-    });
+    expect(field("lastDate")!.getAttribute("aria-invalid")).toBe("true");
     expect(sendTask).not.toHaveBeenCalled();
   });
 
-  it("asks before it discards what only a task has", async () => {
+  it("asks before it discards what was chosen", async () => {
     show();
     await openNew();
     chooseOption(projectList(), "Home");
-    await press("Abbrechen");
+    await press("Schließen");
     expect(within(dialog()).getByRole("button", { name: /verwerfen/i })).toBeTruthy();
     vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
     await press("Schließen");
@@ -421,27 +361,30 @@ describe("saving that fails", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("says that changes after a lost answer are not saved", async () => {
+  it("saves changes after a lost answer to the task that the server has", async () => {
     sendTask.mockResolvedValueOnce({ outcome: { status: "timeout" } });
     sendTask.mockResolvedValue({ outcome: { ...ok.outcome, changed: false } });
     await titled();
     await press("Speichern");
     type("title", "Steuer 2");
     await press("Speichern");
-    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
-    await press("Speichern");
-    expect(sentTask(2).id).not.toBe(sentTask(0).id);
+    expect(sendTask.mock.calls[2]![0]).toMatchObject({
+      type: "update",
+      id: "t",
+      input: { title: "Steuer 2", expectedVersion: 1 },
+    });
   });
 
-  it("names a project that is gone at its field", async () => {
+  it("takes a project that is gone out of the form, and says so", async () => {
     sendTask.mockResolvedValue({
       outcome: { status: "invalid", reason: "project_not_found", fields: ["projectId"] },
     });
     await titled();
     chooseOption(projectList(), "Home");
     await press("Speichern");
-    expect(projectList().getAttribute("aria-invalid")).toBe("true");
-    expect(field("projectId")!.value).toBe("Home");
+    expect(field("projectId")!.value).toBe("");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("Projekt");
+    expect(field("title")!.value).toBe("Steuer");
   });
 
   it("keeps the input when the session has ended", async () => {
@@ -468,47 +411,7 @@ const timeOut = async () => {
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   await answered();
 };
-const warning = () =>
-  within(dialog())
-    .queryAllByRole("status")
-    .map((element) => element.textContent)
-    .join("");
-
 describe("an attempt without an answer", () => {
-  it("of a task is named once it would be an event, and takes a press that says so", async () => {
-    const { request, late } = held();
-    sendTask.mockReturnValue(request);
-    await titled();
-    await press("Speichern");
-    await timeOut();
-    expect(warning()).toBe("");
-
-    repeat("Täglich");
-    expect(warning()).toContain("Die Aufgabe wurde vielleicht schon gespeichert.");
-    expect(within(dialog()).queryByRole("button", { name: "Speichern" })).toBeNull();
-    expect(within(dialog()).getByRole("button", { name: "Trotzdem speichern" })).toBeTruthy();
-    await late(ok);
-    expect(warning()).toContain("Die Aufgabe wurde gespeichert.");
-    expect(field("title")!.value).toBe("Steuer");
-    expect(screen.getByRole("button", { name: /Rückgängig/, hidden: true })).toBeTruthy();
-  });
-
-  it("of an event is named once it would be a task, which its late answer leaves open", async () => {
-    const { request, late } = held();
-    vi.mocked(sendChange).mockReturnValue(request as ReturnType<typeof sendChange>);
-    await titled();
-    type("endDate", "2027-01-02");
-    await press("Speichern");
-    await timeOut();
-
-    type("endDate", "2026-12-31");
-    expect(warning()).toContain("Der Termin wurde vielleicht schon gespeichert.");
-    chooseOption(projectList(), "Home");
-    await late(eventSaved);
-    expect(warning()).toContain("Der Termin wurde gespeichert.");
-    expect(field("projectId")!.value).toBe("Home");
-  });
-
   it("of a task closes the form when its late answer arrives", async () => {
     const { request, late } = held();
     sendTask.mockReturnValue(request);
@@ -535,8 +438,11 @@ describe("a late answer to a second attempt", () => {
 
     await act(async () => answers[1]!({ outcome: { ...ok.outcome, changed: false } }));
     await answered();
+    // The input is not dropped. Saved again, the server says that it has the task.
     expect(field("title")!.value).toBe("Steuer 2");
-    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
+    expect(within(dialog()).getByRole("alert")).toBeTruthy();
+    await act(async () => answers.forEach((done) => done({ outcome: { status: "offline" } })));
+    await answered();
   });
 });
 

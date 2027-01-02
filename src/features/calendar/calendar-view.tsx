@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { usePlanning } from "@/features/planning/planning-provider";
+import { useTasks } from "@/features/tasks/tasks-provider";
 import { today as todayIn } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
 import { knownZone, localTimeAt } from "@/lib/time-zone";
@@ -16,17 +16,16 @@ import { loadRange, viewDays, type CalendarAddress } from "./address";
 import { agendaDays } from "./agenda";
 import { CalendarHeader } from "./calendar-header";
 import { useCalendarContext } from "./calendar-provider";
-import { DropQuestionDialog } from "./drop-question";
 import { useOpenEntry } from "./entry-actions";
 import { MonthView } from "./month-view";
 import { InCalendar } from "./navigation";
-import { newEventAt, openingHour } from "./opening";
+import { newEntryAt, newTaskAt, openingHour, type NewAt } from "./opening";
 import { PhoneMonth } from "./phone-month";
 import { newestOf, rangeKey } from "./state";
 import { TimeGrid } from "./time-grid";
 import { Unplanned } from "./unplanned";
 import { UnplannedSheet } from "./unplanned-sheet";
-import type { CalendarSnapshot, CalendarView as View } from "./types";
+import { entryOf, type CalendarSnapshot, type CalendarView as View, type UnplannedTask } from "./types";
 import { useCalendar } from "./use-calendar";
 import { DragContext, useCalendarDrag } from "./use-drag";
 import { useReadAhead } from "./use-read-ahead";
@@ -49,14 +48,16 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const t = useTranslations("Calendar");
   const locale = useLocale();
   const now = useNow(serverNow);
-  const { store, problem, reload, events: editing } = useCalendarContext();
+  const { store, problem, reload } = useCalendarContext();
+  const { openNew, openById } = useTasks();
   // Today in the zone as last read.
   const current = todayIn(now, knownZone(newestOf(store, rendered).timeZone));
   const { view } = address;
   const date = followsToday ? current : address.date;
   const range = loadRange({ view, date });
   const snapshot = useCalendar(rendered, current, range);
-  const { events, tasks, timeZone, missing } = snapshot;
+  const { timeZone, missing } = snapshot;
+  const events = snapshot.tasks.map((task) => entryOf(task, timeZone));
   useReadAhead(view, date);
   const failed = missing && problem?.key === rangeKey(range) ? problem : null;
   const steps = useSteps({ view, date });
@@ -68,13 +69,13 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
   const listId = useId();
   const listButtonId = useId();
 
-  const planning = usePlanning();
-  const { drag, question, closeQuestion } = useCalendarDrag(snapshot);
-  const open = useOpenEntry(timeZone, snapshot.series);
+  const { drag } = useCalendarDrag(snapshot);
+  const open = useOpenEntry();
+  const create = (at: NewAt) => openNew(null, newTaskAt(at, timeZone), { prefilled: true });
 
   const local = localTimeAt(now, timeZone);
   const nowMinute = Number(local.slice(11, 13)) * 60 + Number(local.slice(14));
-  const agenda = (days: PlainDate[]) => agendaDays(events, tasks, days, { locale, timeZone });
+  const agenda = (days: PlainDate[]) => agendaDays(events, days, { locale, timeZone });
 
   function isEmpty(shown: View) {
     // Not the days of the months beside it.
@@ -100,7 +101,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         nowMinute={nowMinute}
         openAt={openingHour(events, days, timeZone, now)}
         onOpen={open}
-        onNew={editing.openNew}
+        onNew={create}
         // By the days of the view.
         onSwipe={shown === "week" ? undefined : (direction) => stepBy(shown, direction, steps)}
         className={className}
@@ -108,9 +109,11 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
     );
   }
 
-  /** A day other than today is where its tasks are planned. */
-  const plan = (task: Parameters<typeof planning.planTask>[0], day?: PlainDate) =>
-    planning.planTask(task, timeZone, day === current ? {} : { day });
+  /** Opens the form, where day and time are set. A day other than today is proposed. */
+  const plan = (task: UnplannedTask) =>
+    void openById(task.id, task.title, undefined, {
+      day: planDay === current ? undefined : planDay,
+    });
   // The week and the month have no day of their own.
   const planDay =
     view === "week" || view === "month" || (!view && followsToday) ? undefined : date;
@@ -144,7 +147,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         address={{ view, date }}
         loading={!!missing && !failed}
         today={current}
-        onNew={() => editing.openNew(newEventAt(view, date, current, followsToday))}
+        onNew={() => create(newEntryAt(view, date, current, followsToday))}
         unplanned={snapshot.unplanned?.total}
         onUnplanned={() => setSheet(true)}
         list={{
@@ -194,7 +197,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
                 date={date}
                 today={current}
                 onOpen={open}
-                onNew={editing.openNew}
+                onNew={create}
                 loading={missing}
               />
               <PhoneMonth
@@ -236,7 +239,7 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
               <div className="absolute inset-0 mb-3 overflow-y-auto overscroll-contain rounded-panel bg-control-soft p-3 pb-[calc(0.75rem+var(--message-space))]">
                 <Unplanned
                   {...snapshot.unplanned}
-                  onPlan={(task) => plan(task, planDay)}
+                  onPlan={plan}
                   onClose={closeList}
                   fixed={view === "month"}
                 />
@@ -251,10 +254,9 @@ export function CalendarView({ snapshot: rendered, address, followsToday, now: s
         unplanned={snapshot.unplanned}
         onPlan={(task) => {
           setSheet(false);
-          plan(task, planDay);
+          plan(task);
         }}
       />
-      <DropQuestionDialog question={question} onClose={closeQuestion} />
     </div>
     </DragContext>
     </InCalendar>

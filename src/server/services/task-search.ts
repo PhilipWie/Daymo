@@ -19,6 +19,7 @@ import type { Author } from "./actor";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, notTrashed, tagIds, type Reader } from "./records";
 import { invalid, ok, parse, type ReadResult } from "./results";
+import { listDates } from "./series-tasks";
 import { readTimeZone } from "./user-settings";
 
 /** A found task, without its notes. `getTask` returns all of it. */
@@ -33,6 +34,15 @@ export type TaskHit = {
   /** Of a repeating task, and the date that the rule counts from. */
   recurrenceRule: string | null;
   recurrenceStart: string | null;
+  /** The last day of a task that takes whole days. */
+  lastDate: string | null;
+  /** Of a task that was one date of a series. */
+  seriesId: string | null;
+  occurrenceDate: string | null;
+  /** Of a series: the one date to show, its last missed one, else the next. */
+  shownDate?: string;
+  /** What is shown once that one is completed, null if the series ends with it. */
+  nextShownDate?: string | null;
   /** `null` for the Inbox. */
   projectId: string | null;
   /** The task that this is a subtask of. */
@@ -212,6 +222,11 @@ async function selectHits(
       dueTime: tasks.dueTime,
       recurrenceRule: tasks.recurrenceRule,
       recurrenceStart: tasks.recurrenceStart,
+      lastDate: tasks.lastDate,
+      seriesId: tasks.seriesId,
+      occurrenceDate: tasks.occurrenceDate,
+      skippedDates: tasks.skippedDates,
+      doneBefore: tasks.doneBefore,
       projectId: tasks.projectId,
       parent: { id: parents.id, title: parents.title },
       tagIds,
@@ -223,7 +238,10 @@ async function selectHits(
     .leftJoin(parents, eq(parents.id, tasks.parentId))
     .where(and(isAnyOf(tasks.id, ids), notTrashed(tasks), notTrashed(projects)))
     .orderBy(...ordering(search));
-  return rows.map(({ start, ...hit }) => {
+  return rows.map(({ start, skippedDates, doneBefore, ...found }) => {
+    const hit: TaskHit = range
+      ? { ...found, ...listDates({ ...found, skippedDates, doneBefore }, range.today) }
+      : found;
     if (start === null) return hit;
     // By characters, as the database counts them.
     const characters = [...start];

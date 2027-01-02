@@ -125,7 +125,7 @@ describe("the list of the trash", () => {
       { kind: "task", title: "Alone", tasks: 0, projectColor: null },
       { kind: "task", title: "Trashed early", tasks: 0, parentTitle: "Parent" },
     ]);
-    expect(result.total).toEqual({ projects: 1, tasks: 6, events: 0 });
+    expect(result.total).toEqual({ projects: 1, tasks: 6 });
     expect(result.hasMore).toBe(false);
     expect(result.entries[0]!.deletedAt).toBeInstanceOf(Date);
   });
@@ -142,7 +142,7 @@ describe("the list of the trash", () => {
     expect(first.entries[0]!.projectColor).toBe(home.color);
     expect(first.hasMore).toBe(true);
     // The counts and the mark are of the whole trash.
-    expect(first.total).toEqual({ projects: 0, tasks: 3, events: 0 });
+    expect(first.total).toEqual({ projects: 0, tasks: 3 });
     expect(first.mark).toBe((await list()).mark);
     expect((await list({ limit: 3 })).hasMore).toBe(false);
     // So are the entries that a confirmation compares.
@@ -312,7 +312,7 @@ describe("emptying the trash", () => {
     expect(result).toMatchObject({ status: "ok", value: { projects: 1, tasks: 2 } });
     expect(Object.keys(await stored())).toEqual(["Kept"]);
     expect(await query("select name from projects")).toEqual([{ name: "Kept project" }]);
-    expect(await list()).toMatchObject({ entries: [], total: { projects: 0, tasks: 0, events: 0 } });
+    expect(await list()).toMatchObject({ entries: [], total: { projects: 0, tasks: 0 } });
     expect(await empty()).toMatchObject({ status: "ok", changeId: null });
   });
 
@@ -484,153 +484,5 @@ describe("at the same time", () => {
     expect(await query("select count(*)::int as n from audit_log where action = 'delete'")).toEqual(
       [{ n: 1 }],
     );
-  });
-});
-
-describe("repeating tasks in the trash", () => {
-  const everyDay = { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
-  const complete = async (id: string) => tasks.completeTask(ui, id, {}, db());
-  const reopen = async (id: string) => tasks.reopenTask(ui, id, {}, db());
-  const nextOf = async (id: string) =>
-    (await query<{ id: string }>(`select id from tasks where previous_id = '${id}'`))[0]?.id;
-
-  /** A completed repeating task with a subtask, and its next occurrence. */
-  async function series(input: object = {}) {
-    const first = await task("secret-series", { ...everyDay, ...input });
-    await task("secret-part", { parentId: first.id });
-    value(await complete(first.id));
-    return { first, next: (await nextOf(first.id))! };
-  }
-
-  it("shows a taken back occurrence as an entry, which can be deleted for good", async () => {
-    const { first, next } = await series();
-    value(await reopen(first.id));
-
-    expect(await list()).toMatchObject({
-      entries: [{ id: next, withdrawn: true, tasks: 1, alsoDeleted: 0 }],
-      total: { projects: 0, tasks: 2, events: 0 },
-    });
-    value(await deleteTask(next));
-
-    expect(Object.keys(await stored())).toEqual(["secret-part", "secret-series"]);
-    // Completing again continues the series.
-    expect(await complete(first.id)).toMatchObject({ nextOccurrence: { outcome: "created" } });
-    expect(await nextOf(first.id)).not.toBe(next);
-  });
-
-  it("empties also what only reopening put into the trash", async () => {
-    const { first } = await series();
-    value(await reopen(first.id));
-
-    expect(value(await empty())).toMatchObject({ projects: 0, tasks: 2 });
-    expect((await list()).total).toEqual({ projects: 0, tasks: 0, events: 0 });
-    value(await complete(first.id));
-    expect(await nextOf(first.id)).toBeDefined();
-  });
-
-  it("deletes a taken back occurrence with its previous one, without any text", async () => {
-    const { first, next } = await series();
-    value(await reopen(first.id));
-    await trashTask(first.id);
-
-    // Restoring brings the subtask back, not the two of the next occurrence.
-    expect(await list()).toMatchObject({
-      entries: [{ id: first.id, withdrawn: false, tasks: 1, alsoDeleted: 2 }],
-      total: { projects: 0, tasks: 4, events: 0 },
-    });
-    const { mark } = await list();
-    expect(await trash.deleteTaskForGood(ui, next, { mark }, db())).toEqual({
-      status: "invalid",
-      reason: "part_of_another_entry",
-    });
-    value(await tasks.restoreTask(ui, first.id, {}, db()));
-    expect((await list()).entries).toMatchObject([{ id: next, withdrawn: true }]);
-
-    await trashTask(first.id);
-    expect(value(await deleteTask(first.id))).toMatchObject({ tasks: 4 });
-    expect(await stored()).toEqual({});
-    expect(await places("secret-")).toEqual([]);
-  });
-
-  it("counts a taken back occurrence of a project, which restoring leaves", async () => {
-    const home = await project("Home");
-    const { first, next } = await series({ projectId: home.id });
-    value(await reopen(first.id));
-    await trashProject(home.id);
-
-    expect(await list()).toMatchObject({
-      entries: [{ kind: "project", tasks: 2, alsoDeleted: 2 }],
-      total: { projects: 1, tasks: 4, events: 0 },
-    });
-    value(await projects.restoreProject(ui, home.id, {}, db()));
-    expect((await list()).entries).toMatchObject([{ id: next }]);
-
-    await trashProject(home.id);
-    value(await deleteProject(home.id));
-    expect(await stored()).toEqual({});
-  });
-
-  it("moves a taken back occurrence to the Inbox when only its project goes", async () => {
-    const home = await project("Home");
-    const { first, next } = await series({ projectId: home.id });
-    value(await reopen(first.id));
-    value(await tasks.moveTask(ui, first.id, { projectId: null }, db()));
-    await trashProject(home.id);
-
-    value(await deleteProject(home.id));
-
-    expect((await list()).entries).toMatchObject([{ id: next, projectId: null }]);
-  });
-
-  it.each(["live", "in the trash"])(
-    "records that the previous one of a task that is %s is gone",
-    async (state) => {
-      const { first, next } = await series();
-      if (state !== "live") await trashTask(next);
-      await trashTask(first.id);
-
-      value(await deleteTask(first.id));
-
-      expect(await query(`select previous_id from tasks where id = '${next}'`)).toEqual([
-        { previous_id: null },
-      ]);
-      const [row] = await query(
-        `select action, before->>'previousId' as was, after->>'previousId' as now
-         from audit_log where entity_id = '${next}' order by seq desc limit 1`,
-      );
-      expect(row).toEqual({ action: "update", was: first.id, now: null });
-    },
-  );
-
-  it("does not bring back an occurrence that the user deleted for good", async () => {
-    const { first, next } = await series();
-    await trashTask(next);
-    value(await deleteTask(next));
-    value(await reopen(first.id));
-
-    expect(await complete(first.id)).not.toHaveProperty("nextOccurrence");
-    expect(await nextOf(first.id)).toBeUndefined();
-  });
-
-  it("copes with a copied subtask that was deleted for good", async () => {
-    const { first, next } = await series();
-    const [copy] = await query<{ id: string }>(`select id from tasks where parent_id = '${next}'`);
-    await trashTask(copy!.id);
-    value(await deleteTask(copy!.id));
-
-    expect(await reopen(first.id)).toMatchObject({ nextOccurrence: { outcome: "kept" } });
-  });
-
-  it("copes with a subtask of the previous one that was deleted for good", async () => {
-    const { first, next } = await series();
-    const [part] = await query<{ id: string }>(
-      `select id from tasks where parent_id = '${first.id}'`,
-    );
-    await trashTask(part!.id);
-    value(await deleteTask(part!.id));
-
-    expect(await reopen(first.id)).toMatchObject({
-      nextOccurrence: { id: next, outcome: "trashed" },
-    });
   });
 });

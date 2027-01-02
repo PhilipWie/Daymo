@@ -24,12 +24,15 @@ export function Subtasks({
   task,
   onToggle,
   color,
+  fixed,
 }: {
   task: TaskView;
   /** The colour of the project. */
   color?: string;
   /** For a list that moves the task when a subtask changes. */
   onToggle?: (subtask: TaskView) => void;
+  /** Nothing is added, renamed, removed or sorted. With `tick` they can be ticked. */
+  fixed?: { tick: boolean };
 }) {
   const t = useTranslations("Tasks");
   const focusText = useTranslations("Focus.task");
@@ -68,6 +71,7 @@ export function Subtasks({
               data-subtask={subtask.id}
               className={`flex items-start gap-1 rounded-control ${focused === subtask.id ? "bg-surface-active" : ""} ${sortItemClass}`}
             >
+              {!fixed && (
               <OrderMenu
                 id={subtask.id}
                 title={subtask.title}
@@ -83,7 +87,19 @@ export function Subtasks({
                   },
                 ]}
               />
-              <CheckButton task={subtask} color={color} onToggle={onToggle ?? toggle} />
+              )}
+              <CheckButton
+                task={fixed && !fixed.tick ? { ...subtask, pending: true } : subtask}
+                color={color}
+                onToggle={onToggle ?? toggle}
+              />
+              {fixed ? (
+                <span
+                  className={`flex min-h-11 min-w-0 flex-1 items-center px-2 py-2 break-words ${subtask.status === "completed" ? "text-muted line-through" : ""}`}
+                >
+                  <span className="min-w-0">{subtask.title}</span>
+                </span>
+              ) : (
               <button
                 type="button"
                 data-title
@@ -95,6 +111,7 @@ export function Subtasks({
               >
                 {subtask.title}
               </button>
+              )}
               {focused === subtask.id && (
                 <span className="flex min-h-11 shrink-0 items-center pr-2 text-sm">
                   <Pill>{focusText("activeShort")}</Pill>
@@ -105,7 +122,7 @@ export function Subtasks({
         </ul>
       )}
 
-      {add && add.failed.length > 0 && (
+      {!fixed && add && add.failed.length > 0 && (
         <ul aria-label={t("failedSubtasks")} className="flex flex-col gap-2 py-2">
           {add.failed.map((failed) => (
             <li
@@ -143,7 +160,7 @@ export function Subtasks({
         </ul>
       )}
 
-      {!task.pending && (
+      {!fixed && !task.pending && (
         <div className="flex gap-2 py-1">
           <input
             id={id}
@@ -176,7 +193,7 @@ export function Subtasks({
           </Button>
         </div>
       )}
-      {add?.tooLong && (
+      {!fixed && add?.tooLong && (
         <p id={`${id}-error`} role="alert" className="text-sm text-danger-ink">
           {t("error.subtaskTooLong", { max: maxLength.title })}
         </p>

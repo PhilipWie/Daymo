@@ -33,19 +33,17 @@ import {
   useParticipant,
 } from "@/components/changes/changes-provider";
 import { useTaskFocus } from "@/features/focus/task-focus";
-import { loadBlockTask } from "@/features/planning/api";
-import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
-import { formatPlainDate } from "@/lib/format";
+import { formatPlainDate, type PlainDate } from "@/lib/format";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useUnsaved } from "@/lib/changes/unsaved";
 import { useRefresh } from "@/lib/changes/use-refresh";
-import { useReloadAt } from "@/lib/changes/use-reload-at";
 import { sessionResumed } from "@/lib/request";
 
-import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
+import { loadSnapshot, loadTask, sendChange, type Answer, type Outcome } from "./api";
+import { asDate, rowId } from "./dates";
 import { isUnknown, type Command, type Core } from "./core";
 import type { Draft } from "./draft";
 import { NameDialog } from "./name-dialog";
@@ -64,7 +62,7 @@ import { all, listKey, taskListeners, type ListKey, type Meta, type Snapshot, ty
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
-import { useTaskEditors, type Editor, type Tomorrow } from "./use-task-editors";
+import { asEdited, useTaskEditors, type Editor, type Marks, type Tomorrow } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
 export type Watcher = (
@@ -74,22 +72,10 @@ export type Watcher = (
   readAt?: number,
 ) => void;
 
-export type Postponement = {
-  /** Tomorrow. */
-  to: string;
-  /** The task is due before it, so its due date moves. */
-  due: boolean;
-  /** The blocks of the task today, and the IDs of those that move. */
-  blocks: { id: string; version: number }[];
-  moved: string[];
-};
-
 type Tasks = {
   store: Store;
   /** Changes that the server has not answered yet. */
   pending: Pending[];
-  /** These, and the tasks that are being created with a time block. */
-  coming: Change[];
   /** Projects and tags, once the server has sent them. */
   meta: Meta | undefined;
   /** Reads them. Returns why it could not. */
@@ -104,19 +90,31 @@ type Tasks = {
    * of its own, such as the search. Returns how to stop.
    */
   watch: (listener: Watcher) => () => void;
+  /** Of a series, the date that the view is about or shows. */
   toggle: (task: TaskView) => void;
-  /** Gives a task another date, time or estimate, as by dragging it. `text` says it. */
+  /**
+   * Gives a task another date, time or estimate, as by dragging it. `text` says
+   * it. With `occurrenceDate`, only that date of a series.
+   */
   reschedule: (
     task: TaskView,
     values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
     text: string,
   ) => void;
-  /** Loads the task with this ID and opens its dialog. */
-  openById: (id: string, title: string) => Promise<void>;
-  /** Moves a task to tomorrow. */
-  postpone: (task: TaskView, move: Postponement) => void;
+  /**
+   * Loads the task with this ID and opens its dialog. With `on`, as that date of
+   * a series, which may be done. With `plan`, to give it a time.
+   */
+  openById: (
+    id: string,
+    title: string,
+    on?: { date: PlainDate; done: boolean },
+    plan?: { day?: PlainDate },
+  ) => Promise<void>;
   /** With `tomorrow`, the dialog offers to move the task there. */
   openTask: (task: TaskView, tomorrow?: Tomorrow) => void;
+  /** The form of a new task is open. */
+  adding: boolean;
   /** Shows the task in the panel of the page. False if it has none. */
   openInPanel: (task: TaskView) => boolean;
   /** The task that the panel shows. */
@@ -126,7 +124,11 @@ type Tasks = {
   /** The panel of a page is gone. */
   leavePanel: () => void;
   /** A new task in this project, or in the Inbox. */
-  openNew: (projectId?: string | null, input?: Partial<Draft>) => void;
+  openNew: (
+    projectId?: string | null,
+    input?: Partial<Draft>,
+    options?: { prefilled?: boolean },
+  ) => void;
   /** `projectId` is the project that is open, if one is. */
   openQuickAdd: (projectId: string | null) => void;
   /** Quick add at the top of the Today view. */
@@ -169,7 +171,7 @@ export function useTaskState(
   list?: ListKey,
   { onReturn }: { onReturn?: boolean } = {},
 ): State {
-  const { store, coming, receive, show, reload, viewed } = useTasks();
+  const { store, pending, receive, show, viewed } = useTasks();
   useEffect(() => {
     receive(rendered);
     sessionResumed();
@@ -178,25 +180,12 @@ export function useTaskState(
   useEffect(() => {
     if (list) show(list);
   }, [list, show]);
-  const state = view(store, rendered, coming);
-  // Only the server knows which block of a task comes after the one that ends.
-  useReloadAt(list && nextShownEnd(state.lists[list]), () => reload());
-  return state;
-}
-
-/** When the first block ends that an open task shows and that has a later one. */
-function nextShownEnd(list: State["lists"][ListKey] | undefined) {
-  return list?.open
-    .flatMap((task) => [task, ...task.subtasks])
-    .flatMap(({ status, planned }) =>
-      status === "open" && planned && planned.more > 0 ? planned.endsAt : [],
-    )
-    .sort()[0];
+  return view(store, rendered, pending.map(({ change }) => change));
 }
 
 /**
- * For this long, a next occurrence that just appeared is not completed: a double
- * click on the one before it would complete it in the same go.
+ * For this long, a series that a list shows with its next date is not completed:
+ * a double click on the one before it would complete it in the same go.
  */
 const JUST_APPEARED = 500;
 
@@ -239,6 +228,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     stamp,
     latestVersion,
     sendInTurn,
+    watchUndo,
   } = useChanges();
   const [watchers] = useState(() => new Set<Watcher>());
   const [watch] = useState(() => (listener: Watcher) => {
@@ -248,12 +238,26 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const publish = (change: Change, outcome: Outcome, readAt?: number) => {
     for (const listener of [...taskListeners, ...watchers]) listener(change, outcome, readAt);
   };
-  // When each next occurrence appeared.
+  const [marks, setMarks] = useState<Marks>({});
+  // What was taken back is known again only by the lists. Without IDs, anything.
+  useEffect(
+    () =>
+      watchUndo((ids) =>
+        setMarks((all) =>
+          Object.fromEntries(
+            Object.entries(all).filter(
+              ([key]) => ids.length && !ids.includes(key.split("@")[0]!),
+            ),
+          ),
+        ),
+      ),
+    [watchUndo],
+  );
+  // When each series in a list was completed last.
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
   const taskFocus = useTaskFocus();
-  const coming = pending.map(({ change }) => change);
-  const state = view(store, null, coming);
+  const state = view(store, null, pending.map(({ change }) => change));
   const latest = useRef(state);
   useEffect(() => {
     latest.current = state;
@@ -328,7 +332,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           answer.outcome.status === "conflict" &&
           Date.now() - started < SEND_TIMEOUT
         ) {
-          const input = { expectedVersion: answer.outcome.current.version };
+          const input = {
+            ...(sent.input as object),
+            expectedVersion: answer.outcome.current.version,
+          };
           return sendChange({ ...sent, input }, touched(), signal);
         }
         return answer;
@@ -367,12 +374,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     announce,
     inform,
     undoable,
-    reopenedSeries(title, next, changeId) {
-      if (next.outcome !== "trashed" && next.outcome !== "kept") return;
-      const date = next.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
-      const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
-      undoable(t(key, { title, date }), changeId, title);
-    },
     report(outcome, title, about, item) {
       report(explain(outcome, title), about, item, outcome.status === "signed_out");
     },
@@ -418,28 +419,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       quickAdds.unsaved,
   );
 
-  // Planning a task changes its planned time, and can open it from its block.
-  usePlanningParticipant({
-    // Also the list of the task in the dialog, which may not be the one on screen.
-    ask: () => {
-      const also = [tasks.editor?.base, panelEditor?.base].flatMap((task) =>
-        task ? listKey(task.projectId) : [],
-      );
-      return { lists: listsFor(also) };
-    },
-    take: ({ tasks }) => {
-      if (tasks) receive(tasks);
-      return !!tasks;
-    },
-    reload: () => void reload([], true),
-    openTask: (task, snapshot) => {
-      receive(snapshot);
-      // Not a second time, beside the panel that has it.
-      if (panelNode && panelEditor?.base?.id === task.id) tasks.openPanel(task);
-      else tasks.openTask(task);
-    },
-  });
-
   /** A change without a dialog: a failure is undone and explained in a message. */
   function act(
     change: Change,
@@ -447,6 +426,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     title: string,
     lists: ListKey[] = [],
     succeeded?: (outcome: Extract<Outcome, { status: "ok" }>) => void,
+    failed?: () => void,
   ) {
     const key: number = send({
       change,
@@ -454,6 +434,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       lists,
       done: (outcome) => {
         if (outcome.status === "ok") return succeeded?.(outcome);
+        failed?.();
         announce("");
         core.report(outcome, title, key, itemOf(change));
       },
@@ -472,46 +453,68 @@ export function TasksProvider({ children }: { children: ReactNode }) {
    * check box takes back.
    */
   function tell(task: TaskView, outcome: Extract<Outcome, { status: "ok" }>) {
-    const { nextOccurrence: next, seriesEnded, ruleUnsupported, changed, changeId } = outcome;
+    const { seriesEnded, ruleUnsupported, changed, changeId } = outcome;
     const completing = task.status === "open";
-    // A subtask that is reopened reopens its parent, which is what repeats.
-    const parent = findTask(latest.current.lists, task.id)?.parent;
-    const series = completing ? task : (parent ?? task);
-    const title = series.title;
-    const date = next?.dueDate ? formatPlainDate(next.dueDate, { locale }) : "";
+    const { title } = task;
     // What is in focus is not ended by itself.
     const finish = completing && changed ? taskFocus?.offerFinish(task.id) : undefined;
-    const say = (text: string, about: string) =>
-      undoable(text, changeId, about, undefined, finish);
-    if (next && completing && next.outcome !== "trashed") {
-      if (next.outcome !== "kept") appeared.set(next.id, Date.now());
-      return say(t("notice.nextDue", { title, date }), task.title);
-    }
-    if (next && !completing) return core.reopenedSeries(title, next, changeId);
-    if (seriesEnded) return say(t("notice.seriesEnded", { title }), title);
-    if (ruleUnsupported) return say(t("notice.unsupportedRule", { title }), title);
+    const say = (text: string) => undoable(text, changeId, title, undefined, finish);
+    if (seriesEnded) return say(t("notice.seriesEnded", { title }));
+    if (ruleUnsupported) return say(t("notice.unsupportedRule", { title }));
     if (!completing || !changed) return;
-    // Nothing came, and it is not the end: the user has deleted the next one.
-    const key = task.recurrenceRule ? "notice.noNext" : "notice.completed";
-    say(t(key, { title: task.title }), task.title);
+    // A list shows the next date in place of the completed one.
+    if (task.recurrenceRule && !task.occurrenceDate && task.nextDate) {
+      const date = formatPlainDate(task.nextDate, { locale });
+      return say(t("notice.nextDue", { title, date }));
+    }
+    say(t("notice.completed", { title }));
   }
 
+  /** The date of a series that an action on this view of it means. */
+  const dateOf = (task: TaskView) =>
+    task.occurrenceDate ?? (task.recurrenceRule && task.status === "open" && task.dueDate);
+
+  /** For a request about a view of a task, with the version at its turn. */
+  const versioned = (task: TaskView) => {
+    const occurrenceDate = dateOf(task);
+    return () => ({
+      ...(occurrenceDate && { occurrenceDate }),
+      expectedVersion: latestVersion(task.id, task.version),
+    });
+  };
+
   function toggle(task: TaskView) {
-    const since = Date.now() - (appeared.get(task.id) ?? 0);
-    if (task.status === "open" && since < JUST_APPEARED) return;
     const completing = task.status === "open";
+    // A series in a list, which shows its next date at once.
+    const listed = completing && !!task.recurrenceRule && !task.occurrenceDate;
+    if (listed && Date.now() - (appeared.get(task.id) ?? 0) < JUST_APPEARED) return;
+    if (listed) appeared.set(task.id, Date.now());
     const type = completing ? "complete" : "reopen";
+    const input = versioned(task);
+    const { occurrenceDate } = input();
     announce(t(completing ? "announce.completed" : "announce.reopened", { title: task.title }));
+    const date = occurrenceDate && rowId({ id: task.id, occurrenceDate });
+    const mark = (done?: boolean) => {
+      if (!date) return;
+      setMarks((all) => {
+        const next = { ...all };
+        if (done === undefined) delete next[date];
+        else next[date] = done;
+        return next;
+      });
+    };
+    const before = date ? marks[date] : undefined;
+    mark(completing);
     act(
-      { type, id: task.id },
-      () => ({
-        type,
-        id: task.id,
-        input: { expectedVersion: latestVersion(task.id, task.version) },
-      }),
+      { type, id: task.id, ...(occurrenceDate && { occurrenceDate }) },
+      () => ({ type, id: task.id, input: input() }),
       task.title,
       [listKey(task.projectId)],
-      (outcome) => tell(task, outcome),
+      (outcome) => {
+        mark(completing);
+        tell(task, outcome);
+      },
+      () => mark(before),
     );
   }
 
@@ -520,14 +523,20 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
     text: string,
   ) {
-    const { id, title } = task;
+    const { id, title, occurrenceDate } = task;
+    const input = versioned(task);
     announce(text);
     act(
-      { type: "update", id, values },
+      { type: "update", id, values, ...(occurrenceDate && { occurrenceDate }) },
       () => ({
         type: "update",
         id,
-        input: { ...values, expectedVersion: latestVersion(id, task.version) },
+        // Not the date of a series that a list shows: that moves the series.
+        input: {
+          ...values,
+          ...(occurrenceDate && { occurrenceDate }),
+          expectedVersion: input().expectedVersion,
+        },
       }),
       title,
       [listKey(task.projectId)],
@@ -539,40 +548,27 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   // A second click must not open a second dialog.
   const [loading] = useState(() => new Set<string>());
-  async function openById(id: string, title: string) {
+  async function openById(
+    id: string,
+    title: string,
+    on?: { date: PlainDate; done: boolean },
+    plan?: { day?: PlainDate },
+  ) {
     if (loading.has(id)) return;
     loading.add(id);
     quiet();
-    const reply = await loadBlockTask(id);
+    const reply = await loadTask(id);
     loading.delete(id);
     if ("status" in reply) return core.report(reply as Outcome, title);
     receive(reply.snapshot);
-    tasks.openTask(reply.task);
-  }
-
-  function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {
-    const { id, title } = task;
-    announce(t("announce.postponed", { title }));
-    act(
-      { type: "postpone", id, dueDate: due ? to : undefined, blocks: moved },
-      () => ({
-        type: "postpone",
-        id,
-        input: {
-          to,
-          expectedVersion: latestVersion(id, task.version),
-          blocks: blocks.map((block) => ({
-            id: block.id,
-            version: latestVersion(block.id, block.version),
-          })),
-        },
-      }),
-      title,
-      [listKey(task.projectId)],
-      ({ changed, changeId }) => {
-        if (changed) undoable(t("notice.postponed", { title }), changeId, title);
-      },
-    );
+    const { task } = reply;
+    const opened =
+      on && task.recurrenceRule
+        ? { ...asDate(task, on.date), ...(on.done && { status: "completed" as const }) }
+        : task;
+    // Not a second time, beside the panel that has it.
+    if (panelNode && panelEditor?.base?.id === id && !on) tasks.openPanel(opened);
+    else tasks.openTask(opened, undefined, plan);
   }
 
   function reorder(task: TaskView, after: string | null) {
@@ -585,13 +581,16 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }
 
   function trash(task: TaskView) {
+    const input = versioned(task);
+    // Of a series in a list, all of it.
+    const only = task.occurrenceDate ? { occurrenceDate: task.occurrenceDate } : {};
     announce(t("announce.trashed", { title: task.title }));
     const key: number = send({
-      change: { type: "trash", id: task.id },
+      change: { type: "trash", id: task.id, ...only },
       request: () => ({
         type: "trash",
         id: task.id,
-        input: { expectedVersion: latestVersion(task.id, task.version) },
+        input: { ...only, expectedVersion: input().expectedVersion },
       }),
       lists: [listKey(task.projectId)],
       done: (outcome) => {
@@ -635,16 +634,27 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // The task of an editor, for its subtasks. Of this render, not of the last
   // one: a list can arrive with the dialog. A completed task may be behind the
   // newest, which are all that a list has.
-  function taskOf(base: TaskView | null | undefined) {
+  function foundOf(editor: Editor | undefined) {
+    const base = editor?.base;
     if (!base) return;
-    const opened = base.status === "completed" ? tasks.opened[base.id] : undefined;
-    return (
+    // A series that has ended is in no list either.
+    const over = base.status === "completed" || !!editor.done;
+    const opened = over ? tasks.opened[base.id] : undefined;
+    const found =
       findTask(state.lists, base.id)?.task ??
-      (opened && pending.reduce((task, { change }) => followTask(task, change), opened))
-    );
+      (opened && pending.reduce((task, { change }) => followTask(task, change), opened));
+    return found;
   }
-  const panelTask = taskOf(panelEditor?.base);
-  tasks.sync(panelTask);
+  function taskOf(editor: Editor | undefined): TaskView | undefined {
+    const found = foundOf(editor);
+    if (!found) return;
+    const view = asEdited(editor!.base!, found);
+    if (!view.occurrenceDate) return view;
+    const done = editor!.done ?? editor!.base!.status === "completed";
+    return { ...view, status: done ? "completed" : "open" };
+  }
+  const panelTask = taskOf(panelEditor);
+  tasks.sync(foundOf, marks);
   const nameEditor = names.editor;
   const { quickAdd } = quick;
   // One dialog at a time. The others wait, whatever they are about.
@@ -673,7 +683,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const value: Tasks = {
     store,
     pending,
-    coming,
     meta: store.meta ? state.meta : undefined,
     loadMeta,
     receive,
@@ -683,7 +692,6 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     toggle,
     reschedule,
     openById,
-    postpone,
     openTask: (task, tomorrow) => {
       quiet();
       tasks.openTask(task, tomorrow);
@@ -703,10 +711,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         : undefined,
     offerPanel: setPanelNode,
     leavePanel: tasks.leavePanel,
-    openNew: (projectId, input) => {
+    openNew: (projectId, input, options) => {
       quiet();
-      tasks.openNew(projectId, input);
+      tasks.openNew(projectId, input, options);
     },
+    adding: !!editor && !editor.base,
     openQuickAdd: (projectId) => {
       quiet();
       quick.open(projectId);
@@ -741,6 +750,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
             asked={tasks.asked}
             editor={panelEditor}
             task={panelTask}
+            shownDate={foundOf(panelEditor)?.dueDate}
             meta={state.meta}
             onClose={tasks.closePanel}
             onChange={tasks.put}
@@ -753,7 +763,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         )}
       <TaskDialog
         editor={isFront(editor?.rank) ? editor : undefined}
-        task={taskOf(editor?.base)}
+        task={taskOf(editor)}
+        shownDate={foundOf(editor)?.dueDate}
         meta={state.meta}
         onClose={tasks.close}
         onChange={tasks.put}

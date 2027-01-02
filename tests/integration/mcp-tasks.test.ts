@@ -9,7 +9,6 @@ import type { Database } from "@/server/db/client";
 import type { Author } from "@/server/services/actor";
 import { revokeApiToken } from "@/server/services/api-tokens";
 import type { Session } from "@/server/services/auth";
-import * as events from "@/server/services/events";
 import { listHistory } from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
@@ -40,7 +39,7 @@ afterAll(() => mcp?.close());
 
 beforeEach(async () => {
   await mcp.pool.query(
-    "truncate audit_log, time_blocks, task_tags, tags, tasks, projects, events, event_exceptions, api_tokens cascade",
+    "truncate audit_log, time_blocks, task_tags, tags, tasks, projects, api_tokens cascade",
   );
   readToken = await mcp.createToken("read", "reader");
   writeToken = await mcp.createToken("read_write", "Helper");
@@ -75,7 +74,7 @@ async function refused(client: Client, name: string, args: Record<string, unknow
   return textOf(result);
 }
 
-const count = async (table: "tasks" | "projects" | "events") =>
+const count = async (table: "tasks" | "projects") =>
   (await mcp.pool.query(`select count(*)::int as count from ${table}`)).rows[0].count as number;
 
 const changing = [
@@ -300,7 +299,7 @@ describe("get_task", () => {
     });
     expect(found.task).not.toHaveProperty("completedAt");
 
-    value(await tasks.completeTask(ui, task.id, {}, db));
+    value(await tasks.completeTask(ui, task.id, { wholeSeries: true }, db));
     const done = await ok(client, "get_task", { id: task.id });
     expect(done.task.completedAt).toEqual(expect.any(String));
   });
@@ -452,81 +451,98 @@ describe("notes that the agent has not seen", () => {
   });
 });
 
-describe("a repeating task that is moved", () => {
-  it.each([
-    [undefined, "2030-01-14"],
-    [true, "2030-01-16"],
-  ])("with restartSeries %s is next due on %s", async (restartSeries, next) => {
+describe("a repeating task", () => {
+  const daily = async (client: Client) =>
+    (
+      await ok(client, "create_task", {
+        title: "Daily",
+        dueDate: "2030-01-01",
+        recurrenceRule: "FREQ=DAILY",
+        subtasks: ["Step"],
+      })
+    ).task;
+
+  it("completes one date, and does nothing the second time", async () => {
     const client = await connect();
-    // A Monday, moved to the Wednesday.
-    const { task } = await ok(client, "create_task", {
-      title: "Weekly",
-      dueDate: "2030-01-07",
-      recurrenceRule: "FREQ=WEEKLY",
-    });
-    const moved = await ok(client, "update_task", {
-      id: task.id,
-      version: task.version,
-      dueDate: "2030-01-09",
-      restartSeries,
-    });
+    const task = await daily(client);
+    const args = { id: task.id, version: task.version, occurrenceDate: "2030-01-01" };
 
-    const done = await ok(client, "complete_task", { id: task.id, version: moved.task.version });
-
-    expect(done.nextOccurrence).toMatchObject({ dueDate: next });
-  });
-});
-
-describe("complete_task", () => {
-  it("names the next occurrence, and does nothing the second time", async () => {
-    const client = await connect();
-    const { task } = await ok(client, "create_task", {
-      title: "Daily",
-      dueDate: "2030-01-01",
-      recurrenceRule: "FREQ=DAILY",
-      subtasks: ["Step"],
-    });
-
-    const done = await ok(client, "complete_task", { id: task.id, version: task.version });
+    const done = await ok(client, "complete_task", args);
     expect(done).toMatchObject({
-      task: { status: "completed" },
-      nextOccurrence: { outcome: "created", dueDate: "2030-01-02" },
+      task: { id: task.id, status: "open", dueDate: "2030-01-02" },
+      occurrence: { date: "2030-01-01" },
     });
     expect(done).not.toHaveProperty("note");
 
     const rows = await count("tasks");
-    const again = await ok(client, "complete_task", { id: task.id, version: task.version });
+    const again = await ok(client, "complete_task", args);
     expect(again.note).toContain("nothing was changed");
-    expect(again.nextOccurrence).toMatchObject({ outcome: "kept" });
+    expect(again.occurrence).toEqual(done.occurrence);
     expect(await count("tasks")).toBe(rows);
+  });
+
+  it("needs a date or the whole series to be completed", async () => {
+    const client = await connect();
+    const task = await daily(client);
+
+    expect(await refused(client, "complete_task", { id: task.id })).toContain("occurrenceDate");
+    const done = await ok(client, "complete_task", { id: task.id, wholeSeries: true });
+    expect(done.task).toMatchObject({ status: "completed" });
+  });
+
+  it("changes and removes one date alone", async () => {
+    const client = await connect();
+    const task = await daily(client);
+
+    const moved = await ok(client, "update_task", {
+      id: task.id,
+      version: task.version,
+      occurrenceDate: "2030-01-02",
+      title: "Only once",
+      dueTime: "08:00",
+    });
+    expect(moved.task).toMatchObject({ seriesId: task.id, occurrenceDate: "2030-01-02" });
+    const gone = await ok(client, "move_to_trash", {
+      type: "task",
+      id: task.id,
+      occurrenceDate: "2030-01-03",
+    });
+    expect(gone).toMatchObject({ inTrash: true });
+    expect(gone.id).not.toBe(task.id);
+
+    const again = await ok(client, "move_to_trash", {
+      type: "task",
+      id: task.id,
+      occurrenceDate: "2030-01-03",
+    });
+    expect(again).toMatchObject({ id: gone.id, inTrash: true });
+    expect(again.note).toContain("already");
+    await ok(client, "complete_task", { id: task.id, occurrenceDate: "2030-01-01" });
+
+    const range = { from: "2030-01-01", to: "2030-01-04" };
+    const listed = await ok(client, "list_calendar", range);
+    const entries = listed.entries as { title: string; date: string }[];
+    expect(entries.map((entry) => [entry.date, entry.title]))
+      .toEqual([
+        ["2030-01-01", "Daily"],
+        ["2030-01-02", "Only once"],
+        ["2030-01-04", "Daily"],
+      ]);
   });
 });
 
 describe("the trash", () => {
-  it("takes tasks, projects and events and gives them back, without deleting", async () => {
+  it("takes tasks and projects and gives them back, without deleting", async () => {
     const project = value(await projects.createProject(ui, { name: "Garden" }, db));
     const task = value(
       await tasks.createTask(ui, { title: "Dig", projectId: project.id }, db),
     );
     value(await tasks.createTask(ui, { title: "Spade", parentId: task.id }, db));
-    const event = value(
-      await events.createEvent(
-        ui,
-        {
-          title: "Market",
-          start: "2030-01-01T09:00",
-          end: "2030-01-01T10:00",
-          recurrenceRule: "FREQ=WEEKLY",
-        },
-        db,
-      ),
-    );
     const client = await connect();
 
     for (const [type, id, along] of [
       ["task", task.id, 1],
       ["project", project.id, 2],
-      ["event", event.id, 0],
     ] as const) {
       const gone = await ok(client, "move_to_trash", { type, id });
       expect(gone).toMatchObject({ type, id, inTrash: true, tasksAlsoMoved: along });
@@ -543,17 +559,12 @@ describe("the trash", () => {
         await refused(client, "move_to_trash", { type, id, version: 1 }),
       ).toContain("nothing was changed");
     }
-    expect(await refused(client, "move_to_trash", { type: "event", id: task.id })).toContain(
-      "list_events",
-    );
     expect(await refused(client, "restore_from_trash", { type: "task", id: randomUUID() })).toContain(
       "search_tasks",
     );
 
     expect(value(await trash.listTrash(ui, {}, db)).entries).toEqual([]);
-    expect([await count("tasks"), await count("projects"), await count("events")]).toEqual([
-      2, 1, 1,
-    ]);
+    expect([await count("tasks"), await count("projects")]).toEqual([2, 1]);
     const { rows } = await mcp.pool.query(
       "select 1 from audit_log where before is null and after is null",
     );

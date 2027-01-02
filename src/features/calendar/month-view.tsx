@@ -8,7 +8,7 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
-import type { NewAt } from "./draft";
+import type { NewAt } from "./opening";
 import { Entry, itemKey, type OpenEvent } from "./entry";
 import { useFreePlace } from "./free-place";
 import { CELL_LINES, cellLines } from "./month-fit";

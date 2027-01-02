@@ -24,9 +24,8 @@ const routes: { path: string; reads: boolean; data?: object }[] = [
   { path: "/api/tasks/search", reads: false, data: { type: "search", query: "", shown: [] } },
   { path: "/api/tasks/preview", reads: true },
   { path: "/api/trash", reads: true, data: { type: "empty", mark: "0".repeat(64), pages: 1 } },
-  { path: "/api/calendar", reads: true, data: {} },
+  { path: "/api/calendar", reads: true },
   { path: "/api/calendar/zoom", reads: false, data: { zoom: 1 } },
-  { path: "/api/blocks", reads: true, data: {} },
   { path: "/api/focus", reads: true, data: {} },
   { path: "/api/history", reads: true, data: { type: "undo", changeId: "none", pages: 1 } },
 ];

@@ -450,7 +450,8 @@ export async function listFocus(
 
 /**
  * The completed focus seconds of each of these tasks that has some, those of its
- * subtasks included. Tasks in the trash neither have nor add any.
+ * subtasks included, and of a series those of its dates that are tasks of their
+ * own. Tasks in the trash neither have nor add any.
  */
 export async function focusTotals(
   by: Author,
@@ -472,8 +473,10 @@ export async function focusTotals(
         end)::int as seconds
       from ${focusSessions}
       join ${tasks} on ${tasks.id} = ${focusSessions.taskId} and ${tasks.deletedAt} is null
+      left join ${tasks} as above on above.id = ${tasks.parentId}
       join ${tasks} as owner
-        on owner.id in (${tasks.id}, ${tasks.parentId}) and owner.deleted_at is null
+        on owner.id in (${tasks.id}, ${tasks.parentId}, ${tasks.seriesId}, above.series_id)
+        and owner.deleted_at is null
       where owner.id = any(${ids}) and ${focusSessions.kind} = 'focus'
         and ${or(eq(focusSessions.status, "completed"), isDue(sql`clock_timestamp()`))}
       group by owner.id`);

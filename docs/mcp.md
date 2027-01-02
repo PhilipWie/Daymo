@@ -60,10 +60,6 @@ approvals:
     mcp__daymo__create_task: ask
     mcp__daymo__update_task: ask
     mcp__daymo__complete_task: ask
-    mcp__daymo__create_event: ask
-    mcp__daymo__update_event: ask
-    mcp__daymo__complete_event: ask
-    mcp__daymo__schedule_task: ask
     mcp__daymo__start_focus: ask
     mcp__daymo__stop_focus: ask
     mcp__daymo__move_to_trash: ask
@@ -112,25 +108,22 @@ A token with **Read only** has the scope `read`, one with **Read and write** has
 
 | Tool | Purpose | Scope |
 |---|---|---|
-| `get_day_overview` | Events, time blocks, tasks and focus time of a day | `read` |
+| `get_day_overview` | The tasks of a day, what is due, and the focus time | `read` |
 | `search_tasks` | Search and filter tasks | `read` |
 | `get_task` | One task in full, with its subtasks | `read` |
 | `list_projects` | Projects and tags | `read` |
-| `list_events` | Events and time blocks in a date range | `read` |
+| `list_calendar` | Every task with a day in a date range | `read` |
 | `find_free_slots` | Free time within working hours | `read` |
-| `get_event` | One event in full, with its changed occurrences | `read` |
 | `get_focus_status` | The focus timer and the time left | `read` |
-| `create_task` | Create a task | `read_write` |
-| `update_task` | Change a task | `read_write` |
-| `complete_task` | Mark a task as done | `read_write` |
-| `create_event` | Create an event or a series | `read_write` |
-| `update_event` | Change an event, one occurrence or a series, or cancel an occurrence | `read_write` |
-| `complete_event` | Mark an event or one occurrence as done, or open it again | `read_write` |
-| `schedule_task` | Plan a task as a time block, or move a block | `read_write` |
+| `create_task` | Create a task, also an appointment or whole days | `read_write` |
+| `update_task` | Change a task, or one date of a repeating one | `read_write` |
+| `complete_task` | Mark a task or one date of a repeating one as done | `read_write` |
 | `start_focus` | Start a focus session or break | `read_write` |
 | `stop_focus` | Finish or cancel the running or paused session | `read_write` |
-| `move_to_trash` | Move a task, project or event to the trash | `read_write` |
+| `move_to_trash` | Move a task, one of its dates, or a project to the trash | `read_write` |
 | `restore_from_trash` | Bring it back from the trash | `read_write` |
+
+Daymo has one kind of entry, the task. An appointment is a task with a day, a time and a length, whole days are a task with a first and a last day. A repeating task is one task: `list_calendar` lists each of its dates with an `occurrenceDate`, which `complete_task`, `update_task` and `move_to_trash` take to act on that date alone. The tools for events and time blocks of earlier versions are gone.
 
 ## What an agent can and cannot do
 
@@ -138,7 +131,7 @@ An agent cannot:
 
 - delete anything for good,
 - reopen a completed task,
-- remove a time block,
+- leave out one date of a repeating task without moving it to the trash,
 - pause or resume the focus timer,
 - create or change projects (it can move one to the trash, with all its tasks, and restore it),
 - change settings or tokens, or read or undo the history.
@@ -149,7 +142,7 @@ The history (**Settings**, **History**) names the token of every change that an 
 
 The optional `idempotencyKey` of the creating tools makes sure that a repeated call does not create a second item.
 
-If the agent gives the `version` of an item, Daymo refuses a change that is based on an old state, instead of overwriting what happened since. Changing a task or an event and moving a time block require it.
+If the agent gives the `version` of an item, Daymo refuses a change that is based on an old state, instead of overwriting what happened since. Changing a task requires it.
 
 ## Security
 
@@ -161,7 +154,7 @@ If the agent gives the `version` of an item, Daymo refuses a change that is base
 - Over all your tokens, Daymo works on at most 4 requests at once, lets 20 more wait for up to 10 seconds and takes at most 300 requests per minute. Whatever is above gets `429`.
 - After 20 failed attempts within 15 minutes, further wrong or missing tokens are answered with `429` until that time is over. Valid tokens keep working.
 - Titles, notes and names reach the agent and the model provider behind it. So they **may leave your tailnet**, even though Daymo itself does not.
-- Text in tasks and events that comes from others, for example copied from an e-mail, can try to give the agent instructions. The agent should treat it as data, not as instructions. Daymo tells it so, but cannot enforce it. A **Read only** token prevents changes, and [asking before changes](#ask-before-changes) makes them less likely.
+- Text in tasks that comes from others, for example copied from an e-mail, can try to give the agent instructions. The agent should treat it as data, not as instructions. Daymo tells it so, but cannot enforce it. A **Read only** token prevents changes, and [asking before changes](#ask-before-changes) makes them less likely.
 
 ## Problems
 

@@ -1,6 +1,7 @@
-// The read of the tasks that are due in a range.
+// The read of the tasks of a range, as the calendar shows them.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { listCalendarTasks } from "@/server/services/calendar";
 import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
 
@@ -25,10 +26,10 @@ const task = async (title: string, input: object = {}) =>
 const project = async (name: string) =>
   value(await projects.createProject(ui, { name, color: "#112233" }, db()));
 const due = async (from: string, to: string) =>
-  value(await tasks.listDueTasks(ui, { from, to }, db()));
+  value(await listCalendarTasks(ui, { from, to }, db()));
 const titles = (items: { title: string }[]) => items.map(({ title }) => title);
 
-describe("listDueTasks", () => {
+describe("listCalendarTasks", () => {
   it("has both days of the range, over the turn of the year, in order", async () => {
     await task("before", { dueDate: "2026-12-30" });
     await task("late", { dueDate: "2026-12-31", dueTime: "18:00" });
@@ -46,7 +47,7 @@ describe("listDueTasks", () => {
     ]);
   });
 
-  it("brings the project and subtasks, but nothing done, trashed or archived", async () => {
+  it("brings the project, subtasks and done ones, but nothing trashed or archived", async () => {
     const dueDate = "2027-03-01";
     const garden = await project("Garden");
     const cellar = await project("Cellar");
@@ -55,18 +56,17 @@ describe("listDueTasks", () => {
     await task("Inbox", { dueDate });
     await task("Archived", { projectId: cellar.id, dueDate });
     value(await projects.archiveProject(ui, cellar.id, {}, db()));
-    const done = await task("Done", { dueDate });
+    const done = await task("Done", { dueDate, estimateMinutes: 45 });
     value(await tasks.completeTask(ui, done.id, {}, db()));
     const trashed = await task("Trashed", { dueDate });
     value(await tasks.trashTask(ui, trashed.id, {}, db()));
 
     const found = await due(dueDate, dueDate);
 
-    expect(titles(found).sort()).toEqual(["Child", "Inbox", "Parent"]);
-    expect(found.find(({ title }) => title === "Parent")).toEqual({
+    expect(titles(found).sort()).toEqual(["Child", "Done", "Inbox", "Parent"]);
+    expect(found.find(({ title }) => title === "Parent")).toMatchObject({
       id: parent.id,
-      title: "Parent",
-      dueDate,
+      date: dueDate,
       dueTime: null,
       projectId: garden.id,
       projectName: "Garden",
@@ -74,8 +74,15 @@ describe("listDueTasks", () => {
       priority: "high",
       version: parent.version,
       estimateMinutes: null,
-      completed: false,
       repeats: false,
+      parent: null,
+    });
+    expect(found.find(({ title }) => title === "Child")).toMatchObject({
+      parent: { id: parent.id, title: "Parent" },
+    });
+    expect(found.find(({ title }) => title === "Done")).toMatchObject({
+      state: "done",
+      estimateMinutes: 45,
     });
     expect(found.find(({ title }) => title === "Inbox")).toMatchObject({
       projectId: null,
@@ -84,28 +91,7 @@ describe("listDueTasks", () => {
     });
   });
 
-  it("brings completed ones when asked, in the same order, with what a calendar needs", async () => {
-    const dueDate = "2027-03-01";
-    await task("late", { dueDate, dueTime: "18:00" });
-    const done = await task("done", { dueDate, dueTime: "08:00", estimateMinutes: 45 });
-    value(await tasks.completeTask(ui, done.id, {}, db()));
-    await task("weekly", { dueDate, recurrenceRule: "FREQ=WEEKLY" });
-    const trashed = await task("trashed", { dueDate });
-    value(await tasks.completeTask(ui, trashed.id, {}, db()));
-    value(await tasks.trashTask(ui, trashed.id, {}, db()));
-
-    const range = { from: dueDate, to: dueDate };
-    const found = value(await tasks.listDueTasks(ui, range, db(), { completed: true }));
-
-    expect(found).toMatchObject([
-      { title: "weekly", completed: false, repeats: true, estimateMinutes: null },
-      { title: "done", completed: true, repeats: false, estimateMinutes: 45 },
-      { title: "late", completed: false },
-    ]);
-    expect(titles(await due(dueDate, dueDate))).toEqual(["weekly", "late"]);
-  });
-
-  describe("a weekly task of Mondays at 17:00 that is moved, then completed", () => {
+  describe("a weekly task at 17:00 whose series is moved, then completed", () => {
     // Far ahead, so that today plays no part. 2031-03-17 is a Monday.
     async function moved(dueDate: string) {
       const weekly = await task("Report", {
@@ -121,29 +107,15 @@ describe("listDueTasks", () => {
           db(),
         ),
       );
-      expect(changed).toMatchObject({
-        dueDate,
-        recurrenceRule: "FREQ=WEEKLY",
-        recurrenceStart: "2031-03-17",
-      });
-      const completed = await tasks.completeTask(ui, weekly.id, {}, db());
-      if (completed.status !== "ok") throw new Error(completed.status);
-      const [next] = value(
-        await tasks.listDueTasks(
-          ui,
-          { from: completed.nextOccurrence!.dueDate!, to: completed.nextOccurrence!.dueDate! },
-          db(),
-        ),
-      );
-      return next;
+      expect(changed).toMatchObject({ dueDate, recurrenceStart: dueDate });
+      value(await tasks.completeTask(ui, weekly.id, {}, db()));
+      return value(await tasks.getTask(ui, weekly.id, db()));
     }
 
-    // The series keeps its days. Time and length are copied from the moved one.
     it.each([
-      ["a day later", "2031-03-18", "2031-03-24"],
-      ["past the next Monday", "2031-03-25", "2031-03-31"],
-      ["a day earlier", "2031-03-16", "2031-03-17"],
-    ])("goes on after the moved date: %s", async (_name, to, expected) => {
+      ["a day later", "2031-03-18", "2031-03-25"],
+      ["a day earlier", "2031-03-16", "2031-03-23"],
+    ])("goes on from the new date: %s", async (_name, to, expected) => {
       expect(await moved(to)).toMatchObject({
         dueDate: expected,
         dueTime: "18:00:00",
@@ -159,7 +131,7 @@ describe("listDueTasks", () => {
     { from: "3000-01-01", to: "3000-01-02" },
     { from: "2027-03-01" },
   ])("refuses the range %o", async (range) => {
-    expect(await tasks.listDueTasks(ui, range, db())).toMatchObject({
+    expect(await listCalendarTasks(ui, range, db())).toMatchObject({
       status: "invalid",
       reason: "invalid_input",
     });

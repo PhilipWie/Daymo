@@ -7,6 +7,7 @@ import { useChanges } from "@/components/changes/changes-provider";
 import { focusFirst, lastResort, titleButton } from "@/components/focus-beside";
 import { formatNumber } from "@/lib/format";
 
+import { rowId } from "./dates";
 import { useTasks } from "./tasks-provider";
 import type { State, TaskView } from "./types";
 import type { Tomorrow } from "./use-task-editors";
@@ -63,18 +64,19 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
   function moveFocus(task: TaskView, control: string, otherwise: string, afterDialog = false) {
     const section = task.status;
     const tasks = shown[section];
-    const index = tasks.findIndex((other) => other.id === task.id);
+    const id = rowId(task);
+    const index = tasks.findIndex((other) => rowId(other) === id);
     const neighbour = tasks[index + 1] ?? tasks[index - 1];
     // Also when it only moves to another group of its section.
     const group = container.current
-      ?.querySelector(row(section, task.id))
+      ?.querySelector(row(section, id))
       ?.closest("[data-group]")
       ?.getAttribute("data-group");
     focusMove.current = {
-      gone: group ? `[data-group="${group}"] [data-task="${task.id}"]` : row(section, task.id),
+      gone: group ? `[data-group="${group}"] [data-task="${id}"]` : row(section, id),
       then: [
-        `${row(section, task.id)} ${control}`,
-        ...(neighbour ? [`${row(section, neighbour.id)} ${control}`] : []),
+        `${row(section, id)} ${control}`,
+        ...(neighbour ? [`${row(section, rowId(neighbour))} ${control}`] : []),
         otherwise,
         lastResort,
       ],
@@ -83,11 +85,11 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
   }
 
   function toggleRow(task: TaskView) {
-    if (document.activeElement?.closest(`[data-task="${task.id}"]`)) {
+    if (document.activeElement?.closest(`[data-task="${rowId(task)}"]`)) {
       moveFocus(
         task,
         '[role="checkbox"]',
-        task.status === "open" ? "summary" : `${row("open", task.id)} [role="checkbox"]`,
+        task.status === "open" ? "summary" : `${row("open", rowId(task))} [role="checkbox"]`,
       );
     }
     toggle(task);
@@ -119,7 +121,7 @@ export function useTaskRows({ shown, state, now, timeZone, tomorrow }: Options) 
     // In case it goes to the trash in the dialog.
     moveFocus(task, "[data-title]", lastResort, true);
     const open = task.status === "open" && !task.pending;
-    openTask(task, tomorrow && open ? () => tomorrow(task.id) : undefined);
+    openTask(task, tomorrow && open ? () => tomorrow(rowId(task)) : undefined);
   }
 
   return {

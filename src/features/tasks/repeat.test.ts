@@ -8,9 +8,10 @@ import {
   emptyDraft,
   isChanged,
   rebase,
-  restartable,
+  seriesStart,
   type Draft,
 } from "./draft";
+import type { TaskView } from "./types";
 import { noRepeat, repeatFrom, ruleOf, type Repeat } from "@/lib/recurrence/repeat";
 
 const custom = (values: Partial<Repeat>): Repeat => ({ ...noRepeat, mode: "custom", ...values });
@@ -102,6 +103,17 @@ describe("the repetition in the draft", () => {
     expect(rebase(stored, mine, theirs)).toEqual({ ...theirs, repeat: mine.repeat });
     expect(rebase(stored, mine, { ...theirs, dueDate: "" }).repeat).toEqual(noRepeat);
   });
+
+  it("keeps the number of days of a series that shows another date now", () => {
+    const stored = draft({ dueDate: "2027-05-27", repeat: repeatFrom("FREQ=WEEKLY") });
+    const mine = { ...stored, lastDate: "2027-05-28", wholeDay: true };
+    const theirs = { ...stored, dueDate: "2027-05-13", title: "Theirs" };
+    expect(rebase(stored, mine, theirs)).toMatchObject({
+      dueDate: "2027-05-13",
+      lastDate: "2027-05-14",
+      title: "Theirs",
+    });
+  });
 });
 
 describe("an end before the start", () => {
@@ -114,46 +126,26 @@ describe("an end before the start", () => {
     });
   });
 
-  it("is fine for a saved task that is only postponed", () => {
-    const postponed = { ...saved, dueDate: "2031-03-01" };
-    expect(checkDraft(postponed, [], saved)).toEqual({});
-    expect(checkDraft({ ...postponed, restart: true }, [], saved)).toEqual({
+  it("is also found for a series that gets a later date, as it counts from there", () => {
+    expect(checkDraft({ ...saved, dueDate: "2031-03-01" }, [], saved)).toEqual({
       until: "endsBeforeStart",
     });
+    expect(checkDraft(saved, [], saved)).toEqual({});
   });
 });
 
-describe("starting the series again", () => {
+describe("the date that a series counts from", () => {
   const saved = draft({ repeat: repeatFrom("FREQ=YEARLY") });
-  const corrected = { ...saved, dueDate: "2031-02-01" };
+  const base = {
+    dueDate: saved.dueDate,
+    recurrenceRule: "FREQ=YEARLY",
+    recurrenceStart: "2029-01-31",
+  } as TaskView;
 
-  it("is offered when the date changes and the rule stays", () => {
-    expect(restartable(saved, corrected)).toBe(true);
-    expect(restartable(saved, saved)).toBe(false);
-    expect(restartable(saved, { ...corrected, repeat: repeatFrom("FREQ=DAILY") })).toBe(false);
-    expect(restartable({ ...saved, repeat: noRepeat }, { ...corrected, repeat: noRepeat })).toBe(
-      false,
-    );
-  });
-
-  it("is sent only when chosen and offered", () => {
-    expect(changedValues(saved, corrected).input).not.toHaveProperty("restartSeries");
-    expect(changedValues(saved, { ...corrected, restart: true })).toMatchObject({
-      input: { dueDate: "2031-02-01", restartSeries: true },
-      view: { recurrenceStart: "2031-02-01" },
-    });
-    expect(changedValues(saved, { ...saved, restart: true }).input).toEqual({});
-  });
-
-  it("is still sent when the task turns out to have the date already", () => {
-    const mine = { ...corrected, restart: true };
-    // As after an attempt that saved the date but whose answer was lost.
-    expect(changedValues(corrected, mine).input).toEqual({});
-    expect(changedValues(corrected, mine, [], [], true).input).toEqual({ restartSeries: true });
-  });
-
-  it("stays chosen over a change elsewhere", () => {
-    const mine = { ...corrected, restart: true };
-    expect(rebase(saved, mine, { ...saved, title: "Water the garden" }).restart).toBe(true);
+  it("stays as long as the date and the rule do, and is the new date else", () => {
+    expect(seriesStart(base, saved)).toBe("2029-01-31");
+    expect(seriesStart(base, { ...saved, dueDate: "2031-02-01" })).toBe("2031-02-01");
+    expect(seriesStart(base, { ...saved, repeat: repeatFrom("FREQ=DAILY") })).toBe("2031-01-31");
+    expect(seriesStart(null, saved)).toBe("2031-01-31");
   });
 });

@@ -1,32 +1,57 @@
 // What a press on an entry of the calendar or of Today does: its check box
 // completes it, the rest opens it.
-import { usePlanning } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
+import type { TaskView } from "@/features/tasks/types";
 
-import { taskOfBlock, taskOfDue } from "./blocks";
-import { useCalendarContext } from "./calendar-provider";
-import type { EventView } from "./types";
+import type { EntryView, UnplannedTask } from "./types";
 
-export function useToggleEntry() {
-  const tasks = useTasks();
-  const { events } = useCalendarContext();
-  return (event: EventView) => {
-    if (event.block) return tasks.toggle(taskOfBlock(event.block));
-    if (event.due) return tasks.toggle(taskOfDue(event.due));
-    events.toggle(event);
+const blank = {
+  notes: "",
+  priority: "none",
+  status: "open",
+  dueDate: null,
+  dueTime: null,
+  recurrenceRule: null,
+  recurrenceStart: null,
+  parentId: null,
+  tags: [],
+  subtasks: [],
+  position: 0,
+  createdAt: "",
+} satisfies Partial<TaskView>;
+
+/** As far as a change of the calendar needs the task. */
+export function taskOf({ task, completed }: EntryView): TaskView {
+  return {
+    ...blank,
+    id: task.id,
+    title: task.title,
+    notes: task.notes,
+    priority: task.priority,
+    status: completed ? "completed" : "open",
+    dueDate: task.date,
+    lastDate: task.lastDate,
+    dueTime: task.dueTime?.slice(0, 5) ?? null,
+    estimateMinutes: task.estimateMinutes,
+    projectId: task.projectId,
+    parentId: task.parent?.id ?? null,
+    version: task.version,
+    // A date of a series, whose rule only the server has.
+    ...(task.occurrenceDate && { occurrenceDate: task.occurrenceDate }),
   };
 }
 
-/** Opens the form of an event, of a block or of a due task, where the user is. */
-export function useOpenEntry(timeZone: string, series: Record<string, EventView>) {
-  const tasks = useTasks();
-  const planning = usePlanning();
-  const { events } = useCalendarContext();
-  const toggle = useToggleEntry();
-  return (event: EventView) => {
-    const { block, due } = event;
-    if (due) return void tasks.openById(due.id, due.title);
-    if (block) return planning.openBlock(block, timeZone, true, () => toggle(event));
-    events.openEvent(event, series[event.id]);
-  };
+/** A task without a time, which the calendar can give one. */
+export const taskOfUnplanned = (task: UnplannedTask): TaskView => ({ ...blank, ...task });
+
+export function useToggleEntry() {
+  const { toggle } = useTasks();
+  return (entry: EntryView) => toggle(taskOf(entry));
+}
+
+/** Opens the form of the task, of a series as the date of the entry. */
+export function useOpenEntry() {
+  const { openById } = useTasks();
+  return ({ id, title, occurrenceDate, completed }: EntryView) =>
+    void openById(id, title, occurrenceDate ? { date: occurrenceDate, done: completed } : undefined);
 }

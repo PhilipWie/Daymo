@@ -1,74 +1,73 @@
-// Invented events for the tests of the calendar.
+// Invented entries for the tests of the calendar.
 import { instantOf } from "@/lib/due-date";
+import { localTimeAt } from "@/lib/time-zone";
 
-import type { AllDayEventView, DueTaskView, TimedEventView } from "./types";
+import type { AllDayEntry, TaskEntry, TimedEntry } from "./types";
 
 const base = (id: string) => ({
   id,
   title: id,
-  notes: "",
   version: 1,
   occurrenceDate: null,
-  changed: false,
   completed: false,
 });
 
+/** A task as the server lists it, open and without a project. */
+export function task(id: string, date: string, more: Partial<TaskEntry> = {}): TaskEntry {
+  return {
+    id,
+    title: id,
+    notes: "",
+    priority: "none",
+    version: 1,
+    projectId: null,
+    projectName: null,
+    projectColor: null,
+    parent: null,
+    date,
+    lastDate: null,
+    dueTime: null,
+    estimateMinutes: null,
+    state: "open",
+    overdue: false,
+    repeats: false,
+    occurrenceDate: null,
+    seriesId: null,
+    ...more,
+  };
+}
+
 /** From and to are `YYYY-MM-DDTHH:MM` in `zone`, or instants with `Z`. */
-export function timed(id: string, from: string, to: string, zone = "Europe/Berlin"): TimedEventView {
+export function timed(id: string, from: string, to: string, zone = "Europe/Berlin"): TimedEntry {
   const instant = (value: string) =>
     value.endsWith("Z")
       ? new Date(value).toISOString()
       : instantOf(value.slice(0, 10), value.slice(11), zone).toISOString();
+  const startsAt = instant(from);
+  const endsAt = instant(to);
+  const local = localTimeAt(new Date(startsAt), zone);
   return {
     ...base(id),
     allDay: false,
-    startsAt: instant(from),
-    endsAt: instant(to),
-    timezone: zone,
+    startsAt,
+    endsAt,
     startDate: null,
     endDate: null,
+    task: task(id, local.slice(0, 10), {
+      dueTime: `${local.slice(11)}:00`,
+      estimateMinutes: (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000,
+    }),
   };
 }
 
-export function allDay(id: string, startDate: string, endDate = startDate): AllDayEventView {
+export function allDay(id: string, startDate: string, endDate = startDate): AllDayEntry {
   return {
     ...base(id),
     allDay: true,
     startsAt: null,
     endsAt: null,
-    timezone: null,
     startDate,
     endDate,
+    task: task(id, startDate, { lastDate: endDate === startDate ? null : endDate }),
   };
-}
-
-/** With the time as the server says it, `HH:MM:SS`. */
-export function dueTask(id: string, dueDate: string, dueTime: string | null = null): DueTaskView {
-  return {
-    id,
-    title: id,
-    dueDate,
-    dueTime,
-    projectId: null,
-    projectName: null,
-    projectColor: null,
-    priority: "none",
-    version: 1,
-    estimateMinutes: null,
-    completed: false,
-    repeats: false,
-  };
-}
-
-/** The occurrence on the day of `event`, and its series, which starts a week earlier. */
-export function occurrence(event: TimedEventView, changed = false) {
-  const date = event.startsAt.slice(0, 10);
-  const earlier = (instant: string) => new Date(Date.parse(instant) - 7 * 86_400_000).toISOString();
-  const series: TimedEventView = {
-    ...event,
-    startsAt: earlier(event.startsAt),
-    endsAt: earlier(event.endsAt),
-    recurrenceRule: "FREQ=WEEKLY",
-  };
-  return { event: { ...event, occurrenceDate: date, changed }, series };
 }

@@ -1,6 +1,7 @@
 // The rows of the results. A row stays where it is until the next search, also
 // when a change means that it no longer matches, so that nothing jumps away
 // under the cursor. It then says so. Pure functions.
+import { onDate } from "@/features/tasks/dates";
 import type { Change } from "@/features/tasks/state";
 import type { TaskView } from "@/features/tasks/types";
 
@@ -35,6 +36,15 @@ export function applyToRows(rows: Row[], change: Change): Row[] {
   return rows.map((row) => {
     const { hit } = row;
     const set = (values: Partial<TaskHit>) => ({ ...row, hit: { ...hit, ...values } });
+    // A series loses that date, and shows the next one. Its other values are of
+    // all dates, and what the date became comes with the check.
+    if ("occurrenceDate" in change && change.occurrenceDate && hit.id === change.id) {
+      const passed = change.type === "complete" || change.type === "trash";
+      if (!passed || hit.shownDate !== change.occurrenceDate) return row;
+      const { nextShownDate: next } = hit;
+      if (next) return set({ shownDate: next, nextShownDate: undefined });
+      return next === null && change.type === "complete" ? set({ status: "completed" }) : row;
+    }
     switch (change.type) {
       case "complete":
         // Its subtasks too.
@@ -50,12 +60,14 @@ export function applyToRows(rows: Row[], change: Change): Row[] {
         return hit.id === change.task.parentId ? set({ status: "open" }) : row;
       case "update": {
         const { title, priority, dueDate, dueTime, projectId, tags } = change.values;
-        const { recurrenceRule, recurrenceStart } = change.values;
+        const { recurrenceRule, recurrenceStart, lastDate } = change.values;
         if (hit.id === change.id) {
           return set({
             ...(title !== undefined && { title }),
             ...(priority !== undefined && { priority }),
-            ...(dueDate !== undefined && { dueDate }),
+            // Only the server knows what a series shows after that.
+            ...(dueDate !== undefined && { dueDate, shownDate: undefined }),
+            ...(lastDate !== undefined && { lastDate }),
             ...(dueTime !== undefined && { dueTime }),
             ...(recurrenceRule !== undefined && { recurrenceRule }),
             ...(recurrenceStart !== undefined && { recurrenceStart }),
@@ -113,8 +125,8 @@ export function affectedBy(rows: Row[], change: Change): string[] {
 }
 
 /**
- * The next occurrence of a repeating task that an answer names, and its subtasks,
- * as far as they are on screen: completing or reopening changed them too.
+ * The task that a date of a series became, as an answer names it, and its
+ * subtasks, as far as they are on screen: completing or reopening changed them too.
  */
 export const occurrenceRows = (rows: Row[], id: string | undefined) =>
   id
@@ -194,7 +206,7 @@ export function applyRecheck(
 
 /** For the task row of the lists. Notes and subtasks are not part of a result. */
 export function toView({ hit, gone }: Row): TaskView {
-  return {
+  const view: TaskView = {
     id: hit.id,
     title: hit.title,
     notes: "",
@@ -213,5 +225,8 @@ export function toView({ hit, gone }: Row): TaskView {
     version: hit.version,
     // Nothing can be done with a task in the trash.
     pending: gone || undefined,
+    lastDate: hit.lastDate,
   };
+  if (!hit.shownDate) return view;
+  return { ...onDate(view, hit.shownDate), nextDate: hit.nextShownDate };
 }

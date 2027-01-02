@@ -9,6 +9,7 @@ import { auditLog } from "../db/schema";
 
 import type { Author } from "./actor";
 import { historyStart, runChange, type Change } from "./change";
+import { convertedSince, readConversionSeq } from "./conversion";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf, type ItemKind } from "./kinds";
@@ -27,14 +28,13 @@ import { notFound, ok, parse, type Invalid, type NotFound } from "./results";
 import {
   conflictsOf,
   differences,
-  differingKeys,
   isWholeItem,
-  keyedFields,
   obstacleOf,
   same,
+  setFields,
+  takenBack,
   type ChangedItem,
   type FieldConflict,
-  type Keyed,
   type Snapshot,
 } from "./snapshot";
 import { undoneBy } from "./undo-links";
@@ -108,15 +108,8 @@ function planOf(rows: ChangedItem[], current: ReadonlyMap<string, Snapshot>): Pl
     } else {
       const changed = differences(before, after);
       for (const name of changed) {
-        if (keyedFields.has(name)) {
-          // Only the keys of this change go back, the others stay as they are.
-          const value = { ...(now[name] as Keyed) };
-          for (const key of differingKeys(before[name], after[name])) {
-            const old = (before[name] as Keyed | undefined)?.[key];
-            if (old === undefined) delete value[key];
-            else value[key] = old;
-          }
-          item.values[name] = value;
+        if (setFields.has(name)) {
+          item.values[name] = takenBack(now[name], before[name], after[name]);
         } else if (name !== "position") item.values[name] = before[name] ?? null;
       }
       if (list) {
@@ -256,6 +249,10 @@ export async function undoChange(
       }),
     );
     const { current, tagIds } = await statesOf(read, rows);
+    // The rows of a change are one after the other.
+    if (convertedSince(rows, found[0]!.seq!, await readConversionSeq(read), current)) {
+      return { status: "refused", reason: "converted" };
+    }
     const obstacle = obstacleOf(rows, current, tagIds);
     if (obstacle) return { status: "refused", reason: obstacle };
 

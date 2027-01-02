@@ -99,6 +99,7 @@ async function words(session: Session) {
         return t(raw === "completed" ? "value.completed" : "value.open");
       case "dueDate":
       case "recurrenceStart":
+      case "lastDate":
       case "startDate":
       case "endDate":
         return formatPlainDate(String(raw), { locale });
@@ -143,6 +144,7 @@ async function words(session: Session) {
     "status",
     "dueDate",
     "dueTime",
+    "lastDate",
     "projectId",
     "parentId",
     "tagIds",

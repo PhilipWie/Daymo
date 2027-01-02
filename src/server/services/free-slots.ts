@@ -1,9 +1,9 @@
-// Free time for planning: the working hours of some days without what the
-// calendar shows at a time. Reads only; the calculation is in `lib/free-slots`.
+// Free time for planning: the working hours of some days without the tasks that
+// have a time. Reads only; the calculation is in `lib/free-slots`.
 import { z } from "zod";
 
 import { instantOf, today } from "../../lib/due-date";
-import { occurrenceDateSchema as day } from "../../lib/event-input";
+import { daySchema as day } from "../../lib/day-range";
 import type { PlainDate } from "../../lib/format";
 import { freeSlots, type Slot } from "../../lib/free-slots";
 import { addDays, daysBetween } from "../../lib/recurrence/dates";
@@ -11,13 +11,14 @@ import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
 import { getDb, type Database } from "../db/client";
 
 import type { Author } from "./actor";
-import { listEvents, type ListedEvent } from "./events";
+import { listCalendarTasks, type CalendarTask } from "./calendar";
 import { ok, parse, type ReadResult } from "./results";
-import { listBlocks } from "./time-blocks";
 import { readTimeZone } from "./user-settings";
 
 export const maxSlotDays = 31;
 export const maxSlotMinutes = 24 * 60;
+/** What a task with a time and without a length takes. */
+const defaultMinutes = 30;
 /** From Sunday, as `getUTCDay` counts. */
 export const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
@@ -44,15 +45,14 @@ const schema = z
 export type FreeTime = {
   timeZone: string;
   slots: Slot[];
-  /** The all-day events of the searched days that have some. */
-  allDay: { date: PlainDate; events: ListedEvent[] }[];
+  /** The tasks without a time on the searched days that have some. */
+  wholeDay: { date: PlainDate; tasks: CalendarTask[] }[];
 };
 
 /**
- * Busy are timed events and time blocks, as the calendar lists them: also the
- * blocks of completed tasks, which it shows at their time, but not those of tasks
- * in the trash or in archived projects. All-day events are only named. Days
- * before today are left out, and today starts from `now`.
+ * Busy are all tasks with a time, also completed ones, as the calendar shows
+ * them, but not those in the trash or in archived projects. Tasks without a time
+ * are only named. Days before today are left out, and today starts from `now`.
  */
 export async function findFreeSlots(
   by: Author,
@@ -64,10 +64,8 @@ export async function findFreeSlots(
   if (failure) return failure;
   const { from, to } = data;
   const timeZone = parseTimeZone(await readTimeZone(by, db)) ?? defaultTimeZone;
-  const events = await listEvents(by, { from, to, timeZone }, db);
-  if (events.status !== "ok") return events;
-  const blocks = await listBlocks(by, { from, to, timeZone }, db);
-  if (blocks.status !== "ok") return blocks;
+  const found = await listCalendarTasks(by, { from, to }, db, now);
+  if (found.status !== "ok") return found;
 
   const current = today(now, timeZone);
   const days = Array.from({ length: daysBetween(from, to) + 1 }, (_, n) => addDays(from, n)!)
@@ -76,20 +74,20 @@ export async function findFreeSlots(
       const weekday = weekdays[instantOf(date, "00:00", "UTC").getUTCDay()]!;
       return data.weekdays?.includes(weekday) ?? true;
     });
-  const busy = [
-    ...events.value.flatMap(({ allDay, startsAt, endsAt }) =>
-      allDay ? [] : [{ start: startsAt!, end: endsAt! }],
-    ),
-    ...blocks.value.map(({ startsAt, endsAt }) => ({ start: startsAt, end: endsAt })),
-  ];
-  const whole = events.value.filter((event) => event.allDay);
+  const busy = found.value.flatMap(({ date, dueTime, estimateMinutes }) => {
+    if (!dueTime) return [];
+    const start = instantOf(date, dueTime, timeZone);
+    const end = new Date(start.getTime() + (estimateMinutes ?? defaultMinutes) * 60_000);
+    return [{ start, end }];
+  });
+  const whole = found.value.filter((task) => !task.dueTime && task.state !== "done");
 
   return ok({
     timeZone,
     slots: freeSlots({ ...data, days, timeZone, busy, now }),
-    allDay: days.flatMap((date) => {
-      const found = whole.filter((event) => event.startDate! <= date && event.endDate! >= date);
-      return found.length ? [{ date, events: found }] : [];
+    wholeDay: days.flatMap((date) => {
+      const named = whole.filter((task) => task.date <= date && (task.lastDate ?? task.date) >= date);
+      return named.length ? [{ date, tasks: named }] : [];
     }),
   });
 }

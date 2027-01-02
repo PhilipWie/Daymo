@@ -1,15 +1,12 @@
 // The calendar as the browser holds it: the newest of the server by range, and
-// how a change looks before the server has answered. Pure functions.
-import type { BlockChange } from "@/features/planning/types";
-import type { TaskView } from "@/features/tasks/types";
-import { instantOf } from "@/lib/due-date";
+// how a change of a task looks before the server has answered. Pure functions.
+import type { Change, ProjectView, TaskView } from "@/features/tasks/types";
 import type { PlainDate } from "@/lib/format";
-import { addDays, lastDate } from "@/lib/recurrence/dates";
+import { addDays, daysBetween, lastDayOf } from "@/lib/recurrence/dates";
 import { newer } from "@/lib/request";
 import { knownZone } from "@/lib/time-zone";
 
-import type { TaskMark } from "./blocks";
-import { eventKey, type CalendarSnapshot, type EventView } from "./types";
+import type { CalendarSnapshot, TaskEntry } from "./types";
 
 export type Store = Record<string, CalendarSnapshot>;
 
@@ -56,81 +53,157 @@ export function keep(store: Store, snapshot: CalendarSnapshot): Store {
   return Object.fromEntries([[key, next], ...others]);
 }
 
-export type Change =
-  /** A single event, or one occurrence, as it is after the change. */
-  | { type: "create" | "update" | "occurrence"; event: EventView }
-  | { type: "trash"; id: string }
-  | { type: "cancel"; id: string; date: PlainDate }
-  /** A series as a whole: it shows as it is until the server has answered. */
-  | { type: "pending"; id: string };
+/** As the server lists them: by day and time, one without a time first. */
+const order = (a: TaskEntry, b: TaskEntry) => {
+  const key = (task: TaskEntry) => `${task.date} ${task.dueTime ?? ""} ${task.id}`;
+  return key(a) < key(b) ? -1 : 1;
+};
 
-export const changedId = (change: Change) => ("event" in change ? change.event.id : change.id);
+const touches = (task: TaskEntry, { from, to }: Days) =>
+  task.date <= to && lastDayOf(task) >= from;
 
-const startOfDay = (date: string, timeZone: string) =>
-  instantOf(date, "00:00", timeZone).getTime();
+const time = (value: string | null) => (value ? `${value.slice(0, 5)}:00` : null);
 
-/** Whether the server would list it for these days, see `listEvents`. */
-function touches(event: EventView, { from, to }: Days, timeZone: string): boolean {
-  if (event.allDay) return event.startDate <= to && event.endDate >= from;
-  const first = startOfDay(from, timeZone);
-  const next = startOfDay(addDays(to, 1) ?? lastDate, timeZone);
-  const start = Date.parse(event.startsAt);
-  const end = Date.parse(event.endsAt);
-  return start < next && (end > first || start >= first) && end >= first;
+/** A new task as the calendar shows it, if it has a day. */
+function entryFor(task: TaskView, projects: ProjectView[]): TaskEntry | undefined {
+  if (!task.dueDate) return;
+  const project = projects.find((other) => other.id === task.projectId);
+  return {
+    id: task.id,
+    title: task.title,
+    notes: task.notes,
+    priority: task.priority,
+    version: task.version,
+    projectId: task.projectId,
+    projectName: project?.name ?? null,
+    projectColor: project?.color ?? null,
+    parent: null,
+    date: task.dueDate,
+    lastDate: task.lastDate ?? null,
+    dueTime: time(task.dueTime),
+    estimateMinutes: task.estimateMinutes ?? null,
+    state: "open",
+    overdue: false,
+    repeats: !!task.recurrenceRule,
+    occurrenceDate: task.recurrenceRule ? task.dueDate : null,
+    seriesId: null,
+  };
 }
 
-/** By start, as the server does. */
-function inOrder(events: EventView[], timeZone: string): EventView[] {
-  const start = (event: EventView) =>
-    event.allDay ? startOfDay(event.startDate, timeZone) : Date.parse(event.startsAt);
-  return events
-    .map((event) => ({ event, at: start(event) }))
-    .sort((a, b) => a.at - b.at || eventKey(a.event).localeCompare(eventKey(b.event)))
-    .map(({ event }) => event);
+/** The values of an update on one entry. Null if it has no day any more. */
+function updated(
+  entry: TaskEntry,
+  values: Partial<TaskView>,
+  one: boolean,
+  projects: ProjectView[],
+): TaskEntry | null {
+  const { title, notes, priority, projectId, dueDate, dueTime, lastDate, estimateMinutes } =
+    values;
+  if (dueDate === null) return null;
+  const next = {
+    ...entry,
+    ...(title !== undefined && { title }),
+    ...(notes !== undefined && { notes }),
+    ...(priority !== undefined && { priority }),
+    ...(estimateMinutes !== undefined && { estimateMinutes }),
+  };
+  if (projectId !== undefined) {
+    const project = projects.find((other) => other.id === projectId);
+    next.projectId = projectId;
+    next.projectName = project?.name ?? null;
+    next.projectColor = project?.color ?? null;
+  }
+  // The days of the other dates of a series are only known to the server.
+  if (entry.repeats && !one) return next;
+  if (dueTime !== undefined) {
+    next.dueTime = time(dueTime);
+    if (dueTime) next.lastDate = null;
+  }
+  if (dueDate !== undefined) {
+    if (next.lastDate) next.lastDate = addDays(next.lastDate, daysBetween(next.date, dueDate));
+    next.date = dueDate;
+  }
+  if (lastDate !== undefined) {
+    next.lastDate = lastDate;
+    if (lastDate) next.dueTime = null;
+  }
+  return next;
 }
 
 /** `onItsWay` for a change that the server has not answered yet. */
-function apply(snapshot: CalendarSnapshot, change: Change, onItsWay = true): CalendarSnapshot {
-  const id = changedId(change);
-  // No occurrence of a series with a change on its way can be opened.
-  const waiting = (event: EventView) =>
-    onItsWay && event.id === id ? { ...event, pending: true } : event;
-  if (change.type === "pending") return { ...snapshot, events: snapshot.events.map(waiting) };
+export function apply(
+  snapshot: CalendarSnapshot,
+  change: Change,
+  projects: ProjectView[],
+  onItsWay = true,
+): CalendarSnapshot {
+  if (change.type === "create") {
+    if (snapshot.tasks.some((task) => task.id === change.task.id)) return snapshot;
+    const made = entryFor(change.task, projects);
+    if (!made || !touches(made, snapshot)) return snapshot;
+    const entry = { ...made, ...(onItsWay && { pending: true }) };
+    return { ...snapshot, tasks: [...snapshot.tasks, entry].sort(order) };
+  }
+  if (
+    change.type !== "update" &&
+    change.type !== "complete" &&
+    change.type !== "reopen" &&
+    change.type !== "trash"
+  ) {
+    return snapshot;
+  }
+  const { id, occurrenceDate } = change;
+  const meant = (task: TaskEntry) =>
+    task.id === id
+      ? !occurrenceDate || task.occurrenceDate === occurrenceDate
+      : // Completing and trashing also take the subtasks along.
+        !occurrenceDate &&
+        task.parent?.id === id &&
+        (change.type === "complete" || change.type === "trash");
+  if (!snapshot.tasks.some(meant) && !snapshot.unplanned?.tasks.some((task) => task.id === id)) {
+    return snapshot;
+  }
 
-  const gone = (event: EventView) => {
-    if (event.id !== id) return false;
-    if (change.type === "cancel") return event.occurrenceDate === change.date;
-    if (change.type === "occurrence") return eventKey(event) === eventKey(change.event);
-    return true;
+  let moved = false;
+  const tasks = snapshot.tasks.flatMap((task): TaskEntry[] => {
+    if (!meant(task)) return [task];
+    const pending = onItsWay && { pending: true };
+    switch (change.type) {
+      case "trash":
+        return [];
+      case "complete":
+        return [{ ...task, state: "done", overdue: false }];
+      case "reopen":
+        return [{ ...task, state: "open" }];
+      case "update": {
+        const next = updated(task, change.values, !!occurrenceDate, projects);
+        moved ||= !!next && (next.date !== task.date || next.dueTime !== task.dueTime);
+        return next && touches(next, snapshot) ? [{ ...next, ...pending }] : [];
+      }
+    }
+  });
+  // What got a time or is done is not waiting for one any more.
+  const planned =
+    change.type === "trash" ||
+    change.type === "complete" ||
+    (change.type === "update" && !!change.values.dueTime);
+  const { unplanned } = snapshot;
+  const left = planned && unplanned?.tasks.filter((task) => task.id !== id);
+  return {
+    ...snapshot,
+    tasks: moved ? tasks.sort(order) : tasks,
+    ...(left &&
+      left.length < unplanned!.tasks.length && {
+        unplanned: { tasks: left, total: unplanned!.total - 1 },
+      }),
   };
-  const events = snapshot.events.filter((event) => !gone(event)).map(waiting);
-  if (!("event" in change) || !touches(change.event, snapshot, snapshot.timeZone)) return { ...snapshot, events };
-  // Cannot be opened until the server has answered.
-  const event = { ...change.event, ...(onItsWay && { pending: true }) };
-  return { ...snapshot, events: inOrder([...events, event], snapshot.timeZone) };
 }
 
-/** The days of `range` out of a snapshot that has them all, as the server would list them. */
+/** The days of `range` out of a snapshot that has them all. */
 function cut(snapshot: CalendarSnapshot, range: Days): CalendarSnapshot {
   const { from, to } = range;
   if (snapshot.from === from && snapshot.to === to) return snapshot;
-  const timeZone = knownZone(snapshot.timeZone);
-  const events = snapshot.events.filter((event) => touches(event, range, timeZone));
-  const listed = new Set(events.map(({ id }) => id));
-  const first = startOfDay(from, timeZone);
-  const next = startOfDay(addDays(to, 1) ?? lastDate, timeZone);
-  return {
-    ...snapshot,
-    from,
-    to,
-    events,
-    series: Object.fromEntries(Object.entries(snapshot.series).filter(([id]) => listed.has(id))),
-    tasks: snapshot.tasks.filter(({ dueDate }) => dueDate >= from && dueDate <= to),
-    // As `listBlocks` does.
-    blocks: snapshot.blocks?.filter(
-      ({ startsAt, endsAt }) => Date.parse(startsAt) < next && Date.parse(endsAt) > first,
-    ),
-  };
+  return { ...snapshot, from, to, tasks: snapshot.tasks.filter((task) => touches(task, range)) };
 }
 
 /** The one that was read last. Of two at the same time, the later one in the list. */
@@ -149,12 +222,7 @@ export type Shown = CalendarSnapshot & {
  * A change that is done, for the days that were read before it: `readAt` is when
  * the server read what came with its answer, which is after the change.
  */
-export type Done = { key: string; readAt: number } & (
-  | { kind: "event"; change: Change }
-  | { kind: "block"; change: BlockChange }
-  | { kind: "task"; mark: TaskMark }
-  | { kind: "made"; task: TaskView }
-);
+export type Done = { key: string; readAt: number; change: Change };
 
 export type Past = {
   done: Done[];
@@ -188,28 +256,6 @@ export function remember(past: Past, entry: Done, held: string): Past {
   return { done: rest, floor: outdate(past, dropped!.readAt, held).floor };
 }
 
-/** A block as it is after the change, in days that were read before it. */
-function applyBlock(snapshot: CalendarSnapshot, change: BlockChange): CalendarSnapshot {
-  const blocks = snapshot.blocks ?? [];
-  const present = blocks.find((block) => block.id === change.id);
-  const others = blocks.filter((block) => block.id !== change.id);
-  if (change.type === "remove") return { ...snapshot, blocks: others };
-  // Of a block that these days did not have, only the next read tells the rest.
-  if (!present) return snapshot;
-  const { startsAt, endsAt } = change;
-  return { ...snapshot, blocks: [...others, { ...present, startsAt, endsAt }] };
-}
-
-/** The changes that were done after these days were read. */
-function withDone(shown: Shown, done: Done[]): Shown {
-  if (shown.missing) return shown;
-  return done.reduce<CalendarSnapshot>((snapshot, entry) => {
-    if (entry.readAt <= shown.readAt) return snapshot;
-    if (entry.kind === "event") return apply(snapshot, entry.change, false);
-    return entry.kind === "block" ? applyBlock(snapshot, entry.change) : snapshot;
-  }, shown);
-}
-
 /** The newest that is there of these days, also as a part of more days. */
 export function pick(
   store: Store,
@@ -219,7 +265,7 @@ export function pick(
 ): Shown {
   const newest = newestOf(store, rendered);
   // What is not planned does not depend on the days, so it is always the newest.
-  const { timeZone, unplanned, changesAt } = newest;
+  const { timeZone, unplanned } = newest;
   let found: CalendarSnapshot | null = null;
   for (const snapshot of [rendered, ...Object.values(store)]) {
     // After a change of the zone, the days of the old one are other days.
@@ -230,18 +276,17 @@ export function pick(
   }
   if (!found) {
     const { from, to } = range;
-    const none = { events: [], series: {}, tasks: [] };
-    return { readAt: 0, from, to, timeZone, ...none, unplanned, changesAt, missing: true };
+    return { readAt: 0, from, to, timeZone, tasks: [], unplanned, missing: true };
   }
   const part = cut(found, range);
-  if (part.unplanned === unplanned && part.changesAt === changesAt) return part;
-  return { ...part, unplanned, changesAt };
+  return part.unplanned === unplanned ? part : { ...part, unplanned };
 }
 
 /**
  * The calendar to show: the newest that the page was rendered with or that is
- * stored of these days, with the pending changes. In a zone that this browser
- * knows, as nothing can be calculated in another one.
+ * stored of these days, with the changes that are done since and the pending
+ * ones. In a zone that this browser knows, as nothing can be calculated in
+ * another one.
  */
 export function view(
   store: Store,
@@ -249,8 +294,15 @@ export function view(
   changes: Change[],
   range: Days = rendered,
   past: Past = { done: [] },
+  projects: ProjectView[] = [],
 ): Shown {
-  const found = withDone(pick(store, rendered, range, past.floor), past.done);
+  let found: Shown = pick(store, rendered, range, past.floor);
+  if (!found.missing) {
+    for (const { readAt, change } of past.done) {
+      if (readAt > found.readAt) found = apply(found, change, projects, false);
+    }
+  }
   const timeZone = knownZone(found.timeZone);
-  return changes.reduce((next, change) => apply(next, change), timeZone === found.timeZone ? found : { ...found, timeZone });
+  if (timeZone !== found.timeZone) found = { ...found, timeZone };
+  return changes.reduce<Shown>((next, change) => apply(next, change, projects), found);
 }

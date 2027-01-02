@@ -36,17 +36,10 @@ type Created = Parameters<typeof unwrap>[0];
 /** Starting a session can also be refused because of the one that runs. */
 type Active = { status: "already_active" };
 
-type Kind = "task" | "event" | "time_block" | "focus_session";
+type Kind = "task" | "focus_session";
 
 /** Why the item of an earlier call is not there. */
 async function gone(author: McpAuthor, kind: Kind, id: string) {
-  // Removed for good, not trashed, so there is nothing to restore.
-  if (kind === "time_block") {
-    return (
-      "The time block that this idempotencyKey created was removed, or its task is in the " +
-      "trash. Nothing was created. Use another key only if the user wants it again."
-    );
-  }
   if (kind === "focus_session") {
     return (
       "The session that this idempotencyKey started was removed by the user. Nothing was " +

@@ -7,7 +7,6 @@ import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PwaSetup } from "@/components/pwa-setup";
 import { CalendarProvider } from "@/features/calendar/calendar-provider";
 import { FocusProvider } from "@/features/focus/focus-provider";
-import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { TrashProvider } from "@/features/trash/trash-provider";
 import { appName } from "@/lib/app";
@@ -59,13 +58,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {/* Also around the login, so that input survives an ended session. */}
           <ChangesProvider>
             <FocusProvider>
-              <PlanningProvider>
-                <TasksProvider>
-                  <CalendarProvider>
-                    <TrashProvider>{children}</TrashProvider>
-                  </CalendarProvider>
-                </TasksProvider>
-              </PlanningProvider>
+              <TasksProvider>
+                <CalendarProvider>
+                  <TrashProvider>{children}</TrashProvider>
+                </CalendarProvider>
+              </TasksProvider>
             </FocusProvider>
           </ChangesProvider>
           <PwaSetup />

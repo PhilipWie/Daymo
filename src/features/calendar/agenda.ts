@@ -1,21 +1,17 @@
 // The days as lists in order, for screen readers and for the phone.
 import { eventTimeText } from "@/lib/event-time";
-import { formatPlainTime, formatTime, type PlainDate } from "@/lib/format";
+import { formatTime, type PlainDate } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
 
 import { dayItems, type DayItem } from "./rows";
-import type { DueTaskView, EventView } from "./types";
+import type { EntryView } from "./types";
 
 type Settings = { locale: Locale; timeZone: string };
 
-/** `time` is null for all-day events and for tasks without a due time. */
+/** `time` is null for whole days. */
 export type AgendaItem = DayItem & { time: string | null };
 
-function timeOf(item: DayItem, settings: Settings): string | null {
-  if (item.kind === "task") {
-    return item.task.dueTime ? formatPlainTime(item.task.dueTime, settings) : null;
-  }
-  const { event, continuesBefore, continuesAfter } = item;
+function timeOf({ event, continuesBefore, continuesAfter }: DayItem, settings: Settings) {
   if (event.allDay) return null;
   const startsAt = new Date(event.startsAt);
   const endsAt = new Date(event.endsAt);
@@ -23,18 +19,18 @@ function timeOf(item: DayItem, settings: Settings): string | null {
   if (continuesBefore || continuesAfter) {
     return eventTimeText({ allDay: false, startsAt, endsAt }, settings);
   }
+  // Without a length, only the start.
   const start = formatTime(startsAt, settings);
-  return event.startsAt === event.endsAt ? start : `${start} – ${formatTime(endsAt, settings)}`;
+  return event.task.estimateMinutes ? `${start} – ${formatTime(endsAt, settings)}` : start;
 }
 
-/** All-day first, then by time, then the tasks. */
+/** Whole days first, then by time. */
 export function agendaDays(
-  events: EventView[],
-  tasks: DueTaskView[],
+  events: EntryView[],
   days: PlainDate[],
   settings: Settings,
 ): { date: PlainDate; items: AgendaItem[] }[] {
-  return dayItems(events, tasks, days, settings.timeZone).map(({ date, items }) => ({
+  return dayItems(events, days, settings.timeZone).map(({ date, items }) => ({
     date,
     items: items.map((item) => ({ ...item, time: timeOf(item, settings) })),
   }));

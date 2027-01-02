@@ -14,14 +14,13 @@ import {
 import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
-import * as events from "@/server/services/events";
 import * as projects from "@/server/services/projects";
-import type { CalendarEvent, Project, Task } from "@/server/services/records";
+import type { Project, Task } from "@/server/services/records";
 import type { WriteResult } from "@/server/services/results";
 import * as tasks from "@/server/services/tasks";
 import * as trash from "@/server/services/trash";
 
-const kind = z.enum(["task", "project", "event"]);
+const kind = z.enum(["task", "project"]);
 const id = z.string().max(100);
 const mark = z.string().max(100);
 const pages = z.int().min(1);
@@ -34,9 +33,7 @@ const bodySchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("empty"), mark, pages, lists }),
 ]);
 
-function restored(
-  result: WriteResult<Task | Project | CalendarEvent> & Pick<tasks.CompletionResult, "nextOccurrence">,
-): RestoreResult {
+function restored(result: WriteResult<Task | Project>): RestoreResult {
   switch (result.status) {
     case "ok": {
       if (result.changeId === null) return { status: "already" };
@@ -46,7 +43,6 @@ function restored(
         changeId: result.changeId,
         projectId: task?.projectId ?? null,
         parentId: task?.parentId ?? null,
-        nextOccurrence: result.nextOccurrence,
       };
     }
     case "conflict":
@@ -77,12 +73,10 @@ function deleted(result: trash.DeleteForGoodResult): DeleteResult {
 const removers = {
   task: trash.deleteTaskForGood,
   project: trash.deleteProjectForGood,
-  event: trash.deleteEventForGood,
 };
 const restorers = {
   task: tasks.restoreTask,
   project: projects.restoreProject,
-  event: events.restoreEvent,
 };
 
 async function write(by: Author, body: z.output<typeof bodySchema>) {

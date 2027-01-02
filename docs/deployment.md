@@ -583,6 +583,8 @@ docker compose up -d
 
 Once the new version has run, its data may not fit the old one: migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So go back only together with the backup from before the update, and save the present state first: what you entered since the update is gone afterwards.
 
+**The update that made events and time blocks into tasks** changes the data once, on the first start. A version from before it needs the backup made before this update: on the new data it would not show the converted entries as they were, and the database refuses what it would write to events and time blocks.
+
 **If the version from before has `scripts/restore.sh`**, do not run `up -d` in between:
 
 ```bash

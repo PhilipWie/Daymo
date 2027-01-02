@@ -1,7 +1,7 @@
 // "Today" and "overdue", computed from a point in time and the user's time zone.
 // Never from the time zone of the server or the browser.
 import type { PlainDate } from "./format";
-import { defaultTimeZone, zoneFormats } from "./time-zone";
+import { defaultTimeZone, zoneFormats } from "./time-zone.ts";
 
 const seconds = zoneFormats({
   hourCycle: "h23",
@@ -69,15 +69,15 @@ export function instantOf(date: PlainDate, time: string, timeZone: string): Date
 
 /**
  * A task with a due time is overdue once that time has passed, one with only a
- * date from the next day on. In an unknown time zone nothing is marked, rather
+ * date from the next day on, or from the day after its last one. In an unknown time zone nothing is marked, rather
  * than by the wrong day.
  */
 export function isOverdue(
-  due: { dueDate: PlainDate | null; dueTime: string | null },
+  due: { dueDate: PlainDate | null; dueTime: string | null; lastDate?: PlainDate | null },
   now: Date,
   timeZone: string,
 ): boolean {
   if (!due.dueDate || !isKnownTimeZone(timeZone)) return false;
-  if (!due.dueTime) return due.dueDate < today(now, timeZone);
+  if (!due.dueTime) return (due.lastDate ?? due.dueDate) < today(now, timeZone);
   return instantOf(due.dueDate, due.dueTime, timeZone).getTime() < now.getTime();
 }

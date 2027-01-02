@@ -40,22 +40,19 @@
   "Today": {
     "title": "Heute",
     "emptyTitle": "Für heute steht nichts an",
-    "emptyDescription": "Fällige und für heute eingeplante Aufgaben erscheinen hier.",
+    "emptyDescription": "Überfällige und heute fällige Aufgaben erscheinen hier.",
     "partOf": "Teil von „{title}“",
     "dayPlan": "Tagesplan",
-    "noEntries": "Heute keine Termine und keine eingeplante Zeit.",
+    "noEntries": "Heute steht nichts im Tagesplan.",
     "focusTotal": "{count, plural, one {# Minute Fokus heute} other {# Minuten Fokus heute}}",
     "agenda": "Heute anstehend",
     "yesterday": "Gestern",
-    "overdue": "Überfällig",
-    "event": "Termin",
-    "until": "bis {time}"
+    "overdue": "Überfällig"
   },
   "Tasks": {
     "summaryMinutes": "{minutes} Min.",
     "title": "Aufgaben",
     "add": "Neue Aufgabe",
-    "openList": "Offene Aufgaben",
     "completedList": "Erledigte Aufgaben",
     "emptyTitle": "Noch keine Aufgaben",
     "emptyDescription": "Leg mit „Neue Aufgabe“ deine erste Aufgabe an.",
@@ -94,7 +91,9 @@
       "project": "Projekt",
       "tags": "Tags",
       "repeat": "Wiederholen",
-      "estimate": "Geschätzte Dauer in Minuten"
+      "estimate": "Geschätzte Dauer in Minuten",
+      "lastDate": "Letzter Tag",
+      "wholeDay": "Ganztägig"
     },
     "removeDate": "Datum entfernen",
     "save": "Speichern",
@@ -131,7 +130,9 @@
         "count": "Gib eine ganze Zahl von 1 bis 999 ein.",
         "count_and_until": "Wähle entweder ein letztes Datum oder eine Anzahl."
       },
-      "invalidEstimate": "Gib 1 bis 10000 Minuten ein."
+      "invalidEstimate": "Gib 1 bis 10000 Minuten ein.",
+      "lastBeforeFirst": "Der letzte Tag liegt vor dem ersten.",
+      "dateOfSeries": "Ein Termin einer Serie braucht einen Tag."
     },
     "discardQuestion": "Deine Eingaben verwerfen?",
     "keepEditing": "Weiter bearbeiten",
@@ -156,8 +157,7 @@
       "subtaskAdded": "Unteraufgabe „{title}“ hinzugefügt",
       "trashed": "Unteraufgabe „{title}“ in den Papierkorb gelegt",
       "archived": "Projekt „{title}“ archiviert",
-      "unarchived": "Projekt „{title}“ zurückgeholt",
-      "postponed": "Aufgabe „{title}“ auf morgen verschoben"
+      "unarchived": "Projekt „{title}“ zurückgeholt"
     },
     "notice": {
       "trashed": "„{title}“ liegt jetzt im Papierkorb.",
@@ -174,13 +174,11 @@
       "parentGone": "„{title}“ wurde nicht gespeichert: Die übergeordnete Aufgabe gibt es nicht mehr.",
       "nextDue": "„{title}“ wiederholt sich: Nächste Wiederholung am {date}.",
       "seriesEnded": "„{title}“ war die letzte Wiederholung: Die Serie ist beendet.",
-      "noNext": "Keine neue Wiederholung für „{title}“: Du hast die nächste früher gelöscht.",
-      "nextTaken": "Die nächste Wiederholung von „{title}“ am {date} wurde zurückgenommen.",
-      "nextKept": "Die nächste Wiederholung von „{title}“ am {date} bleibt, weil sie geändert oder eingeplant wurde.",
       "unsupportedRule": "„{title}“ ist erledigt. Daymo kann die Wiederholungsregel nicht berechnen, deshalb ist keine nächste Wiederholung entstanden.",
       "completed": "„{title}“ ist erledigt.",
       "saved": "„{title}“ wurde gespeichert.",
-      "postponed": "„{title}“ ist auf morgen verschoben."
+      "postponed": "„{title}“ ist auf morgen verschoben.",
+      "created": "„{title}“ wurde angelegt."
     },
     "unknownZone": "Dein Browser kennt die Zeitzone {zone} nicht. Überfällige Aufgaben werden deshalb nicht markiert.",
     "gone": "Diese Aufgabe gibt es nicht mehr: Sie wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
@@ -250,14 +248,12 @@
       "leapYears": "Nur in Schaltjahren.",
       "proposed": "Eine Wiederholung braucht ein Fälligkeitsdatum, daher ist {date}, heute, eingetragen.",
       "unsupported": "Diese Aufgabe hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
-      "scope": "Änderungen gelten für diese Aufgabe und alle, die aus ihr folgen.",
-      "scopeDone": "Diese ist erledigt. Änderungen hier ändern keine schon vorhandenen Wiederholungen.",
       "notForSubtasks": "Unteraufgaben wiederholen sich nicht einzeln. Sie kommen mit, wenn sich ihre Aufgabe wiederholt.",
-      "restart": "Serie ab diesem Datum neu beginnen",
-      "restartHint": "Sonst bleibt der Rhythmus wie bisher und nur diese Aufgabe verschiebt sich.",
       "countAgain": "Die Anzahl von {count} beginnt ab diesem Fälligkeitsdatum neu.",
-      "blockedDeleted": "Du hast die nächste Wiederholung gelöscht, deshalb entsteht beim Erledigen keine. Mit einer anderen Regel beginnt eine neue Serie.",
-      "blockedExists": "Die nächste Wiederholung gibt es schon. Beim Erledigen entsteht keine weitere."
+      "countsFrom": "Die Serie zählt ab diesem Tag. Frühere offene Termine entfallen.",
+      "oneStays": "Es bleibt eine Aufgabe an diesem Tag. Frühere offene Termine entfallen.",
+      "countsFromDate": "Die Serie zählt ab dem {date}.",
+      "oneStaysDate": "Es bleibt eine Aufgabe am {date}. Frühere offene Termine entfallen."
     },
     "important": "Wichtig",
     "openCount": "{count} offen",
@@ -276,7 +272,17 @@
     "doneIn": "Erledigt: {title}, Projekt: {project}",
     "tomorrow": "Auf morgen",
     "completeEntry": "Als erledigt markieren",
-    "reopenEntry": "Wieder öffnen"
+    "reopenEntry": "Wieder öffnen",
+    "scope": {
+      "legend": "Ändern",
+      "one": "Nur diesen Termin",
+      "all": "Alle Termine",
+      "remove": "Nur diesen Termin löschen oder alle?",
+      "back": "Zurück"
+    },
+    "openList": "Offene Aufgaben",
+    "subtasksAllDates": "Unteraufgaben gelten für alle Termine. Zum Ändern „Alle Termine“ wählen.",
+    "subtaskNotAdded": "„{title}“ ist noch nicht hinzugefügt. Dafür „Alle Termine“ wählen."
   },
   "Trash": {
     "title": "Papierkorb",
@@ -308,7 +314,7 @@
       "emptyTitle": "Papierkorb leeren?",
       "task": "„{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # weiteren Aufgabe} other {, zusammen mit # weiteren Aufgaben}}, auch der Inhalt im Verlauf.",
       "project": "Das Projekt „{title}“ wird gelöscht{count, plural, =0 {} one {, zusammen mit # Aufgabe} other {, zusammen mit # Aufgaben}}, auch der Inhalt im Verlauf.",
-      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}}, {tasks, plural, one {# Aufgabe} other {# Aufgaben}} und {events, plural, one {# Termin} other {# Termine}}.",
+      "empty": "Alles im Papierkorb wird gelöscht, auch der Inhalt im Verlauf: {projects, plural, one {# Projekt} other {# Projekte}} und {tasks, plural, one {# Aufgabe} other {# Aufgaben}}.",
       "final": "Das lässt sich nicht rückgängig machen.",
       "rest": "Was du schon vorher einzeln in den Papierkorb gelegt hast, bleibt dort.",
       "cancel": "Abbrechen",
@@ -316,17 +322,14 @@
       "trashChanged": "Der Papierkorb hat sich geändert.",
       "entryChanged": "„{title}“ hat sich geändert.",
       "notRestored": "„{title}“ wurde nicht wiederhergestellt und würde mitgelöscht.",
-      "accept": "Neuen Inhalt bestätigen",
-      "eventTitle": "Diesen Termin endgültig löschen?",
-      "event": "„{title}“ wird gelöscht, auch der Inhalt im Verlauf."
+      "accept": "Neuen Inhalt bestätigen"
     },
     "restored": {
       "project": "Das Projekt „{title}“ ist wiederhergestellt{count, plural, =0 {} one {, mit # Aufgabe} other {, mit # Aufgaben}}.",
       "subtask": "„{title}“ ist wieder Unteraufgabe von „{parent}“.",
       "back": "„{title}“ ist wieder {home, select, inbox {im Eingang} project {im Projekt „{name}“} other {da}}.",
       "withoutParent": "Die übergeordnete Aufgabe von „{title}“ ist nicht mehr da. Sie ist jetzt eine normale Aufgabe{home, select, inbox { im Eingang} project { im Projekt „{name}“} other {}}.",
-      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang.",
-      "event": "„{title}“ ist wiederhergestellt."
+      "withoutProject": "Das Projekt von „{title}“ ist nicht mehr da. Die Aufgabe liegt jetzt im Eingang."
     },
     "notice": {
       "already": "„{title}“ war schon wiederhergestellt.",
@@ -367,77 +370,7 @@
     "withdrawn": "Zurückgenommen, weil die vorherige Wiederholung wieder geöffnet wurde.",
     "twoCopies": "Ist die vorherige Wiederholung noch offen, hast du danach zwei offene Kopien.",
     "restoreAnyway": "Trotzdem wiederherstellen",
-    "keepInTrash": "Im Papierkorb lassen",
-    "repeats": "Wiederholt sich"
-  },
-  "Planning": {
-    "plan": "Einplanen",
-    "formNew": "Aufgabe einplanen",
-    "formEdit": "Zeitblock bearbeiten",
-    "day": "Tag",
-    "start": "Beginn",
-    "minutes": "Dauer in Minuten",
-    "quick": "Schnellauswahl der Dauer",
-    "quickOption": "{count} Min.",
-    "ends": "Endet um {time}",
-    "endsOn": "Endet am {date} um {time}",
-    "remove": "Aus dem Kalender entfernen",
-    "openTask": "Aufgabe öffnen",
-    "saveAsNew": "Neu einplanen",
-    "gone": "Dieser Zeitblock wurde an anderer Stelle entfernt. Du kannst ihn neu einplanen.",
-    "today": "heute",
-    "planned": "Geplant: {when}",
-    "past": "Zuletzt geplant: {when}",
-    "more": "+{count}",
-    "moreLabel": "und {count, plural, one {ein weiterer Zeitblock} other {# weitere Zeitblöcke}}",
-    "plannedTask": "Geplante Aufgabe",
-    "done": "erledigt",
-    "check": "{title} erledigt",
-    "conflict": {
-      "title": "Dieser Zeitblock wurde an anderer Stelle geändert",
-      "save": "Deine Änderung am Zeitblock ist noch nicht gespeichert.",
-      "remove": "Der Zeitblock ist noch nicht entfernt.",
-      "current": "Der Zeitblock ist jetzt: {when}",
-      "takeOver": "Änderungen übernehmen",
-      "overwrite": "Trotzdem speichern",
-      "removeAnyway": "Trotzdem entfernen"
-    },
-    "notice": {
-      "planned": "„{title}“ eingeplant",
-      "saved": "Zeitblock für „{title}“ geändert",
-      "removed": "Zeitblock für „{title}“ entfernt",
-      "offline": "Keine Verbindung. Der Zeitblock für „{title}“ wurde nicht gespeichert.",
-      "timeout": "Keine Antwort vom Server. Ob der Zeitblock für „{title}“ gespeichert ist, ist offen.",
-      "serverError": "Fehler auf dem Server beim Zeitblock für „{title}“.",
-      "signedOut": "Du bist abgemeldet. Der Zeitblock für „{title}“ wurde nicht gespeichert.",
-      "gone": "Den Zeitblock für „{title}“ gibt es nicht mehr.",
-      "rejected": "Der Zeitblock für „{title}“ wurde nicht angenommen.",
-      "changed": "Der Zeitblock für „{title}“ wurde an anderer Stelle geändert.",
-      "moved": "„{title}“ verschoben auf {when}",
-      "resized": "Dauer von „{title}“ geändert: {when}"
-    },
-    "error": {
-      "day": "Bitte gib einen gültigen Tag an.",
-      "time": "Bitte gib eine gültige Uhrzeit an.",
-      "minutes": "Bitte gib 1 bis 1440 Minuten an.",
-      "rejected": "Dieser Wert wurde nicht angenommen.",
-      "task_not_found": "Die Aufgabe für diesen Zeitblock gibt es nicht mehr.",
-      "task_completed": "Die Aufgabe ist erledigt und lässt sich nicht mehr einplanen.",
-      "block_too_long": "Ein Zeitblock kann höchstens 24 Stunden dauern."
-    },
-    "unplanned": {
-      "title": "Noch nicht eingeplant",
-      "toggle": "{count, plural, =0 {Alles eingeplant} other {# nicht eingeplant}}",
-      "toggleHint": "Liste ein- oder ausblenden",
-      "close": "Liste schließen",
-      "total": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
-      "showAll": "Alle anzeigen ({count})",
-      "showLess": "Weniger anzeigen",
-      "rest": "{count, plural, one {Eine weitere Aufgabe wird} other {# weitere Aufgaben werden}} hier nicht aufgeführt.",
-      "empty": "Alles eingeplant.",
-      "plan": "{title} einplanen",
-      "dragHint": "In den Kalender ziehen"
-    }
+    "keepInTrash": "Im Papierkorb lassen"
   },
   "Calendar": {
     "title": "Kalender",
@@ -469,8 +402,6 @@
     "allDayList": "Ganztägig und fällig",
     "timedList": "Termine",
     "itemList": "Einträge",
-    "task": "Aufgabe",
-    "allDay": "Ganztägig",
     "more": "+{count}",
     "moreLabel": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}} am {day}",
     "dayCount": "{day}, {count, plural, =0 {keine Einträge} one {# Eintrag} other {# Einträge}}",
@@ -490,62 +421,10 @@
       "week": "In dieser Woche steht nichts an.",
       "month": "In diesem Monat steht nichts an."
     },
-    "notes": "Notizen",
-    "field": {
-      "day": "Tag",
-      "start": "Beginn",
-      "end": "Ende",
-      "lastDay": "Letzter Tag"
-    },
-    "form": {
-      "new": "Neuer Eintrag",
-      "edit": "Termin bearbeiten",
-      "timesIn": "Zeiten in {zone}",
-      "gone": "Diesen Termin gibt es nicht mehr: Er wurde woanders in den Papierkorb gelegt. Deine Eingaben sind noch nicht gespeichert.",
-      "saveAsNew": "Als neuen Termin speichern",
-      "reset": "Auf die Serie zurücksetzen",
-      "unsupportedRule": "Dieser Termin hat eine Regel, die das Formular nicht darstellen kann: {rule}. Sie bleibt, solange du keine andere wählst.",
-      "endsOn": "Endet am {date}"
-    },
-    "conflict": {
-      "title": "Dieser Termin wurde woanders geändert",
-      "save": "Deine Änderung ist noch nicht gespeichert. So sieht der Termin jetzt aus:",
-      "trash": "Der Termin ist noch nicht im Papierkorb. So sieht er jetzt aus:",
-      "cancel": "Der Termin ist noch nicht entfernt. So sieht er jetzt aus:",
-      "reset": "Der Termin ist noch nicht zurückgesetzt. So sieht er jetzt aus:",
-      "cancelAnyway": "Trotzdem entfernen",
-      "resetAnyway": "Trotzdem zurücksetzen"
-    },
     "notice": {
-      "notRepeating": "„{title}“ wiederholt sich nicht mehr: Der Termin wurde anderswo geändert. Es wurde nichts ausgeführt.",
-      "created": "„{title}“ wurde angelegt.",
-      "saved": "„{title}“ wurde gespeichert.",
-      "trashed": "„{title}“ liegt jetzt im Papierkorb.",
-      "offline": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo ist nicht erreichbar. Prüfe deine Verbindung.",
-      "timeout": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: Daymo hat nicht rechtzeitig geantwortet.",
-      "serverError": "Die Änderung an „{title}“ wurde vielleicht nicht gespeichert: In Daymo ist ein Fehler aufgetreten.",
-      "signedOut": "Die Änderung an „{title}“ wurde nicht gespeichert: Deine Sitzung ist abgelaufen. Melde dich in einem neuen Tab an und versuch es hier noch einmal.",
-      "gone": "„{title}“ gibt es nicht mehr. Der Termin wurde woanders in den Papierkorb gelegt.",
-      "rejected": "Die Änderung an „{title}“ wurde nicht gespeichert: Daymo hat die Eingabe abgelehnt.",
-      "changed": "Die Änderung an „{title}“ wurde nicht gespeichert: Der Termin wurde woanders geändert.",
-      "cancelled": "„{title}“ an diesem Tag wurde entfernt.",
-      "reset": "„{title}“ folgt wieder der Serie.",
       "moved": "„{title}“ verschoben auf {when}",
       "resized": "Dauer von „{title}“ geändert: {when}",
-      "seriesMoved": "Serie „{title}“ verschoben",
-      "seriesResized": "Dauer der Serie „{title}“ geändert",
-      "completed": "„{title}“ ist erledigt.",
-      "reopened": "„{title}“ ist wieder offen."
-    },
-    "error": {
-      "titleMissing": "Gib einen Titel ein.",
-      "endBeforeStart": "Das Ende liegt vor dem Beginn.",
-      "invalidDate": "Gib ein gültiges Datum ein.",
-      "invalidTime": "Gib eine gültige Uhrzeit ein.",
-      "rejected": "Diese Eingabe wurde abgelehnt.",
-      "ruleEndsBeforeStart": "Die Wiederholung endet vor dem Beginn.",
-      "seriesTooLong": "Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
-      "projectGone": "Dieses Projekt gibt es nicht mehr. Wähle ein anderes."
+      "planned": "„{title}“ eingeplant"
     },
     "stepping": "Wird geladen …",
     "notLoaded": {
@@ -556,51 +435,23 @@
     },
     "repeats": "Wiederholt sich",
     "tooMany": "In diesem Zeitraum liegen zu viele Termine und Aufgaben, um sie anzuzeigen. Wähle eine kürzere Ansicht oder beende Serien, die du nicht mehr brauchst.",
-    "scope": {
-      "legend": "Was möchtest du ändern?",
-      "one": "Nur dieser Termin",
-      "series": "Ganze Serie",
-      "seriesHint": "Gilt für alle Termine der Serie ohne eigene Änderungen.",
-      "dropped": "Der geänderte Tag oder die Wiederholung wurde nicht übernommen. Beim Zurückwechseln ist die Eingabe wieder da."
-    },
-    "ask": {
-      "deleteTitle": "Was möchtest du löschen?",
-      "resetTitle": "Auf die Serie zurücksetzen?",
-      "resetText": "Deine Eingaben in diesem Fenster gehen dabei verloren.",
-      "datesTitle": "Geänderte Termine passen nicht mehr",
-      "dates": "Diese geänderten oder abgesagten Termine gibt es in der neuen Serie nicht mehr: {dates}.",
-      "andMore": "{dates} und {count} weitere",
-      "datesRemove": "Änderungen entfernen und speichern",
-      "back": "Zurück zum Bearbeiten"
-    },
-    "reason": {
-      "not_recurring": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich nicht mehr.",
-      "not_an_occurrence": "„{title}“ wurde nicht gespeichert: An diesem Tag gibt es keinen Termin der Serie mehr.",
-      "too_many_exceptions": "„{title}“ wurde nicht gespeichert: Die Serie hat schon zu viele geänderte oder abgesagte Termine. Ändere die ganze Serie.",
-      "too_much_changed_text": "„{title}“ wurde nicht gespeichert: Die geänderten Termine dieser Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen. Kürze sie oder ändere die ganze Serie.",
-      "series_too_long": "„{title}“ wurde nicht gespeichert: Ein Termin einer Serie darf höchstens 31 Tage nach seinem Beginn enden.",
-      "recurrence_ends_before_start": "„{title}“ wurde nicht gespeichert: Die Wiederholung endet vor dem Beginn.",
-      "exceptions_without_occurrence": "„{title}“ wurde nicht gespeichert: Geänderte Termine passen nicht mehr zur Serie.",
-      "event_repeats": "„{title}“ wurde nicht gespeichert: Der Termin wiederholt sich. Hake die einzelnen Tage ab.",
-      "too_many_completions": "„{title}“ wurde nicht gespeichert: Die Serie hat zu viele erledigte Termine."
-    },
-    "drag": {
-      "title": "Wiederholten Termin ändern",
-      "text": "Neue Zeit für „{title}“: {when}"
-    },
     "newEntry": "Neuer Eintrag",
-    "entry": {
-      "projectsLoading": "Projekte werden geladen …",
-      "projectsFailed": "Die Projekte konnten nicht geladen werden.",
-      "retry": "Erneut versuchen",
-      "alreadySent": "Die Aufgabe wurde vielleicht schon bei einem früheren Versuch gespeichert, ohne deine Änderungen danach, oder inzwischen entfernt. Sieh in deinen Aufgaben nach. Speicherst du noch einmal, entsteht eine neue.",
-      "maybeEvent": "Der Termin wurde vielleicht schon gespeichert. Schau vor dem Speichern im Kalender nach.",
-      "maybeTask": "Die Aufgabe wurde vielleicht schon gespeichert. Schau vor dem Speichern in deinen Aufgaben nach.",
-      "savedEvent": "Der Termin wurde gespeichert.",
-      "savedTask": "Die Aufgabe wurde gespeichert.",
-      "eventOnly": "Wiederholt oder mehrtägig wird es ein Termin: ohne Projekt, Priorität, Tags und Unteraufgaben.",
-      "saveAnyway": "Trotzdem speichern"
-    }
+    "check": "{title} erledigt",
+    "done": "erledigt",
+    "unplanned": {
+      "title": "Noch nicht eingeplant",
+      "toggle": "{count, plural, =0 {Alles eingeplant} other {# nicht eingeplant}}",
+      "toggleHint": "Liste ein- oder ausblenden",
+      "close": "Liste schließen",
+      "total": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
+      "showAll": "Alle anzeigen ({count})",
+      "showLess": "Weniger anzeigen",
+      "rest": "{count, plural, one {Eine weitere Aufgabe wird} other {# weitere Aufgaben werden}} hier nicht aufgeführt.",
+      "empty": "Alles eingeplant.",
+      "plan": "{title} einplanen",
+      "dragHint": "In den Kalender ziehen"
+    },
+    "missed": "verpasst"
   },
   "Focus": {
     "title": "Fokus",
@@ -1087,8 +938,6 @@
     "after": "Nachher: {value}",
     "undo": "Rückgängig",
     "redo": "Wiederholen",
-    "undoLabel": "Rückgängig: {text}",
-    "redoLabel": "Wiederholen: {text}",
     "undone": "Rückgängig gemacht",
     "undoOf": "Macht die Änderung vom {time} ({actor}) rückgängig",
     "changedSince": "Seitdem weiter geändert. „Rückgängig“ zeigt, was dem entgegensteht.",
@@ -1116,6 +965,7 @@
       "tagIds": "Tags",
       "estimateMinutes": "Geschätzte Dauer",
       "recurrenceRule": "Wiederholung",
+      "lastDate": "Letzter Tag",
       "recurrenceStart": "Serie ab",
       "color": "Farbe",
       "allDay": "Ganztägig",
@@ -1172,10 +1022,9 @@
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
       "too_old": "Diese Änderung ist älter als 6 Monate und lässt sich nicht mehr rückgängig machen.",
       "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
-      "block_removed": "Der Zeitblock wurde entfernt. Mache zuerst das Entfernen rückgängig.",
-      "task_planned": "Eine Aufgabe, die dadurch in den Papierkorb käme, ist inzwischen im Kalender eingeplant. Entferne zuerst ihre Zeitblöcke.",
-      "task_in_trash": "Die Aufgabe ist im Papierkorb. Stelle sie dort wieder her und versuche es erneut.",
-      "block_times_do_not_fit": "Beginn oder Ende wurden inzwischen geändert, der Zeitblock würde nicht mehr passen. Ändere ihn selbst.",
+      "converted": "Die Änderung ist von vor der Umstellung auf eine Art von Einträgen und kann nur angesehen werden.",
+      "series_changed": "Die Wiederholung wurde seitdem geändert.",
+      "last_date_does_not_fit": "Das Datum wurde seitdem geändert, sodass der letzte Tag nicht mehr passt.",
       "tag_name_taken": "Ein anderes Tag hat inzwischen diesen Namen. Benenne es um und versuche es erneut.",
       "tag_in_use": "Das Tag hängt inzwischen an weiteren Aufgaben. Entferne es dort oder lösche das Tag selbst.",
       "project_gone": "Das frühere Projekt wurde endgültig gelöscht. Verschiebe die Aufgabe selbst in eine andere Liste.",
@@ -1192,15 +1041,7 @@
       "due_time_without_date": "Die Uhrzeit hätte dann kein Datum mehr. Entferne zuerst die Uhrzeit.",
       "recurrence_without_date": "Die Wiederholung hätte dann kein Datum mehr. Beende zuerst die Wiederholung.",
       "recurrence_on_subtask": "Eine Unteraufgabe kann sich nicht wiederholen. Beende zuerst die Wiederholung.",
-      "occurrence_exists": "Es gibt inzwischen eine andere nächste Wiederholung. Lege sie in den Papierkorb, lösche sie dort endgültig und versuche es erneut.",
       "nothing_to_undo": "Hier gibt es nichts mehr zu ändern: Was umsortiert wurde, liegt inzwischen in einer anderen Liste.",
-      "event_end_before_start": "Beginn oder Ende wurden inzwischen geändert, sodass das Ende vor dem Beginn läge. Ändere den Termin selbst.",
-      "event_exception_without_occurrence": "Die Serie wurde seitdem geändert, ein geänderter Termin würde nicht mehr dazugehören. Ändere den Termin selbst.",
-      "event_too_many_exceptions": "Die Serie hätte zu viele geänderte Termine.",
-      "event_completion_without_occurrence": "Die Serie hat sich seitdem geändert, sodass ein erledigter Termin nicht mehr dazugehören würde. Ändere den Termin selbst.",
-      "event_too_many_completions": "Die Serie hätte mehr als 5.000 erledigte Termine.",
-      "event_too_much_text": "Die geänderten Termine der Serie hätten zusammen mehr als 200.000 Zeichen in Titel und Notizen.",
-      "event_series_too_long": "Jeder Termin der Serie wäre zu lang, um sich zu wiederholen. Ändere den Termin selbst.",
       "session_not_undoable": "Nur das Entfernen eines Fokus oder einer Pause lässt sich rückgängig machen.",
       "session_removed": "Der Fokus wurde inzwischen entfernt."
     },
@@ -1247,7 +1088,9 @@
     "today": "Heute",
     "yesterday": "Gestern",
     "didOccurrence": "Termin „{title}“ am {date} {what, select, cancelled {abgesagt} reset {auf die Serie zurückgesetzt} completed {erledigt} reopened {wieder geöffnet} other {geändert}}",
-    "didSession": "{titled, select, yes {Fokus auf „{title}“ {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}} other {{session, select, short_break {Kurze Pause} long_break {Lange Pause} other {Fokus}} {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}}}"
+    "didSession": "{titled, select, yes {Fokus auf „{title}“ {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}} other {{session, select, short_break {Kurze Pause} long_break {Lange Pause} other {Fokus}} {what, select, started {gestartet} paused {pausiert} resumed {fortgesetzt} finished {beendet} cancelled {abgebrochen} removed {entfernt} returned {wiederhergestellt} other {geändert}}}}",
+    "undoLabel": "Rückgängig: {text}",
+    "redoLabel": "Wiederholen: {text}"
   },
   "QuickAdd": {
     "open": "Schnell erfassen",

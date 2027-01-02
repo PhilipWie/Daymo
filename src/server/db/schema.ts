@@ -192,8 +192,18 @@ export const tasks = pgTable(
     // the date that it counts from, like DTSTART.
     recurrenceRule: text(),
     recurrenceStart: date(),
-    // The occurrence that this one follows. Unique: there is one next occurrence.
+    // From before a series was one row. Not written any more.
     previousId: uuid(),
+    // The last day of a task that takes whole days, only without a time.
+    lastDate: date(),
+    // A series is one row: its dates that are no part of it any more, and the
+    // day before which all count as completed.
+    skippedDates: date().array().notNull().default(sql`'{}'`),
+    doneBefore: date(),
+    // Of a task that was one date of a series. The service clears both before the
+    // series is deleted for good, so that the history has it.
+    seriesId: uuid(),
+    occurrenceDate: date(),
     deletedAt: timestamptz(),
     // The project or parent task that took this task into the trash with it.
     trashedWith: uuid(),
@@ -228,6 +238,25 @@ export const tasks = pgTable(
     }).onDelete("set null"),
     unique("tasks_previous_id_unique").on(table.previousId),
     check("tasks_previous_id_check", sql`${table.previousId} <> ${table.id}`),
+    foreignKey({
+      name: "tasks_series_fk",
+      columns: [table.seriesId],
+      foreignColumns: [table.id],
+    }),
+    check("tasks_series_id_check", sql`${table.seriesId} <> ${table.id}`),
+    check(
+      "tasks_occurrence_date_check",
+      sql`(${table.occurrenceDate} is null) = (${table.seriesId} is null)`,
+    ),
+    // `coalesce`, because a comparison with null passes a check.
+    check(
+      "tasks_last_date_check",
+      sql`${table.lastDate} is null or (${table.dueTime} is null and coalesce(${table.lastDate} >= ${table.dueDate}, false))`,
+    ),
+    check(
+      "tasks_series_dates_check",
+      sql`${table.recurrenceRule} is not null or (${table.doneBefore} is null and ${table.skippedDates} = '{}')`,
+    ),
     check(
       "tasks_recurrence_start_check",
       sql`(${table.recurrenceRule} is null) = (${table.recurrenceStart} is null)`,
@@ -255,6 +284,18 @@ export const tasks = pgTable(
     index("tasks_project_id_position_index").on(table.projectId, table.position),
     index("tasks_parent_id_position_index").on(table.parentId, table.position),
     index("tasks_trashed_with_index").on(table.trashedWith),
+    // For reading a range: single tasks by their last day, and all series.
+    index("tasks_day_range_index")
+      .on(sql`coalesce(${table.lastDate}, ${table.dueDate})`, table.dueDate)
+      .where(
+        sql`${table.dueDate} is not null and ${table.recurrenceRule} is null and ${table.deletedAt} is null`,
+      ),
+    index("tasks_series_index")
+      .on(table.recurrenceStart)
+      .where(sql`${table.recurrenceRule} is not null and ${table.deletedAt} is null`),
+    index("tasks_series_id_index")
+      .on(table.seriesId, table.occurrenceDate)
+      .where(sql`${table.seriesId} is not null`),
   ],
 );
 
@@ -518,6 +559,22 @@ export const focusSessions = pgTable(
     index("focus_sessions_task_index").on(table.taskId),
   ],
 );
+
+// The conversions of data that have run, see `convert.ts`. One row each.
+export const dataConversions = pgTable("data_conversions", {
+  name: text().primaryKey(),
+  convertedAt: timestamptz().notNull().defaultNow(),
+  // The last row of the history from before it.
+  lastSeq: bigint({ mode: "number" }).notNull(),
+});
+
+// Which date of which event a task of the conversion was. Deleting the task for
+// good deletes the copy in `event_exceptions` by this. Nothing else reads it.
+export const convertedDates = pgTable("converted_dates", {
+  taskId: uuid().primaryKey(),
+  eventId: uuid().notNull(),
+  occurrenceDate: date({ mode: "string" }).notNull(),
+});
 
 // One row for each changed item. Content of items is only in `before` and
 // `after`. Rows are never updated, with two exceptions. Deleting an item for good

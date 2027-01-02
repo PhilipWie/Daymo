@@ -9,6 +9,12 @@ export type InvalidReason =
   /** The input does not match its schema. `fields` names the parts. */
   | "invalid_input"
   | "due_time_without_date"
+  /** Whole days up to a last day need a first one and no time. */
+  | "last_date_without_date"
+  | "last_date_with_time"
+  | "last_date_before_date"
+  /** The series has no open date left. Reopen one of its dates instead. */
+  | "series_ended"
   | "recurrence_without_date"
   /** Only a task without a parent can repeat. */
   | "recurrence_on_subtask"
@@ -25,36 +31,18 @@ export type InvalidReason =
   | "has_subtasks"
   /** A subtask belongs to the project of its parent, another one was given. */
   | "project_differs_from_parent"
-  /** An event cannot end before it starts. */
-  | "end_before_start"
-  /** Only a repeating event has occurrences. */
+  /** Only a repeating task has occurrences. */
   | "not_recurring"
   | "not_an_occurrence"
-  /**
-   * The change would leave changed or cancelled occurrences, named in `dates`,
-   * without an occurrence. Send it again with `dropExceptions` to remove them.
-   */
-  | "exceptions_without_occurrence"
-  /** With `keepDays`: the new times are on other days than those of the series. */
-  | "series_days_change"
-  | "too_many_exceptions"
-  | "too_much_changed_text"
-  /** A repeating event is completed one occurrence at a time. */
-  | "event_repeats"
-  | "too_many_completions"
-  /** An occurrence of a series may end at most `maxSeriesSpanDays` after it starts. */
-  | "series_too_long"
-  /** A range with more entries than `listEvents` gives. */
+  /** A range with more entries than the calendar gives. */
   | "too_many_entries"
   /** The item to place after is not in the target list. */
   | "sibling_not_found"
   | "tag_not_found"
-  /** The task to plan time for does not exist or is in the trash. */
+  /** The task to focus on does not exist or is in the trash. */
   | "task_not_found"
-  /** No new time is planned for a completed task. */
+  /** No focus starts on a completed task. */
   | "task_completed"
-  /** A time block is at most 24 hours long. */
-  | "block_too_long"
   /** A break has no task. */
   | "break_with_task"
   /** The focus session is completed or cancelled. */
@@ -76,8 +64,6 @@ export type Invalid = {
   reason: InvalidReason;
   fields?: string[];
   existingId?: string;
-  /** Dates of occurrences. */
-  dates?: string[];
   /** Why a recurrence rule was not accepted. */
   problem?: RuleProblem;
 };

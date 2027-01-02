@@ -4,17 +4,14 @@
 import { useEffect, useRef } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
-import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { useRefresh } from "@/lib/changes/use-refresh";
-import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
 import { isUnknown, sessionResumed } from "@/lib/request";
 
-import { markOf, toDue, withBlocks, withDue, type TaskMark } from "./blocks";
+import type { Range } from "./api";
 import { useCalendarContext } from "./calendar-provider";
 import { rangeKey, view, type Shown } from "./state";
-import type { Range } from "./api";
 import type { CalendarSnapshot } from "./types";
 
 export function useCalendar(
@@ -24,8 +21,8 @@ export function useCalendar(
   /** The days on screen, if not those that the page was rendered with. */
   range: Range = rendered,
 ): Shown {
-  const { store, past, pending, receive, show, reload, refresh, readSince, fresh } =
-    useCalendarContext();
+  const { store, past, receive, show, reload, refresh, readSince, fresh } = useCalendarContext();
+  const { watch, pending, meta } = useTasks();
   const { from, to } = range;
   const snapshot = view(
     store,
@@ -33,6 +30,7 @@ export function useCalendar(
     pending.map(({ change }) => change),
     { from, to },
     past,
+    meta?.projects,
   );
 
   // Before the reload below, which reads the range that is shown. The zone is that
@@ -53,27 +51,11 @@ export function useCalendar(
   }, [reload, fresh, from, to, missing]);
 
   // After a change of a task, and after an undo, which brings no calendar.
-  const { watch, pending: taskChanges, meta } = useTasks();
   useEffect(
     () =>
       watch((change, outcome) => void reload(!!outcome && isUnknown(outcome))),
     [watch, reload],
   );
-
-  // A change of a block brings the calendar with its answer.
-  usePlanningParticipant({
-    ask: () => ({ range: { from, to } }),
-    take: ({ calendar }) => {
-      if (calendar) receive(calendar);
-      return calendar?.from === from && calendar.to === to;
-    },
-    // After a change whose answer is unknown.
-    reload: () => void reload(true),
-  });
-  const planning = usePlanning();
-
-  // A block that ends changes what is not planned yet.
-  useReloadAt(snapshot.changesAt, reload);
   useParticipant({
     ask: () => ({}),
     take: () => {
@@ -96,18 +78,5 @@ export function useCalendar(
     void reload();
   }, [today, reload]);
 
-  // Done after these days were read: else a block would show how it was before.
-  const since = past.done.filter((entry) => entry.readAt > snapshot.readAt);
-  const settled = since.flatMap((entry) => (entry.kind === "task" ? entry.mark : []));
-  const marks: TaskMark[] = [
-    ...settled,
-    ...taskChanges.flatMap(({ change }) => markOf(change) ?? []),
-  ];
-  const projects = meta?.projects ?? [];
-  const created = [
-    ...since.flatMap((entry) => (entry.kind === "made" ? entry.task : [])),
-    ...taskChanges.flatMap(({ change }) => (change.type === "create" ? change.task : [])),
-  ].flatMap((task) => toDue(task, projects).map((due) => ({ ...due, pending: true })));
-  const blocks = planning.pending.map(({ change }) => change);
-  return withBlocks(withDue(snapshot, created), blocks, marks, projects);
+  return snapshot;
 }

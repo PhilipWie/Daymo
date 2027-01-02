@@ -18,3 +18,19 @@ export const daysBetween = (from: PlainDate, to: PlainDate) => dayNumber(to) - d
 
 /** 1 is Monday, 7 is Sunday. */
 export const isoWeekday = (date: PlainDate) => new Date(dayNumber(date) * DAY).getUTCDay() || 7;
+
+/** The last day that a task on the calendar reaches. */
+export function lastDayOf(task: {
+  date: PlainDate;
+  lastDate: PlainDate | null;
+  /** `HH:MM`, with or without seconds. */
+  dueTime: string | null;
+  estimateMinutes: number | null;
+}): PlainDate {
+  if (task.lastDate) return task.lastDate;
+  if (!task.dueTime || !task.estimateMinutes) return task.date;
+  const [hours, minutes] = task.dueTime.split(":").map(Number) as [number, number];
+  // One that ends at midnight does not reach into the next day.
+  const days = Math.floor((hours * 60 + minutes + task.estimateMinutes - 1) / 1440);
+  return addDays(task.date, days) ?? lastDate;
+}
