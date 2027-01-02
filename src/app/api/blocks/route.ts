@@ -16,8 +16,7 @@ import { itemIdSchema } from "@/lib/task-input";
 import { authorOf, type Author } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import { protectedRoute } from "@/server/auth/protected";
-import { json, readChange } from "@/server/change-route";
-import { changedVersions } from "@/server/services/history";
+import { json, readChange, versionsOf } from "@/server/change-route";
 import { getTask, listTasks } from "@/server/services/tasks";
 import * as blocks from "@/server/services/time-blocks";
 
@@ -65,16 +64,12 @@ async function answer(session: Session, body: z.output<typeof bodySchema>): Prom
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
-      // Without them the page only expects older versions, and asks the user.
-      const versions = changeId
-        ? await changedVersions(by, changeId).catch(() => undefined)
-        : undefined;
       return {
         status: "ok",
         item: toBlockTimes(result.value),
         changed: changeId !== null,
         changeId,
-        versions: versions?.status === "ok" ? versions.value : [],
+        versions: await versionsOf(by, changeId),
       };
     }
     case "conflict":

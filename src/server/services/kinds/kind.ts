@@ -14,6 +14,8 @@ import { same, type ChangedItem, type Obstacle, type Snapshot } from "../snapsho
 export type ItemKind = AuditedEntity;
 
 export type UndoRefusal =
+  /** Older than the history is kept. */
+  | "too_old"
   | Obstacle
   /** `undoneBy` is the change that undid it. */
   | "already_undone"

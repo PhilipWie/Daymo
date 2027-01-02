@@ -73,6 +73,16 @@ export type Trash = {
 /** What was deleted for good, or what would be if the caller confirms again. */
 export type Deleted = { projects: number; tasks: number; events: number; mark: string };
 
+/** Of an item that existed: whether it is gone, and not only in the trash. */
+export function isDeletedForGood(
+  _by: Author,
+  kind: ItemKind,
+  id: string,
+  db: Database = getDb(),
+): Promise<ReadResult<boolean>> {
+  return withoutQueryDetails(async () => ok(!(await loadItem(db, kind, id))));
+}
+
 export type DeleteForGoodResult = WriteResult<Deleted> | Forbidden;
 
 type Item = TrashedItem & { kind: TrashKind };

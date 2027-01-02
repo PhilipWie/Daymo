@@ -730,6 +730,12 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => trashService.listTrash(ui, {}, db())];
     },
   ],
+  "trash.isDeletedForGood": [
+    async () => {
+      const { parent } = await family();
+      return [[], () => trashService.isDeletedForGood(ui, "task", parent.id, db())];
+    },
+  ],
   "trash.deleteTaskForGood": [
     // Its block goes with it.
     async () => {

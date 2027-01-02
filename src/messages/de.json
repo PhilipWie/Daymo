@@ -1020,7 +1020,7 @@
   },
   "History": {
     "title": "Verlauf",
-    "intro": "Jede Änderung, die neueste zuerst. Endgültig Gelöschtes lässt sich nicht zurückholen.",
+    "intro": "Die Änderungen der letzten 6 Monate, die neueste zuerst. Endgültig Gelöschtes lässt sich nicht zurückholen.",
     "list": "Änderungen",
     "emptyTitle": "Noch keine Änderungen",
     "emptyDescription": "Was du an Aufgaben, Terminen, Projekten und Tags änderst, erscheint hier und lässt sich rückgängig machen.",
@@ -1115,6 +1115,7 @@
     },
     "refused": {
       "deleted_for_good": "Endgültig Gelöschtes lässt sich nicht rückgängig machen.",
+      "too_old": "Diese Änderung ist älter als 6 Monate und lässt sich nicht mehr rückgängig machen.",
       "tag_deleted": "Ein Tag von damals wurde gelöscht. Mache zuerst das Löschen des Tags rückgängig.",
       "block_removed": "Der Zeitblock wurde entfernt. Mache zuerst das Entfernen rückgängig.",
       "task_planned": "Eine Aufgabe, die dadurch in den Papierkorb käme, ist inzwischen im Kalender eingeplant. Entferne zuerst ihre Zeitblöcke.",

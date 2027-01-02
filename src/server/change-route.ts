@@ -2,6 +2,8 @@
 import type { z } from "zod";
 
 import { isSameOrigin } from "@/server/auth/origin";
+import type { Author } from "@/server/services/actor";
+import { changedVersions, type ChangedVersion } from "@/server/services/history";
 
 /** In bytes. Far more than the longest task needs. */
 export const MAX_BODY = 200_000;
@@ -50,4 +52,12 @@ export async function readChange<S extends z.ZodType>(
   } catch {
     return { refused: json({ error: "invalid" }, 400) };
   }
+}
+
+/** The versions that a change left behind, for the answer to it. */
+export async function versionsOf(by: Author, changeId: string | null): Promise<ChangedVersion[]> {
+  if (!changeId) return [];
+  // Without them the page only expects older versions, and asks the user.
+  const versions = await changedVersions(by, changeId).catch(() => undefined);
+  return versions?.status === "ok" ? versions.value : [];
 }

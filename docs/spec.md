@@ -42,8 +42,8 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 **Safety and history**
 
 - `M-SAFE-01` Trash with restore for tasks, projects and events. MCP can never delete permanently.
-- `M-SAFE-02` Audit log with time, actor, action, entity, and the state before and after.
-- `M-SAFE-03` Undo a single change from the audit log. If the item has changed since, show the conflict instead of overwriting it.
+- `M-SAFE-02` Audit log with time, actor, action, entity, and the state before and after. The state is kept for 6 months, and the history shows the changes of that time.
+- `M-SAFE-03` Undo a single change of the last 6 months from the audit log. If the item has changed since, show the conflict instead of overwriting it.
 
 **Platform**
 
@@ -100,6 +100,8 @@ This is a starting point. Adjust it where the implementation calls for it.
 | `time_blocks` | `task_id`, `starts_at`, `ends_at`, `version` |
 | `focus_sessions` | `task_id` (optional), `kind` (`focus`, `short_break`, `long_break`), `status` (`running`, `paused`, `completed`, `cancelled`), `planned_seconds`, `started_at`, `paused_at`, `paused_ms`, `ended_at`, `version` |
 | `audit_log` | `seq`, `change_id`, `undo_of`, `actor`, `token_id`, `action`, `entity_type`, `entity_id`, `before`, `after`, `created_at` |
+
+Once a day the app sets `before` and `after` of all changes older than 6 months to null, each change as a whole. The rows keep their facts, as those of items that were deleted for good, so that repeating tasks and repeated requests still know what happened. The history does not list these changes and they cannot be undone. The items themselves, also in the trash, are not touched. If the next occurrence of a repeating task was deleted and the task edited afterwards, both more than 6 months ago, completing it creates a next occurrence again, because the history no longer says whether the edit began a new series.
 
 A recurring event is stored once. Its rule counts from its start date in its own time zone, and an occurrence is named by its date there. A series created at a local time that is skipped there counts from the time that it was moved to. Occurrences are calculated when a range is read. An event has at most 500 changed or cancelled ones, whose titles and notes together have at most 200,000 characters, and an occurrence of a series ends at most 31 days after it starts. A series has at most 5,000 completed occurrences. A change of the series keeps the completions and drops those of dates that it no longer has, which undo brings back. A single event that becomes a series passes its completion to the first occurrence, and a series that becomes single takes that of the occurrence on its start date. Cancelling an occurrence drops its completion. A change of the series keeps the changed occurrences by date. One whose date the series no longer has is removed only if the caller says so. A stored time zone that the server does not know is read as that of the user.
 

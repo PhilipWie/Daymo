@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import type { McpAuthor } from "../services/actor";
-import { listHistory } from "../services/history";
+import { isDeletedForGood } from "../services/trash";
 
 import { ToolError, unwrap } from "./results";
 
@@ -53,8 +53,8 @@ async function gone(author: McpAuthor, kind: Kind, id: string) {
       "started. Use another key only if the user wants it again."
     );
   }
-  const history = unwrap(await listHistory(author, { item: { kind, id }, limit: 1 })).value;
-  return history.entries[0]?.items[0]?.purged
+  // Not asked of the history, which goes back only 6 months.
+  return unwrap(await isDeletedForGood(author, kind, id)).value
     ? `The ${kind} that this idempotencyKey created was deleted for good by the user. ` +
         "Nothing was created. Use another key only if the user wants it again."
     : `The ${kind} that this idempotencyKey created is in the trash. Nothing was created. ` +

@@ -14,8 +14,7 @@ import {
 } from "@/features/tasks/types";
 import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
-import { json, readChange } from "@/server/change-route";
-import { changedVersions } from "@/server/services/history";
+import { json, readChange, versionsOf } from "@/server/change-route";
 import * as projects from "@/server/services/projects";
 import type { WriteResult } from "@/server/services/results";
 import * as tags from "@/server/services/tags";
@@ -62,16 +61,12 @@ async function answer<T>(
   switch (result.status) {
     case "ok": {
       const { changeId } = result;
-      // Without them the page only expects older versions, and asks the user.
-      const versions = changeId
-        ? await changedVersions(by, changeId).catch(() => undefined)
-        : undefined;
       return {
         status: "ok",
         item: view(result.value),
         changed: changeId !== null,
         changeId,
-        versions: versions?.status === "ok" ? versions.value : [],
+        versions: await versionsOf(by, changeId),
         nextOccurrence: result.nextOccurrence,
         seriesEnded: result.seriesEnded,
         ruleUnsupported: result.ruleUnsupported,
