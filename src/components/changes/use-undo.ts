@@ -69,6 +69,12 @@ export function useUndo(host: Host) {
   });
   const [snapshot, setSnapshot] = useState<HistorySnapshot | null>(null);
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
+  // The changes that an undo has taken back, for who offers it beside them.
+  const [undone, setUndone] = useState<ReadonlySet<string>>(() => new Set<string>());
+  // Those whose undo was taken back again.
+  const [redone, setRedone] = useState<ReadonlySet<string>>(() => new Set<string>());
+  // By the change that an undo made: what it is about, and what undoing it leaves.
+  const [reversals] = useState(() => new Map<string, { origin: string; undone: boolean }>());
   // The number of pages that the history shows.
   const pages = useRef(1);
   // By change: a second click while one is on its way sends nothing.
@@ -89,6 +95,23 @@ export function useUndo(host: Host) {
       else delete next[changeId];
       return next;
     });
+
+  /**
+   * After an undo of `changeId`, which made `made`: whether the change that it
+   * began with is taken back now, also after a redo of a redo.
+   */
+  function mark(changeId: string, made?: string | null) {
+    const { origin, undone } = reversals.get(changeId) ?? { origin: changeId, undone: true };
+    if (made) reversals.set(made, { origin, undone: !undone });
+    const set = (all: ReadonlySet<string>, has: boolean) => {
+      const next = new Set(all);
+      if (has) next.add(origin);
+      else next.delete(origin);
+      return next;
+    };
+    setUndone((all) => set(all, undone));
+    setRedone((all) => set(all, !undone));
+  }
 
   /** What an answer means. `about` is this attempt, for its error message. */
   function settle({ changeId, title, redo, about }: Asked, outcome: Outcome) {
@@ -112,8 +135,10 @@ export function useUndo(host: Host) {
     }
     switch (outcome.status) {
       case "ok":
+        mark(changeId, outcome.changeId);
         return done(say(outcome.changeId ? "done" : "nothing"));
       case "already":
+        mark(changeId);
         return done(say("already"));
       case "conflict": {
         const { items, moreItems } = outcome;
@@ -136,9 +161,12 @@ export function useUndo(host: Host) {
     }
   }
 
-  /** `redo` if the change is an undo itself, for the words of the messages. */
-  function undo(changeId: string, title: string, redo = false) {
-    if (waiting.has(changeId)) return;
+  /**
+   * `redo` if the change is an undo itself, for the words of the messages.
+   * `then` hears whether it is taken back now.
+   */
+  function undo(changeId: string, title: string, redo = false, then?: (done: boolean) => void) {
+    if (waiting.has(changeId)) return then?.(false);
     waiting.add(changeId);
     set(changeId, { state: "pending" });
     const asked = { changeId, title, redo, about: context.current.host.stamp() };
@@ -191,6 +219,7 @@ export function useUndo(host: Host) {
         if (isUnknown(outcome) || (outcome.status === "ok" && !complete)) {
           void context.current.host.reload();
         }
+        then?.(outcome.status === "ok" || outcome.status === "already");
       },
     );
   }
@@ -199,6 +228,8 @@ export function useUndo(host: Host) {
     snapshot,
     receive,
     attempts,
+    undone,
+    redone,
     undo,
     showPages,
     dismiss: (changeId: string) => set(changeId),

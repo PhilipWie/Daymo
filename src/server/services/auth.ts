@@ -191,6 +191,11 @@ export async function isSessionUsable(tx: Transaction, session: Session): Promis
   return !!found;
 }
 
+/** The same on its own, for work that takes longer than one request usually does. */
+export function isSessionStillUsable(session: Session, db: Database = getDb()): Promise<boolean> {
+  return withoutQueryDetails(() => db.transaction((tx) => isSessionUsable(tx, session)));
+}
+
 export type ChangePasswordResult =
   | { status: "ok"; token: string; expiresAt: Date }
   /** The current password is wrong. */

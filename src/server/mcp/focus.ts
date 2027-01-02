@@ -12,7 +12,7 @@ import {
   remainingSeconds,
 } from "../../lib/focus";
 import { isoWithOffset } from "../../lib/time-zone";
-import type { McpAuthor } from "../services/actor";
+import type { ToolAuthor } from "../services/actor";
 import {
   cancelFocus,
   checkStart,
@@ -102,7 +102,7 @@ const status = defineTool({
 });
 
 /** A session that a service returned, as get_focus_status gives it. */
-async function viewOf(author: McpAuthor, session: FocusSession, timeZone: string) {
+async function viewOf(author: ToolAuthor, session: FocusSession, timeZone: string) {
   const { now } = unwrap(await getFocus(author)).value;
   // A task in the trash is not found, and then has no title.
   const task = session.taskId ? await getTask(author, session.taskId) : undefined;
@@ -121,7 +121,7 @@ const ranOut = (session: FocusSession) =>
 const RECENT_MS = 3_600_000;
 
 /** The session that ended last, if that was within the last hour. */
-async function lastEnded(author: McpAuthor, now: Date, timeZone: string) {
+async function lastEnded(author: ToolAuthor, now: Date, timeZone: string) {
   // It may have started before midnight.
   const earliest = new Date(now.getTime() - 4 * RECENT_MS);
   const days = new Set([today(earliest, timeZone), today(now, timeZone)]);
@@ -134,7 +134,7 @@ async function lastEnded(author: McpAuthor, now: Date, timeZone: string) {
 }
 
 /** Why nothing was started: the active session, and how to replace exactly this one. */
-async function activeRefusal(author: McpAuthor, timeZone: string) {
+async function activeRefusal(author: ToolAuthor, timeZone: string) {
   const { now, session } = unwrap(await getFocus(author)).value;
   if (!session) {
     return new ToolError("Nothing was started, as another session had just ended. Call again.");
@@ -232,7 +232,7 @@ const start = defineTool({
       } catch (error) {
         if (!done) throw error;
         if (error instanceof ToolError) throw new ToolError(done + error.message);
-        logFailure("tool start_focus", error);
+        logFailure("Tool start_focus", error);
         throw new ToolError(`${done}Something went wrong in Daymo. Call get_focus_status.`);
       }
     }

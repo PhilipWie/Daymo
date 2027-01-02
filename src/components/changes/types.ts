@@ -31,7 +31,7 @@ export type EntryView = {
   /** The time of day, in their language and time zone. */
   timeLabel: string;
   actor: string;
-  actorKind: "ui" | "mcp" | "system";
+  actorKind: "ui" | "mcp" | "system" | "assistant";
   items: ItemView[];
   /** Items of the change that are not listed. */
   moreItems: number;

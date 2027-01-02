@@ -109,6 +109,28 @@ export const loginFailures = pgTable(
   (table) => [index("login_failures_created_at_index").on(table.createdAt)],
 );
 
+// The settings of the built-in chat. A table of its own, so that no read of the
+// user brings the encrypted key with it.
+export const assistantSettings = pgTable(
+  "assistant_settings",
+  {
+    userId: uuid()
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Encrypted, see `server/assistant/secret-box.ts`. */
+    encryptedKey: text(),
+    keyLast4: text(),
+    model: text(),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "assistant_settings_key_check",
+      sql`(${table.encryptedKey} is null) = (${table.keyLast4} is null)`,
+    ),
+  ],
+);
+
 // The access of agents. A revoked token stays, so that the history can name it.
 export const apiTokens = pgTable(
   "api_tokens",

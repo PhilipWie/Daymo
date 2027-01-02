@@ -19,12 +19,12 @@ const withoutDetails = /^(Database query failed \([\w ]+\)|Unexpected \w+)\.$/;
 export function logFailure(where: string, error?: unknown) {
   const known = error instanceof Error && withoutDetails.test(error.message);
   const what = known ? ` ${error.message}` : "";
-  console.error(`${new Date().toISOString()} MCP ${where} failed.${what}`);
+  console.error(`${new Date().toISOString()} ${where} failed.${what}`);
 }
 
 export function errorResult(tool: string, error: unknown): CallToolResult {
   const expected = error instanceof ToolError;
-  if (!expected) logFailure(`tool ${tool}`, error);
+  if (!expected) logFailure(`Tool ${tool}`, error);
   const text = expected ? error.message : "Something went wrong in Daymo. Try again later.";
   return { content: [{ type: "text", text }], isError: true };
 }

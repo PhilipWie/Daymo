@@ -79,6 +79,14 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - All widths have one list of one line each: overdue tasks, then what has no time, then by time. Above it are a quick add field and one line for a running session. Done tasks are folded below, and the focus time is the last line. The date is below the title. There are no cards. This replaces the reference page.
 - From 768 px up, the day is also shown as a vertical schedule, the time grid of the calendar for one day, in place of the ribbon. It is on a soft panel without a card, has a button for a new entry and a marker for now, and opens, creates, moves and zooms as in the calendar. Due tasks with a time stand on its axis, those without are not above it. From 1024 px it stands beside the list with about 45 % of the width and stays in view on a high window; below that it follows the list, 28 rem high.
 - Below 768 px there is no schedule. Beside the date is a button to the settings.
+- With a key and a model for the assistant, the page is a chat, with quick add as a button in the header instead of its field. Without them it is as above, and says nothing about the assistant.
+  - The input "Frag Daymo" stays at the bottom. It grows with its text, Enter sends and Shift+Enter starts a new line. One button sends or stops; beside it a small one clears the chat. An empty chat has a few example questions, which fill the input.
+  - The user's messages are on a soft accent surface at the right, the answers are plain text, never HTML, links or pictures. New text is followed only while the user is at the end.
+  - Cards come from what the tools returned, in their order, on a soft surface: entries with check boxes that open their form; a change with what was done, its time from start to end, and "Rückgängig", which takes back all of it, the last step first; the focus timer, which can be paused but not undone. Earlier cards follow later changes, also for one date of a series.
+  - From 1024 px the schedule stays beside the chat. Below that there is none: today's entries are above the empty chat.
+  - One calm line says what the schedule does not show: how many tasks are overdue, which opens them, the running session with a button to end it, and the focus time. It is above the schedule, and below 1024 px at the top of a chat. Without anything to say there is none.
+  - The chat is only in the memory of the page. It is kept while going through the app and gone after a reload, at the login, with its button and with another key. Leaving Today stops an answer.
+  - A failure is said under the answer, with "Erneut versuchen" where sending again can work. If a tool that writes had started, it does not send the question again but "Weiter", which asks to check what is done first.
 - "Auf morgen" moves the due date by one day and can be undone. It is in the dialog of a task that is opened from Today, as is the start of a focus session.
 
 **Calendar** (`M-CAL-*`)
@@ -113,7 +121,8 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - Charts are plain SVG and tables, and say every value to a screen reader. Without focus time, one sentence takes the place of the charts.
 
 **History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
-- Each history row names who made the change: the user, the MCP token by name, or Daymo itself for changes by the system.
+- Each history row names who made the change: the user, the MCP token by name, the assistant, marked like an agent, or Daymo itself for changes by the system.
+- The settings have a section for the assistant: what is sent to whom and that it costs money, the OpenRouter key in a password field that is never filled again (afterwards "•••• " and its last four characters, with replace and remove, which asks first), and the model in a dialog with a search and the prices per million tokens.
 - Revoking a token asks for confirmation first.
 
 ## Still to design

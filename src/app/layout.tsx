@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { ReloadAfterLogout } from "@/components/account/reload-after-logout";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PwaSetup } from "@/components/pwa-setup";
+import { AssistantProvider } from "@/features/assistant/assistant-provider";
 import { CalendarProvider } from "@/features/calendar/calendar-provider";
 import { FocusProvider } from "@/features/focus/focus-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
@@ -60,7 +61,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <FocusProvider>
               <TasksProvider>
                 <CalendarProvider>
-                  <TrashProvider>{children}</TrashProvider>
+                  <TrashProvider>
+                    <AssistantProvider>{children}</AssistantProvider>
+                  </TrashProvider>
                 </CalendarProvider>
               </TasksProvider>
             </FocusProvider>
