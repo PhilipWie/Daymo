@@ -201,9 +201,18 @@ const openTask = (name: string) => {
   fireEvent.click(agenda().getByRole("button", { name: new RegExp(`^${name}`) }));
   return within(screen.getByRole("dialog"));
 };
-/** "Tomorrow" is in the dialog of a task. */
+/** Opens "More" of the dialog, which is closed at first. */
+const openMore = () =>
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Mehr" }));
+/** The dialog of a task with what is under "More". */
+const openAll = (name: string) => {
+  const dialog = openTask(name);
+  openMore();
+  return dialog;
+};
+/** "Tomorrow" is in the dialog of a task, under "More". */
 const postpone = (name: string) =>
-  fireEvent.click(openTask(name).getByRole("button", { name: "Auf morgen" }));
+  fireEvent.click(openAll(name).getByRole("button", { name: "Auf morgen" }));
 
 describe("TodayView", () => {
   it("has the title and the date, and one list in the page", async () => {
@@ -707,7 +716,7 @@ describe("the list of TodayView", () => {
       calendar([], [block]),
     );
 
-    const dialog = openTask("Planned task");
+    const dialog = openAll("Planned task");
     fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
 
@@ -731,7 +740,7 @@ describe("the list of TodayView", () => {
   it("asks about unsaved input, and moves nothing until that is decided", async () => {
     await show(snapshot([task("One")]), calendar());
 
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     fireEvent.change(dialog.getByLabelText("Titel"), { target: { value: "Changed" } });
     fireEvent.click(dialog.getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
@@ -743,7 +752,7 @@ describe("the list of TodayView", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Verwerfen" }));
     await act(async () => {});
     expect(sendTask).not.toHaveBeenCalled();
-    fireEvent.click(openTask("One").getByRole("button", { name: "Auf morgen" }));
+    fireEvent.click(openAll("One").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
     expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "postpone", id: "One" });
   });
@@ -753,7 +762,7 @@ describe("the list of TodayView", () => {
     sendFocus.mockImplementation(() => new Promise(() => {}));
     await show(snapshot([task("One")]), calendar());
 
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     fireEvent.click(dialog.getByRole("button", { name: "Fokus starten: One" }));
     await act(async () => {});
 
@@ -785,7 +794,7 @@ describe("the list of TodayView", () => {
     await act(async () => {});
     expect(rows()).toHaveLength(3);
 
-    fireEvent.click(openTask("Planned task").getByRole("button", { name: "Auf morgen" }));
+    fireEvent.click(openAll("Planned task").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
     expect(rows()).toHaveLength(2);
   });
@@ -852,7 +861,7 @@ describe("the list of TodayView", () => {
 
   it("takes the button for tomorrow away once the task has left the day", async () => {
     await show(snapshot([task("One")]), calendar());
-    const dialog = openTask("One");
+    const dialog = openAll("One");
     expect(dialog.getByRole("button", { name: "Auf morgen" })).toBeTruthy();
 
     const moved = snapshot([task("One", { dueDate: "2027-05-10", version: 2 })]);
@@ -865,7 +874,7 @@ describe("the list of TodayView", () => {
   it("keeps the dialog open if nothing is left to move at the press", async () => {
     const planned = task("Planned task", { dueDate: null });
     await show(snapshot([planned]), calendar([], [block]));
-    const dialog = openTask("Planned task");
+    const dialog = openAll("Planned task");
     const button = dialog.getByRole("button", { name: "Auf morgen" });
 
     // The next day, on which the block is over and the task not of today.
@@ -978,6 +987,7 @@ describe("the list of TodayView", () => {
     await show(snapshot([task("One")], [task("Done", { status: "completed" })]), calendar());
 
     fireEvent.click(within(openList()).getByRole("button", { name: "One" }));
+    openMore();
     expect(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Auf morgen" }),
     ).toBeTruthy();
@@ -985,6 +995,7 @@ describe("the list of TodayView", () => {
     await act(async () => {});
 
     fireEvent.click(within(done()!).getByRole("button", { name: "Done", hidden: true }));
+    openMore();
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", { name: "Auf morgen" }),
     ).toBeNull();

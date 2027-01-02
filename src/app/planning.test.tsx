@@ -378,6 +378,7 @@ describe("planning from the calendar", () => {
     // Its list came along, so the dialog has all of it.
     expect(dialog().textContent).toContain("Gliederung");
     expect(dialog().textContent).toContain("Geplant: heute, 15:00 – 15:30");
+    await click(button("Mehr"));
     expect(button("Einplanen")).toBeTruthy();
   });
 
@@ -484,6 +485,7 @@ describe("planning from the tasks", () => {
     show(<Inbox snapshot={list()} />);
     await click(screen.getByRole("button", { name: "Ablage" }));
     type("Titel", "Ablage sortieren");
+    await click(button("Mehr"));
     await click(button("Einplanen"));
 
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -505,6 +507,7 @@ describe("planning from the tasks", () => {
   it("keeps a half typed date when the block form would replace the task form", async () => {
     show(<Inbox snapshot={list()} />);
     await click(screen.getByRole("button", { name: "Ablage" }));
+    await click(button("Mehr"));
     const date = within(dialog()).getByLabelText("Fällig am");
     Object.defineProperty(date, "validity", { value: { badInput: true } });
     await click(button("Einplanen"));

@@ -151,6 +151,28 @@ describe("dragging over free time", () => {
     expect(marked()).toBeNull();
   });
 
+  it("creates at the marked time with a title and Enter", async () => {
+    sendTask.mockResolvedValue({ outcome: { status: "offline" } });
+    const axis = show();
+    press(axis, 12);
+    move(14);
+    release(14);
+    const dialog = screen.getByRole("dialog");
+    const title = dialog.querySelector<HTMLInputElement>('[name="title"]')!;
+    expect(document.activeElement).toBe(title);
+    expect(
+      within(dialog).getByRole("button", { name: "Mehr" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    fireEvent.change(title, { target: { value: "Mittag" } });
+    await act(async () => {
+      fireEvent.submit(title.form!);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({
+      input: { title: "Mittag", dueDate: "2026-12-31", dueTime: "12:00", estimateMinutes: 120 },
+    });
+  });
+
   it("reaches to midnight, which is a task with its length", () => {
     const axis = show();
     press(axis, 22);

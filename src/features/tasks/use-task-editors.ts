@@ -48,8 +48,6 @@ export type Editor = {
   lost: Draft[];
   /** The series was to start again when the task turned out to differ. */
   restarting?: boolean;
-  /** Opened from the calendar, which shows it in the short form. */
-  short?: boolean;
   /** Moves the task to tomorrow, for one that was opened from the Today view. */
   tomorrow?: Tomorrow;
   /** The task was moved to the trash elsewhere. */
@@ -184,9 +182,9 @@ export function useTaskEditors(core: Core, subtasks: Subtasks) {
     setEditors((all) => [editor, ...all]);
   }
 
-  function openTask(task: TaskView, tomorrow?: Tomorrow, short?: boolean) {
+  function openTask(task: TaskView, tomorrow?: Tomorrow) {
     setOpened((all) => ({ ...all, [task.id]: task }));
-    show({ ...editorFor(task, toDraft(task)), tomorrow, short });
+    show({ ...editorFor(task, toDraft(task)), tomorrow });
   }
 
   /** Puts the task into the panel, in place of what it has. */

@@ -151,7 +151,7 @@ const featureAreas = [["tasks", "quick-add", "search"]];
 const offered = {
   calendar: ["types"],
   focus: ["task-focus"],
-  tasks: ["tasks-provider", "types", "paths", "draft", "tag-field", "new-subtasks"],
+  tasks: ["tasks-provider", "types", "paths", "draft", "tag-field", "new-subtasks", "more-summary"],
   planning: ["planning-provider", "planned-time", "types", "api"],
   "quick-add": ["shortcut", "header-quick-add"],
   search: ["api"],

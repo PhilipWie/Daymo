@@ -52,6 +52,7 @@
     "until": "until {time}"
   },
   "Tasks": {
+    "summaryMinutes": "{minutes} min",
     "title": "Tasks",
     "add": "New task",
     "openList": "Open tasks",

@@ -233,6 +233,7 @@ describe("the form of an entry without room for a check box", () => {
   it("completes an event", async () => {
     show();
     fireEvent.click(entry("Kurz"));
+    await press("Mehr");
     await press("Als erledigt markieren");
     expect(vi.mocked(sendChange).mock.calls[0]![0]).toMatchObject({ type: "complete", id: "Kurz" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -245,6 +246,7 @@ describe("the form of an entry without room for a check box", () => {
     fireEvent.click(entry("Kurz"));
     const title = () => within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>("Titel");
     fireEvent.change(title(), { target: { value: "Anders" } });
+    await press("Mehr");
     await press("Als erledigt markieren");
     expect(title().value).toBe("Anders");
     expect(
@@ -275,7 +277,7 @@ describe("a due task", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("opens in the short form, with the rest under More", async () => {
+  it("opens with title and project, and the rest under More", async () => {
     const item: TaskView = {
         id: "Bericht",
         title: "Bericht",
@@ -309,11 +311,16 @@ describe("a due task", () => {
     await settle();
     const dialog = screen.getByRole("dialog");
     const field = (name: string) => dialog.querySelector(`[name="${name}"]`)!;
-    for (const name of ["title", "projectId", "dueDate", "dueTime", "estimateMinutes"]) {
+    for (const name of ["title", "projectId"]) {
       expect(field(name).closest("[hidden]")).toBeNull();
     }
-    for (const name of ["notes", "priority"]) expect(field(name).closest("[hidden]")).not.toBeNull();
+    for (const name of ["dueDate", "dueTime", "estimateMinutes", "notes", "priority"]) {
+      expect(field(name).closest("[hidden]")).not.toBeNull();
+    }
     const more = within(dialog).getByRole("button", { name: "Mehr" });
+    expect(more.getAttribute("aria-describedby")).toBeTruthy();
+    const line = document.getElementById(more.getAttribute("aria-describedby")!)!;
+    expect(line.textContent).toBe("Di., 29. Dez., 17:00–18:00");
     fireEvent.click(more);
     expect(field("notes").closest("[hidden]")).toBeNull();
     for (const name of ["Als erledigt markieren", "In den Papierkorb", "Speichern"]) {

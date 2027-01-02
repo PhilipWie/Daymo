@@ -1,7 +1,7 @@
 "use client";
 
-// What a new entry has as a task: its project and the fields under "More", and
-// how it is saved. What is typed is in `use-event-editor.ts`.
+// What a new entry has as a task: its project, priority and tags, and how it is
+// saved. What is typed is in `use-event-editor.ts`.
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/ui/color-dot";
 import { Select } from "@/components/ui/select";
 import { checkDraft, createInput, pendingTask, settle } from "@/features/tasks/draft";
-import { NewSubtasks } from "@/features/tasks/new-subtasks";
 import { TagField } from "@/features/tasks/tag-field";
 import { useTasks } from "@/features/tasks/tasks-provider";
 import { listKey } from "@/features/tasks/types";
@@ -75,7 +74,7 @@ export function ProjectField({ entry, editor, onChange }: Props) {
 export function TaskFields({ entry, editor, onChange }: Props) {
   const t = useTranslations("Tasks");
   const { meta } = useTasks();
-  const { errors, saving, draft } = editor;
+  const { errors, saving } = editor;
 
   return (
     <>
@@ -97,12 +96,6 @@ export function TaskFields({ entry, editor, onChange }: Props) {
         error={errors.tags}
         readOnly={saving}
         onChange={(tags, tagText) => onChange({ tags, tagText })}
-      />
-      <NewSubtasks
-        draft={taskDraft(draft, entry)}
-        error={errors.subtasks}
-        readOnly={saving}
-        onChange={onChange}
       />
     </>
   );

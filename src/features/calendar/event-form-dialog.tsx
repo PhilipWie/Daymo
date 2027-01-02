@@ -25,14 +25,17 @@ import { eventYears } from "@/lib/event-input";
 import { eventTimeText } from "@/lib/event-time";
 import { formatPlainDate } from "@/lib/format";
 import { describeRule, recurrenceText } from "@/lib/recurrence/describe";
-import { ruleOf } from "@/lib/recurrence/repeat";
-import { parseRule } from "@/lib/recurrence/rule";
+import { noRepeat } from "@/lib/recurrence/repeat";
 import { maxLength } from "@/lib/task-input";
+import { tagLabel } from "@/features/tasks/draft";
+import { useMoreSummary, useRuleText } from "@/features/tasks/more-summary";
+import { NewSubtasks } from "@/features/tasks/new-subtasks";
+import { useTasks } from "@/features/tasks/tasks-provider";
 
 import { NotesField } from "./notes-field";
 import { draftOf, isDay, setAllDay, setStart, type EventDraft, type FieldName } from "./draft";
 import { ProjectField, TaskFields, useSaveTask } from "./new-entry-fields";
-import { isEvent, pastMidnight, setEnd, type TaskEntry } from "./task-entry";
+import { isEvent, pastMidnight, setEnd, taskDraft, type TaskEntry } from "./task-entry";
 import { isUnsaved, type EventEditor, type useEventEditor } from "./use-event-editor";
 
 type Events = ReturnType<typeof useEventEditor>;
@@ -40,7 +43,7 @@ type Events = ReturnType<typeof useEventEditor>;
 const days = { min: `${eventYears.first}-01-01`, max: `${eventYears.last}-12-31` };
 
 /** What the form shows without "More". */
-const shortFields = ["title", "projectId", "startDate", "startTime", "endTime"];
+const shownFields = ["title", "projectId", "subtasks"];
 
 type Props = {
   events: Events;
@@ -79,7 +82,7 @@ export function EventFormDialog({ events, hidden }: Props) {
       returnFocus={returnFocus}
     >
       {editor &&
-        // Only a new entry needs the tasks, and stays one also after a conflict.
+        // Only a new entry can be saved as a task, and stays one also after a conflict.
         (editor.task ? (
           <NewEntryForm editor={editor} events={events} titleField={titleField} />
         ) : (
@@ -109,7 +112,7 @@ function NewEntryForm(props: FormProps) {
   return <EventForm {...props} saveTask={saveTask} />;
 }
 
-/** The short form of a new entry and of an event. */
+/** The form of a new entry and of an event. */
 function EventForm({
   editor,
   events,
@@ -120,6 +123,8 @@ function EventForm({
   const tasks = useTranslations("Tasks");
   const cancel = useTranslations("Projects");
   const locale = useLocale();
+  const summaryText = useMoreSummary();
+  const { meta } = useTasks();
   const form = useRef<HTMLFormElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
@@ -132,9 +137,26 @@ function EventForm({
   const entry = editor.base || gone ? undefined : editor.task;
   const task = entry && !isEvent(draft) ? entry : undefined;
   const other = gone ? null : otherKind(editor);
-  // Not while a date is typed.
-  const dated = isDay(draft.startDate) && isDay(draft.endDate);
-  const multiDay = dated && draft.endDate > draft.startDate && !pastMidnight(draft);
+  const multiDay = draft.endDate > draft.startDate && !pastMidnight(draft);
+  const inZone = !draft.allDay && draft.timeZone !== userZone;
+  const summary = [
+    summaryText({
+      date: draft.startDate,
+      time: draft.allDay ? t("allDay") : draft.startTime,
+      endDate: multiDay ? draft.endDate : undefined,
+      endTime: draft.allDay ? undefined : draft.endTime,
+      repeat: hasRule ? draft.repeat : noRepeat,
+      notes: draft.notes,
+      priority: task?.priority,
+      tags: task && [
+        ...task.tags.flatMap((key) => tagLabel(key, meta?.tags ?? []) ?? []),
+        ...(task.tagText.trim() ? [task.tagText.trim()] : []),
+      ],
+    }),
+    inZone && t("form.timesIn", { zone: draft.timeZone }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -231,64 +253,66 @@ function EventForm({
         onChange={(event) => set({ title: event.target.value })}
       />
       {task && <ProjectField entry={task} editor={editor} onChange={setEntry} />}
-      {/* There before the sentence, so that it is announced. */}
-      {entry && (
-        <p role="status" className={task ? "sr-only" : "text-sm text-muted"}>
-          {!task && t("entry.eventOnly")}
-        </p>
-      )}
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <TextField
-            type="date"
-            {...field("startDate")}
-            {...days}
-            label={t("field.day")}
-            onChange={(event) => change(setStart(draft, { startDate: event.target.value }))}
-          />
-        </div>
-        <label className="flex min-h-11 items-center gap-3 font-medium">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={draft.allDay}
-            aria-disabled={saving || undefined}
-            onChange={(event) => change(setAllDay(draft, event.target.checked))}
-            className="size-5 accent-accent-ink"
-          />
-          {t("allDay")}
-        </label>
-      </div>
-      {!draft.allDay && (
-        <div className="grid grid-cols-2 gap-4">
-          <TextField
-            type="time"
-            {...field("startTime")}
-            label={t("field.start")}
-            onChange={(event) => change(setStart(draft, { startTime: event.target.value }))}
-          />
-          <TextField
-            type="time"
-            {...field("endTime")}
-            label={t("field.end")}
-            onChange={(event) => change(setEnd(draft, event.target.value))}
-          />
-        </div>
-      )}
-      {!draft.allDay && isDay(draft.endDate) && draft.endDate > draft.startDate && (
-        <p className="text-sm text-muted">
-          {t("form.endsOn", { date: formatPlainDate(draft.endDate, { locale }) })}
-        </p>
-      )}
-      {!draft.allDay && draft.timeZone !== userZone && (
-        <p className="text-sm break-words text-muted">
-          {t("form.timesIn", { zone: draft.timeZone })}
-        </p>
+      {task && (
+        <NewSubtasks
+          draft={taskDraft(draft, task)}
+          error={errors.subtasks}
+          readOnly={saving}
+          onChange={setEntry}
+        />
       )}
       <More
-        initially={!!editor.base && (!!draft.notes || draft.repeat.mode !== "never" || multiDay)}
-        force={Object.keys(errors).some((name) => !shortFields.includes(name))}
+        summary={summary}
+        force={Object.keys(errors).some((name) => !shownFields.includes(name))}
       >
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+            <TextField
+              type="date"
+              {...field("startDate")}
+              {...days}
+              label={t("field.day")}
+              onChange={(event) => change(setStart(draft, { startDate: event.target.value }))}
+            />
+          </div>
+          <label className="flex min-h-11 items-center gap-3 font-medium">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.allDay}
+              aria-disabled={saving || undefined}
+              onChange={(event) => change(setAllDay(draft, event.target.checked))}
+              className="size-5 accent-accent-ink"
+            />
+            {t("allDay")}
+          </label>
+        </div>
+        {!draft.allDay && (
+          <div className="grid grid-cols-2 gap-4">
+            <TextField
+              type="time"
+              {...field("startTime")}
+              label={t("field.start")}
+              onChange={(event) => change(setStart(draft, { startTime: event.target.value }))}
+            />
+            <TextField
+              type="time"
+              {...field("endTime")}
+              label={t("field.end")}
+              onChange={(event) => change(setEnd(draft, event.target.value))}
+            />
+          </div>
+        )}
+        {!draft.allDay && isDay(draft.endDate) && draft.endDate > draft.startDate && (
+          <p className="text-sm text-muted">
+            {t("form.endsOn", { date: formatPlainDate(draft.endDate, { locale }) })}
+          </p>
+        )}
+        {inZone && (
+          <p className="text-sm break-words text-muted">
+            {t("form.timesIn", { zone: draft.timeZone })}
+          </p>
+        )}
         <TextField
           type="date"
           {...field("endDate")}
@@ -304,6 +328,17 @@ function EventForm({
         />
         {hasRule && <EventRepeat draft={draft} errors={errors} saving={saving} onChange={set} />}
         {task && <TaskFields entry={task} editor={editor} onChange={setEntry} />}
+        {/* A series is completed one occurrence at a time. */}
+        {editor.base && !gone && !conflict && !editor.base.recurrenceRule && (
+          <Button
+            variant="secondary"
+            className="self-start"
+            aria-disabled={saving}
+            onClick={() => events.toggleFrom(editor)}
+          >
+            {tasks(editor.base.completed ? "reopenEntry" : "completeEntry")}
+          </Button>
+        )}
       </More>
       {/* There before the text, so that it is announced. */}
       <p
@@ -312,18 +347,6 @@ function EventForm({
       >
         {other && t(`entry.${other}`)}
       </p>
-      {/* A series is completed one occurrence at a time. */}
-      {editor.base && !gone && !conflict && !editor.base.recurrenceRule && (
-        <Button
-          variant="secondary"
-          className="self-start"
-          aria-disabled={saving}
-          onClick={() => events.toggleFrom(editor)}
-        >
-          {tasks(editor.base.completed ? "reopenEntry" : "completeEntry")}
-        </Button>
-      )}
-
       {gone && (
         <p role="alert" className="rounded-control border border-danger-ink bg-surface p-3">
           {t("form.gone")}
@@ -331,6 +354,12 @@ function EventForm({
       )}
       {/* Here and not in a notification, which would cover the buttons on a phone. */}
       {failure && !saving && <FailureMessage failure={failure} signedOut={editor.signedOut} />}
+      {/* By the buttons, where it is seen. There before the sentence, so that it is announced. */}
+      {entry && (
+        <p role="status" className={task ? "sr-only" : "text-sm text-muted"}>
+          {!task && t("entry.eventOnly")}
+        </p>
+      )}
 
       {dates ? (
         <Question
@@ -421,12 +450,10 @@ type RepeatProps = {
 function EventRepeat({ draft, errors, saving, onChange }: RepeatProps) {
   const t = useTranslations("Calendar");
   const tasks = useTranslations("Tasks");
-  const words = useTranslations("Recurrence");
-  const locale = useLocale();
+  const ruleText = useRuleText();
   const { repeat, startDate } = draft;
-  const rule = ruleOf(repeat);
-  const valid = rule !== null && "rule" in parseRule(rule);
-  const parts = valid ? describeRule(rule, startDate || null) : null;
+  const words = ruleText(repeat, startDate);
+  const parts = words?.parts;
 
   return (
     <RepeatInputs
@@ -440,7 +467,7 @@ function EventRepeat({ draft, errors, saving, onChange }: RepeatProps) {
           {repeat.mode === "other" && (
             <p className="break-words">{t("form.unsupportedRule", { rule: repeat.stored })}</p>
           )}
-          {parts && <p className="font-medium">{recurrenceText(parts, words, locale)}</p>}
+          {words && <p className="font-medium">{words.text}</p>}
           {parts?.frequency === "MONTHLY" && parts.day !== null && parts.day > 28 && (
             <p className="text-muted">{tasks("repeat.shortMonths", { day: parts.day })}</p>
           )}
