@@ -1,4 +1,5 @@
 import { parseEnv } from "@/server/env";
+import { startForgettingHistory } from "@/server/forget-history";
 
 try {
   parseEnv();
@@ -7,3 +8,5 @@ try {
   // A thrown error alone does not reliably end the server.
   process.exit(1);
 }
+
+startForgettingHistory();

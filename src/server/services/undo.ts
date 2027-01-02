@@ -1,6 +1,6 @@
 // Takes back one change, completely or not at all. It writes back only the
 // fields that the change had modified, as a change of its own.
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, getTableColumns, sql } from "drizzle-orm";
 
 import { itemIdSchema } from "../../lib/task-input";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
@@ -8,7 +8,7 @@ import { getDb, type Database } from "../db/client";
 import { auditLog } from "../db/schema";
 
 import type { Author } from "./actor";
-import { runChange, type Change } from "./change";
+import { historyStart, runChange, type Change } from "./change";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf, type ItemKind } from "./kinds";
@@ -233,13 +233,18 @@ export async function undoChange(
   const result = await runChange<{ undone: string }, Failure>(by, db, async (change) => {
     const { read } = change;
     const found = await read
-      .select()
+      .select({
+        ...getTableColumns(auditLog),
+        expired: sql<boolean>`${auditLog.createdAt} < ${historyStart}`,
+      })
       .from(auditLog)
       .where(eq(auditLog.changeId, id))
       .orderBy(asc(auditLog.seq));
     if (found.length === 0) return notFound;
     const earlier = (await undoneBy(read, [id])).get(id);
     if (earlier) return { status: "refused", reason: "already_undone", undoneBy: earlier };
+    // Too old, also if its content is not removed yet.
+    if (found[0]!.expired) return { status: "refused", reason: "too_old" };
 
     const rows = found.map(
       (row): ChangedItem => ({

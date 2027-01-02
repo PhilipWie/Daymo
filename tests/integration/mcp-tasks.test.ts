@@ -231,6 +231,24 @@ describe("create_task", () => {
     expect(await count("tasks")).toBe(0);
   });
 
+  it("says the same when the history of it is older than it is kept", async () => {
+    const client = await connect();
+    const args = { title: "Once", idempotencyKey: "request-1" };
+    const { id } = (await ok(client, "create_task", args)).task;
+    const age = () =>
+      mcp.pool.query("update audit_log set created_at = created_at - interval '7 months'");
+
+    value(await tasks.trashTask(ui, id, {}, db));
+    await age();
+    expect(await refused(client, "create_task", args)).toContain("is in the trash");
+
+    const listed = value(await trash.listTrash(ui, {}, db));
+    value(await trash.deleteTaskForGood(ui, id, { mark: listed.entries[0]!.mark }, db));
+    await age();
+    expect(await refused(client, "create_task", args)).toContain("deleted for good");
+    expect(await count("tasks")).toBe(0);
+  });
+
   it("refuses a key whose ID an item of another kind has", async () => {
     const client = await connect();
     const args = { title: "Once", idempotencyKey: "request-1" };

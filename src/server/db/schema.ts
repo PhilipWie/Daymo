@@ -520,10 +520,11 @@ export const focusSessions = pgTable(
 );
 
 // One row for each changed item. Content of items is only in `before` and
-// `after`. Rows are never updated, with one exception: deleting an item for good
+// `after`. Rows are never updated, with two exceptions. Deleting an item for good
 // sets both to null in all its rows, and clears `taskId` in the rows of focus
-// sessions of a task that goes. A row without content is exactly one where
-// both are null, any other row has at least one of them.
+// sessions of a task that goes. A change older than 6 months gets both set to
+// null too. A row without content is exactly one where both are null, any other
+// row has at least one of them.
 export const auditLog = pgTable(
   "audit_log",
   {

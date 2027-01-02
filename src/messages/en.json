@@ -1020,7 +1020,7 @@
   },
   "History": {
     "title": "History",
-    "intro": "Every change, newest first. What was deleted for good cannot be brought back.",
+    "intro": "The changes of the last 6 months, newest first. What was deleted for good cannot be brought back.",
     "list": "Changes",
     "emptyTitle": "No changes yet",
     "emptyDescription": "What you change in tasks, events, projects and tags appears here and can be undone.",
@@ -1115,6 +1115,7 @@
     },
     "refused": {
       "deleted_for_good": "What was deleted for good cannot be undone.",
+      "too_old": "This change is older than 6 months and can no longer be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
       "block_removed": "The time block was removed. Undo the removal first.",
       "task_planned": "A task that this would move to the trash is planned in the calendar by now. Remove its time blocks first.",
