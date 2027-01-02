@@ -452,6 +452,24 @@
     background-color: light-dark(#ffffff, var(--background));
   }
 
+  /* Keeps focused elements above the input of the chat. */
+  html:has([data-composer]) {
+    scroll-padding-bottom: calc(
+      var(--bottom-bar-height) + var(--message-space) + env(safe-area-inset-bottom) + 6rem
+    );
+  }
+
+  @variant md {
+    html:has([data-composer]) {
+      scroll-padding-bottom: calc(var(--message-space) + 6rem);
+    }
+  }
+
+  /* What the chat scrolls behind its input, in the colour of the page. */
+  [data-composer] {
+    background-color: light-dark(#ffffff, var(--background));
+  }
+
   @media (width < 48rem) {
     /* A grid of the calendar without a card has the colour of the page. */
     [data-flat-grid] {

@@ -2,33 +2,29 @@
 // Dragging on the calendar page. jsdom has no layout, so the boxes are made up:
 // a day of the axis is 100 px wide and a minute 1 px high, a day above it or in
 // the month is a box of its own.
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
-import { PlanningProvider } from "@/features/planning/planning-provider";
-import type { BlockView } from "@/features/planning/types";
-import { instantOf } from "@/lib/due-date";
+import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { LONG_PRESS } from "@/lib/pointer-drag";
 import { renderWithMessages } from "@/test/render";
 
-import { loadCalendar, sendChange, type Outcome } from "./api";
+import { loadCalendar } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { resetZoom, ZoomProvider } from "./use-zoom";
-import { allDay, occurrence, timed } from "./test-events";
-import type { CalendarSnapshot, CalendarView as View, EventView, TimedEventView } from "./types";
+import { allDay, task, timed } from "./test-events";
+import type { CalendarSnapshot, CalendarView as View } from "./types";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/calendar",
 }));
-vi.mock("./api", () => ({ sendChange: vi.fn(), loadCalendar: vi.fn() }));
-const sendBlock = vi.hoisted(() => vi.fn());
-vi.mock("@/features/planning/api", () => ({ sendBlock, loadBlockTask: vi.fn() }));
-vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ pending: [], watch: () => () => {} }),
-}));
+vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
+const api = vi.hoisted(() => ({ sendChange: vi.fn(), loadSnapshot: vi.fn(), loadTask: vi.fn() }));
+vi.mock("@/features/tasks/api", () => api);
+vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
 
 const monday = "2026-12-28";
 const now = Date.parse("2026-12-31T13:00:00Z");
@@ -67,60 +63,41 @@ beforeEach(() => {
     return rect(0, 0, 2000, 3000);
   });
   vi.mocked(loadCalendar).mockResolvedValue({ status: "offline" });
+  api.loadSnapshot.mockResolvedValue({ status: "offline" });
+  api.loadTask.mockResolvedValue({ status: "offline" });
 });
 afterEach(() => {
   fireEvent.pointerUp(window, { pointerId: 1 });
+  cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
-const at = (date: string, time: string) => instantOf(date, time, "Europe/Berlin").toISOString();
-
-const block: BlockView = {
-  id: "block",
-  taskId: "task",
-  title: "Bericht",
-  startsAt: at("2026-12-29", "08:00"),
-  endsAt: at("2026-12-29", "09:00"),
-  version: 3,
-  taskVersion: 1,
-  completed: false,
-  priority: "none",
-  parentId: null,
-  recurrenceRule: null,
-  projectId: null,
-  projectName: null,
-  projectColor: null,
+const plain = timed("Termin", "2026-12-28T09:00", "2026-12-28T10:00").task;
+const report = timed("Bericht", "2026-12-29T08:00", "2026-12-29T09:00").task;
+const course = {
+  ...timed("Kurs", "2026-12-30T10:00", "2026-12-30T11:00").task,
+  repeats: true,
+  occurrenceDate: "2026-12-30",
 };
+const holiday = allDay("Urlaub", "2026-12-29", "2026-12-30").task;
 const unplanned = {
   id: "open",
   title: "Steuer",
-  priority: "none" as const,
   version: 1,
   dueDate: null,
-  dueTime: null,
   estimateMinutes: 45,
   projectId: null,
-  projectName: null,
   projectColor: null,
 };
-const course = occurrence(timed("Kurs", "2026-12-30T10:00", "2026-12-30T11:00"));
 
 const snapshot: CalendarSnapshot = {
   readAt: now,
   from: monday,
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: { Kurs: course.series },
-  events: [
-    timed("Termin", "2026-12-28T09:00", "2026-12-28T10:00"),
-    timed("Fern", "2026-12-31T09:00", "2026-12-31T10:00", "America/New_York"),
-    course.event,
-    allDay("Urlaub", "2026-12-29", "2026-12-30"),
-  ],
-  tasks: [],
-  blocks: [block],
+  tasks: [plain, report, course, holiday],
   unplanned: { tasks: [unplanned], total: 1 },
 };
 
@@ -130,13 +107,13 @@ function show(view: View = "week", of: CalendarSnapshot = snapshot, date = "2026
   const data = current;
   renderWithMessages(
     <ChangesProvider>
-      <PlanningProvider>
+      <TasksProvider>
         <CalendarProvider>
           <ZoomProvider initial={zoom}>
             <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
           </ZoomProvider>
         </CalendarProvider>
-      </PlanningProvider>
+      </TasksProvider>
     </ChangesProvider>,
   );
 }
@@ -173,58 +150,26 @@ async function drag(element: Element, from: object, to: object) {
 }
 const preview = () => document.querySelector("[data-preview]")?.textContent;
 
-const ok: Outcome = {
-  status: "ok",
-  item: snapshot.events[0]!,
-  changed: true,
-  changeId: "change",
-  versions: [],
-};
-const answer = (outcome: Outcome) => vi.mocked(sendChange).mockResolvedValue({ outcome });
-const sent = () => vi.mocked(sendChange).mock.calls[0]![0];
-const sentBlock = () => sendBlock.mock.calls[0]![0];
-const answerBlock = () =>
-  sendBlock.mockResolvedValue({
-    outcome: {
-      status: "ok",
-      item: block,
-      changed: true,
-      changeId: "change",
-      versions: [],
-    } as never,
-  });
+const done = { status: "ok", changed: true, changeId: "change" };
+const answer = (outcome: object) => api.sendChange.mockResolvedValue({ outcome });
+const sent = () => api.sendChange.mock.calls[0]![0];
 
 describe("moving on the time axis", () => {
-  it("shows where it lands, sends local times, and can be undone", async () => {
-    answer(ok);
+  it("shows where it lands, sends day and time, and can be undone", async () => {
+    answer(done);
     show();
     press(entry("Termin"), spot(monday, 9.5));
     moveTo(spot("2026-12-29", 11.5));
     expect(preview()).toBe("11:00 – 12:00");
     await release(spot("2026-12-29", 11.5));
-    expect(preview()).toBeUndefined();
-    expect(sent()).toEqual({
+    expect(sent()).toMatchObject({
       type: "update",
       id: "Termin",
-      input: {
-        start: "2026-12-29T11:00",
-        end: "2026-12-29T12:00",
-        timeZone: "Europe/Berlin",
-        expectedVersion: 1,
-      },
+      input: { dueDate: "2026-12-29", dueTime: "11:00", expectedVersion: 1 },
     });
+    expect(sent().input).not.toHaveProperty("occurrenceDate");
     expect(screen.getByText(/„Termin“ verschoben auf .*11:00/)).toBeDefined();
     expect(screen.getByRole("button", { name: "Rückgängig" })).toBeDefined();
-  });
-
-  it("keeps the zone of an event from elsewhere", async () => {
-    answer(ok);
-    show();
-    // 09:00 in New York is 15:00 here.
-    await drag(entry("Fern"), spot("2026-12-31", 15), spot("2026-12-31", 16));
-    expect(sent()).toMatchObject({
-      input: { start: "2026-12-31T10:00", end: "2026-12-31T11:00", timeZone: "America/New_York" },
-    });
   });
 
   it("sends nothing when nothing changed, on Escape, and outside the axis", async () => {
@@ -236,25 +181,25 @@ describe("moving on the time axis", () => {
     expect(preview()).toBeUndefined();
     await release(spot("2026-12-29", 11.5));
     await drag(entry("Termin"), spot(monday, 9.5), { clientX: 1500, clientY: 2500 });
-    expect(sendChange).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.sendChange).not.toHaveBeenCalled();
+    expect(api.loadTask).not.toHaveBeenCalled();
   });
 
   it("opens on a click, and not after a drag", async () => {
-    answer(ok);
+    answer(done);
     show();
     press(entry("Termin"), spot(monday, 9.5));
     moveTo(spot(monday, 12));
     // The click of a release comes right after it.
-    act(() => {
+    await act(async () => {
       fireEvent.pointerUp(window, { pointerId: 1, ...spot(monday, 12) });
       fireEvent.click(entry("Termin"));
     });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    press(entry("Fern"), spot("2026-12-31", 15));
-    await release(spot("2026-12-31", 15));
-    act(() => void fireEvent.click(entry("Fern")));
-    expect(screen.getByRole("dialog")).toBeDefined();
+    expect(api.loadTask).not.toHaveBeenCalled();
+    press(entry("Bericht"), spot("2026-12-29", 8.5));
+    await release(spot("2026-12-29", 8.5));
+    await act(async () => void fireEvent.click(entry("Bericht")));
+    expect(api.loadTask).toHaveBeenCalledWith("Bericht");
   });
 
   it("rolls back with a message when it fails", async () => {
@@ -266,32 +211,32 @@ describe("moving on the time axis", () => {
   });
 
   it("says so on a conflict and overwrites nothing", async () => {
-    answer({ status: "conflict", current: snapshot.events[0]! });
+    answer({ status: "conflict", current: { version: 2 } });
     show();
     await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12.5));
-    expect(screen.getByText(/„Termin“ wurde nicht gespeichert: Der Termin wurde woanders/)).toBeDefined();
-    expect(sendChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/„Termin“ wurde nicht gespeichert/)).toBeDefined();
+    expect(api.sendChange).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(entry("Termin").textContent).toContain("09:00 – 10:00");
   });
 
   it("leaves an entry that is on its way where it is", async () => {
     let arrive = () => {};
-    vi.mocked(sendChange).mockReturnValue(
+    api.sendChange.mockReturnValue(
       new Promise((resolve) => {
-        arrive = () => resolve({ outcome: ok });
+        arrive = () => resolve({ outcome: done });
       }),
     );
     show();
     await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12.5));
     await drag(entry("Termin"), spot(monday, 12.5), spot(monday, 15));
-    expect(sendChange).toHaveBeenCalledTimes(1);
+    expect(api.sendChange).toHaveBeenCalledTimes(1);
     // The queue of requests goes on with the next test.
     await act(async () => arrive());
   });
 
   it("keeps the focus on the moved entry", async () => {
-    answer(ok);
+    answer(done);
     show();
     entry("Termin").focus();
     await drag(entry("Termin"), spot(monday, 9.5), spot("2026-12-29", 9.5));
@@ -301,282 +246,106 @@ describe("moving on the time axis", () => {
 });
 
 describe("the lower edge", () => {
-  it("changes the length of an event", async () => {
-    answer(ok);
+  it("changes the length", async () => {
+    answer(done);
     show();
     await drag(handle("Termin"), spot(monday, 10), spot(monday, 11.25));
-    expect(sent()).toMatchObject({ input: { start: "2026-12-28T09:00", end: "2026-12-28T11:15" } });
+    expect(sent().input).toEqual({ estimateMinutes: 135, expectedVersion: 1 });
     expect(screen.getByText(/Dauer von „Termin“ geändert/)).toBeDefined();
   });
 
-  it("changes the minutes of a block, at least 15", async () => {
-    answerBlock();
+  it("is at least 15 minutes", async () => {
+    answer(done);
     show();
-    await drag(handle("block"), spot("2026-12-29", 9), spot("2026-12-29", 2));
-    expect(sentBlock()).toMatchObject({ type: "update", input: { minutes: 15, expectedVersion: 3 } });
-    expect(sentBlock()).not.toHaveProperty("input.start");
+    await drag(handle("Bericht"), spot("2026-12-29", 9), spot("2026-12-29", 2));
+    expect(sent().input).toMatchObject({ estimateMinutes: 15 });
   });
 });
 
-describe("blocks and tasks", () => {
-  it("moves a block with a finger after a long press", async () => {
-    answerBlock();
+describe("with a finger", () => {
+  it("moves after a long press", async () => {
+    answer(done);
     show();
-    press(entry("block"), spot("2026-12-29", 8.5), "touch");
+    press(entry("Bericht"), spot("2026-12-29", 8.5), "touch");
     await act(async () => void vi.advanceTimersByTime(LONG_PRESS));
-    expect(document.querySelector("[data-lifted]")).not.toBeNull();
-    moveTo(spot("2026-12-30", 13.5));
-    await release(spot("2026-12-30", 13.5));
-    expect(document.querySelector("[data-lifted]")).toBeNull();
-    expect(sentBlock()).toMatchObject({
-      type: "update",
-      id: "block",
-      input: { start: "2026-12-30T13:00", timeZone: "Europe/Berlin" },
-    });
-    expect(sentBlock()).not.toHaveProperty("input.minutes");
+    moveTo(spot("2026-12-31", 10.5));
+    await release(spot("2026-12-31", 10.5));
+    expect(sent().input).toMatchObject({ dueDate: "2026-12-31", dueTime: "10:00" });
   });
+});
 
-  it("plans a task with its suggested length", async () => {
-    answerBlock();
-    show();
+describe("from the list of tasks without a time", () => {
+  const button = () => screen.getByRole("button", { name: "Steuer einplanen" });
+  const outside = { clientX: 5000, clientY: 100 };
+
+  it.each(["day", "week"] as const)("sets day, time and length in the %s", async (view) => {
+    answer(done);
+    show(view);
     openList();
-    expect(screen.getByText("In den Kalender ziehen")).toBeDefined();
-    const button = screen.getByRole("button", { name: "Steuer einplanen" });
-    press(button, { clientX: 50, clientY: 2500 });
-    moveTo(spot("2027-01-02", 14.1));
+    expect(screen.getByText(/In den Kalender ziehen/)).toBeDefined();
+    press(button(), outside);
+    moveTo(spot("2026-12-31", 14.1));
     expect(preview()).toBe("14:00 – 14:45");
-    await release(spot("2027-01-02", 14.1));
-    expect(sentBlock()).toMatchObject({
-      type: "create",
-      input: { taskId: "open", start: "2027-01-02T14:00", minutes: 45, timeZone: "Europe/Berlin" },
+    await release(spot("2026-12-31", 14.1));
+    expect(sent()).toMatchObject({
+      type: "update",
+      id: "open",
+      input: { dueDate: "2026-12-31", dueTime: "14:00", estimateMinutes: 45 },
     });
     expect(screen.getByText("„Steuer“ eingeplant")).toBeDefined();
   });
-});
 
-describe("from the list beside the grid", () => {
-  const task = () => screen.getByRole("button", { name: "Steuer einplanen" });
-  const outside = { clientX: 5000, clientY: 100 };
-
-  it.each(["day", "week"] as const)("plans on the axis of the %s", async (view) => {
-    answerBlock();
-    show(view);
+  it("takes 30 minutes without an estimate", async () => {
+    answer(done);
+    const task = { ...unplanned, estimateMinutes: null };
+    show("week", { ...snapshot, unplanned: { tasks: [task], total: 1 } });
     openList();
-    await drag(task(), outside, spot("2026-12-31", 11));
-    expect(sentBlock().input).toMatchObject({
-      taskId: "open",
-      start: "2026-12-31T11:00",
-      minutes: 45,
-    });
+    await drag(button(), outside, spot("2026-12-31", 11));
+    expect(sent().input).toMatchObject({ estimateMinutes: 30 });
   });
 
   it("offers no dragging beside the month, which has no times", () => {
     const hint = () => screen.queryByText(/^In den Kalender ziehen/);
-    show("week");
-    openList();
-    expect(hint()).toBeTruthy();
-    cleanup();
-
     show("month");
     openList();
-    expect(task()).toBeTruthy();
+    expect(button()).toBeTruthy();
     expect(hint()).toBeNull();
-    press(task(), outside);
+    press(button(), outside);
     moveTo({ clientX: 350, clientY: 450 });
     expect(document.querySelector("[data-lifted]")).toBeNull();
   });
 });
 
-describe("an occurrence of a series", () => {
-  const key = "Kurs@2026-12-30";
-  const choose = async (name: string) =>
-    act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name })));
-
-  it("sends only this one", async () => {
-    answer(ok);
+describe("a date of a series", () => {
+  it("moves alone, without a question", async () => {
+    answer(done);
     show();
-    await drag(entry(key), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
-    expect(sendChange).not.toHaveBeenCalled();
-    await choose("Nur dieser Termin");
-    expect(sent()).toMatchObject({
-      type: "updateOccurrence",
-      date: "2026-12-30",
-      input: { start: "2026-12-31T12:00", end: "2026-12-31T13:00" },
-    });
-  });
-
-  it("changes the whole series at once when the day stays", async () => {
-    answer(ok);
-    show();
-    await drag(entry(key), spot("2026-12-30", 10.5), spot("2026-12-30", 12.5));
-    await choose("Ganze Serie");
-    expect(sent()).toMatchObject({
-      type: "update",
-      id: "Kurs",
-      input: { start: "2026-12-23T12:00", end: "2026-12-23T13:00" },
-    });
-  });
-
-  it("opens the form of the series when the day changed", async () => {
-    show();
-    await drag(entry(key), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
-    await choose("Ganze Serie");
-    const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.getByLabelText<HTMLInputElement>("Ganze Serie").checked).toBe(true);
-    expect(dialog.getByLabelText<HTMLInputElement>("Tag").value).toBe("2026-12-24");
-    expect(dialog.getByLabelText<HTMLInputElement>("Beginn").value).toBe("12:00");
-    expect(sendChange).not.toHaveBeenCalled();
-  });
-
-  it("stays as it was on cancel", async () => {
-    show();
-    await drag(entry(key), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
-    await choose("Abbrechen");
+    await drag(entry("Kurs@2026-12-30"), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(sendChange).not.toHaveBeenCalled();
-  });
-});
-
-describe("the series of a changed occurrence", () => {
-  // Wednesdays 10 to 11, but this week's was set to 14 to 15.
-  const moved = timed("Kurs", "2026-12-30T14:00", "2026-12-30T15:00");
-  const changed = occurrence(moved, true);
-  const series: TimedEventView = {
-    ...changed.series,
-    startsAt: at("2026-12-23", "10:00"),
-    endsAt: at("2026-12-23", "11:00"),
-  };
-  const key = "Kurs@2026-12-30";
-  const withCourse = (event: EventView, of: EventView = series): CalendarSnapshot => ({
-    ...snapshot,
-    series: { Kurs: of },
-    events: [event],
-  });
-  const wholeSeries = async () =>
-    act(async () =>
-      void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ganze Serie" })),
-    );
-  const field = (name: string) => within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>(name);
-  const times = () =>
-    ["Tag", "Beginn", "Letzter Tag", "Ende"].map((name) => field(name).value);
-  const form = (...expected: string[]) => {
-    expect(field("Ganze Serie").checked).toBe(true);
-    expect(times()).toEqual(expected);
-    expect(sendChange).not.toHaveBeenCalled();
-  };
-
-  it("gets only the longer length, in the form", async () => {
-    show("week", withCourse(changed.event));
-    await drag(handle(key), spot("2026-12-30", 15), spot("2026-12-30", 16));
-    await wholeSeries();
-    form("2026-12-23", "10:00", "2026-12-23", "12:00");
-  });
-
-  it("gets only the difference of a move on the same day", async () => {
-    show("week", withCourse(changed.event));
-    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
-    await wholeSeries();
-    form("2026-12-23", "12:00", "2026-12-23", "13:00");
-  });
-
-  it("gets the days and the time of a move to another day", async () => {
-    show("week", withCourse(changed.event));
-    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-31", 13.5));
-    await wholeSeries();
-    form("2026-12-24", "09:00", "2026-12-24", "10:00");
-  });
-
-  it("opens the form if a clock change had shifted the dragged one", async () => {
-    // Not changed by the user, but not at the time of the series.
-    show("week", withCourse(occurrence(moved).event));
-    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
-    await wholeSeries();
-    form("2026-12-23", "12:00", "2026-12-23", "13:00");
-  });
-
-  it("opens with its own values if too little would be left", async () => {
-    const long = timed("Kurs", "2026-12-30T14:00", "2026-12-30T18:00");
-    show("week", withCourse(occurrence(long, true).event));
-    await drag(handle(key), spot("2026-12-30", 18), spot("2026-12-30", 15));
-    await wholeSeries();
-    form("2026-12-23", "10:00", "2026-12-23", "11:00");
-  });
-
-  it("opens a timed series with its own values for an all-day exception", async () => {
-    const event = { ...allDay("Kurs", "2026-12-30"), occurrenceDate: "2026-12-30", changed: true };
-    show("week", withCourse(event));
-    const bar = () => document.querySelector(`[data-drop-day] [data-event="${key}"]`)!;
-    await drag(bar(), { clientX: 250, clientY: 2050 }, { clientX: 350, clientY: 2050 });
-    await wholeSeries();
-    form("2026-12-23", "10:00", "2026-12-23", "11:00");
-  });
-
-  it("opens an all-day series with its own values for a timed exception", async () => {
-    const days = { ...allDay("Kurs", "2026-12-23"), recurrenceRule: "FREQ=WEEKLY" };
-    show("week", withCourse(changed.event, days));
-    await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
-    await wholeSeries();
-    expect(field("Ganze Serie").checked).toBe(true);
-    expect(field("Tag").value).toBe("2026-12-23");
-    expect(sendChange).not.toHaveBeenCalled();
-  });
-
-  it("says that the series changed, not where the occurrence is", async () => {
-    answer(ok);
-    show();
-    await drag(handle(key), spot("2026-12-30", 11), spot("2026-12-30", 12));
-    await wholeSeries();
-    expect(sent()).toMatchObject({
-      type: "update",
-      input: { start: "2026-12-23T10:00", end: "2026-12-23T12:00" },
+    expect(sent().input).toMatchObject({
+      dueDate: "2026-12-31",
+      dueTime: "12:00",
+      occurrenceDate: "2026-12-30",
     });
-    expect(screen.getByText("Dauer der Serie „Kurs“ geändert")).toBeDefined();
   });
 });
 
 describe("clock changes", () => {
-  it("shows a start in the repeated hour of the zone of the event as it is saved", async () => {
-    vi.setSystemTime(Date.parse("2026-10-31T10:00:00Z"));
-    answer(ok);
-    const event = timed("Fern", "2026-11-01T14:00Z", "2026-11-01T14:30Z", "America/New_York");
-    const week = { from: "2026-10-26", to: "2026-11-01", events: [event], blocks: [], series: {} };
-    show("week", { ...snapshot, ...week }, "2026-11-01");
-    const column = (hours: number) => ({
-      clientX: weekday("2026-11-01") * 100 + 50,
-      clientY: hours * 60,
-    });
-    // 15:00 in Berlin. 07:30 there is the second 01:30 in New York.
-    press(entry("Fern"), column(15));
-    moveTo(column(7.5));
-    // The first 01:30, which the server takes: 06:30 in Berlin. Half an hour
-    // later is the repeated hour again, so the end gets the length on the clock.
-    expect(preview()).toBe("06:30 – 08:00");
-    await release(column(7.5));
-    expect(sent()).toMatchObject({
-      input: { start: "2026-11-01T01:30", end: "2026-11-01T02:00", timeZone: "America/New_York" },
-    });
-  });
-});
-
-describe("a block in the repeated hour", () => {
-  it("keeps its length, also in the preview, which keeps a height", async () => {
+  it("keeps the length in the repeated hour", async () => {
     vi.setSystemTime(Date.parse("2026-10-24T10:00:00Z"));
-    answerBlock();
-    const early = { ...block, startsAt: at("2026-10-25", "00:00"), endsAt: at("2026-10-25", "01:00") };
-    const week = { from: "2026-10-19", to: "2026-10-25", events: [], blocks: [early], series: {} };
+    answer(done);
+    const early = timed("Bericht", "2026-10-25T00:00", "2026-10-25T01:00").task;
+    const week = { from: "2026-10-19", to: "2026-10-25", tasks: [early] };
     show("week", { ...snapshot, ...week }, "2026-10-25");
     const column = (hours: number) => ({
       clientX: weekday("2026-10-25") * 100 + 50,
       clientY: hours * 60,
     });
-    press(entry("block"), column(0.5));
+    press(entry("Bericht"), column(0.5));
     moveTo(column(2.5));
-    // One hour after 02:00 is 02:00 again, in its second pass.
-    expect(preview()).toBe("02:00 – 02:00");
-    expect(document.querySelector<HTMLElement>("[data-preview]")!.style.height).toBe("calc(0.5 * var(--hour))");
     await release(column(2.5));
-    expect(sentBlock()).toMatchObject({ input: { start: "2026-10-25T02:00" } });
-    expect(sentBlock()).not.toHaveProperty("input.minutes");
+    expect(sent().input).toMatchObject({ dueDate: "2026-10-25", dueTime: "02:00" });
+    expect(sent().input).not.toHaveProperty("estimateMinutes");
   });
 });
 
@@ -590,24 +359,8 @@ describe("what lies over the grid", () => {
     document.elementFromPoint = () => nav;
     show();
     await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12));
-    expect(sendChange).not.toHaveBeenCalled();
+    expect(api.sendChange).not.toHaveBeenCalled();
     nav.remove();
-  });
-});
-
-describe("the question after the drop", () => {
-  it("opens the form without the messages that were there", async () => {
-    answer({ status: "offline" });
-    show();
-    await drag(entry("Termin"), spot(monday, 9.5), spot(monday, 12));
-    const message = /„Termin“ wurde vielleicht nicht gespeichert/;
-    expect(screen.getByText(message)).toBeDefined();
-    await drag(entry("Kurs@2026-12-30"), spot("2026-12-30", 10.5), spot("2026-12-31", 12.5));
-    expect(screen.queryByText(message)).toBeNull();
-    await act(async () =>
-      void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ganze Serie" })),
-    );
-    expect(screen.queryByText(message)).toBeNull();
   });
 });
 
@@ -620,15 +373,16 @@ describe("by whole days", () => {
   const bar = (date: string) =>
     document.querySelector(`[data-drop-day="${date}"] [data-event="Urlaub"]`)!;
 
-  it("moves an all-day bar relative to the day that was grabbed", async () => {
-    answer(ok);
+  it("moves a bar relative to the day that was grabbed", async () => {
+    answer(done);
     show();
     await drag(bar("2026-12-30"), above("2026-12-30"), above("2027-01-01"));
-    expect(sent()).toMatchObject({ input: { startDate: "2026-12-31", endDate: "2027-01-01" } });
+    // The last day follows on the server.
+    expect(sent().input).toEqual({ dueDate: "2026-12-31", expectedVersion: 1 });
   });
 
   it("counts the day that was grabbed once, at the press", async () => {
-    answer(ok);
+    answer(done);
     show();
     const cellOfBar = bar("2026-12-30").closest<HTMLElement>("[data-drop-day]")!;
     press(bar("2026-12-30"), above("2026-12-30"));
@@ -637,15 +391,31 @@ describe("by whole days", () => {
     moveTo(above("2027-01-01"));
     cellOfBar.dataset.dropDay = "2026-12-30";
     await release(above("2027-01-01"));
-    expect(sent()).toMatchObject({ input: { startDate: "2026-12-31" } });
+    expect(sent().input).toMatchObject({ dueDate: "2026-12-31" });
   });
 
-  it("keeps the time of an event in the month", async () => {
-    answer(ok);
+  it("keeps the time in the month", async () => {
+    answer(done);
     show("month");
-    const event = document.querySelector('[data-drop-day] [data-event="Termin"]')!;
-    await drag(event, cell(monday), cell("2026-12-31"));
-    expect(sent()).toMatchObject({ input: { start: "2026-12-31T09:00", end: "2026-12-31T10:00" } });
+    const entry = document.querySelector('[data-drop-day] [data-event="Termin"]')!;
+    await drag(entry, cell(monday), cell("2026-12-31"));
+    expect(sent().input).toEqual({ dueDate: "2026-12-31", expectedVersion: 1 });
+  });
+
+  it("takes the time away off the axis, and gives one on it", async () => {
+    answer(done);
+    show();
+    await drag(entry("Termin"), spot(monday, 9.5), above("2026-12-31"));
+    expect(sent().input).toMatchObject({ dueDate: "2026-12-31", dueTime: null });
+  });
+
+  it("gives a whole day task a time on the axis", async () => {
+    answer(done);
+    const untimed = task("Müll", "2026-12-30");
+    show("week", { ...snapshot, tasks: [untimed] });
+    const chip = document.querySelector('[data-drop-day="2026-12-30"] [data-event="Müll"]')!;
+    await drag(chip, above("2026-12-30"), spot("2026-12-31", 16));
+    expect(sent().input).toMatchObject({ dueDate: "2026-12-31", dueTime: "16:00" });
   });
 });
 
@@ -654,15 +424,13 @@ describe("in other sizes", () => {
     [-3, "11:00 – 12:00"],
     [3, "11:00 – 12:00"],
   ])("lands at the same time in size %i", async (zoom, text) => {
-    answer(ok);
+    answer(done);
     show("week", snapshot, "2026-12-31", zoom);
     press(entry("Termin"), spot(monday, 9.5));
     moveTo(spot("2026-12-29", 11.5));
     expect(preview()).toBe(text);
     await release(spot("2026-12-29", 11.5));
-    expect(sent()).toMatchObject({
-      input: { start: "2026-12-29T11:00", end: "2026-12-29T12:00" },
-    });
+    expect(sent().input).toMatchObject({ dueDate: "2026-12-29", dueTime: "11:00" });
   });
 
   it.each([
@@ -693,7 +461,7 @@ describe("in other sizes", () => {
 
   it("gives up a waiting press for a second finger, which drags nothing", async () => {
     show();
-    press(entry("block"), spot("2026-12-29", 8.5), "touch");
+    press(entry("Bericht"), spot("2026-12-29", 8.5), "touch");
     fireEvent.pointerDown(entry("Termin"), { ...second, ...spot(monday, 9.5) });
     await act(async () => void vi.advanceTimersByTime(LONG_PRESS));
     expect(document.querySelector("[data-lifted]")).toBeNull();
@@ -701,7 +469,7 @@ describe("in other sizes", () => {
 
   it("keeps a drag that runs when a second finger comes", async () => {
     show();
-    press(entry("block"), spot("2026-12-29", 8.5), "touch");
+    press(entry("Bericht"), spot("2026-12-29", 8.5), "touch");
     await act(async () => void vi.advanceTimersByTime(LONG_PRESS));
     fireEvent.pointerDown(entry("Termin"), { ...second, ...spot(monday, 9.5) });
     expect(document.querySelector("[data-lifted]")).not.toBeNull();

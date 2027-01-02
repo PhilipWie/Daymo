@@ -8,7 +8,6 @@ import { CalendarProvider } from "@/features/calendar/calendar-provider";
 import type { CalendarSnapshot } from "@/features/calendar/types";
 import { FocusProvider } from "@/features/focus/focus-provider";
 import type { FocusSnapshot } from "@/features/focus/state";
-import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot } from "@/features/tasks/types";
 import { renderWithMessages } from "@/test/render";
@@ -32,10 +31,7 @@ const calendar: CalendarSnapshot = {
   from: day,
   to: day,
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [],
   tasks: [],
-  blocks: [],
 };
 const focus: FocusSnapshot = {
   state: {
@@ -77,7 +73,6 @@ describe("the Today view", () => {
       <ChangesProvider>
         <TasksProvider>
           <CalendarProvider>
-            <PlanningProvider>
               <FocusProvider>
                 <TodayView
                   tasks={tasks}
@@ -86,7 +81,6 @@ describe("the Today view", () => {
                   now={now}
                 />
               </FocusProvider>
-            </PlanningProvider>
           </CalendarProvider>
         </TasksProvider>
       </ChangesProvider>,

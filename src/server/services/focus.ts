@@ -17,10 +17,12 @@ import {
 } from "../../lib/focus";
 import {
   focusChangeSchema,
+  focusStatsSchema,
   focusTotalsSchema,
   listFocusSchema,
   startFocusSchema,
 } from "../../lib/focus-input";
+import { periodRange, sumFocus, type FocusStats } from "../../lib/focus-stats";
 import { addDays, lastDate } from "../../lib/recurrence/dates";
 import { itemIdSchema } from "../../lib/task-input";
 import { defaultTimeZone, parseTimeZone } from "../../lib/time-zone";
@@ -329,6 +331,8 @@ function listed(read: Pick<Database, "select">, where: SQL | undefined) {
       deletedAt: tasks.deletedAt,
       parentId: tasks.parentId,
       taskStatus: tasks.status,
+      projectId: projects.id,
+      projectName: projects.name,
     })
     .from(focusSessions)
     .leftJoin(tasks, eq(tasks.id, focusSessions.taskId))
@@ -446,7 +450,8 @@ export async function listFocus(
 
 /**
  * The completed focus seconds of each of these tasks that has some, those of its
- * subtasks included. Tasks in the trash neither have nor add any.
+ * subtasks included, and of a series those of its dates that are tasks of their
+ * own. Tasks in the trash neither have nor add any.
  */
 export async function focusTotals(
   by: Author,
@@ -468,11 +473,70 @@ export async function focusTotals(
         end)::int as seconds
       from ${focusSessions}
       join ${tasks} on ${tasks.id} = ${focusSessions.taskId} and ${tasks.deletedAt} is null
+      left join ${tasks} as above on above.id = ${tasks.parentId}
       join ${tasks} as owner
-        on owner.id in (${tasks.id}, ${tasks.parentId}) and owner.deleted_at is null
+        on owner.id in (${tasks.id}, ${tasks.parentId}, ${tasks.seriesId}, above.series_id)
+        and owner.deleted_at is null
       where owner.id = any(${ids}) and ${focusSessions.kind} = 'focus'
         and ${or(eq(focusSessions.status, "completed"), isDue(sql`clock_timestamp()`))}
       group by owner.id`);
     return ok(Object.fromEntries(result.rows.map((row) => [row.id, row.seconds])));
   });
+}
+
+/**
+ * Where the focus time of a week or month went, compared with the one before,
+ * and the sessions of any kind that reach into it.
+ */
+export async function focusStats(
+  by: Author,
+  input: unknown,
+  db: Database = getDb(),
+): Promise<ReadResult<FocusStats & { list: ListedSession[] }>> {
+  const { data, failure } = parse(focusStatsSchema, input);
+  if (failure) return failure;
+  await settleForRead(by, db);
+  return withoutQueryDetails(() =>
+    db.transaction(
+      async (tx) => {
+        const zone = await zoneOf(by, tx);
+        const now = await serverTime(tx);
+        const range = periodRange(data.period, now, zone);
+        const rows = await listed(
+          tx,
+          and(
+            lt(focusSessions.startedAt, new Date(range.end)),
+            or(endedSince(new Date(range.previousStart), now), active),
+          ),
+        );
+        const found = rows.map((row) => {
+          const session = toListed(now)(row);
+          const project = session.taskInTrash ? null : row;
+          return {
+            session,
+            counted: {
+              ...session,
+              projectId: project?.projectId ?? null,
+              projectName: project?.projectName ?? null,
+            },
+          };
+        });
+        return ok({
+          ...sumFocus(
+            found.map(({ counted }) => counted),
+            data.period,
+            now,
+            zone,
+          ),
+          list: found
+            .map(({ session }) => session)
+            .filter(
+              ({ startedAt, endedAt }) =>
+                startedAt.getTime() >= range.start || !endedAt || endedAt.getTime() > range.start,
+            ),
+        });
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
+  );
 }

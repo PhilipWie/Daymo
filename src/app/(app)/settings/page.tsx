@@ -11,6 +11,7 @@ import { RecordLinks } from "@/components/record-links";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { TimeZoneSetting } from "@/components/time-zone-setting";
 import { Section } from "@/components/ui/card";
+import { AssistantSettings } from "@/features/assistant/assistant-settings";
 import { HeaderQuickAdd } from "@/features/quick-add/header-quick-add";
 import { LengthSettings } from "@/features/focus/length-settings";
 import { readFocusSnapshot } from "@/features/focus/snapshot";
@@ -19,6 +20,7 @@ import { formatDateTime } from "@/lib/format";
 import { timeZoneOptions } from "@/lib/time-zone";
 import { requireSession } from "@/server/auth/session";
 import { listApiTokens } from "@/server/services/api-tokens";
+import { readAssistantSettings } from "@/server/services/assistant-settings";
 import { getUserTimeZone } from "@/server/services/user-settings";
 import { getUserColorSet, getUserTheme } from "@/theme/theme";
 
@@ -67,6 +69,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <TimeZoneSetting current={timeZone} options={timeZones} action={setTimeZone} />
         </Section>
         <LengthSettings initial={focus} />
+        <AssistantSettings initial={await readAssistantSettings(session)} />
         <ApiTokens tokens={tokens} username={session.username} />
         <RecordLinks />
         <PasswordForm username={session.username} />

@@ -1,4 +1,4 @@
-// Quick add, the running session and one list of the tasks and events of today.
+// Quick add, the running session and one list of the tasks of today.
 import { Sun } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -7,24 +7,22 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Spinner } from "@/components/ui/spinner";
-import { EntryCheck } from "@/features/calendar/entry-check";
-import { eventKey, type EventView } from "@/features/calendar/types";
 import { useFocus } from "@/features/focus/focus-provider";
 import { clockText, focusSeconds, type FocusSnapshot } from "@/features/focus/state";
 import { useRemaining } from "@/features/focus/use-remaining";
 import { InlineQuickAdd } from "@/features/quick-add/inline-quick-add";
-import { CompactRow, openClass, rowClass, useShortDate } from "@/features/tasks/compact-row";
+import { CompactRow, useShortDate } from "@/features/tasks/compact-row";
+import { rowId } from "@/features/tasks/dates";
 import type { State } from "@/features/tasks/types";
 import { CompletedSection, useTaskRows } from "@/features/tasks/use-task-rows";
 import { today } from "@/lib/due-date";
 import { formatTime } from "@/lib/format";
 
-import type { ListEntry, TodayRow } from "./model";
+import { dueOf, type TodayRow } from "./model";
 
 type Props = {
-  /** Of `listEntries`. */
-  entries: ListEntry[];
-  done: TodayRow[];
+  /** Of `todayRows`. */
+  rows: { open: TodayRow[]; done: TodayRow[] };
   state: State;
   focus: FocusSnapshot;
   now: Date;
@@ -33,22 +31,22 @@ type Props = {
   loading: boolean;
   /** Says that not all open tasks are listed. */
   limit: ReactNode;
-  onOpenEvent: (event: EventView) => void;
   tomorrow: (id: string) => (() => void) | undefined;
+  /** Without quick add and the focus time, as above the chat. */
+  entriesOnly?: boolean;
 };
 
-export function TodayList({ entries, done, state, now, timeZone, ...props }: Props) {
+export function TodayList({ rows, state, now, timeZone, ...props }: Props) {
   const t = useTranslations("Today");
   const text = useTranslations("Tasks");
   const common = useTranslations("Common");
-  const planning = useTranslations("Planning");
   const locale = useLocale();
   const { snapshot = props.focus } = useFocus(props.focus);
   const { container, props: row } = useTaskRows({
     shown: {
       // In the order of the screen, for the focus.
-      open: entries.flatMap((entry) => (entry.kind === "task" ? entry.row.task : [])),
-      completed: done.map(({ task }) => task),
+      open: rows.open.map(({ task }) => task),
+      completed: rows.done.map(({ task }) => task),
     },
     state,
     now,
@@ -60,65 +58,30 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
 
   const dueText = useShortDate(day);
 
-  const when = (at?: number, until?: number) =>
-    at !== undefined ? time(at) : until !== undefined ? t("until", { time: time(until) }) : null;
-
   /** A task or subtask as one line, with what it is part of. */
-  function taskRow({ task, parent }: TodayRow, end?: string | null, overdue?: boolean) {
+  function taskRow({ task, parent }: TodayRow) {
     const project = state.meta.projects.find((other) => other.id === task.projectId);
+    const { since, at, overdue } = dueOf(task, { now, timeZone });
+    const done = task.status === "completed";
     return (
       <CompactRow
-        key={task.id}
+        key={rowId(task)}
         task={task}
         project={project}
         below={parent && t("partOf", { title: parent.title })}
-        end={end}
-        overdue={overdue}
+        end={done ? null : since ? dueText(since) : at !== undefined ? time(at) : null}
+        overdue={!done && overdue}
         onToggle={row.onToggle}
         onOpen={row.onOpen}
       />
     );
   }
 
-  function entry(item: ListEntry) {
-    if (item.kind === "event") {
-      const { event, at, until } = item;
-      return (
-        <li key={`event ${eventKey(event)}`} className={rowClass}>
-          <EntryCheck event={event} className="size-11 items-center *:mt-0" />
-          <button
-            type="button"
-            aria-disabled={event.pending || undefined}
-            onClick={() => {
-              if (!event.pending) props.onOpenEvent(event);
-            }}
-            className={`${openClass} aria-disabled:opacity-60`}
-          >
-            <span
-              className={`min-w-0 flex-1 truncate font-medium ${event.completed ? "text-muted line-through" : ""}`}
-            >
-              {event.title}
-            </span>
-            <span className="sr-only">
-              , {t("event")}
-              {event.completed && `, ${planning("done")}`},{" "}
-            </span>
-            {when(at, until) && (
-              <span className="shrink-0 text-sm text-muted tabular-nums">{when(at, until)}</span>
-            )}
-          </button>
-        </li>
-      );
-    }
-    const end = item.since ? dueText(item.since) : when(item.at, item.until);
-    return taskRow(item.row, end, item.overdue);
-  }
-
-  const nothing = entries.length === 0 && done.length === 0;
+  const nothing = rows.open.length === 0 && rows.done.length === 0;
 
   return (
     <div ref={container} className="flex flex-col gap-3">
-      <InlineQuickAdd />
+      {!props.entriesOnly && <InlineQuickAdd />}
       <FocusLine initial={props.focus} />
       <section aria-label={t("agenda")} data-home tabIndex={-1}>
         {nothing && props.loading ? (
@@ -133,22 +96,24 @@ export function TodayList({ entries, done, state, now, timeZone, ...props }: Pro
                 {common("loading")}
               </p>
             )}
-            {entries.length === 0 && !props.loading && (
+            {rows.open.length === 0 && !props.loading && (
               <p className="px-2 py-2 text-muted">{text("allDone")}</p>
             )}
-            <ul data-section="open">{entries.map(entry)}</ul>
+            <ul data-section="open">{rows.open.map(taskRow)}</ul>
           </>
         )}
         {props.limit}
-        <CompletedSection total={done.length} shown={done.length}>
+        <CompletedSection total={rows.done.length} shown={rows.done.length}>
           <ul data-section="completed">
-            {done.map((row) => taskRow(row))}
+            {rows.done.map(taskRow)}
           </ul>
         </CompletedSection>
       </section>
-      <p className="px-2 text-sm text-muted">
-        {t("focusTotal", { count: Math.floor(focusSeconds(snapshot.day ?? []) / 60) })}
-      </p>
+      {!props.entriesOnly && (
+        <p className="px-2 text-sm text-muted">
+          {t("focusTotal", { count: Math.floor(focusSeconds(snapshot.day ?? []) / 60) })}
+        </p>
+      )}
     </div>
   );
 }

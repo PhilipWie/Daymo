@@ -3,11 +3,11 @@ import { z } from "zod";
 
 import { instantOf } from "../../lib/due-date";
 import type { PlainDate } from "../../lib/format";
+import { taskPriorities } from "../../lib/task-values";
 import { defaultTimeZone, isoWithOffset, parseTimeZone } from "../../lib/time-zone";
 import type { Author } from "../services/actor";
-import { listEvents, type ListedEvent } from "../services/events";
+import { listCalendarTasks, type CalendarTask } from "../services/calendar";
 import { findFreeSlots, maxSlotDays, maxSlotMinutes, weekdays } from "../services/free-slots";
-import { listBlocks, type ListedBlock } from "../services/time-blocks";
 import { readTimeZone } from "../services/user-settings";
 
 import { pageInfo, pageInput, pageOutput, paginate } from "./pages";
@@ -24,28 +24,25 @@ export const userZone = async (author: Author) =>
   parseTimeZone(await readTimeZone(author)) ?? defaultTimeZone;
 
 export const entrySchema = z.object({
-  kind: z.enum(["event", "time_block"]),
-  id: z.string().describe("Of the event or of the block. Occurrences of a series share it."),
-  title: z.string().describe("Of a block, that of its task."),
-  allDay: z.boolean(),
-  start: z.string().describe("ISO 8601 with offset. Of an all-day event, its first date."),
-  end: z.string().describe("ISO 8601 with offset. Of an all-day event, its last date."),
-  version: z.int().describe("Counts the changes of the event or of the block."),
-  repeats: z.boolean().optional().describe("Of an event: it belongs to a series."),
+  id: z.string().describe("Of the task. All dates of a repeating task share it."),
+  title: z.string(),
+  date: z.string().describe("YYYY-MM-DD, the day of this entry."),
+  lastDate: z.string().nullable().describe("The last day of a task that takes whole days."),
+  dueTime: z.string().nullable().describe("HH:MM. Null: no time, it takes the day."),
+  start: z.string().optional().describe("ISO 8601 with offset, of a task with a time."),
+  end: z.string().optional().describe("ISO 8601 with offset, of one with a time and a length."),
+  estimateMinutes: z.int().nullable().describe("How long it takes."),
+  priority: z.enum(taskPriorities),
+  completed: z.boolean(),
+  overdue: z.boolean().describe("Past, not ticked and still to be done."),
+  repeats: z.boolean(),
   occurrenceDate: z
     .string()
     .optional()
-    .describe("Of a series: the date that names this occurrence, also if it was moved."),
-  changed: z.boolean().optional().describe("Of a series: this occurrence differs from it."),
-  completed: z
-    .boolean()
-    .optional()
-    .describe(
-      "Of an event: it is marked as done. Of a series, that of this occurrence, and always " +
-        "false for the series as a whole.",
-    ),
-  taskId: z.string().optional().describe("Of a time block."),
-  taskCompleted: z.boolean().optional().describe("Of a time block."),
+    .describe("Of a repeating task: pass it with `id` to act on this date only."),
+  project: z.object({ id: z.string(), name: z.string() }).nullable().describe("Null is the Inbox."),
+  parent: z.object({ id: z.string(), title: z.string() }).optional().describe("Of a subtask."),
+  version: z.int().describe("Counts the changes of the task, of all its dates."),
 });
 
 export type Entry = z.input<typeof entrySchema>;
@@ -61,91 +58,49 @@ export function shortened(notes: string) {
   };
 }
 
-type EventShown = Pick<
-  ListedEvent,
-  "id" | "title" | "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate" | "version"
-> &
-  Pick<ListedEvent, "recurrenceRule" | "completedAt"> &
-  Partial<Pick<ListedEvent, "occurrenceDate" | "changed">>;
+/** A task on one of its days, without its notes. */
+export function calendarEntry(task: CalendarTask, timeZone: string): Entry {
+  const time = task.dueTime?.slice(0, 5) ?? null;
+  const start = time ? instantOf(task.date, time, timeZone) : null;
+  const end =
+    start && task.estimateMinutes
+      ? new Date(start.getTime() + task.estimateMinutes * 60_000)
+      : null;
+  return {
+    id: task.id,
+    title: task.title,
+    date: task.date,
+    lastDate: task.lastDate,
+    dueTime: time,
+    ...(start && { start: isoWithOffset(start, timeZone) }),
+    ...(end && { end: isoWithOffset(end, timeZone) }),
+    estimateMinutes: task.estimateMinutes,
+    priority: task.priority,
+    completed: task.state === "done",
+    overdue: task.overdue,
+    repeats: task.repeats,
+    ...(task.occurrenceDate && { occurrenceDate: task.occurrenceDate }),
+    project: task.projectId ? { id: task.projectId, name: task.projectName! } : null,
+    ...(task.parent && { parent: task.parent }),
+    version: task.version,
+  };
+}
 
-/** An event, or one occurrence of a series, without its notes. */
-export const eventEntry = (event: EventShown, timeZone: string) =>
-  ({
-    kind: "event",
-    id: event.id,
-    title: event.title,
-    allDay: event.allDay,
-    start: event.allDay ? event.startDate! : isoWithOffset(event.startsAt!, timeZone),
-    end: event.allDay ? event.endDate! : isoWithOffset(event.endsAt!, timeZone),
-    version: event.version,
-    completed: !!event.completedAt,
-    repeats: !!event.recurrenceRule,
-    ...(event.occurrenceDate && {
-      occurrenceDate: event.occurrenceDate,
-      changed: event.changed,
-    }),
-  }) satisfies Entry;
-
-export const blockEntry = (
-  block: Pick<
-    ListedBlock,
-    "id" | "title" | "startsAt" | "endsAt" | "version" | "taskId" | "completed"
-  >,
-  timeZone: string,
-) =>
-  ({
-    kind: "time_block",
-    id: block.id,
-    title: block.title,
-    allDay: false,
-    start: isoWithOffset(block.startsAt, timeZone),
-    end: isoWithOffset(block.endsAt, timeZone),
-    version: block.version,
-    taskId: block.taskId,
-    taskCompleted: block.completed,
-  }) satisfies Entry;
-
-/**
- * Events and time blocks of these days, as the calendar shows them, in order of
- * time. Each is written only when asked, as a range can hold thousands.
- */
-export async function readEntries(
-  author: Author,
-  from: PlainDate,
-  to: PlainDate,
-  timeZone: string,
-) {
-  const range = { from, to, timeZone };
-  const events = unwrap(await listEvents(author, range)).value;
-  const blocks = unwrap(await listBlocks(author, range)).value;
-  const found = [
-    ...events.map((event) => ({
-      at: event.startsAt ?? instantOf(event.startDate!, "00:00", timeZone),
-      notes: event.notes,
-      entry: (): Entry => eventEntry(event, timeZone),
-    })),
-    ...blocks.map((block) => ({
-      at: block.startsAt,
-      notes: "",
-      entry: (): Entry => blockEntry(block, timeZone),
-    })),
-  ];
-  // Stable, so entries with the same start keep the order of their service.
-  return found.sort((a, b) => a.at.getTime() - b.at.getTime());
+export async function readCalendar(author: Author, from: PlainDate, to: PlainDate) {
+  return unwrap(await listCalendarTasks(author, { from, to })).value;
 }
 
 const list = defineTool({
-  name: "list_events",
+  name: "list_calendar",
   scope: "read",
-  title: "List events and time blocks",
+  title: "List the calendar",
   description: [
-    "Lists what is in the calendar from `from` to `to`, both included, at most 100 days:",
-    "events, and time blocks, which are time planned for a task. In order of their start.",
-    "Use it to see what is planned, or to get the ID and `version` of an event or block",
-    "before you change it. A repeating event is listed once per occurrence.",
-    "Timed entries have ISO 8601 times with offset, all-day events have dates, the last",
-    "one included. Everything that touches the range is listed, also if it starts before.",
-    "`completed` says whether an event or occurrence is marked as done, see complete_event.",
+    "Lists every task with a day from `from` to `to`, both included, at most 100 days, by day",
+    "and time, one without a time first. Appointments are tasks too.",
+    "A repeating task is listed once per date, with `occurrenceDate`.",
+    "Everything that touches the range is listed, also if it starts before.",
+    "Use it to see what is planned, or to get the ID, `version` and `occurrenceDate` before",
+    "you change something.",
     `Notes are cut after ${NOTES_LENGTH} characters, marked with '…' and \`notesTruncated\`.`,
     "To find free time, call find_free_slots instead of working it out from this list.",
   ].join(" "),
@@ -166,10 +121,13 @@ const list = defineTool({
   }),
   async run(author, { from, to, ...page }) {
     const timeZone = await userZone(author);
-    const found = await readEntries(author, from, to, timeZone);
+    const found = await readCalendar(author, from, to);
     const { items, total, nextOffset } = paginate(found, page);
     return {
-      entries: items.map(({ entry, notes }) => ({ ...entry(), ...shortened(notes) })),
+      entries: items.map((task) => ({
+        ...calendarEntry(task, timeZone),
+        ...shortened(task.notes),
+      })),
       ...pageInfo(total, nextOffset),
       timeZone,
     };
@@ -182,11 +140,11 @@ const freeTime = defineTool({
   title: "Find free time",
   description: [
     "Finds free time in the calendar, within the working hours of each day. Use it before",
-    "you plan a task with schedule_task or an event with create_event.",
+    "you give a task a time with create_task or update_task.",
     `The range has at most ${maxSlotDays} days, \`from\` and \`to\` included.`,
-    "Busy are timed events and time blocks, also blocks of completed tasks, as the",
-    "calendar shows them. All-day events do not make time busy: they are named in",
-    "`allDayEvents`, and you decide whether that day still fits.",
+    "Busy is every task with a time, for its `estimateMinutes`, or for 30 minutes without.",
+    "Tasks without a time, also those that take several days, make no time busy: they are",
+    "named in `wholeDayTasks`, and you decide whether that day still fits.",
     "Days before today are left out, and today starts from now, rounded up to 5 minutes.",
     "A slot never spans two days. A free slot can be longer than `minMinutes`:",
     "plan within it, at any start.",
@@ -223,17 +181,17 @@ const freeTime = defineTool({
     ),
     total: z.int().describe("All slots of the range, not only those in this answer."),
     note: z.string().optional(),
-    allDayEvents: z.array(
+    wholeDayTasks: z.array(
       z.object({
         date: z.string(),
-        events: z.array(z.object({ id: z.string(), title: z.string() })),
-        more: z.int().optional().describe("Further ones, see list_events."),
+        tasks: z.array(z.object({ id: z.string(), title: z.string() })),
+        more: z.int().optional().describe("Further ones, see list_calendar."),
       }),
     ),
     timeZone: z.string().describe("The time zone of the user, of all days and times."),
   }),
   async run(author, { limit, ...input }) {
-    const { timeZone, slots, allDay } = unwrap(await findFreeSlots(author, input)).value;
+    const { timeZone, slots, wholeDay } = unwrap(await findFreeSlots(author, input)).value;
     const shown = slots.slice(0, limit);
     return {
       slots: shown.map(({ start, end, minutes }) => ({
@@ -247,10 +205,10 @@ const freeTime = defineTool({
           "There are more slots. Call again with a later `from`, " +
           "a larger `minMinutes` or a higher `limit`.",
       }),
-      allDayEvents: allDay.map(({ date, events }) => ({
+      wholeDayTasks: wholeDay.map(({ date, tasks }) => ({
         date,
-        events: events.slice(0, NAMED_PER_DAY).map(({ id, title }) => ({ id, title })),
-        ...(events.length > NAMED_PER_DAY && { more: events.length - NAMED_PER_DAY }),
+        tasks: tasks.slice(0, NAMED_PER_DAY).map(({ id, title }) => ({ id, title })),
+        ...(tasks.length > NAMED_PER_DAY && { more: tasks.length - NAMED_PER_DAY }),
       })),
       timeZone,
     };

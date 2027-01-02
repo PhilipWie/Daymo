@@ -8,15 +8,16 @@ import { renderWithMessages } from "@/test/render";
 import { loadRange } from "./address";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
-import { allDay, dueTask, timed } from "./test-events";
+import { allDay, task as taskOn, timed } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn().mockResolvedValue({ status: "signed_out" }) }));
 const openQuickAdd = vi.hoisted(() => vi.fn());
+const openById = vi.hoisted(() => vi.fn());
 vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ pending: [], watch: () => () => {}, openQuickAdd }),
+  useTasks: () => ({ openById, pending: [], watch: () => () => {}, openQuickAdd }),
 }));
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
@@ -24,11 +25,6 @@ vi.mock("@/components/changes/changes-provider", () => ({
   useDialogTurn: () => true,
   useChanges: () => ({ stamp: () => 1, quiet: () => {} }),
 }));
-const planTask = vi.hoisted(() => vi.fn());
-vi.mock("@/features/planning/planning-provider", async (original) => {
-  const actual = await original<typeof import("@/features/planning/planning-provider")>();
-  return { ...actual, usePlanning: () => ({ ...actual.usePlanning(), planTask }) };
-});
 
 /** The addresses that were gone to. A dialog pushes without one. */
 const pushed = vi.fn();
@@ -62,13 +58,10 @@ afterEach(() => {
 const task = {
   id: "t1",
   title: "Bericht",
-  priority: "none" as const,
   version: 1,
   dueDate: null,
-  dueTime: null,
   estimateMinutes: null,
   projectId: null,
-  projectName: null,
   projectColor: null,
 };
 
@@ -77,8 +70,6 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [],
   tasks: [],
   unplanned: { tasks: [task], total: 1 },
   ...more,
@@ -191,7 +182,7 @@ describe("the header of a phone", () => {
     expect(within(sheet).queryByText(/Zieh/)).toBeNull();
     expect(sheet.querySelector("[data-unplanned]")).toBeNull();
     fireEvent.click(within(sheet).getByRole("button", { name: /Bericht/ }));
-    expect(planTask).toHaveBeenCalledWith(task, "Europe/Berlin", { day: "2027-01-05" });
+    expect(openById).toHaveBeenCalledWith("t1", "Bericht", undefined, { day: "2027-01-05" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(monthButton("Januar 2027"));
   });
@@ -247,9 +238,9 @@ describe("the strip of the week", () => {
 
 describe("three days", () => {
   const data = snapshot({
-    events: [
-      timed("Lang", "2027-01-01T09:00", "2027-01-01T11:00"),
-      allDay("Silvester", "2026-12-31"),
+    tasks: [
+      timed("Lang", "2027-01-01T09:00", "2027-01-01T11:00").task,
+      allDay("Silvester", "2026-12-31").task,
     ],
   });
 
@@ -279,13 +270,13 @@ describe("the month of a phone", () => {
     [...link.querySelectorAll("[data-entry]")].map((entry) => entry.textContent);
 
   const data = snapshot({
-    events: [
-      timed("Zahnarzt", "2026-12-08T09:00", "2026-12-08T10:00"),
-      allDay("Silvester", "2026-12-31"),
-      timed("Früh", "2026-12-31T09:00", "2026-12-31T10:00"),
-      timed("Spät", "2026-12-31T18:00", "2026-12-31T19:00"),
+    tasks: [
+      timed("Zahnarzt", "2026-12-08T09:00", "2026-12-08T10:00").task,
+      taskOn("Müll", "2026-12-08", { projectColor: "#a8601a", dueTime: "11:00:00" }),
+      allDay("Silvester", "2026-12-31").task,
+      timed("Früh", "2026-12-31T09:00", "2026-12-31T10:00").task,
+      timed("Spät", "2026-12-31T18:00", "2026-12-31T19:00").task,
     ],
-    tasks: [{ ...dueTask("Müll", "2026-12-08"), projectColor: "#a8601a" }],
   });
 
   it("has one link to each day, which says how many entries it has", () => {
@@ -298,11 +289,11 @@ describe("the month of a phone", () => {
     expect(day(/^Mittwoch, 9. Dezember, keine Einträge$/).querySelector("[data-entry]")).toBeNull();
   });
 
-  it("shows the entries in the colour of their project or of their kind", () => {
+  it("shows the entries in the colour of their project, or the grey of the Inbox", () => {
     show("month", "2026-12-31", data);
     const blocks = [...day(/^Dienstag, 8. Dezember/).querySelectorAll("[data-entry]")];
     expect(blocks.map((block) => block.textContent)).toEqual(["Zahnarzt", "Müll"]);
-    expect(blocks[0]!.className).toContain("bg-accent-soft");
+    expect(blocks[0]!.className).toContain("bg-project-slate-soft");
     expect(blocks[1]!.className).toContain("bg-project-orange-soft");
     expect(blocks[0]!.querySelector("svg")).toBeNull();
   });
@@ -422,7 +413,7 @@ describe("swiping", () => {
   });
 
   it("does not open what is under the finger on release", () => {
-    show("day", "2026-12-31", snapshot({ events: [timed("A", "2026-12-31T09:00", "2026-12-31T10:00")] }));
+    show("day", "2026-12-31", snapshot({ tasks: [timed("A", "2026-12-31T09:00", "2026-12-31T10:00").task] }));
     const entry = screen.getAllByRole("button", { name: /^A/ })[0]!;
     touch(entry, 300, 100);
     fireEvent.click(entry);

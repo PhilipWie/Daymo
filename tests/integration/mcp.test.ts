@@ -41,7 +41,7 @@ const testTools = [
     output: z.object({ actor: z.string(), userId: z.string(), tokenId: z.string() }),
     async run(author) {
       written++;
-      return { ...author };
+      return { ...author, tokenId: author.tokenId! };
     },
   }),
   defineTool({
@@ -161,9 +161,8 @@ describe("tools over MCP", () => {
         "list_projects",
         "search_tasks",
         "get_task",
-        "list_events",
+        "list_calendar",
         "find_free_slots",
-        "get_event",
         "get_day_overview",
         "get_focus_status",
       ]);
@@ -305,7 +304,7 @@ describe("tools over MCP", () => {
       expect.objectContaining({ isError: true, content: [{ type: "text", text: general }] }),
     );
     expect(logged).toHaveLength(1);
-    expect(inspect(logged)).toContain("MCP tool test_fail failed.");
+    expect(inspect(logged)).toContain("Tool test_fail failed.");
 
     logged = [];
     vi.spyOn(db, "transaction").mockRejectedValue(

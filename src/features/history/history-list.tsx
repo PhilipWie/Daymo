@@ -208,7 +208,7 @@ function Entry({ entry, listed, attempt, onUndo, onDismiss }: EntryProps) {
             {entry.text}
           </h3>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
-            <Pill tone={entry.actorKind === "mcp" ? "accent" : "neutral"}>{entry.actor}</Pill>
+            <Pill tone={["mcp", "assistant"].includes(entry.actorKind) ? "accent" : "neutral"}>{entry.actor}</Pill>
             <time dateTime={entry.createdAt}>{entry.timeLabel}</time>
           </p>
           {undoOf && (

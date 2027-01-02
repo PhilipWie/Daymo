@@ -11,6 +11,7 @@ import { apiTokens, auditLog } from "../db/schema";
 
 import type { Actor, Author } from "./actor";
 import { historyStart } from "./change";
+import { convertedSince, readConversionSeq } from "./conversion";
 import { shower, titleText, titleValue } from "./history-values";
 import { statesOf } from "./item-states";
 import { kindNames, kindOf } from "./kinds";
@@ -75,7 +76,7 @@ export type UndoState =
   | {
       possible: false;
       /** `nothing_to_undo`: only a place in a list changed, which the item has left. */
-      reason: "already_undone" | "changed_since" | "nothing_to_undo" | Obstacle;
+      reason: "already_undone" | "changed_since" | "nothing_to_undo" | "converted" | Obstacle;
     };
 
 export type HistoryEntry = {
@@ -187,6 +188,7 @@ type Row = {
   created_at: string;
   total: number;
   purged: boolean;
+  seq: string;
 };
 
 // Of each change the items to show: by the rank of their kind, and before all of
@@ -203,7 +205,7 @@ async function itemsOf(
   const result = await read.execute<Row>(sql`
     select * from (
       select change_id, actor, token_id, action, entity_type, entity_id, undo_of,
-        before, after, created_at,
+        before, after, created_at, seq,
         count(*) over (partition by change_id)::int as total,
         bool_or(before is null and after is null) over (partition by change_id) as purged,
         row_number() over (
@@ -358,10 +360,14 @@ export async function listHistory(
           ]),
         );
 
+        const converted = await readConversionSeq(tx);
         const undoState = (items: (Row & ChangedItem)[]): UndoState => {
           const { change_id: changeId, total, purged } = items[0]!;
           if (undone.has(changeId)) return { possible: false, reason: "already_undone" };
           if (purged) return { possible: false, reason: "deleted_for_good" };
+          if (convertedSince(items, Number(items[0]!.seq), converted, current)) {
+            return { possible: false, reason: "converted" };
+          }
           if (total > items.length) return { possible: true };
           const obstacle = obstacleOf(items, current, tagIds);
           if (obstacle) return { possible: false, reason: obstacle };
@@ -391,7 +397,9 @@ export async function listHistory(
             title: titleText(show(...titleValue(row.kind, row.after ?? row.before))),
             purged: isPurged(row),
             subtask: !!(row.after ?? row.before)?.parentId,
-            occurrence: !!(row.after ?? row.before)?.previousId,
+            occurrence: !!(
+              (row.after ?? row.before)?.seriesId || (row.after ?? row.before)?.previousId
+            ),
             reordered:
               !!row.before && !!row.after && !same(row.before.position, row.after.position),
             ...(row.kind === "event" && {

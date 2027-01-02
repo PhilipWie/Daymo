@@ -9,7 +9,7 @@ import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { agendaDays } from "./agenda";
 import { layoutBars } from "./rows";
-import { allDay, dueTask, timed } from "./test-events";
+import { allDay, task, timed } from "./test-events";
 import { aboveRows } from "./time-grid";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 
@@ -17,9 +17,11 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
 const watchers = vi.hoisted(() => new Set<() => void>());
+const openById = vi.hoisted(() => vi.fn());
 vi.mock("@/features/tasks/tasks-provider", () => ({
   useTasks: () => ({
     pending: [],
+    openById,
     watch: (listener: () => void) => {
       watchers.add(listener);
       return () => watchers.delete(listener);
@@ -57,8 +59,6 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [],
   tasks: [],
   ...more,
 });
@@ -70,15 +70,6 @@ const page = (view: View | null, data = snapshot(), date = "2026-12-31", follows
 );
 const show = (...args: Parameters<typeof page>) => renderWithMessages(page(...args));
 
-function withDialogs() {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
-}
-
 const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
 /** The texts of the lists of one day, in the order in which they are read. */
 const listed = (day: string) =>
@@ -89,12 +80,12 @@ const listed = (day: string) =>
 const todayName = "Donnerstag, 31. Dezember, Heute";
 
 const data = snapshot({
-  events: [
-    timed("Spät", "2026-12-31T18:00", "2026-12-31T19:00"),
-    timed("Früh", "2026-12-31T09:00", "2026-12-31T10:30"),
-    allDay("Silvester", "2026-12-31"),
+  tasks: [
+    timed("Spät", "2026-12-31T18:00", "2026-12-31T19:00").task,
+    timed("Früh", "2026-12-31T09:00", "2026-12-31T10:30").task,
+    task("Müll", "2026-12-31"),
+    allDay("Silvester", "2026-12-31").task,
   ],
-  tasks: [dueTask("Müll", "2026-12-31")],
 });
 
 describe("CalendarView", () => {
@@ -129,8 +120,8 @@ describe("CalendarView", () => {
   it("gives a screen reader the items of each day in order", () => {
     show("week", data);
     expect(listed(todayName)).toEqual([
+      "Müll",
       "Silvester",
-      "Aufgabe: Müll",
       "Früh 09:00 – 10:30",
       "Spät 18:00 – 19:00",
     ]);
@@ -149,12 +140,12 @@ describe("CalendarView", () => {
 
   it("counts what does not fit above the axis of a week, but not of a day", () => {
     const many = snapshot({
-      tasks: ["A", "B", "C", "D"].map((id) => dueTask(id, "2026-12-31")),
+      tasks: ["A", "B", "C", "D"].map((id) => task(id, "2026-12-31")),
     });
     show("week", many);
     expect(listed(todayName)).toEqual([
-      "Aufgabe: A",
-      "Aufgabe: B",
+      "A",
+      "B",
       "+22 weitere Einträge am Donnerstag, 31. Dezember",
     ]);
     expect(href("2 weitere Einträge am Donnerstag, 31. Dezember")).toBe(
@@ -165,11 +156,11 @@ describe("CalendarView", () => {
   it("reads again after a change of a task and shows the newer state", async () => {
     show("week");
     vi.mocked(loadCalendar).mockResolvedValue(
-      snapshot({ readAt: now + 1, tasks: [dueTask("Neu", "2026-12-31")] }),
+      snapshot({ readAt: now + 1, tasks: [task("Neu", "2026-12-31")] }),
     );
     await act(async () => watchers.forEach((listener) => listener()));
     expect(loadCalendar).toHaveBeenLastCalledWith("2026-12-28", "2027-01-03", expect.any(Number));
-    expect(listed(todayName)).toEqual(["Aufgabe: Neu"]);
+    expect(listed(todayName)).toEqual(["Neu"]);
   });
 
   it("moves with the keys, but not while something is typed", () => {
@@ -212,13 +203,12 @@ describe("CalendarView", () => {
     expect(pushed).toHaveBeenLastCalledWith("/calendar?view=week&date=2027-01-14");
   });
 
-  const four = ["A", "B", "C", "D"].map((id) =>
-    timed(id, "2026-12-31T09:00", "2026-12-31T10:00"),
+  const four = ["A", "B", "C", "D"].map(
+    (id) => timed(id, "2026-12-31T09:00", "2026-12-31T10:00").task,
   );
 
-  it("shows two of four overlapping events in a week, and all of them in a day", () => {
-    withDialogs();
-    const view = show("week", snapshot({ events: four }));
+  it("shows two of four overlapping entries in a week, and all of them in a day", () => {
+    const view = show("week", snapshot({ tasks: four }));
     expect(listed(todayName)).toEqual([
       "A 09:00 – 10:00",
       "B 09:00 – 10:00",
@@ -228,10 +218,10 @@ describe("CalendarView", () => {
       "/calendar?view=day&date=2026-12-31",
     );
     fireEvent.click(screen.getByRole("button", { name: /^B/ }));
-    expect(screen.getByRole("dialog").querySelector("input")!.value).toBe("B");
+    expect(openById).toHaveBeenCalledWith("B", "B", undefined);
     view.unmount();
 
-    show("day", snapshot({ events: four }));
+    show("day", snapshot({ tasks: four }));
     expect(listed(todayName)).toHaveLength(4);
   });
 
@@ -253,7 +243,7 @@ describe("CalendarView", () => {
     const later = snapshot({ from: "2027-01-04", to: "2027-01-10" });
     view.rerender(page("week", later, "2027-01-07"));
     await act(async () =>
-      answer(snapshot({ readAt: now + 1, tasks: [dueTask("Alt", "2027-01-07")] })),
+      answer(snapshot({ readAt: now + 1, tasks: [task("Alt", "2027-01-07")] })),
     );
     expect(screen.queryByText("Alt")).toBeNull();
     expect(listed("Donnerstag, 7. Januar")).toEqual([]);
@@ -268,7 +258,7 @@ describe("aboveRows", () => {
     );
     const days = ["2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05"];
     const settings = { locale: "de" as const, timeZone: "Europe/Berlin" };
-    const [{ items }] = agendaDays(events, [], ["2027-03-05"], settings) as [
+    const [{ items }] = agendaDays(events, ["2027-03-05"], settings) as [
       ReturnType<typeof agendaDays>[number],
     ];
     const { shown, more } = aboveRows(items, layoutBars(events, days, settings.timeZone));

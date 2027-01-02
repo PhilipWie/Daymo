@@ -17,11 +17,10 @@
 // that, the dialog says how, and the user has to accept it first. Only their own
 // successful restore makes it smaller without asking.
 import { usePathname } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
-import { formatPlainDate } from "@/lib/format";
 import { restoreListeners } from "@/lib/changes/restored";
 import { SEND_TIMEOUT, sharedQueue } from "@/lib/changes/send-queue";
 import { inboxPath, projectPath } from "@/features/tasks/paths";
@@ -75,7 +74,7 @@ const reasons = {
 
 type FailureStatus = keyof typeof reasons;
 
-const isEmpty = ({ total }: TrashSnapshot) => total.projects + total.tasks + total.events === 0;
+const isEmpty = ({ total }: TrashSnapshot) => total.projects + total.tasks === 0;
 
 /**
  * Whether the server's trash no longer holds the entry. In a list that is only
@@ -91,8 +90,6 @@ function isGone(entry: TrashEntryView, { entries, hasMore }: TrashSnapshot) {
 
 export function TrashProvider({ children }: { children: ReactNode }) {
   const t = useTranslations("Trash");
-  const taskText = useTranslations("Tasks");
-  const locale = useLocale();
   // For the loading that goes on after a change of the language.
   const translate = useRef(t);
   useEffect(() => {
@@ -257,7 +254,6 @@ export function TrashProvider({ children }: { children: ReactNode }) {
   /** Where a restored item is now. */
   function where(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
     const title = entry.title;
-    if (entry.kind === "event") return t("restored.event", { title });
     if (entry.kind === "project") {
       return t("restored.project", { title, count: entry.tasks });
     }
@@ -273,15 +269,6 @@ export function TrashProvider({ children }: { children: ReactNode }) {
           ? "withoutProject"
           : "back";
     return t(`restored.${reason}`, { title, home, name: entry.projectName ?? "" });
-  }
-
-  /** What reopening the parent of a restored subtask did to its next occurrence. */
-  function ofParent(entry: TrashEntryView, result: RestoreResult & { status: "restored" }) {
-    const next = result.nextOccurrence;
-    if (!next?.dueDate || (next.outcome !== "trashed" && next.outcome !== "kept")) return "";
-    const key = next.outcome === "trashed" ? "notice.nextTaken" : "notice.nextKept";
-    const date = formatPlainDate(next.dueDate, { locale });
-    return taskText(key, { title: entry.parentTitle ?? "", date });
   }
 
   /** For an error about an entry, or about emptying the trash. */
@@ -307,22 +294,19 @@ export function TrashProvider({ children }: { children: ReactNode }) {
           closeQuestion();
           changes.settle(id, key);
           return changes.undoable(
-            [where(entry, outcome), ofParent(entry, outcome)].join(" ").trim(),
+            where(entry, outcome),
             outcome.changeId,
             title,
-            // There is no page for events yet.
-            entry.kind === "event"
-              ? undefined
-              : {
-                  href:
-                    entry.kind === "project"
-                      ? projectPath(id)
-                      : outcome.projectId
-                        ? projectPath(outcome.projectId)
-                        : inboxPath,
-                  text: t("show"),
-                  here: true,
-                },
+            {
+              href:
+                entry.kind === "project"
+                  ? projectPath(id)
+                  : outcome.projectId
+                    ? projectPath(outcome.projectId)
+                    : inboxPath,
+              text: t("show"),
+              here: true,
+            },
           );
         case "already":
           closeQuestion();

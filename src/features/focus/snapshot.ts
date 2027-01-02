@@ -1,5 +1,6 @@
 // The focus state for the pages. Server only.
 import { today } from "@/lib/due-date";
+import type { FocusPeriod, FocusStatsView } from "@/lib/focus-stats";
 import { authorOf } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import * as focus from "@/server/services/focus";
@@ -23,4 +24,13 @@ export async function readFocusSnapshot(
   return JSON.parse(
     JSON.stringify({ state: state.value, day: day?.value, timeZone }),
   ) as FocusSnapshot;
+}
+
+export async function readFocusStats(
+  session: Session,
+  period: FocusPeriod,
+): Promise<FocusStatsView> {
+  const stats = await focus.focusStats(authorOf(session), { period });
+  if (stats.status !== "ok") throw new Error("Focus could not be read");
+  return JSON.parse(JSON.stringify(stats.value)) as FocusStatsView;
 }

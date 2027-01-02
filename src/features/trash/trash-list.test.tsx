@@ -41,8 +41,6 @@ const entry: TrashEntryView = {
   mark: "mark-of-entry",
   deletedAt: "2030-03-04T09:00:00.000Z",
   deletedLabel: "4. März 2030",
-  whenLabel: null,
-  repeats: false,
   withdrawn: false,
   tasks: 0,
   alsoDeleted: 0,
@@ -57,7 +55,7 @@ const snapshot: TrashSnapshot = {
   pages: 1,
   entries: [entry],
   hasMore: false,
-  total: { projects: 0, tasks: 1, events: 0 },
+  total: { projects: 0, tasks: 1 },
   mark: "mark-of-all",
   all: [{ kind: "task", id: "t1", mark: "mark-of-entry", tasks: 0, alsoDeleted: 0 }],
 };

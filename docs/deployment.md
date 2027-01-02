@@ -294,6 +294,14 @@ ssh -o ConnectTimeout=10 you@<server>          # if you closed public SSH
 
 Good is only a timeout, a refused connection or a name that is not found. An answer such as `HTTP/1.1 200 OK`, a certificate error or `Permission denied` means that something answered. If the server has a public IPv6 address (`ip -6 addr show scope global`, not one starting with `fd`), also try `curl -m 10 'http://[<ipv6-address>]:3000/api/health'` from a network with IPv6; "Network is unreachable" proves nothing.
 
+## The built-in chat
+
+The chat on Today is off until you enter an [OpenRouter](https://openrouter.ai/) API key in the settings. Nothing has to be opened or configured on the server: the `app` container only needs outgoing HTTPS to `openrouter.ai`, and needs it for nothing else. OpenRouter bills each request to your account there, so set a limit for what the key may spend. One message sends at most 600,000 characters, about 200,000 tokens, and gets at most some 100,000 tokens back. With a model at 3 and 15 US dollars per million tokens that is about 2 dollars at worst; a usual question costs a few cents.
+
+With a key, this is sent to OpenRouter and the provider of the model you chose: what you write in the chat, the entries that the assistant reads to answer (titles, notes, dates, projects and tags), today's date, your time zone and your language. Only providers that do not collect the data are asked for. Saving a key and opening the choice of models make a request too. Nothing that names you or your tailnet is sent, such as your user name or the address of your server; the instructions for the model name the app. Remove the key to stop all of it.
+
+The key is stored encrypted, with a key that follows from `POSTGRES_PASSWORD`. With a weak database password, somebody who has a dump of the database can guess it and decrypt the key, so use a long random one. After a change of that password, also by restoring a backup on a server with another one, enter the OpenRouter key again; Daymo asks for it. A backup together with your `.env` can be used to decrypt it, so keep both private, and revoke the key at OpenRouter if either got into other hands.
+
 ## Moving from another machine
 
 This brings the data of, say, a trial on a laptop to the server, instead of creating a first user. Both need Tailscale, and the server the steps above up to `.env`, with a version of Daymo at least as new as the old machine's.
@@ -582,6 +590,8 @@ docker compose up -d
 ```
 
 Once the new version has run, its data may not fit the old one: migrations are not reversed, and an older version cannot read everything that a newer one has written, such as the history of focus sessions. So go back only together with the backup from before the update, and save the present state first: what you entered since the update is gone afterwards.
+
+**The update that made events and time blocks into tasks** changes the data once, on the first start. A version from before it needs the backup made before this update: on the new data it would not show the converted entries as they were, and the database refuses what it would write to events and time blocks.
 
 **If the version from before has `scripts/restore.sh`**, do not run `up -d` in between:
 

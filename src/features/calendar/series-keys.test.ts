@@ -1,41 +1,43 @@
-// Occurrences of a series share its ID, so everything goes by ID and date.
+// The dates of a series share its ID, so everything goes by ID and date.
 import { describe, expect, it } from "vitest";
 
 import { layoutDay } from "./layout";
 import { dayItems, layoutBars } from "./rows";
-import { view, type Change } from "./state";
-import { allDay, occurrence, timed } from "./test-events";
-import { eventKey, type CalendarSnapshot, type EventView } from "./types";
+import { view } from "./state";
+import { allDay, timed } from "./test-events";
+import { entryKey, type CalendarSnapshot, type EntryView, type TimedEntry } from "./types";
 
-const on = (day: string, from = "09:00", to = "10:00") =>
-  occurrence(timed("Kurs", `${day}T${from}`, `${day}T${to}`)).event;
+/** The date `date` of a weekly series, drawn from `from` to `to` on `day`. */
+function on(day: string, from = "09:00", to = "10:00", date = day): TimedEntry {
+  const entry = timed("Kurs", `${day}T${from}`, `${day}T${to}`);
+  const task = { ...entry.task, repeats: true, occurrenceDate: date, date: day };
+  return { ...entry, occurrenceDate: date, task };
+}
+
 const monday = on("2026-12-28");
 const thursday = on("2026-12-31");
-// Moved onto the Thursday, so two occurrences of one series are on one day.
-const moved = { ...on("2026-12-31", "09:30", "10:30"), occurrenceDate: "2027-01-01" };
+// Moved onto the Thursday, so two dates of one series are on one day.
+const moved = on("2026-12-31", "09:30", "10:30", "2027-01-01");
 const other = timed("Demo", "2026-12-31T12:00", "2026-12-31T13:00");
+const events: EntryView[] = [monday, thursday, moved, other];
 
 const snapshot: CalendarSnapshot = {
   readAt: 1,
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [monday, thursday, moved, other],
-  tasks: [],
+  tasks: events.map((event) => event.task),
 };
-const shown = (change: Change) =>
-  view({}, snapshot, [change]).events.map((event) => [eventKey(event), !!event.pending]);
 
-describe("several occurrences of one series", () => {
+describe("several dates of one series", () => {
   it("have their own place on a day and in a week", () => {
-    const pieces = layoutDay(snapshot.events, "2026-12-31", "Europe/Berlin");
-    expect(pieces.map((piece) => [eventKey(piece.event), piece.column, piece.columns])).toEqual([
+    const pieces = layoutDay(events, "2026-12-31", "Europe/Berlin");
+    expect(pieces.map((piece) => [entryKey(piece.event), piece.column, piece.columns])).toEqual([
       ["Kurs@2026-12-31", 0, 2],
       ["Kurs@2027-01-01", 1, 2],
       ["Demo", 0, 1],
     ]);
-    const days = dayItems(snapshot.events, [], ["2026-12-28", "2026-12-31"], "Europe/Berlin");
+    const days = dayItems(events, ["2026-12-28", "2026-12-31"], "Europe/Berlin");
     expect(days.map((day) => day.items.length)).toEqual([1, 3]);
   });
 
@@ -46,37 +48,29 @@ describe("several occurrences of one series", () => {
       ["2026-12-28", "2026-12-29"],
       "Europe/Berlin",
     );
-    expect(bars.map(({ event, column }) => [eventKey(event), column])).toEqual([
+    expect(bars.map(({ event, column }) => [entryKey(event), column])).toEqual([
       ["Frei@2026-12-28", 0],
       ["Frei@2026-12-29", 1],
     ]);
   });
 
-  it("shows a change of one at once and locks the others", () => {
-    const event = { ...thursday, ...timed("Kurs", "2026-12-31T15:00", "2026-12-31T16:00") };
-    const change = { ...event, occurrenceDate: "2026-12-31" };
-    expect(shown({ type: "occurrence", event: change })).toEqual([
-      ["Kurs@2026-12-28", true],
-      ["Kurs@2027-01-01", true],
-      ["Demo", false],
-      ["Kurs@2026-12-31", true],
+  it("shows a change of one at once, and of that one only", () => {
+    const change = { type: "complete", id: "Kurs", occurrenceDate: "2026-12-31" } as const;
+    const shown = view({}, snapshot, [change]).tasks;
+    expect(shown.map((task) => [task.occurrenceDate, task.state, !!task.pending])).toEqual([
+      ["2026-12-28", "open", false],
+      ["2026-12-31", "done", false],
+      ["2027-01-01", "open", false],
+      [null, "open", false],
     ]);
   });
 
-  it("takes out only the cancelled one, and all of a trashed series", () => {
-    expect(shown({ type: "cancel", id: "Kurs", date: "2026-12-31" })).toEqual([
-      ["Kurs@2026-12-28", true],
-      ["Kurs@2027-01-01", true],
-      ["Demo", false],
-    ]);
-    expect(shown({ type: "trash", id: "Kurs" })).toEqual([["Demo", false]]);
-  });
-
-  it("shows a pending series as it is", () => {
-    const events: [string, boolean][] = snapshot.events.map((event: EventView) => [
-      eventKey(event),
-      event.id === "Kurs",
-    ]);
-    expect(shown({ type: "pending", id: "Kurs" })).toEqual(events);
+  it("takes out only the trashed date, and all of a trashed series", () => {
+    const left = (occurrenceDate?: string) =>
+      view({}, snapshot, [{ type: "trash", id: "Kurs", occurrenceDate }]).tasks.map(
+        (task) => task.occurrenceDate,
+      );
+    expect(left("2026-12-31")).toEqual(["2026-12-28", "2027-01-01", null]);
+    expect(left()).toEqual([null]);
   });
 });

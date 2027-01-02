@@ -2,8 +2,9 @@
 // it later, so a second step goes on from what was asked for last.
 import { useEffect, useRef } from "react";
 
+import { navigate } from "@/lib/navigate";
+
 import { calendarAddress, stepDate, type CalendarAddress } from "./address";
-import { navigate } from "./navigation";
 import type { CalendarView } from "./types";
 
 export function useSteps({ view, date }: CalendarAddress) {

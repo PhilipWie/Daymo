@@ -10,42 +10,38 @@ import { softClasses } from "@/components/ui/color-dot";
 import { colorName } from "@/lib/project-colors";
 
 import type { AgendaItem } from "./agenda";
-import { dueEvent } from "./blocks";
 import { EntryCheck } from "./entry-check";
-import { eventKey, type EventView } from "./types";
+import { entryKey, type EntryView } from "./types";
 import { useDrag } from "./use-drag";
 
-export type OpenEvent = (event: EventView) => void;
+export type OpenEvent = (event: EntryView) => void;
 
-/** A task without a time as the event that the others are. */
-export const eventOf = (item: AgendaItem): EventView =>
-  // A whole day has no zone.
-  item.kind === "task" ? dueEvent(item.task, "UTC") : item.event;
+/** A date of a series that passed without being done. */
+export const isMissed = ({ task }: EntryView) => task.repeats && task.state === "missed";
 
-/** The colour of its project, and for an event by how long it is. */
-export function entryColors(event: EventView, bar = false): string {
-  const task = event.block ?? event.due;
-  if (task) return softClasses[colorName(task.projectColor ?? "")];
-  return bar ? "bg-control text-text-strong" : "bg-accent-soft text-accent-soft-ink";
-}
+/**
+ * The colour of its project. A missed date is muted: without it but for the
+ * check box, as a lighter one would lose its contrast.
+ */
+export const entryColors = (event: EntryView) =>
+  isMissed(event)
+    ? "border border-dashed border-input bg-surface text-muted"
+    : softClasses[colorName(event.task.projectColor ?? "")];
 
 /** The title of an entry with what is said beside it. */
-export function EntryTitle({ event }: { event: EventView }) {
+export function EntryTitle({ event }: { event: EntryView }) {
   const t = useTranslations("Calendar");
-  const planning = useTranslations("Planning");
-  const repeats = !!event.occurrenceDate || !!event.due?.repeats;
   return (
     <>
-      {repeats && (
+      {event.task.repeats && (
         <>
           <Repeat aria-hidden="true" className="mr-1 inline size-3 align-[-1px]" />
           <span className="sr-only">{t("repeats")}: </span>
         </>
       )}
-      {event.block && <span className="sr-only">{planning("plannedTask")}: </span>}
-      {event.due && <span className="sr-only">{t("task")}: </span>}
       {event.title}
-      {event.completed && <span className="sr-only">, {planning("done")}</span>}
+      {event.completed && <span className="sr-only">, {t("done")}</span>}
+      {isMissed(event) && <span className="sr-only">, {t("missed")}</span>}
     </>
   );
 }
@@ -60,8 +56,8 @@ type Props = {
 
 export function Entry({ item, onOpen, narrow = false, className = "" }: Props) {
   const { press } = useDrag();
-  const event = eventOf(item);
-  const project = (event.block ?? event.due)?.projectName;
+  const { event } = item;
+  const project = event.task.projectName;
   // By whole days.
   const onPointerDown =
     press && !event.pending
@@ -71,7 +67,7 @@ export function Entry({ item, onOpen, narrow = false, className = "" }: Props) {
   return (
     <div
       data-drag-box
-      className={`flex w-full min-w-0 rounded-chip ${entryColors(event, item.kind === "bar")} ${event.pending ? "opacity-60" : ""}`}
+      className={`flex w-full min-w-0 rounded-chip ${entryColors(event)} ${event.pending ? "opacity-60" : ""}`}
     >
       <EntryCheck
         event={event}
@@ -80,7 +76,7 @@ export function Entry({ item, onOpen, narrow = false, className = "" }: Props) {
       />
       <button
         type="button"
-        data-event={eventKey(event)}
+        data-event={entryKey(event)}
         data-event-id={event.id}
         // Not until the server has it, as with tasks.
         aria-disabled={event.pending || undefined}
@@ -102,4 +98,4 @@ export function Entry({ item, onOpen, narrow = false, className = "" }: Props) {
   );
 }
 
-export const itemKey = (item: AgendaItem) => (item.kind === "task" ? item.task.id : eventKey(item.event));
+export const itemKey = (item: AgendaItem) => entryKey(item.event);

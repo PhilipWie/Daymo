@@ -1,7 +1,7 @@
 // The requests of the browser to `/api/tasks`. They never throw.
-import { endingAfter, post, request, type Failure } from "@/lib/request";
+import { ABORT_AFTER, endingAfter, post, request, type Failure } from "@/lib/request";
 
-import type { ListKey, Snapshot, TaskReply, TaskResult } from "./types";
+import type { ListKey, OpenedReply, Snapshot, TaskReply, TaskResult } from "./types";
 
 export type { Failure };
 export type Outcome = TaskResult | Failure;
@@ -16,7 +16,6 @@ export type TaskRequest =
         | "trash"
         | "complete"
         | "reopen"
-        | "postpone"
         | "project-update"
         | "project-move"
         | "project-trash"
@@ -46,4 +45,12 @@ export function loadSnapshot(lists: ListKey[], timeout: number): Promise<Snapsho
   const query = lists.map((key) => `list=${encodeURIComponent(key)}`).join("&");
   const init = { cache: "no-store" as const, signal: endingAfter(timeout) };
   return request<Snapshot>(`/api/tasks?${query}`, init);
+}
+
+export function loadTask(id: string): Promise<OpenedReply | Failure | { status: "not_found" }> {
+  const init = { cache: "no-store" as const, signal: endingAfter(ABORT_AFTER) };
+  return request<OpenedReply | { status: "not_found" }>(
+    `/api/tasks?${new URLSearchParams({ task: id })}`,
+    init,
+  );
 }

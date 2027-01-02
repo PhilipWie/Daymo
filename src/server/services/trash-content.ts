@@ -6,7 +6,7 @@ type Trashed = { id: string; trashedWith: string | null };
 type Occurrence = Trashed & { previousId: string | null };
 
 /**
- * Whether reopening the previous occurrence took this one back. It is marked
+ * Only of old data: whether reopening the previous occurrence took this one back. It is marked
  * with that task, but restoring that task does not bring it along.
  */
 export const isWithdrawn = (task: Occurrence) =>

@@ -15,17 +15,31 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client";
 import { events, projects, tags, tasks } from "../db/schema";
 
-import type { EventCompletions, EventException, EventExceptions } from "./series";
 
 /** Read access to the database or to a transaction. */
 export type Reader = Pick<Database, "select">;
 
+/** A cancelled occurrence of a former event, or what differs in a changed one. */
+export type EventException =
+  | { cancelled: true }
+  | {
+      cancelled?: false;
+      title?: string;
+      notes?: string;
+      allDay?: boolean;
+      startsAt?: string;
+      endsAt?: string;
+      timezone?: string;
+      startDate?: string;
+      endDate?: string;
+    };
+
 // `Event` is taken by the DOM.
 export type CalendarEvent = Omit<typeof events.$inferSelect, "recurrenceLastDay"> & {
   /** The changed and cancelled occurrences of a series. */
-  exceptions: EventExceptions;
+  exceptions: Record<string, EventException>;
   /** Those of a series. `completedAt` of a series itself is null. */
-  completions: EventCompletions;
+  completions: Record<string, string>;
 };
 export type Project = typeof projects.$inferSelect;
 // The database derives these from other columns: two from `parentId`, and
@@ -55,20 +69,10 @@ const exceptionRows = sql<ExceptionRow[]>`(
   select coalesce(jsonb_agg(to_jsonb(x) order by x.occurrence_date), '[]')
   from event_exceptions x where x.event_id = events.id)`;
 
-/** The dates whose completions are read, and those of moved occurrences. */
-export type CompletionDates = { from: string; to: string };
-
-const completionRows = (dates?: CompletionDates) => sql<[string, string][]>`(
+const completionRows = sql<[string, string][]>`(
   select coalesce(jsonb_agg(jsonb_build_array(c.occurrence_date, c.completed_at)
     order by c.occurrence_date), '[]')
-  from event_completions c where c.event_id = events.id${
-    dates
-      ? sql` and (c.occurrence_date between ${dates.from} and ${dates.to} or exists (
-          select 1 from event_exceptions m
-          where m.event_id = c.event_id and m.occurrence_date = c.occurrence_date
-            and (m.starts_at is not null or m.start_date is not null)))`
-      : sql``
-  })`;
+  from event_completions c where c.event_id = events.id)`;
 
 const iso = (instant: string) => new Date(instant).toISOString();
 
@@ -96,23 +100,11 @@ const eventColumns = Object.fromEntries(
 ) as Omit<ReturnType<typeof getTableColumns<typeof events>>, keyof typeof derivedOfEvents>;
 
 /** The events that match, with their exceptions and completions. */
-export async function selectEvents(
-  read: Reader,
-  where: SQL | undefined,
-  /** At most this many, whichever they are. */
-  limit?: number,
-  /** Without it, all completions. */
-  completionDates?: CompletionDates,
-): Promise<CalendarEvent[]> {
-  const query = read
-    .select({
-      ...eventColumns,
-      exceptions: exceptionRows,
-      completions: completionRows(completionDates),
-    })
+export async function selectEvents(read: Reader, where: SQL | undefined): Promise<CalendarEvent[]> {
+  const rows = await read
+    .select({ ...eventColumns, exceptions: exceptionRows, completions: completionRows })
     .from(events)
     .where(where);
-  const rows = await (limit === undefined ? query : query.limit(limit));
   return rows.map(({ exceptions, completions, ...event }) => ({
     ...event,
     // A series may have a value from before it was one.
@@ -126,6 +118,12 @@ export async function selectEvents(
 
 /** The one condition that keeps the trash out of normal queries. */
 export const notTrashed = (table: typeof tasks | typeof projects | typeof events) => isNull(table.deletedAt);
+
+/**
+ * Leaves out a series that ended with its last date: the task that this date
+ * became is there already. For completed tasks, no other has skipped dates.
+ */
+export const notEndedSeries = sql`not coalesce(${tasks.dueDate} = any(${tasks.skippedDates}), false)`;
 
 /** The list of a task: the subtasks of its parent, else a project or the Inbox. */
 export function taskList(parentId: string | null, projectId: string | null) {

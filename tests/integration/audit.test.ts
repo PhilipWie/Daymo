@@ -1,20 +1,17 @@
 // Every written row must have its audit row. Triggers that only exist here record
 // what each service function really writes.
-import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "@/server/db/schema";
 import type { AuditAction, AuditedEntity } from "@/lib/task-values";
-import * as events from "@/server/services/events";
 import * as focus from "@/server/services/focus";
 import * as history from "@/server/services/history";
 import * as projects from "@/server/services/projects";
 import { loadItems } from "@/server/services/records";
 import * as tags from "@/server/services/tags";
 import * as tasks from "@/server/services/tasks";
-import * as blocks from "@/server/services/time-blocks";
 import * as trashService from "@/server/services/trash";
 import * as undo from "@/server/services/undo";
 
@@ -23,18 +20,18 @@ import { mcp, system, ui } from "./support/authors";
 
 // The modules whose functions write through `change.ts` or only read.
 const modules = {
-  events,
   focus,
   history,
   projects,
   tags,
   tasks,
-  "time-blocks": blocks,
   trash: trashService,
   undo,
 };
 // Reads the audited tables. Its functions get read access only.
 const readers = [
+  "calendar",
+  "conversion",
   "free-slots",
   "history-values",
   "item-states",
@@ -45,7 +42,7 @@ const readers = [
 ];
 // Parts of an action of another module. They write only through its `Change`.
 const parts = [
-  "occurrences",
+  "series-tasks",
   "kinds/index",
   "kinds/kind",
   "kinds/event",
@@ -60,6 +57,7 @@ const parts = [
 const others = [
   "actor",
   "api-tokens",
+  "assistant-settings",
   "auth",
   "health",
   "initial-user",
@@ -69,7 +67,6 @@ const others = [
   "query-error",
   "recurrence-preview",
   "results",
-  "series",
   "snapshot",
   "trash-content",
   "user-settings",
@@ -101,7 +98,7 @@ const auditedTables = [
   "time_blocks",
   "focus_sessions",
 ];
-const unauditedTables = ["users", "sessions", "login_failures", "api_tokens", "calendars"];
+const unauditedTables = ["users", "sessions", "login_failures", "api_tokens", "assistant_settings", "calendars", "converted_dates", "data_conversions"];
 
 let database: Awaited<ReturnType<typeof openServiceDatabase>>;
 const db = () => database.db;
@@ -151,7 +148,6 @@ const done = async (id: string) => value(await tasks.completeTask(ui, id, {}, db
 const trash = async (id: string) => value(await tasks.trashTask(ui, id, {}, db()));
 
 const everyDay = { dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" };
-const reopenIt = async (id: string) => value(await tasks.reopenTask(ui, id, {}, db()));
 
 /** A repeating task with one subtask and a tag. */
 async function repeating() {
@@ -161,12 +157,13 @@ async function repeating() {
   return { parent, child };
 }
 
-/** The next occurrence of a task and its subtask. */
-async function nextOf(id: string) {
-  const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${id}'`);
-  const [child] = await query<{ id: string }>(`select id from tasks where parent_id = '${next!.id}'`);
-  return { next: next!, child: child! };
-}
+/** The first date of a series as a task of its own, with its subtask. */
+// The open subtask of the series has no date, so nothing of it changes.
+const detached = (action: AuditAction, parent: { id: string }) => [
+  the("new", "task", action),
+  the("new", "task", action),
+  the(parent, "task", "update"),
+];
 
 /** A parent with two subtasks in a project, all with a tag. */
 async function family() {
@@ -197,29 +194,21 @@ const markFor = async (id: string) => (await listed()).entries.find((e) => e.id 
 /** Prepares data and returns the call, and the audit rows that it must write. */
 type Scenario = () => Promise<[expected: Expected[], run: () => Promise<{ status: string }>]>;
 
-const times = { start: "2027-03-01T09:00", end: "2027-03-01T10:00" };
-const event = async () =>
-  value(await events.createEvent(ui, { title: "Event", ...times }, db()));
-const series = async () =>
-  value(
-    await events.createEvent(
-      ui,
-      { title: "Event", ...times, recurrenceRule: "FREQ=DAILY" },
-      db(),
-    ),
-  );
-const trashedEvent = async () => {
-  const one = await event();
-  return value(await events.trashEvent(ui, one.id, {}, db()));
-};
+const times = { date: "2027-03-01", time: "09:00" };
 
-const range = { from: "2027-03-01", to: "2027-03-02" };
-/** A task with a block, and another task. */
+/**
+ * A task with a time block of before the conversion, written as the app of then
+ * did it, which nothing can do any more.
+ */
 async function planned() {
-  const one = await task();
-  const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-  const block = value(await blocks.createBlock(ui, input, db()));
-  return { one, block };
+  const one = await task({ dueDate: times.date, dueTime: times.time });
+  await query("alter table time_blocks disable trigger time_blocks_converted");
+  const [block] = await query<{ id: string }>(
+    `insert into time_blocks (task_id, starts_at, ends_at)
+     values ('${one.id}', '2027-03-01T08:00Z', '2027-03-01T09:00Z') returning id`,
+  );
+  await query("alter table time_blocks enable trigger time_blocks_converted");
+  return { one, block: block! };
 }
 
 const start = async (input: object = {}) =>
@@ -287,208 +276,17 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => focus.listFocus(ui, { date: "2027-03-01" }, db())];
     },
   ],
+  "focus.focusStats": [
+    async () => {
+      await over();
+      return [[], () => focus.focusStats(ui, { period: "this_week" }, db())];
+    },
+  ],
   "focus.focusTotals": [
     async () => {
       const one = await task();
       await over({ taskId: one.id });
       return [[], () => focus.focusTotals(ui, { taskIds: [one.id] }, db())];
-    },
-  ],
-  "time-blocks.createBlock": [
-    async () => {
-      const one = await task();
-      const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-      return [[the("new", "time_block", "create")], () => blocks.createBlock(ui, input, db())];
-    },
-  ],
-  "time-blocks.createTaskWithBlock": [
-    async () => {
-      const taskId = randomUUID();
-      const input = {
-        task: { id: taskId, title: "Plan" },
-        block: { id: randomUUID(), start: "2027-03-01T09:00", minutes: 60 },
-      };
-      return [
-        [the("new", "task", "create"), the("new", "time_block", "create")],
-        () => blocks.createTaskWithBlock(ui, input, db()),
-      ];
-    },
-  ],
-  "time-blocks.updateBlock": [
-    async () => {
-      const { block } = await planned();
-      return [
-        [the(block, "time_block", "update")],
-        () => blocks.updateBlock(ui, block.id, { minutes: 5 }, db()),
-      ];
-    },
-  ],
-  "time-blocks.postponeTask": [
-    async () => {
-      const one = await task({ dueDate: "2027-03-01" });
-      const input = { taskId: one.id, start: "2027-03-01T09:00", minutes: 60 };
-      const block = value(await blocks.createBlock(ui, input, db()));
-      const seen = { id: block.id, version: block.version };
-      const request = { to: "2027-03-02", expectedVersion: one.version, blocks: [seen] };
-      const at = new Date("2027-03-01T00:00:00Z");
-      return [
-        [the(one, "task", "update"), the(block, "time_block", "update")],
-        () => blocks.postponeTask(ui, one.id, request, db(), at),
-      ];
-    },
-  ],
-  "time-blocks.removeBlock": [
-    async () => {
-      const { block } = await planned();
-      return [[the(block, "time_block", "delete")], () => blocks.removeBlock(ui, block.id, {}, db())];
-    },
-  ],
-  "time-blocks.listBlocks": [
-    async () => {
-      await planned();
-      return [[], () => blocks.listBlocks(ui, range, db())];
-    },
-  ],
-  "time-blocks.listUnplanned": [
-    async () => {
-      await planned();
-      return [[], () => blocks.listUnplanned(ui, {}, db())];
-    },
-  ],
-  "time-blocks.nextBlockEnd": [
-    async () => {
-      await planned();
-      return [[], () => blocks.nextBlockEnd(ui, {}, db())];
-    },
-  ],
-  "time-blocks.plannedTimes": [
-    async () => {
-      const { one } = await planned();
-      return [[], () => blocks.plannedTimes(ui, { taskIds: [one.id] }, db())];
-    },
-  ],
-  "events.createEvent": [
-    async () => [
-      [the("new", "event", "create")],
-      () => events.createEvent(ui, { title: "New", ...times }, db()),
-    ],
-  ],
-  "events.updateEvent": [
-    async () => {
-      const one = await event();
-      const input = { end: "2027-03-01T11:00" };
-      return [[the(one, "event", "update")], () => events.updateEvent(ui, one.id, input, db())];
-    },
-    // The same times again write nothing.
-    async () => {
-      const one = await event();
-      return [[], () => events.updateEvent(ui, one.id, times, db())];
-    },
-  ],
-  "events.updateOccurrence": [
-    async () => {
-      const one = await series();
-      const input = { title: "Other" };
-      return [
-        [the(one, "event", "update")],
-        () => events.updateOccurrence(ui, one.id, "2027-03-02", input, db()),
-      ];
-    },
-  ],
-  "events.cancelOccurrence": [
-    async () => {
-      const one = await series();
-      return [
-        [the(one, "event", "update")],
-        () => events.cancelOccurrence(ui, one.id, "2027-03-02", {}, db()),
-      ];
-    },
-  ],
-  "events.resetOccurrence": [
-    async () => {
-      const one = await series();
-      await events.cancelOccurrence(ui, one.id, "2027-03-02", {}, db());
-      return [
-        [the(one, "event", "update")],
-        () => events.resetOccurrence(ui, one.id, "2027-03-02", {}, db()),
-      ];
-    },
-  ],
-  "events.completeEvent": [
-    async () => {
-      const one = await event();
-      return [[the(one, "event", "complete")], () => events.completeEvent(ui, one.id, {}, db())];
-    },
-    async () => {
-      const one = await event();
-      await events.completeEvent(ui, one.id, {}, db());
-      return [[], () => events.completeEvent(ui, one.id, {}, db())];
-    },
-  ],
-  "events.reopenEvent": [
-    async () => {
-      const one = await event();
-      await events.completeEvent(ui, one.id, {}, db());
-      return [[the(one, "event", "reopen")], () => events.reopenEvent(ui, one.id, {}, db())];
-    },
-  ],
-  "events.completeOccurrence": [
-    async () => {
-      const one = await series();
-      return [
-        [the(one, "event", "complete")],
-        () => events.completeOccurrence(ui, one.id, "2027-03-02", {}, db()),
-      ];
-    },
-  ],
-  "events.reopenOccurrence": [
-    async () => {
-      const one = await series();
-      await events.completeOccurrence(ui, one.id, "2027-03-02", {}, db());
-      return [
-        [the(one, "event", "reopen")],
-        () => events.reopenOccurrence(ui, one.id, "2027-03-02", {}, db()),
-      ];
-    },
-  ],
-  "events.trashEvent": [
-    async () => {
-      const one = await event();
-      return [[the(one, "event", "trash")], () => events.trashEvent(ui, one.id, {}, db())];
-    },
-  ],
-  "events.restoreEvent": [
-    async () => {
-      const one = await trashedEvent();
-      return [[the(one, "event", "restore")], () => events.restoreEvent(ui, one.id, {}, db())];
-    },
-  ],
-  "events.getEvent": [
-    async () => {
-      const one = await event();
-      return [[], () => events.getEvent(ui, one.id, db())];
-    },
-  ],
-  "events.listEvents": [
-    async () => [
-      [],
-      () => events.listEvents(ui, { from: "2027-03-01", to: "2027-03-02" }, db()),
-    ],
-  ],
-  "events.listCalendar": [
-    async () => [
-      [],
-      () => events.listCalendar(ui, { from: "2027-03-01", to: "2027-03-02" }, db()),
-    ],
-  ],
-  "trash.deleteEventForGood": [
-    async () => {
-      const one = await trashedEvent();
-      const mark = await markFor(one.id);
-      return [
-        [the(one, "event", "delete")],
-        () => trashService.deleteEventForGood(ui, one.id, { mark }, db()),
-      ];
     },
   ],
   "tasks.createTask": [
@@ -517,28 +315,16 @@ const scenarios: Record<string, Scenario[]> = {
       const { parent, one, two } = await family();
       return [[parent, one, two].map((item) => the(item, "task", "complete")), () => tasks.completeTask(ui, parent.id, {}, db())];
     },
-    // Creates the next occurrence with its subtask.
-    async () => {
-      const { parent, child } = await repeating();
-      return [[the(parent, "task", "complete"), the(child, "task", "complete"), the("new", "task", "create"), the("new", "task", "create")], () => tasks.completeTask(ui, parent.id, {}, db())];
-    },
-    // Brings the same one back, with one subtask more.
+    // One date becomes a task of its own, and the series moves on.
     async () => {
       const { parent } = await repeating();
-      await done(parent.id);
-      const again = await nextOf(parent.id);
-      await reopenIt(parent.id);
-      const added = await task({ parentId: parent.id });
-      return [[the(parent, "task", "complete"), the(added, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "restore"), the("new", "task", "create")], () => tasks.completeTask(ui, parent.id, {}, db())];
+      return [detached("complete", parent), () => tasks.completeTask(ui, parent.id, {}, db())];
     },
-    // Brings it back with one subtask less.
+  ],
+  "tasks.skipOccurrence": [
     async () => {
-      const { parent, child } = await repeating();
-      await done(parent.id);
-      const again = await nextOf(parent.id);
-      await reopenIt(parent.id);
-      await trash(child.id);
-      return [[the(parent, "task", "complete"), the(again.next, "task", "restore"), the(again.child, "task", "update")], () => tasks.completeTask(ui, parent.id, {}, db())];
+      const { parent } = await repeating();
+      return [[the(parent, "task", "update")], () => tasks.skipOccurrence(ui, parent.id, { occurrenceDate: "2027-03-01" }, db())];
     },
   ],
   "tasks.reopenTask": [
@@ -546,13 +332,6 @@ const scenarios: Record<string, Scenario[]> = {
       const { parent, one } = await family();
       await done(parent.id);
       return [[the(one, "task", "reopen"), the(parent, "task", "reopen")], () => tasks.reopenTask(ui, one.id, {}, db())];
-    },
-    // Takes the next occurrence back.
-    async () => {
-      const { parent, child } = await repeating();
-      await done(parent.id);
-      const again = await nextOf(parent.id);
-      return [[the(child, "task", "reopen"), the(parent, "task", "reopen"), the(again.next, "task", "trash"), the(again.child, "task", "trash")], () => tasks.reopenTask(ui, child.id, {}, db())];
     },
   ],
   "tasks.moveTask": [
@@ -572,13 +351,15 @@ const scenarios: Record<string, Scenario[]> = {
       await done(target.id);
       return [[the(child, "task", "move"), the(trashed, "task", "move"), the(target, "task", "reopen")], () => tasks.moveTask(ui, child.id, { parentId: target.id }, db())];
     },
-    // After an occurrence that shares its position with the next one.
+    // After a series, whose completed date shares its position.
     async () => {
       const first = await task(everyDay);
       const other = await task();
       await done(first.id);
-      const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
-      return [[the(next!, "task", "move"), the(other, "task", "move")], () => tasks.moveTask(ui, other.id, { after: first.id }, db())];
+      const [copy] = await query<{ id: string }>(`select id from tasks where series_id = '${first.id}'`);
+      // The one of the two with the higher ID moves along.
+      const [anchor, tied] = [first.id, copy!.id].sort();
+      return [[the({ id: tied! }, "task", "move"), the(other, "task", "move")], () => tasks.moveTask(ui, other.id, { after: anchor! }, db())];
     },
   ],
   "tasks.trashTask": [
@@ -594,6 +375,19 @@ const scenarios: Record<string, Scenario[]> = {
       return [[parent, one, two].map((item) => the(item, "task", "restore")), () => tasks.restoreTask(ui, parent.id, {}, db())];
     },
   ],
+  "tasks.getListedTask": [
+    async () => {
+      const one = await task();
+      return [[], () => tasks.getListedTask(ui, one.id, db())];
+    },
+  ],
+  "tasks.asListed": [
+    async () => {
+      const one = await task();
+      const found = value(await tasks.getTask(ui, one.id, db()));
+      return [[], () => tasks.asListed(ui, found, db())];
+    },
+  ],
   "tasks.getTask": [
     async () => {
       const one = await task();
@@ -605,9 +399,6 @@ const scenarios: Record<string, Scenario[]> = {
     async () => [[], () => tasks.listTasksByStatus(ui, { projectId: null }, db())],
   ],
   "tasks.listAllTasks": [async () => [[], () => tasks.listAllTasks(ui, {}, db())]],
-  "tasks.listDueTasks": [
-    async () => [[], () => tasks.listDueTasks(ui, { from: "2027-03-01", to: "2027-03-02" }, db())],
-  ],
   "tasks.listToday": [async () => [[], () => tasks.listToday(ui, {}, db())]],
   "tasks.listTasks": [
     async () => {
@@ -783,14 +574,14 @@ const scenarios: Record<string, Scenario[]> = {
         () => trashService.emptyTrash(ui, input, db()),
       ];
     },
-    // The next occurrence stays and no longer follows the deleted one.
+    // A completed date stays and no longer belongs to the deleted series.
     async () => {
       const first = await task(everyDay);
       await done(first.id);
-      const [next] = await query<{ id: string }>(`select id from tasks where previous_id = '${first.id}'`);
+      const [copy] = await query<{ id: string }>(`select id from tasks where series_id = '${first.id}'`);
       await trash(first.id);
       const input = { mark: (await listed()).mark };
-      return [[the(first, "task", "delete"), the(next!, "task", "update")], () => trashService.emptyTrash(ui, input, db())];
+      return [[the(first, "task", "delete"), the(copy!, "task", "update")], () => trashService.emptyTrash(ui, input, db())];
     },
     async () => {
       const { home, parent, one, two } = await family();
@@ -875,7 +666,7 @@ describe("audit log", () => {
         .map(([name]) => `${module}.${name}`),
     );
     // Not actions of their own: they work within the change of their caller.
-    const steps = ["tasks.insertTask", "tasks.writeUpdate"];
+    const steps = ["tasks.insertTask", "tasks.writeUpdate", "tasks.updateDate"];
 
     expect([...Object.keys(scenarios), ...steps].sort()).toEqual(functions.sort());
   });

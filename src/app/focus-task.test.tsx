@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Focus from the tasks and the time blocks: the features together.
+// Focus from the tasks: the features together.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { useEffect } from "react";
@@ -9,9 +9,9 @@ import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useChanges } from "@/components/changes/changes-provider";
 import { FocusProvider, useFocus } from "@/features/focus/focus-provider";
 import { FocusView } from "@/features/focus/focus-view";
+import { statsOf } from "@/features/focus/test-stats";
 import { FocusTotal, TaskFocusContext, type TaskFocus } from "@/features/focus/task-focus";
 import type { FocusSnapshot } from "@/features/focus/state";
-import { PlanningProvider, usePlanning } from "@/features/planning/planning-provider";
 import { loadSnapshot, sendChange } from "@/features/tasks/api";
 import { TaskRow } from "@/features/tasks/task-row";
 import { TasksProvider, useTasks, useTaskState } from "@/features/tasks/tasks-provider";
@@ -19,7 +19,10 @@ import type { Snapshot, TaskView } from "@/features/tasks/types";
 import type { FocusReply, ListedSessionView } from "@/lib/focus";
 import de from "@/messages/de.json";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/tasks" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/tasks",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/features/tasks/api", () => ({ sendChange: vi.fn(), loadSnapshot: vi.fn() }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
 
@@ -134,7 +137,9 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   if (asked) totals++;
   if (asked) await gate;
   if (asked && total < 0) throw new TypeError("offline");
-  const value = body ? serve(body) : { state: state(), ...(asked && { total }) };
+  const period = new URL(url, "http://daymo.test").searchParams.get("period");
+  const stats = period ? statsOf([], Date.now()) : undefined;
+  const value = body ? serve(body) : { state: state(), stats, ...(asked && { total }) };
   return { ok: true, status: 200, json: async () => value };
 });
 
@@ -172,7 +177,6 @@ async function wait(ms = 200) {
 }
 
 let tasks: ReturnType<typeof useTasks>;
-let planning: ReturnType<typeof usePlanning>;
 let changes: ReturnType<typeof useChanges>;
 const rendered: Snapshot = {
   readAt: 1,
@@ -184,11 +188,9 @@ let focus: ReturnType<typeof useFocus>;
 function List({ initial }: { initial: FocusSnapshot }) {
   const timer = useFocus(initial);
   const value = useTasks();
-  const plan = usePlanning();
   const shared = useChanges();
   useEffect(() => {
     tasks = value;
-    planning = plan;
     changes = shared;
     focus = timer;
   });
@@ -221,13 +223,15 @@ async function open(page: "list" | "focus" = "list") {
     <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
       <ChangesProvider>
         <FocusProvider>
-          <PlanningProvider>
             <TasksProvider>
               <main>
-                {page === "list" ? <List initial={initial} /> : <FocusView initial={initial} />}
+                {page === "list" ? (
+                  <List initial={initial} />
+                ) : (
+                  <FocusView initial={initial} stats={statsOf([], START)} />
+                )}
               </main>
             </TasksProvider>
-          </PlanningProvider>
         </FocusProvider>
       </ChangesProvider>
     </NextIntlClientProvider>,
@@ -566,29 +570,6 @@ describe("the total alone", () => {
   });
 });
 
-describe("from the dialog of a time block", () => {
-  const block = {
-    id: "block",
-    taskId: "filing",
-    title: "Ablage",
-    startsAt: iso(START),
-    endsAt: iso(START + 1_800_000),
-    version: 1,
-  };
-
-  it("starts focus for its task, and offers nothing for a completed one", async () => {
-    await open();
-    await act(async () => planning.openBlock(block, "UTC"));
-    await click(within(dialog()).getByRole("button", { name: name(t.start, "Ablage") }));
-    expect(sent).toMatchObject([{ type: "start", input: { taskId: "filing" } }]);
-    expect(within(dialog()).getByRole("link", { name: name(t.active, "Ablage") })).not.toBeNull();
-
-    await click(within(dialog()).getByRole("button", { name: de.Common.close }));
-    await act(async () => planning.openBlock({ ...block, completed: true }, "UTC"));
-    expect(within(dialog()).queryByRole("button", { name: /Fokus/ })).toBeNull();
-  });
-});
-
 describe("completing the task in focus", () => {
   const completed = () =>
     vi.mocked(sendChange).mockResolvedValue({
@@ -628,8 +609,14 @@ describe("completing the task in focus", () => {
 
 describe("the task between rounds", () => {
   const start = async () => click(button(de.Focus.start));
+  /** The task that the line at the top names. */
   const chosen = () =>
-    screen.queryByRole("button", { name: name(de.Focus.picker.chosen, "Ablage") });
+    within(screen.getByRole("region", { name: de.Focus.newSession })).queryByText("Ablage");
+  const remove = async () => {
+    await click(button(de.Focus.setup));
+    await click(button(de.Focus.picker.clear));
+    await click(button(de.Common.close));
+  };
 
   it("is proposed on the focus page, and can be removed", async () => {
     lastTask = { id: "filing", title: "Ablage" };
@@ -642,7 +629,7 @@ describe("the task between rounds", () => {
   it("stays removed", async () => {
     lastTask = { id: "filing", title: "Ablage" };
     await open("focus");
-    await click(button(de.Focus.picker.clear));
+    await remove();
     expect(chosen()).toBeNull();
     await start();
     expect(sent[0]!.input.taskId).toBeUndefined();
@@ -651,7 +638,7 @@ describe("the task between rounds", () => {
   it("stays removed for the next round, from the message and on the page", async () => {
     lastTask = { id: "filing", title: "Ablage" };
     await open("focus");
-    await click(button(de.Focus.picker.clear));
+    await remove();
     await start();
     session = { ...session!, plannedSeconds: 60 };
     setTimeout(() => (session = null), 59_000);

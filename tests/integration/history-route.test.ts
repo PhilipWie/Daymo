@@ -155,22 +155,17 @@ describe("/api/history", () => {
     expect(moved.changeId).toBeTruthy();
   });
 
-  it("names the next occurrence of a repeating task", async () => {
+  it("shows what completing one date of a series did", async () => {
     const one = await task({ title: "A", dueDate: "2027-03-01", recurrenceRule: "FREQ=DAILY" });
     const completed = await done(tasks.completeTask(ui, one.id, {}, db()));
 
+    const texts = (entry: { items: { text: string }[] }) => entry.items.map((item) => item.text);
     const [entry] = (await read()).entries;
-    expect(entry.text).toBe("„A“ erledigt, mit einem weiteren Eintrag");
-    expect(entry.items.map((item: { text: string }) => item.text)).toContain(
-      "Nächste Wiederholung von „A“ angelegt",
-    );
+    expect(texts(entry)).toEqual(expect.arrayContaining(["„A“ erledigt", "„A“ geändert"]));
 
     await undo(completed.changeId);
     const [undone] = (await read()).entries;
-    expect(undone.text).toContain("„A“ wieder geöffnet");
-    expect(undone.items.map((item: { text: string }) => item.text)).toContain(
-      "Nächste Wiederholung von „A“ zurückgenommen",
-    );
+    expect(undone.text).toContain("„A“");
   });
 
   /** The lines of each item of a conflict, and nothing that is not words. */

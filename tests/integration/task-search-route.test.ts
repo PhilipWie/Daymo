@@ -78,6 +78,21 @@ describe("opening a result", () => {
     });
   });
 
+  it("gets a series with the date that it shows, as the lists have it", async () => {
+    const series = value(
+      await tasks.createTask(
+        ui,
+        { title: "weekly", dueDate: "2020-01-06", recurrenceRule: "FREQ=WEEKLY" },
+        database.db,
+      ),
+    );
+    const response = await ask({ type: "task", id: series.id });
+    const { task } = await response.json();
+    // The last missed Monday, not the first one.
+    expect(task.dueDate > "2020-01-06").toBe(true);
+    expect(task.nextDate > task.dueDate).toBe(true);
+  });
+
   it("says that a task is gone", async () => {
     const response = await ask({ type: "task", id: gone });
     expect(response.status).toBe(200);

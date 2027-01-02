@@ -15,8 +15,8 @@ import { loadRange, parseAddress } from "./address";
 import { loadCalendar } from "./api";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarScreen } from "./calendar-screen";
-import { dueTask, timed } from "./test-events";
-import type { CalendarSnapshot, EventView } from "./types";
+import { task, timed } from "./test-events";
+import type { CalendarSnapshot, TaskEntry } from "./types";
 
 type LinkProps = ComponentProps<typeof Link> & { href: string };
 
@@ -58,8 +58,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
+const provided = vi.hoisted(() => ({ pending: [] as { change: unknown }[] }));
+const openById = vi.hoisted(() => vi.fn());
 vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ pending: [], watch: () => () => {} }),
+  useTasks: () => ({ pending: provided.pending, watch: () => () => {}, openById }),
 }));
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
@@ -79,15 +81,15 @@ vi.mock("@/components/changes/changes-provider", () => ({
 const now = Date.parse("2026-12-31T13:00:00Z");
 let visibility: DocumentVisibilityState;
 
-/** One event on the Thursday of each week, named after the days that were read. */
+/** One task on the Thursday of each week, named after the days that were read. */
 function served(from: string, to: string): CalendarSnapshot {
-  const events: EventView[] = [];
+  const tasks: TaskEntry[] = [];
   for (let at = Date.parse(from); at <= Date.parse(to); at += 7 * 86_400_000) {
     const date = new Date(at + 3 * 86_400_000).toISOString().slice(0, 10);
-    events.push(timed(`Termin ${date}`, `${date}T09:00`, `${date}T10:00`));
+    tasks.push(timed(`Termin ${date}`, `${date}T09:00`, `${date}T10:00`).task);
   }
   const readAt = Date.now();
-  return { readAt, from, to, timeZone: "Europe/Berlin", series: {}, events, tasks: [] };
+  return { readAt, from, to, timeZone: "Europe/Berlin", tasks };
 }
 const serve = () => vi.mocked(loadCalendar).mockImplementation(async (from, to) => served(from, to));
 
@@ -306,26 +308,16 @@ describe("reading again", () => {
 });
 
 describe("a change on its way", () => {
-  it("stays on screen while the days are read again, and the dialog keeps its input", async () => {
-    HTMLDialogElement.prototype.showModal = function () {
-      this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function () {
-      this.open = false;
-    };
+  it("stays on screen while the days are read again", async () => {
+    const change = { type: "update", id: "Termin 2026-12-31", values: { title: "Neu" } };
+    provided.pending = [{ change }];
     await show();
-    const title = () => screen.getByLabelText<HTMLInputElement>("Titel");
-    fireEvent.click(entry("2026-12-31")!);
-    fireEvent.change(title(), { target: { value: "Neu benannt" } });
-    await pass(61_000);
-    expect(title().value).toBe("Neu benannt");
-    fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
-    await pass();
     vi.mocked(loadCalendar).mockClear();
     await pass(61_000);
     expect(loadCalendar).toHaveBeenCalled();
-    expect(screen.getAllByText("Neu benannt").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^Neu/ }).length).toBeGreaterThan(0);
     expect(entry("2026-12-31")).toBeNull();
+    provided.pending = [];
   });
 });
 
@@ -342,6 +334,28 @@ describe("the end of the session", () => {
     await step();
     expect(entry("2027-01-07")).toBeNull();
     expect(status()).toBe("Wird geladen …");
+  });
+
+  it("takes nothing from an answer to a change of the session before", async () => {
+    const change = { type: "complete", id: "Termin 2027-01-07" } as const;
+    provided.pending = [{ change }];
+    const { rerender, tree } = await show();
+    page.path = "/login";
+    rerender(tree());
+    await pass();
+    page.path = "/calendar";
+    provided.pending = [];
+    rerender(tree());
+    await pass();
+    // Its answer arrives now, signed in again.
+    await act(async () => {
+      for (const listener of taskListeners) {
+        listener(change, { status: "ok" } as never, Date.now() + 60_000);
+      }
+    });
+    await step();
+    const box = screen.getByRole("checkbox", { name: "Termin 2027-01-07 erledigt", hidden: true });
+    expect(box.getAttribute("aria-checked")).toBe("false");
   });
 
   it("drops the other days after an answer that says so, and keeps what is on screen", async () => {
@@ -416,7 +430,10 @@ describe("what was done since days were read", () => {
   it("ticks a completed task on the days that were read before", async () => {
     vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
       ...served(from, to),
-      tasks: from === "2027-01-04" ? [dueTask("Müll", "2027-01-07")] : [],
+      tasks: [
+        ...served(from, to).tasks,
+        ...(from === "2027-01-04" ? [task("Müll", "2027-01-07")] : []),
+      ],
     }));
     await show();
     await pass(300);
@@ -433,7 +450,10 @@ describe("what was done since days were read", () => {
   it("keeps a completed task ticked when another one is changed before the read", async () => {
     vi.mocked(loadCalendar).mockImplementation(async (from, to) => ({
       ...served(from, to),
-      tasks: from === "2027-01-04" ? [dueTask("Müll", "2027-01-07")] : [],
+      tasks: [
+        ...served(from, to).tasks,
+        ...(from === "2027-01-04" ? [task("Müll", "2027-01-07")] : []),
+      ],
     }));
     await show();
     await pass(300);
@@ -467,7 +487,7 @@ describe("what was done since days were read", () => {
   it("does not show days that cannot be put right", async () => {
     await show();
     await pass(300);
-    await done({ type: "update", id: "x", values: {} });
+    await done({ type: "update", id: "x", values: { dueDate: "2027-01-07" } });
     vi.mocked(loadCalendar).mockReturnValue(new Promise(() => {}));
     await step();
     expect(entry("2027-01-07")).toBeNull();

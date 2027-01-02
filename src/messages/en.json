@@ -40,22 +40,137 @@
   "Today": {
     "title": "Today",
     "emptyTitle": "Nothing is up today",
-    "emptyDescription": "Tasks that are due or planned for today show up here.",
+    "emptyDescription": "Tasks that are overdue or due today show up here.",
     "partOf": "Part of “{title}”",
     "dayPlan": "Day plan",
-    "noEntries": "No events and no planned time today.",
+    "noEntries": "Nothing in the day plan today.",
     "focusTotal": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}",
     "agenda": "Coming up today",
     "yesterday": "Yesterday",
     "overdue": "Overdue",
-    "event": "Event",
-    "until": "until {time}"
+    "chatStatus": "Also today",
+    "overdueCount": "{count} overdue",
+    "focusMinutes": "{count, plural, one {# minute of focus today} other {# minutes of focus today}}"
+  },
+  "Assistant": {
+    "input": "Ask Daymo",
+    "log": "Chat with the assistant",
+    "you": "You",
+    "assistant": "Assistant",
+    "send": "Send",
+    "stop": "Stop answer",
+    "clear": "Clear chat",
+    "working": "Working …",
+    "stopped": "Stopped.",
+    "answerReady": "The answer is complete.",
+    "answerSaid": "Answer: {text}",
+    "retry": "Try again",
+    "toSettings": "To the settings",
+    "changed": "Something was already changed before that.",
+    "maybeChanged": "Something may have been changed already. Look in the history.",
+    "examples": "Example questions",
+    "example": {
+      "important": "What matters most today?",
+      "week": "What is on this week?",
+      "plan": "Plan a walk tomorrow at 12:00, 90 minutes."
+    },
+    "note": {
+      "length": "The answer was cut because it is too long.",
+      "step_limit": "The answer stopped at a limit. Send a new message to go on.",
+      "other": "The answer is not complete."
+    },
+    "failure": {
+      "bad_key": "OpenRouter does not accept the key.",
+      "no_credit": "There is no credit left at OpenRouter.",
+      "rate_limited": "Too many requests. Wait a moment.",
+      "no_provider": "No provider that does not collect data serves this model right now. Try again later or choose another model.",
+      "refused": "The request was refused.",
+      "timeout": "The answer took too long.",
+      "offline": "No connection.",
+      "unavailable": "The assistant cannot be reached right now.",
+      "too_long": "The chat is too long. Clear it.",
+      "session_ended": "Your session has ended, and the chat was cleared.",
+      "key_removed": "The key was removed or replaced in the meantime.",
+      "internal": "Something went wrong in Daymo.",
+      "no_key": "There is no key.",
+      "key_unreadable": "The key cannot be read anymore. Enter it again.",
+      "no_model": "No model is chosen.",
+      "busy": "Another answer is still on its way.",
+      "cut_off": "The answer was cut off.",
+      "rejected": "Daymo did not accept the request. Reload the page.",
+      "other": "That did not work."
+    },
+    "day": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "yesterday": "Yesterday"
+    },
+    "card": {
+      "created": "Created",
+      "updated": "Changed",
+      "completed": "Completed",
+      "trashed": "Moved to the trash",
+      "restored": "Restored",
+      "project": "Project",
+      "entry": "Entry",
+      "focusStarted": "Focus started",
+      "focusStopped": "Focus stopped",
+      "undoOf": "Undo: {title}",
+      "partlyUndone": "Only {done} of {total} steps {done, plural, one {was} other {were}} undone.",
+      "more": "{count, plural, one {and # more entry} other {and # more entries}}",
+      "focusRunning": "Focus running",
+      "focusPaused": "Focus paused",
+      "minutes": "{minutes} min",
+      "pause": "Pause",
+      "resume": "Resume",
+      "range": "{from} to {to}",
+      "timer": "Focus timer changed"
+    },
+    "settings": {
+      "title": "Assistant",
+      "what": "With a key, Today becomes a chat. Your questions, and the entries that the assistant reads for them, go to OpenRouter and the provider of the model. Only providers that do not collect data are used.",
+      "costs": "Every request costs money, which you pay at OpenRouter.",
+      "key": "OpenRouter key",
+      "ending": "ends in {last4}",
+      "noKey": "There is no key.",
+      "enterKey": "OpenRouter key",
+      "newKey": "New key",
+      "replace": "Replace",
+      "remove": "Remove",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Key saved.",
+      "removed": "Key removed.",
+      "chosen": "Model chosen.",
+      "invalidKey": "This does not look like a key.",
+      "unreadable": "The key cannot be read anymore, for example after a new database password. Enter it again.",
+      "removeTitle": "Remove the key?",
+      "removeQuestion": "The chat on Today is gone then, and nothing goes to OpenRouter anymore.",
+      "model": "Model",
+      "noModel": "None chosen yet. Without a model there is no chat.",
+      "choose": "Choose model",
+      "search": "Search models",
+      "found": "{count, plural, =0 {No models found.} one {# model} other {# models}}",
+      "narrow": "The first {count} are shown. Narrow your search.",
+      "price": "{input} input, {output} output per 1M tokens",
+      "priceVaries": "The price varies",
+      "listFailed": "The models could not be loaded.",
+      "signedOut": "Your session has ended.",
+      "failure": {
+        "offline": "No connection.",
+        "server_error": "Something went wrong in Daymo.",
+        "limited": "Too many attempts. Wait a few minutes.",
+        "refused": "That was not accepted. Reload the page and try again."
+      },
+      "modelRefused": "This model cannot be chosen. Open the list again."
+    },
+    "goOn": "Go on",
+    "goOnSent": "Continue. First check what was already done, and do not repeat it."
   },
   "Tasks": {
     "summaryMinutes": "{minutes} min",
     "title": "Tasks",
     "add": "New task",
-    "openList": "Open tasks",
     "completedList": "Completed tasks",
     "emptyTitle": "No tasks yet",
     "emptyDescription": "Add your first task with “New task”.",
@@ -94,7 +209,9 @@
       "project": "Project",
       "tags": "Tags",
       "repeat": "Repeat",
-      "estimate": "Estimate in minutes"
+      "estimate": "Estimate in minutes",
+      "lastDate": "Last day",
+      "wholeDay": "Whole day"
     },
     "removeDate": "Remove date",
     "save": "Save",
@@ -131,7 +248,9 @@
         "count": "Enter a whole number from 1 to 999.",
         "count_and_until": "Choose either a last date or a number of times."
       },
-      "invalidEstimate": "Enter 1 to 10000 minutes."
+      "invalidEstimate": "Enter 1 to 10000 minutes.",
+      "lastBeforeFirst": "The last day is before the first one.",
+      "dateOfSeries": "A date of a series needs a day."
     },
     "discardQuestion": "Discard what you entered?",
     "keepEditing": "Keep editing",
@@ -156,8 +275,7 @@
       "subtaskAdded": "Subtask “{title}” added",
       "trashed": "Subtask “{title}” moved to the trash",
       "archived": "Project “{title}” archived",
-      "unarchived": "Project “{title}” brought back",
-      "postponed": "Task “{title}” moved to tomorrow"
+      "unarchived": "Project “{title}” brought back"
     },
     "notice": {
       "trashed": "“{title}” is now in the trash.",
@@ -174,13 +292,11 @@
       "parentGone": "“{title}” was not saved: its parent task no longer exists.",
       "nextDue": "“{title}” repeats: the next one is due {date}.",
       "seriesEnded": "“{title}” was the last one: the series has ended.",
-      "noNext": "No new occurrence of “{title}”: you deleted the next one earlier.",
-      "nextTaken": "The next occurrence of “{title}”, due {date}, was taken back.",
-      "nextKept": "The next occurrence of “{title}”, due {date}, stays because it was changed or planned.",
       "unsupportedRule": "“{title}” is done. Daymo cannot calculate its repetition rule, so no next occurrence was created.",
       "completed": "“{title}” is completed.",
       "saved": "“{title}” was saved.",
-      "postponed": "“{title}” was moved to tomorrow."
+      "postponed": "“{title}” was moved to tomorrow.",
+      "created": "“{title}” was created."
     },
     "unknownZone": "Your browser does not know the time zone {zone}, so overdue tasks are not marked.",
     "gone": "This task no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
@@ -250,14 +366,12 @@
       "leapYears": "Only in leap years.",
       "proposed": "A repetition needs a due date, so {date}, today, is filled in.",
       "unsupported": "This task has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
-      "scope": "Changes apply to this task and those that follow from it.",
-      "scopeDone": "This one is done. Changes here do not change occurrences that already exist.",
       "notForSubtasks": "Subtasks do not repeat on their own. They come along when their task repeats.",
-      "restart": "Start the series again from this date",
-      "restartHint": "Otherwise the rhythm stays as before, and only this task moves.",
       "countAgain": "The count of {count} begins again from this due date.",
-      "blockedDeleted": "You deleted the next occurrence, so completing this task creates none. Choosing another rule starts a new series.",
-      "blockedExists": "The next occurrence already exists. Completing this task creates no further one."
+      "countsFrom": "The series counts from this day. Earlier open dates go away.",
+      "oneStays": "One task stays, on this day. Earlier open dates go away.",
+      "countsFromDate": "The series counts from {date}.",
+      "oneStaysDate": "One task stays, on {date}. Earlier open dates go away."
     },
     "important": "Important",
     "openCount": "{count} open",
@@ -276,7 +390,17 @@
     "doneIn": "Done: {title}, project: {project}",
     "tomorrow": "Tomorrow",
     "completeEntry": "Mark as done",
-    "reopenEntry": "Open again"
+    "reopenEntry": "Open again",
+    "scope": {
+      "legend": "Change",
+      "one": "Only this date",
+      "all": "All dates",
+      "remove": "Delete only this date, or all dates?",
+      "back": "Back"
+    },
+    "openList": "Open tasks",
+    "subtasksAllDates": "Subtasks are the same for all dates. To change them, choose “All dates”.",
+    "subtaskNotAdded": "“{title}” is not added yet. Choose “All dates” to add it."
   },
   "Trash": {
     "title": "Trash",
@@ -308,7 +432,7 @@
       "emptyTitle": "Empty the trash?",
       "task": "“{title}” will be deleted{count, plural, =0 {} one {, together with # more task} other {, together with # more tasks}}, also its content in the history.",
       "project": "The project “{title}” will be deleted{count, plural, =0 {} one {, together with # task} other {, together with # tasks}}, also its content in the history.",
-      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}}, {tasks, plural, one {# task} other {# tasks}} and {events, plural, one {# event} other {# events}}.",
+      "empty": "Everything in the trash will be deleted, also its content in the history: {projects, plural, one {# project} other {# projects}} and {tasks, plural, one {# task} other {# tasks}}.",
       "final": "This cannot be undone.",
       "rest": "What you moved to the trash on its own earlier stays there.",
       "cancel": "Cancel",
@@ -316,17 +440,14 @@
       "trashChanged": "The trash has changed.",
       "entryChanged": "“{title}” has changed.",
       "notRestored": "“{title}” was not restored and would be deleted too.",
-      "accept": "Confirm the new content",
-      "eventTitle": "Delete this event forever?",
-      "event": "“{title}” will be deleted, also its content in the history."
+      "accept": "Confirm the new content"
     },
     "restored": {
       "project": "The project “{title}” is restored{count, plural, =0 {} one {, with # task} other {, with # tasks}}.",
       "subtask": "“{title}” is a subtask of “{parent}” again.",
       "back": "“{title}” is {home, select, inbox {in the Inbox} project {in project “{name}”} other {back}} again.",
       "withoutParent": "The parent of “{title}” is gone. It is now a normal task{home, select, inbox { in the Inbox} project { in project “{name}”} other {}}.",
-      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox.",
-      "event": "“{title}” is restored."
+      "withoutProject": "The project of “{title}” is gone. The task is now in the Inbox."
     },
     "notice": {
       "already": "“{title}” was already restored.",
@@ -367,77 +488,7 @@
     "withdrawn": "Taken back because the previous occurrence was reopened.",
     "twoCopies": "If the previous occurrence is still open, you will then have two open copies.",
     "restoreAnyway": "Restore anyway",
-    "keepInTrash": "Keep in trash",
-    "repeats": "Repeats"
-  },
-  "Planning": {
-    "plan": "Plan",
-    "formNew": "Plan task",
-    "formEdit": "Edit time block",
-    "day": "Day",
-    "start": "Start",
-    "minutes": "Length in minutes",
-    "quick": "Quick choice of length",
-    "quickOption": "{count} min",
-    "ends": "Ends at {time}",
-    "endsOn": "Ends on {date} at {time}",
-    "remove": "Remove from calendar",
-    "openTask": "Open task",
-    "saveAsNew": "Plan again",
-    "gone": "This time block was removed elsewhere. You can plan it again.",
-    "today": "today",
-    "planned": "Planned: {when}",
-    "past": "Last planned: {when}",
-    "more": "+{count}",
-    "moreLabel": "and {count, plural, one {one more time block} other {# more time blocks}}",
-    "plannedTask": "Planned task",
-    "done": "completed",
-    "check": "{title} completed",
-    "conflict": {
-      "title": "This time block was changed elsewhere",
-      "save": "Your change to the time block is not saved yet.",
-      "remove": "The time block is not removed yet.",
-      "current": "The time block is now: {when}",
-      "takeOver": "Take over changes",
-      "overwrite": "Save anyway",
-      "removeAnyway": "Remove anyway"
-    },
-    "notice": {
-      "planned": "“{title}” planned",
-      "saved": "Time block for “{title}” changed",
-      "removed": "Time block for “{title}” removed",
-      "offline": "No connection. The time block for “{title}” was not saved.",
-      "timeout": "No answer from the server. The time block for “{title}” may or may not be saved.",
-      "serverError": "Server error with the time block for “{title}”.",
-      "signedOut": "You are signed out. The time block for “{title}” was not saved.",
-      "gone": "The time block for “{title}” does not exist any more.",
-      "rejected": "The time block for “{title}” was not accepted.",
-      "changed": "The time block for “{title}” was changed elsewhere.",
-      "moved": "“{title}” moved to {when}",
-      "resized": "Length of “{title}” changed: {when}"
-    },
-    "error": {
-      "day": "Please enter a valid day.",
-      "time": "Please enter a valid time.",
-      "minutes": "Please enter 1 to 1440 minutes.",
-      "rejected": "This value was not accepted.",
-      "task_not_found": "The task of this time block does not exist any more.",
-      "task_completed": "The task is completed and cannot be planned.",
-      "block_too_long": "A time block can be 24 hours at most."
-    },
-    "unplanned": {
-      "title": "Not planned yet",
-      "toggle": "{count, plural, =0 {All planned} other {# not planned}}",
-      "toggleHint": "show or hide the list",
-      "close": "Close list",
-      "total": "{count, plural, one {# task} other {# tasks}}",
-      "showAll": "Show all ({count})",
-      "showLess": "Show fewer",
-      "rest": "{count, plural, one {One more task is} other {# more tasks are}} not listed here.",
-      "empty": "Everything is planned.",
-      "plan": "Plan {title}",
-      "dragHint": "Drag into the calendar"
-    }
+    "keepInTrash": "Keep in trash"
   },
   "Calendar": {
     "title": "Calendar",
@@ -469,8 +520,6 @@
     "allDayList": "All day and due",
     "timedList": "Events",
     "itemList": "Entries",
-    "task": "Task",
-    "allDay": "All day",
     "more": "+{count}",
     "moreLabel": "{count, plural, one {# more entry} other {# more entries}} on {day}",
     "dayCount": "{day}, {count, plural, =0 {no entries} one {# entry} other {# entries}}",
@@ -490,62 +539,10 @@
       "week": "Nothing this week.",
       "month": "Nothing this month."
     },
-    "notes": "Notes",
-    "field": {
-      "day": "Day",
-      "start": "Start",
-      "end": "End",
-      "lastDay": "Last day"
-    },
-    "form": {
-      "new": "New entry",
-      "edit": "Edit event",
-      "timesIn": "Times in {zone}",
-      "gone": "This event no longer exists: it was moved to the trash elsewhere. What you entered is not saved yet.",
-      "saveAsNew": "Save as a new event",
-      "reset": "Reset to the series",
-      "unsupportedRule": "This event has a rule that the form cannot show: {rule}. It stays as it is unless you choose another.",
-      "endsOn": "Ends on {date}"
-    },
-    "conflict": {
-      "title": "This event was changed elsewhere",
-      "save": "Your change is not saved yet. This is the event now:",
-      "trash": "The event is not in the trash yet. This is the event now:",
-      "cancel": "The event is not removed yet. This is what it looks like now:",
-      "reset": "The event is not reset yet. This is what it looks like now:",
-      "cancelAnyway": "Remove anyway",
-      "resetAnyway": "Reset anyway"
-    },
     "notice": {
-      "notRepeating": "“{title}” no longer repeats: it was changed elsewhere. Nothing was done.",
-      "created": "“{title}” was created.",
-      "saved": "“{title}” was saved.",
-      "trashed": "“{title}” is now in the trash.",
-      "offline": "The change to “{title}” may not have been saved: Daymo cannot be reached. Check your connection.",
-      "timeout": "The change to “{title}” may not have been saved: Daymo did not answer in time.",
-      "serverError": "The change to “{title}” may not have been saved: something went wrong in Daymo.",
-      "signedOut": "The change to “{title}” was not saved: your session has ended. Sign in in a new tab and try again here.",
-      "gone": "“{title}” no longer exists. The event was moved to the trash elsewhere.",
-      "rejected": "The change to “{title}” was not saved: Daymo did not accept the input.",
-      "changed": "The change to “{title}” was not saved: the event was changed elsewhere.",
-      "cancelled": "“{title}” on this day was removed.",
-      "reset": "“{title}” follows the series again.",
       "moved": "“{title}” moved to {when}",
       "resized": "Length of “{title}” changed: {when}",
-      "seriesMoved": "Series “{title}” moved",
-      "seriesResized": "Length of series “{title}” changed",
-      "completed": "“{title}” is done.",
-      "reopened": "“{title}” is open again."
-    },
-    "error": {
-      "titleMissing": "Enter a title.",
-      "endBeforeStart": "The end is before the start.",
-      "invalidDate": "Enter a valid date.",
-      "invalidTime": "Enter a valid time.",
-      "rejected": "This input was not accepted.",
-      "ruleEndsBeforeStart": "The repetition ends before the start.",
-      "seriesTooLong": "An event of a series may end at most 31 days after it starts.",
-      "projectGone": "This project no longer exists. Choose another one."
+      "planned": "“{title}” planned"
     },
     "stepping": "Loading …",
     "notLoaded": {
@@ -556,51 +553,23 @@
     },
     "repeats": "Repeats",
     "tooMany": "There are too many events and tasks in these days to show. Choose a shorter view, or end series that you no longer need.",
-    "scope": {
-      "legend": "What do you want to change?",
-      "one": "Only this event",
-      "series": "Whole series",
-      "seriesHint": "Applies to all events of the series that have no changes of their own.",
-      "dropped": "The changed day or repetition was not taken along. Switch back and it is there again."
-    },
-    "ask": {
-      "deleteTitle": "What do you want to delete?",
-      "resetTitle": "Reset to the series?",
-      "resetText": "What you typed in this window is lost.",
-      "datesTitle": "Changed events no longer fit",
-      "dates": "The new series no longer has these changed or cancelled events: {dates}.",
-      "andMore": "{dates} and {count} more",
-      "datesRemove": "Remove these changes and save",
-      "back": "Back to editing"
-    },
-    "reason": {
-      "not_recurring": "“{title}” was not saved: the event no longer repeats.",
-      "not_an_occurrence": "“{title}” was not saved: the series no longer has an event on this day.",
-      "too_many_exceptions": "“{title}” was not saved: the series already has too many changed or cancelled events. Change the whole series.",
-      "too_much_changed_text": "“{title}” was not saved: the changed dates of this series would hold more than 200,000 characters of title and notes. Shorten them or change the whole series.",
-      "series_too_long": "“{title}” was not saved: an event of a series may end at most 31 days after it starts.",
-      "recurrence_ends_before_start": "“{title}” was not saved: the repetition ends before the start.",
-      "exceptions_without_occurrence": "“{title}” was not saved: changed events no longer fit the series.",
-      "event_repeats": "“{title}” was not saved: The event repeats. Tick off its days one by one.",
-      "too_many_completions": "“{title}” was not saved: The series has too many completed dates."
-    },
-    "drag": {
-      "title": "Change a repeating event",
-      "text": "New time for “{title}”: {when}"
-    },
     "newEntry": "New entry",
-    "entry": {
-      "projectsLoading": "Loading projects …",
-      "projectsFailed": "The projects could not be loaded.",
-      "retry": "Try again",
-      "alreadySent": "The task may already have been saved by an earlier attempt, without your later changes, or removed since. Check your tasks. Saving again creates a new one.",
-      "maybeEvent": "The event may already have been saved. Check the calendar before saving.",
-      "maybeTask": "The task may already have been saved. Check your tasks before saving.",
-      "savedEvent": "The event was saved.",
-      "savedTask": "The task was saved.",
-      "eventOnly": "Repeating or lasting several days, it is an event: without project, priority, tags and subtasks.",
-      "saveAnyway": "Save anyway"
-    }
+    "check": "{title} completed",
+    "done": "completed",
+    "unplanned": {
+      "title": "Not planned yet",
+      "toggle": "{count, plural, =0 {All planned} other {# not planned}}",
+      "toggleHint": "show or hide the list",
+      "close": "Close list",
+      "total": "{count, plural, one {# task} other {# tasks}}",
+      "showAll": "Show all ({count})",
+      "showLess": "Show fewer",
+      "rest": "{count, plural, one {One more task is} other {# more tasks are}} not listed here.",
+      "empty": "Everything is planned.",
+      "plan": "Plan {title}",
+      "dragHint": "Drag into the calendar"
+    },
+    "missed": "missed"
   },
   "Focus": {
     "title": "Focus",
@@ -648,9 +617,6 @@
       "found": "{count, plural, one {# task} other {# tasks}}",
       "more": "{count} of {total} tasks. Narrow down the search."
     },
-    "today": "Today",
-    "total": "{count, plural, one {# minute of focus} other {# minutes of focus}}",
-    "noSessions": "No session today yet.",
     "span": "{from} to {to}",
     "since": "Since {from}",
     "status": {
@@ -662,7 +628,6 @@
     "remove": "Remove: {name}, {time}",
     "removed": "Session removed.",
     "lengths": {
-      "title": "Lengths",
       "change": "Change lengths",
       "settings": "Focus and breaks",
       "focus": "Focus in minutes",
@@ -740,6 +705,64 @@
         "already": "“{title}” is already in focus by now.",
         "done": "Close"
       }
+    },
+    "focusTime": "Focus time",
+    "setup": "Kind, length and task",
+    "allSessions": "All sessions",
+    "showMore": "Show more",
+    "period": {
+      "label": "Period",
+      "this_week": "This week",
+      "last_week": "Last week",
+      "this_month": "This month",
+      "last_month": "Last month"
+    },
+    "compare": {
+      "this_week": {
+        "more": "{amount} more than last week up to {date}",
+        "less": "{amount} less than last week up to {date}",
+        "same": "As much as last week up to {date}",
+        "none": "Nothing last week up to {date}"
+      },
+      "this_month": {
+        "more": "{amount} more than last month up to {date}",
+        "less": "{amount} less than last month up to {date}",
+        "same": "As much as last month up to {date}",
+        "none": "Nothing last month up to {date}"
+      },
+      "last_week": {
+        "more": "{amount} more than the week before",
+        "less": "{amount} less than the week before",
+        "same": "As much as the week before",
+        "none": "Nothing the week before"
+      },
+      "last_month": {
+        "more": "{amount} more than the month before",
+        "less": "{amount} less than the month before",
+        "same": "As much as the month before",
+        "none": "Nothing the month before"
+      }
+    },
+    "stats": {
+      "perDay": "Per day",
+      "inHours": "in hours",
+      "byProject": "By project",
+      "noProject": "No project",
+      "value": "{name}: {value}",
+      "times": "Times of day",
+      "busiest": "Most between {from}:00 and {to}:00",
+      "cell": "{day}, {hour}:00: {value}",
+      "hour": "{hour}:00",
+      "nothing": "nothing",
+      "less": "Less",
+      "more": "More",
+      "count": "<b>{count}</b> {count, plural, one {session} other {sessions}}",
+      "average": "<b>{time}</b> on average",
+      "early": "<b>{count}</b> ended early",
+      "empty": "There is no focus time in this period yet.",
+      "loading": "Loading …",
+      "failed": "The numbers could not be loaded.",
+      "retry": "Try again"
     }
   },
   "Settings": {
@@ -1033,14 +1056,13 @@
     "after": "After: {value}",
     "undo": "Undo",
     "redo": "Redo",
-    "undoLabel": "Undo: {text}",
-    "redoLabel": "Redo: {text}",
     "undone": "Undone",
     "undoOf": "Undoes the change of {time} ({actor})",
     "changedSince": "Changed again since then. “Undo” shows what stands against it.",
     "actor": {
       "ui": "You",
       "mcp": "Agent",
+      "assistant": "Assistant",
       "agentNamed": "Agent “{name}”",
       "system": "System"
     },
@@ -1062,6 +1084,7 @@
       "tagIds": "Tags",
       "estimateMinutes": "Estimate",
       "recurrenceRule": "Repeats",
+      "lastDate": "Last day",
       "recurrenceStart": "Series starts",
       "color": "Colour",
       "allDay": "All day",
@@ -1118,10 +1141,9 @@
       "deleted_for_good": "What was deleted for good cannot be undone.",
       "too_old": "This change is older than 6 months and can no longer be undone.",
       "tag_deleted": "A tag from back then was deleted. Undo the deletion of the tag first.",
-      "block_removed": "The time block was removed. Undo the removal first.",
-      "task_planned": "A task that this would move to the trash is planned in the calendar by now. Remove its time blocks first.",
-      "task_in_trash": "The task is in the trash. Restore it there and try again.",
-      "block_times_do_not_fit": "The start or the end has changed since, so the time block would not fit. Change it yourself.",
+      "converted": "This change is from before everything became one kind of entry and can only be viewed.",
+      "series_changed": "The repetition was changed since.",
+      "last_date_does_not_fit": "The date was changed since, so the last day would not fit.",
       "tag_name_taken": "Another tag has this name by now. Rename it and try again.",
       "tag_in_use": "The tag is on other tasks by now. Remove it there, or delete the tag yourself.",
       "project_gone": "The former project was deleted for good. Move the task to another list yourself.",
@@ -1138,15 +1160,7 @@
       "due_time_without_date": "The time would be left without a date. Remove the time first.",
       "recurrence_without_date": "The repetition would be left without a date. Stop it from repeating first.",
       "recurrence_on_subtask": "A subtask cannot repeat. Stop it from repeating first.",
-      "occurrence_exists": "There is another next occurrence by now. Move it to the trash, delete it for good there, and try again.",
       "nothing_to_undo": "There is nothing left to change here: what was reordered is in another list by now.",
-      "event_end_before_start": "The start or the end has changed since, so the event would end before it starts. Change the event yourself.",
-      "event_exception_without_occurrence": "The series has changed since, so a changed date would no longer be part of it. Change the event yourself.",
-      "event_too_many_exceptions": "The series would have too many changed dates.",
-      "event_completion_without_occurrence": "The series has changed since, so a completed date would no longer be part of it. Change the event yourself.",
-      "event_too_many_completions": "The series would have more than 5,000 completed dates.",
-      "event_too_much_text": "The changed dates of the series would hold more than 200,000 characters of title and notes.",
-      "event_series_too_long": "Each date of the series would be too long to repeat. Change the event yourself.",
       "session_not_undoable": "Only removing a focus session or break can be undone.",
       "session_removed": "The focus session has been removed since."
     },
@@ -1193,7 +1207,9 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "didOccurrence": "Event “{title}” on {date} {what, select, cancelled {cancelled} reset {reset to the series} completed {completed} reopened {reopened} other {changed}}",
-    "didSession": "{titled, select, yes {Focus on “{title}” {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}} other {{session, select, short_break {Short break} long_break {Long break} other {Focus session}} {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}}}"
+    "didSession": "{titled, select, yes {Focus on “{title}” {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}} other {{session, select, short_break {Short break} long_break {Long break} other {Focus session}} {what, select, started {started} paused {paused} resumed {resumed} finished {finished} cancelled {cancelled} removed {removed} returned {restored} other {changed}}}}",
+    "undoLabel": "Undo: {text}",
+    "redoLabel": "Redo: {text}"
   },
   "QuickAdd": {
     "open": "Quick add",

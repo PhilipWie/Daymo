@@ -2,6 +2,7 @@
 import { z } from "zod";
 
 import { focusKinds, maxFocusMinutes } from "./focus";
+import { focusPeriods } from "./focus-stats";
 import { dueDateSchema, expectedVersion, itemIdSchema } from "./task-input";
 
 export const startFocusSchema = z
@@ -22,6 +23,8 @@ export const startFocusSchema = z
 export const focusChangeSchema = z.strictObject({ expectedVersion });
 
 export const listFocusSchema = z.strictObject({ date: dueDateSchema });
+
+export const focusStatsSchema = z.strictObject({ period: z.enum(focusPeriods) });
 
 export const maxTotalledTasks = 1_000;
 export const focusTotalsSchema = z.strictObject({

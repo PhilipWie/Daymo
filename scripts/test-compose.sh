@@ -326,7 +326,7 @@ restore() {
 data() {
   compose exec -T db psql --username=daymo --dbname="${1:-daymo}" --set=ON_ERROR_STOP=1 \
     --tuples-only --no-align --command="select md5(string_agg(line, chr(10) order by line)) from (
-    select t::text as line from tasks t union all select e::text from events e
+    select t::text as line from tasks t
     union all select f::text from focus_sessions f union all select u::text from users u
     union all select a::text from audit_log a) lines"
 }
@@ -1107,11 +1107,6 @@ check "previous version" old marker
 # For the restore below: data and backups of the previous version.
 psql "with task as (
     insert into tasks (title, position) values ('smoke task', 1) returning id),
-  calendar as (
-    insert into calendars (name, color) values ('smoke', '#000000') returning id),
-  event as (
-    insert into events (calendar_id, title, all_day, start_date, end_date)
-    select id, 'smoke event', true, '2030-01-01', '2030-01-01' from calendar),
   focus as (
     insert into focus_sessions (task_id, kind, status, planned_seconds, started_at, ended_at)
     select id, 'focus', 'completed', 1500, now() - interval '1 hour', now() from task)
@@ -1181,7 +1176,7 @@ if output=$(restore "$missing" --yes 2>&1); then fail "restored a missing file";
 lock_gone
 
 step "A backup of the previous version is restored and migrated"
-psql "update tasks set title = 'changed'; delete from events; delete from focus_sessions;
+psql "update tasks set title = 'changed'; delete from focus_sessions;
   update users set focus_minutes = 10; delete from audit_log" >/dev/null
 changed_data=$(data) || fail "could not read the data"
 [ "$changed_data" != "$old_data" ] || fail "the data did not change"

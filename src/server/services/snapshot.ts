@@ -2,7 +2,6 @@
 // them. Without database access.
 import { isActive } from "../../lib/focus";
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
-import { exceptionText, maxExceptionText, type EventExceptions } from "./series";
 
 /** An item as JSON, the form of `before` and `after`. */
 export type Snapshot = Record<string, unknown>;
@@ -29,7 +28,7 @@ export const plain = (item: object): Snapshot => JSON.parse(JSON.stringify(item)
 // Set by the database. Undoing never writes them back.
 const technical = new Set(["id", "version", "createdAt", "updatedAt"]);
 
-/** The fields that hold one value for each key, which change and conflict one by one. */
+/** Fields of former events that hold one value for each key, shown key by key. */
 export const keyedFields: ReadonlySet<string> = new Set(["exceptions", "completions"]);
 export type Keyed = Record<string, unknown>;
 
@@ -38,13 +37,33 @@ const ordered = (_: string, value: unknown) =>
   value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
     : value;
-// An empty object counts as nothing, as does a column that an older snapshot lacks.
+// An empty object or list counts as nothing, as does a column that an older
+// snapshot lacks.
 const text = (value: unknown) => {
   const written = JSON.stringify(value ?? null, ordered);
-  return written === "{}" ? "null" : written;
+  return written === "{}" || written === "[]" ? "null" : written;
 };
 
 export const same = (a: unknown, b: unknown) => text(a) === text(b);
+
+/** Fields that hold a set of values, whose members change and conflict one by one. */
+export const setFields: ReadonlySet<string> = new Set(["skippedDates"]);
+
+const members = (value: unknown) => (value ?? []) as string[];
+
+/** `current` with what the change from `before` to `after` did to it taken back. */
+export function takenBack(current: unknown, before: unknown, after: unknown): string[] {
+  const [old, written] = [new Set(members(before)), new Set(members(after))];
+  const kept = members(current).filter((one) => old.has(one) || !written.has(one));
+  const back = [...old].filter((one) => !written.has(one));
+  return [...new Set([...kept, ...back])].sort();
+}
+
+/** The members that only one of the two has. */
+export function differingMembers(a: unknown, b: unknown): string[] {
+  const [from, to] = [new Set(members(a)), new Set(members(b))];
+  return [...from, ...to].filter((one) => from.has(one) !== to.has(one)).sort();
+}
 
 /** The keys whose values differ between the two. */
 export function differingKeys(a: unknown, b: unknown): string[] {
@@ -61,35 +80,6 @@ export const onKeys = (value: unknown, keys: string[]): Keyed =>
       return found === undefined ? [] : [[key, found]];
     }),
   );
-
-/**
- * Whether exceptions got shorter from more text than the limit allows, which is
- * only possible with text from before there was one. Undoing may bring back as
- * much as there was, so all of it has to be known.
- */
-function shortenedFromTooLong(before: unknown, after: unknown) {
-  const had = exceptionText(before as EventExceptions);
-  return had > maxExceptionText && had > exceptionText(after as EventExceptions);
-}
-
-/**
- * The two states of an audit row as they are stored: of a field by keys only
- * those that the change touched, as undoing needs no other ones. A state that
- * stands alone stays whole, so that the item can come back from it.
- */
-export function touchedOnly(before: object | null, after: object | null) {
-  if (!before || !after) {
-    return { before: before as Snapshot | null, after: after as Snapshot | null };
-  }
-  const [from, to]: [Snapshot, Snapshot] = [{ ...before }, { ...after }];
-  for (const field of keyedFields) {
-    if (!(field in from) || !(field in to)) continue;
-    if (field === "exceptions" && shortenedFromTooLong(from[field], to[field])) continue;
-    const touched = differingKeys(from[field], to[field]);
-    [from[field], to[field]] = [onKeys(from[field], touched), onKeys(to[field], touched)];
-  }
-  return { before: from, after: to };
-}
 
 /** The names of the fields that differ between the two, without technical ones. */
 export function differences(a: Snapshot, b: Snapshot): string[] {
@@ -129,12 +119,12 @@ export function conflictsOf(
   return names
     .filter((name) => name !== "position")
     .flatMap((field) => {
-      let [from, to] = [written[field] ?? null, current[field] ?? null];
-      if (!whole && keyedFields.has(field)) {
-        // Only the keys that this change touched can stand against it.
-        const touched = differingKeys(before![field], from);
-        const later = touched.filter((key) => differingKeys(from, to).includes(key));
-        [from, to] = [onKeys(from, later), onKeys(to, later)];
+      const [from, to] = [written[field] ?? null, current[field] ?? null];
+      if (!whole && setFields.has(field)) {
+        // Only the members that this change touched can stand against it.
+        const touched = differingMembers(before![field], from);
+        const later = new Set(differingMembers(from, to));
+        if (!touched.some((one) => later.has(one))) return [];
       }
       return same(from, to) ? [] : [{ field, written: from, current: to }];
     });
@@ -151,7 +141,6 @@ export function returningTags(item: ChangedItem): string[] {
 export type Obstacle =
   | "deleted_for_good"
   | "tag_deleted"
-  | "block_removed"
   | "session_removed"
   | "session_not_undoable";
 
@@ -181,7 +170,6 @@ export function obstacleOf(
   for (const item of items) {
     if (returningTags(item).some((id) => !tagIds.has(id) && !back.has(id))) return "tag_deleted";
     if (item.after && !current.has(item.id)) {
-      if (item.kind === "time_block") return "block_removed";
       if (item.kind === "focus_session") return "session_removed";
       return item.kind === "tag" ? "tag_deleted" : "deleted_for_good";
     }

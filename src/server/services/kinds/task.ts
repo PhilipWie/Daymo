@@ -1,12 +1,12 @@
 // Tasks: subtasks, projects, tags and repeating tasks.
 import { and, asc, isNotNull, or, sql } from "drizzle-orm";
 
-import { tasks, taskTags, timeBlocks } from "../../db/schema";
+import { tasks, taskTags } from "../../db/schema";
 
 import type { Change } from "../change";
 import { positionIn, positionNear } from "../position";
 import { isAnyOf, selectTasks, taskList, type Reader } from "../queries";
-import { isWholeItem, plain, same, type ChangedItem, type Snapshot } from "../snapshot";
+import { isWholeItem, plain, type ChangedItem, type Snapshot } from "../snapshot";
 
 import {
   after,
@@ -33,30 +33,12 @@ const listOf = (item: Snapshot) =>
 function creation(rows: ChangedItem[]) {
   // What goes into the trash as a whole.
   const going = new Set(rows.filter((row) => isWholeItem(row, rows)).map((row) => row.id));
-  const reopened = new Set(
-    rows.filter((row) => row.action === "complete").map((row) => row.id),
-  );
-  // Previous occurrences that get their former next one back.
-  const reclaimed = new Set(
-    rows.flatMap(({ before, after }) =>
-      before && after && !same(before.previousId, after.previousId) ? [before.previousId] : [],
-    ),
-  );
-
   return (now: Snapshot): Snapshot => {
     // It goes into the trash. What goes with its parent or project becomes one
     // group with it.
     const values: Snapshot = { deletedAt: NOW };
     const group = [now.parentId, now.projectId] as string[];
-    let cause = group.find((other) => going.has(other)) ?? null;
-    const previousId = now.previousId as string | null | undefined;
-    if (previousId && reclaimed.has(previousId)) {
-      // The link goes back to the task that had it before.
-      values.previousId = null;
-    } else if (previousId && reopened.has(previousId)) {
-      // Taken back, as when the previous occurrence is reopened.
-      cause ??= previousId;
-    }
+    const cause = group.find((other) => going.has(other)) ?? null;
     values.trashedWith = cause;
     return values;
   };
@@ -167,72 +149,32 @@ async function check(read: Reader, plan: Plan) {
     if (touches("dueDate", "dueTime") && task.dueTime && !task.dueDate) {
       refuse("due_time_without_date");
     }
+    if (touches("lastDate", "dueDate", "dueTime") && task.lastDate) {
+      const fits = !task.dueTime && !!task.dueDate && task.lastDate >= task.dueDate;
+      if (!fits) refuse("last_date_does_not_fit");
+    }
+    const skipped = (task.skippedDates ?? []) as string[];
+    const ofSeries = !!task.doneBefore || skipped.length > 0;
+    if (touches("recurrenceRule", "doneBefore", "skippedDates") && !task.recurrenceRule) {
+      if (ofSeries) refuse("series_changed");
+    }
     if (touches("recurrenceRule", "dueDate", "parentId") && task.recurrenceRule) {
       if (!task.dueDate) refuse("recurrence_without_date");
       if (task.parentId) refuse("recurrence_on_subtask");
-    }
-  }
-  await checkOccurrences(read, plan);
-  await checkPlanned(read, plan);
-}
-
-/**
- * A task that was planned since it was created is not taken away, with its time
- * blocks. Blocks that the same undo removes do not count.
- */
-async function checkPlanned(read: Reader, plan: Plan) {
-  const going = [...plan.task.updates.values()]
-    .filter((item) => item.whole && live(item.current) && !live(after(item)))
-    .map((item) => item.id);
-  if (going.length === 0) return;
-  const blocks = await read
-    .select({ id: timeBlocks.id })
-    .from(timeBlocks)
-    .where(isAnyOf(timeBlocks.taskId, going));
-  const removed = new Set(plan.time_block.removed);
-  if (blocks.some(({ id }) => !removed.has(id))) refuse("task_planned");
-}
-
-/** A task has one next occurrence, so a link must be free before it goes back. */
-async function checkOccurrences(read: Reader, plan: Plan) {
-  const wanted = [...plan.task.updates.values()].flatMap((item) =>
-    changes(item, "previousId") && item.values.previousId
-      ? [{ id: item.id, previousId: item.values.previousId as string }]
-      : [],
-  );
-  if (wanted.length === 0) return;
-  const holders = await read
-    .select({ id: tasks.id, previousId: tasks.previousId })
-    .from(tasks)
-    .where(
-      isAnyOf(
-        tasks.previousId,
-        wanted.map((link) => link.previousId),
-      ),
-    );
-  for (const holder of holders) {
-    const planned = plan.task.updates.get(holder.id);
-    const keeps = !planned || after(planned).previousId === holder.previousId;
-    if (keeps && wanted.some((link) => link.previousId === holder.previousId)) {
-      refuse("occurrence_exists");
     }
   }
 }
 
 async function apply(change: Change, updates: KindPlan["updates"]) {
   const { read } = change;
-  // Tasks without a parent first: of the tasks that an action brings back, the
-  // next occurrence is the first in the history, before its subtasks.
+  // Tasks without a parent first.
   const level = (task: Planned) => (after(task).parentId ? 1 : 0);
   const planned = [...updates.values()].sort((a, b) => level(a) - level(b));
-  // First out of their parents and series, so that no step in between has two
-  // levels, or two next occurrences.
+  // First out of their parents, so that no step in between has two levels.
   for (const task of planned) {
-    for (const link of ["parentId", "previousId"] as const) {
-      if (task.current[link] && changes(task, link)) {
-        await change.update(task.action, "task", [task.id], { [link]: null });
-        task.current = { ...task.current, [link]: null };
-      }
+    if (task.current.parentId && changes(task, "parentId")) {
+      await change.update(task.action, "task", [task.id], { parentId: null });
+      task.current = { ...task.current, parentId: null };
     }
   }
 
@@ -322,6 +264,17 @@ async function detach(change: Change, going: Record<ItemKind, string[]>) {
     followers.map((task) => task.id),
     { previousId: null },
   );
+  // Dates of a series that is deleted stay, as tasks of their own.
+  const occurrences = await read
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(isAnyOf(tasks.seriesId, taskIds), sql`not (${isAnyOf(tasks.id, taskIds)})`));
+  await change.update(
+    "update",
+    "task",
+    occurrences.map((task) => task.id),
+    { seriesId: null, occurrenceDate: null },
+  );
 }
 
 export const taskKind = {
@@ -330,7 +283,15 @@ export const taskKind = {
   titleField: "title",
   references: { projectId: "project", parentId: "task", tagIds: "tag" },
   history: {
-    hidden: ["trashedWith", "previousId", "completedAt"],
+    hidden: [
+      "trashedWith",
+      "previousId",
+      "completedAt",
+      "skippedDates",
+      "doneBefore",
+      "seriesId",
+      "occurrenceDate",
+    ],
     defaults: { status: "open", priority: "none" },
     // A new series starts on its due date, which says it already.
     hiddenWhenNew: ["recurrenceStart"],

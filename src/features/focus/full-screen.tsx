@@ -241,7 +241,12 @@ export function FullScreen({
           <RoundsText state={state} done={done} focus={focus} />
           <div className="flex flex-wrap justify-center gap-2">
             {session ? (
-              <SessionButtons session={session} send={send!} onCancel={() => onAsk(true)} />
+              <SessionButtons
+                onAccent
+                session={session}
+                send={send!}
+                onCancel={() => onAsk(true)}
+              />
             ) : (
               <>
                 {/* Held back, not removed, so that it keeps the focus. */}

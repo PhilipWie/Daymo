@@ -8,11 +8,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { CalendarProvider } from "@/features/calendar/calendar-provider";
-import type { CalendarSnapshot, EventView } from "@/features/calendar/types";
+import type { CalendarSnapshot, TaskEntry } from "@/features/calendar/types";
 import { FocusProvider } from "@/features/focus/focus-provider";
 import type { FocusSnapshot } from "@/features/focus/state";
-import { PlanningProvider } from "@/features/planning/planning-provider";
-import type { BlockView } from "@/features/planning/types";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import type { Snapshot, TaskView } from "@/features/tasks/types";
 import { instantOf } from "@/lib/due-date";
@@ -25,24 +23,16 @@ import { TodayView } from "./today-view";
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 // Mocked without imports of them, which only their own features may have.
-const { sendTask, sendEvent, loadSnapshot, loadCalendar, sendUndo, sendFocus } = vi.hoisted(() => ({
+const { loadTask, sendTask, loadSnapshot, loadCalendar, sendUndo, sendFocus } = vi.hoisted(() => ({
   sendFocus: vi.fn(),
+  loadTask: vi.fn(),
   sendTask: vi.fn(),
-  sendEvent: vi.fn(),
   loadSnapshot: vi.fn(),
   loadCalendar: vi.fn(),
   sendUndo: vi.fn(),
 }));
-vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
-vi.mock("@/features/calendar/api", () => ({
-  loadCalendar,
-  sendChange: sendEvent,
-}));
-vi.mock("@/features/planning/api", () => ({
-  // Never answered.
-  sendBlock: vi.fn(() => new Promise(() => {})),
-  loadBlockTask: vi.fn(),
-}));
+vi.mock("@/features/tasks/api", () => ({ loadSnapshot, loadTask, sendChange: sendTask }));
+vi.mock("@/features/calendar/api", () => ({ loadCalendar }));
 vi.mock("@/features/focus/api", () => ({
   loadFocus: vi.fn(async () => ({ status: "offline" })),
   loadTotal: vi.fn(async () => ({ total: 0 })),
@@ -75,38 +65,28 @@ const task = (title: string, values: Partial<TaskView> = {}): TaskView => ({
   ...values,
 });
 
-const event = (title: string, start: string, end: string): EventView => ({
+/** A task with a time, as the calendar has it. */
+const entry = (title: string, start: string, end: string): TaskEntry => ({
   id: title,
   title,
   notes: "",
-  version: 1,
-  occurrenceDate: null,
-  changed: false,
-  completed: false,
-  allDay: false,
-  startsAt: at(start),
-  endsAt: at(end),
-  timezone: zone,
-  startDate: null,
-  endDate: null,
-});
-
-const block: BlockView = {
-  id: "block",
-  taskId: "Planned task",
-  title: "Planned task",
-  startsAt: at("14:00"),
-  endsAt: at("15:00"),
-  version: 1,
-  completed: false,
   priority: "none",
-  taskVersion: 1,
-  parentId: null,
-  recurrenceRule: null,
+  version: 1,
   projectId: null,
   projectName: null,
   projectColor: null,
-};
+  parent: null,
+  date: day,
+  lastDate: null,
+  dueTime: `${start}:00`,
+  estimateMinutes: (Date.parse(at(end)) - Date.parse(at(start))) / 60_000,
+  state: "open",
+  overdue: false,
+  repeats: false,
+  occurrenceDate: null,
+  seriesId: null,
+});
+const planned = entry("Planned task", "14:00", "15:00");
 
 const snapshot = (open: TaskView[], completed: TaskView[] = []): Snapshot => ({
   readAt: now,
@@ -114,15 +94,12 @@ const snapshot = (open: TaskView[], completed: TaskView[] = []): Snapshot => ({
   lists: { today: { open, completed, completedTotal: completed.length } },
 });
 
-const calendar = (events: EventView[] = [], blocks: BlockView[] = []): CalendarSnapshot => ({
+const calendar = (tasks: TaskEntry[] = []): CalendarSnapshot => ({
   readAt: now,
   from: day,
   to: day,
   timeZone: zone,
-  series: {},
-  events,
-  tasks: [],
-  blocks,
+  tasks,
 });
 
 const focus: FocusSnapshot = {
@@ -153,8 +130,7 @@ beforeEach(() => {
   loadSnapshot.mockResolvedValue({ status: "offline" });
   sendTask.mockImplementation(() => new Promise((resolve) => unanswered.push(resolve)));
   loadCalendar.mockResolvedValue({ status: "offline" });
-  // Never answered: what is shown is what was typed.
-  sendEvent.mockImplementation(() => new Promise(() => {}));
+  loadTask.mockResolvedValue({ status: "offline" });
 });
 afterEach(async () => {
   // Each answer lets the next request of the queue go.
@@ -174,13 +150,11 @@ function app(tasks: Snapshot, entries: CalendarSnapshot) {
   return (
     <ChangesProvider>
       <FocusProvider>
-        <PlanningProvider>
           <TasksProvider>
             <CalendarProvider>
               <TodayView tasks={tasks} calendar={entries} focus={focus} now={now} />
             </CalendarProvider>
           </TasksProvider>
-        </PlanningProvider>
       </FocusProvider>
     </ChangesProvider>
   );
@@ -216,7 +190,7 @@ const postpone = (name: string) =>
 
 describe("TodayView", () => {
   it("has the title and the date, and one list in the page", async () => {
-    await show(snapshot([task("One"), task("Two")]), calendar([], []));
+    await show(snapshot([task("One"), task("Two")]), calendar());
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Heute");
     expect(screen.getByText("Montag, 3. Mai")).toBeTruthy();
@@ -226,20 +200,17 @@ describe("TodayView", () => {
     expect(screen.queryByRole("button", { name: "Neue Aufgabe" })).toBeNull();
   });
 
-  it("says the project of a block, which its color shows", async () => {
-    const inProject = { ...block, projectName: "Haushalt", projectColor: "#64748b" };
-    await show(
-      snapshot([task("Planned task", { dueDate: null })]),
-      calendar([], [inProject]),
-    );
+  it("says the project of an entry, which its color shows", async () => {
+    const inProject = { ...planned, projectName: "Haushalt", projectColor: "#64748b" };
+    await show(snapshot([]), calendar([inProject]));
 
     expect(within(planList()).getByRole("button").textContent).toMatch(/15:00, Haushalt$/);
   });
 
-  it("shows events and blocks by time, with full names, and the present time", async () => {
+  it("shows the entries by time, with full names, and the present time", async () => {
     await show(
-      snapshot([task("Planned task", { dueDate: null })]),
-      calendar([event("Late", "16:00", "16:05"), event("Early", "09:00", "10:00")], [block]),
+      snapshot([]),
+      calendar([entry("Early", "09:00", "10:00"), planned, entry("Late", "16:00", "16:15")]),
     );
 
     const names = within(planList())
@@ -247,15 +218,15 @@ describe("TodayView", () => {
       .map((button) => button.textContent);
     expect(names).toEqual([
       "Early 09:00 – 10:00",
-      "Geplante Aufgabe: Planned task 14:00 – 15:00",
-      "Late 16:00 – 16:05",
+      "Planned task 14:00 – 15:00",
+      "Late 16:00 – 16:15",
     ]);
   });
 
   it("has all hours, also for what is early or late", async () => {
     await show(
       snapshot([]),
-      calendar([event("Dawn", "06:30", "07:00"), event("Night", "22:00", "23:30")]),
+      calendar([entry("Dawn", "06:30", "07:00"), entry("Night", "22:00", "23:30")]),
     );
 
     expect(hours()).toBe(24);
@@ -265,49 +236,29 @@ describe("TodayView", () => {
   it("puts overlapping entries side by side", async () => {
     await show(
       snapshot([]),
-      calendar([event("A", "09:00", "10:00"), event("B", "09:30", "10:30")]),
+      calendar([entry("A", "09:00", "10:00"), entry("B", "09:30", "10:30")]),
     );
 
     const items = within(planList()).getAllByRole("listitem");
     expect(items.map((item) => item.style.left)).toEqual(["0%", "50%"]);
   });
 
-  it("has whole days above the axis, but no due task without a block", async () => {
-    const trip: EventView = {
-      ...event("Trip", "00:00", "01:00"),
-      allDay: true,
-      startsAt: null,
-      endsAt: null,
-      timezone: null,
-      startDate: day,
-      endDate: day,
-    };
-    const due = {
-      id: "Due",
-      title: "Due",
-      priority: "none",
-      version: 1,
-      projectId: null,
-      projectName: null,
-      projectColor: null,
-      dueDate: day,
-      dueTime: null,
-    } as CalendarSnapshot["tasks"][number];
-    await show(snapshot([task("Due")]), { ...calendar([trip]), tasks: [due] });
+  it("has tasks without a time above the axis", async () => {
+    const trip = { ...entry("Trip", "00:00", "01:00"), dueTime: null, estimateMinutes: null };
+    await show(snapshot([task("Trip")]), calendar([trip]));
 
     const above = within(plan()).getByRole("list", { name: "Ganztägig und fällig" });
     expect(within(above).getByRole("button", { name: "Trip" })).toBeTruthy();
-    expect(within(plan()).queryByText("Due")).toBeNull();
-    expect(agenda().getByRole("button", { name: "Due" })).toBeTruthy();
+    expect(agenda().getByRole("button", { name: "Trip" })).toBeTruthy();
   });
 
-  it("opens a time block from the schedule", async () => {
-    await show(snapshot([task("Planned task")]), calendar([], [block]));
+  it("opens a task from the schedule", async () => {
+    await show(snapshot([task("Planned task")]), calendar([planned]));
 
     fireEvent.click(within(planList()).getByRole("button", { name: /Planned task/ }));
     await act(async () => {});
 
-    expect(screen.getByRole("dialog").textContent).toContain("Planned task");
+    expect(loadTask).toHaveBeenCalledWith("Planned task");
   });
 
   it("shows completed tasks struck through at the end, and an empty day", async () => {
@@ -322,11 +273,8 @@ describe("TodayView", () => {
     expect(screen.getByRole("heading", { name: "Für heute steht nichts an" })).toBeTruthy();
   });
 
-  it("moves a task to tomorrow at once, with its block", async () => {
-    await show(
-      snapshot([task("Planned task"), task("Stays")]),
-      calendar([], [block]),
-    );
+  it("moves a task to tomorrow at once", async () => {
+    await show(snapshot([task("Planned task"), task("Stays")]), calendar([planned]));
 
     postpone("Planned task");
     await act(async () => {});
@@ -335,36 +283,49 @@ describe("TodayView", () => {
     expect(within(openList()).getByRole("button", { name: "Stays" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Termine" })).toBeNull();
     expect(sendTask.mock.calls[0]![0]).toEqual({
-      type: "postpone",
+      type: "update",
       id: "Planned task",
-      input: {
-        to: "2027-05-04",
-        expectedVersion: 1,
-        blocks: [{ id: "block", version: 1 }],
-      },
+      input: { dueDate: "2027-05-04", expectedVersion: 1 },
     });
   });
 
-  const own = (id: string, values: Partial<TaskView> = {}) =>
-    [task("Planned task", { id, ...values }), { ...block, taskId: id }] as const;
-  const planned = () => within(openList()).queryByRole("button", { name: /^Planned task/ });
+  it("moves only the date of a series", async () => {
+    const series = task("Daily", {
+      recurrenceRule: "FREQ=DAILY",
+      dueDate: "2027-05-02",
+      dueDates: ["2027-05-02", day],
+    });
+    await show(snapshot([series]), calendar());
+    const rows = () => within(openList()).getAllByRole("button", { name: /^Daily/ });
+    expect(rows()).toHaveLength(2);
 
-  it.each([["conflict"], ["offline"]])(
-    "brings task and block back after %s",
-    async (status) => {
-      const [item, its] = own(status!);
-      sendTask.mockResolvedValue({
-        outcome: status === "conflict" ? { status, current: item } : { status },
-      });
-      await show(snapshot([item, task("Stays")]), calendar([], [its]));
+    fireEvent.click(rows()[0]!);
+    openMore();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Auf morgen" }));
+    await act(async () => {});
 
-      postpone("Planned task");
-      await act(async () => {});
+    expect(rows()).toHaveLength(1);
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({
+      type: "update",
+      id: "Daily",
+      input: { dueDate: "2027-05-04", occurrenceDate: "2027-05-02" },
+    });
+  });
 
-      expect(planned()).toBeTruthy();
-      expect(within(planList()).getAllByRole("button")).toHaveLength(1);
-    },
-  );
+  it.each([["conflict"], ["offline"]])("brings the task back after %s", async (status) => {
+    const id = status!;
+    const item = task("Planned task", { id });
+    sendTask.mockResolvedValue({
+      outcome: status === "conflict" ? { status, current: item } : { status },
+    });
+    await show(snapshot([item, task("Stays")]), calendar([{ ...planned, id }]));
+
+    postpone("Planned task");
+    await act(async () => {});
+
+    expect(within(openList()).getByRole("button", { name: /^Planned task/ })).toBeTruthy();
+    expect(within(planList()).getAllByRole("button")).toHaveLength(1);
+  });
 
   it("completes and reopens a task within the list of today", async () => {
     await show(snapshot([task("One"), task("Two")]), calendar());
@@ -378,41 +339,6 @@ describe("TodayView", () => {
     await act(async () => {});
     expect(within(openList()).getByRole("button", { name: "One" })).toBeTruthy();
     expect(doneList()).toBeNull();
-  });
-
-  it("keeps the postponed block away until a newer calendar is read", async () => {
-    const [item, its] = own("kept", { dueDate: null });
-    sendTask.mockResolvedValue({
-      outcome: { status: "ok", item, changed: true, changeId: "change", versions: [] },
-    });
-    loadCalendar.mockResolvedValue({ status: "offline" });
-    await show(snapshot([item, task("Stays")]), calendar([], [its]));
-
-    postpone("Planned task");
-    await act(async () => {});
-
-    // The answer is in, the calendar is still the old one.
-    expect(screen.queryByRole("list", { name: "Termine" })).toBeNull();
-
-    loadCalendar.mockResolvedValue({ ...calendar([], [its]), readAt: now + 1 });
-    await act(async () => void window.dispatchEvent(new Event("online")));
-    expect(planList()).toBeTruthy();
-  });
-
-  it("hides a planned task at once whose earlier block stays behind", async () => {
-    const [item, its] = own("early", { dueDate: null });
-    const early = { ...its, id: "early", startsAt: at("07:00"), endsAt: at("08:00") };
-    const late = { ...its, startsAt: at("09:00"), endsAt: at("10:00") };
-    await show(
-      snapshot([item, task("Stays")]),
-      calendar([], [early, late]),
-    );
-
-    postpone("Planned task");
-    await act(async () => {});
-
-    expect(planned()).toBeNull();
-    expect(within(planList()).getAllByRole("button")).toHaveLength(1);
   });
 
   it.each([
@@ -435,7 +361,7 @@ describe("TodayView", () => {
     expect(openList().children).toHaveLength(0);
     expect(hours()).toBe(24);
     expect(within(plan()).getByRole("group", { name: /./ })).toBeTruthy();
-    expect(within(plan()).getByText("Heute keine Termine und keine eingeplante Zeit.")).toBeTruthy();
+    expect(within(plan()).getByText("Heute steht nichts im Tagesplan.")).toBeTruthy();
   });
 
   it("shows the page also with a zone that the browser does not know", async () => {
@@ -443,7 +369,7 @@ describe("TodayView", () => {
     const tasks = snapshot([task("Planned task", { dueTime: "15:00" })]);
     tasks.meta.timeZone = unknown;
     await show(tasks, {
-      ...calendar([event("Dinner", "19:00", "20:00")], [block]),
+      ...calendar([planned, entry("Dinner", "19:00", "20:00")]),
       timeZone: unknown,
     });
 
@@ -462,7 +388,7 @@ describe("TodayView", () => {
     await act(() => vi.advanceTimersByTimeAsync(180_000));
 
     expect(router.refresh).not.toHaveBeenCalled();
-    expect(screen.getByText("Heute keine Termine und keine eingeplante Zeit.")).toBeTruthy();
+    expect(screen.getByText("Heute steht nichts im Tagesplan.")).toBeTruthy();
   });
 
   it("asks again after midnight while the server is still on the old day", async () => {
@@ -477,7 +403,7 @@ describe("TodayView", () => {
     // The minute changes, and so does the day. The refresh brings nothing new.
     await wait(60_000);
     expect(router.refresh).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Heute keine Termine und keine eingeplante Zeit.")).toBeNull();
+    expect(screen.queryByText("Heute steht nichts im Tagesplan.")).toBeNull();
     expect(screen.getAllByText(/Wird geladen|Lädt/).length).toBeGreaterThan(0);
     expect(within(plan()).getByText(/Wird geladen|Lädt/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Yesterday" })).toBeNull();
@@ -526,13 +452,11 @@ describe("the list of TodayView", () => {
     renderWithMessages(
       <ChangesProvider>
         <FocusProvider>
-          <PlanningProvider>
             <TasksProvider>
               <CalendarProvider>
                 <TodayView tasks={snapshot([])} calendar={calendar()} focus={running} now={now} />
               </CalendarProvider>
             </TasksProvider>
-          </PlanningProvider>
         </FocusProvider>
       </ChangesProvider>,
     );
@@ -545,15 +469,12 @@ describe("the list of TodayView", () => {
       inProject,
       task("Meter", { dueDate: "2027-05-02" }),
       task("Old", { dueDate: "2027-04-20" }),
-      task("Planned task"),
+      task("Untimed"),
     ]);
     tasks.meta.projects = [
       { id: "p", name: "Haushalt", color: "#64748b", archived: false } as never,
     ];
-    await show(
-      tasks,
-      calendar([event("Over", "09:00", "10:00"), event("Dinner", "19:00", "20:00")], [block]),
-    );
+    await show(tasks, calendar([entry("Report", "16:00", "16:30")]));
 
     expect(screen.getByRole("link", { name: "Einstellungen" }).getAttribute("href")).toBe(
       "/settings",
@@ -561,68 +482,14 @@ describe("the list of TodayView", () => {
     expect(rows()).toEqual([
       "Old, Überfällig: 20. Apr.",
       "Meter, Überfällig: Gestern",
-      "Planned task 14:00",
+      "Untimed",
       "Report 16:00",
-      "Dinner, Termin, 19:00",
     ]);
     expect(
       agenda().getByRole("checkbox", { name: "Erledigt: Report, Projekt: Haushalt" }),
     ).toBeTruthy();
-    expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
-  });
-
-  it("ticks an event off in the list, at once and without opening it", async () => {
-    const dinner = event("Dinner", "19:00", "20:00");
-    const item = { ...dinner, completed: true };
-    sendEvent.mockResolvedValueOnce({
-      outcome: { status: "ok", item, changed: true, changeId: null, versions: [] },
-    });
-    await show(snapshot([]), calendar([dinner]));
-
-    const box = agenda().getByRole("checkbox", { name: "Dinner erledigt" });
-    expect(box.closest("button:not([role])")).toBeNull();
-    fireEvent.click(box);
-    await act(async () => {});
-
-    expect(box.getAttribute("aria-checked")).toBe("true");
-    expect(sendEvent.mock.calls[0]![0]).toMatchObject({ type: "complete", id: "Dinner" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(rows()).toEqual(["Dinner, Termin, erledigt, 19:00"]);
-  });
-
-  it("lists a task at a time once, and shows it in the schedule", async () => {
-    const due = {
-      id: "Report",
-      title: "Report",
-      priority: "none" as const,
-      version: 1,
-      projectId: null,
-      projectName: null,
-      projectColor: null,
-      dueDate: day,
-      dueTime: "16:00:00",
-      estimateMinutes: null,
-      completed: false,
-      repeats: false,
-    };
-    await show(snapshot([task("Report", { dueTime: "16:00" })]), {
-      ...calendar([event("Dinner", "19:00", "20:00")]),
-      tasks: [due],
-    });
-
-    expect(rows()).toEqual(["Report 16:00", "Dinner, Termin, 19:00"]);
     expect(within(planList()).getByRole("checkbox", { name: "Report erledigt" })).toBeTruthy();
-    expect(planList().textContent).toContain("16:00 – 16:30");
-  });
-
-  it("opens an event", async () => {
-    await show(snapshot([]), calendar([event("Dinner", "19:00", "20:00")]));
-
-    fireEvent.click(agenda().getByRole("button", { name: /Dinner/ }));
-
-    expect(within(screen.getByRole("dialog")).getByRole("heading").textContent).toBe(
-      "Termin bearbeiten",
-    );
+    expect(agenda().queryByRole("button", { name: /auf morgen/ })).toBeNull();
   });
 
   it("folds done tasks away, and completes and reopens", async () => {
@@ -713,7 +580,7 @@ describe("the list of TodayView", () => {
     sendUndo.mockResolvedValue({ outcome: { status: "offline" } });
     await show(
       snapshot([task("Planned task"), task("Stays")]),
-      calendar([], [block]),
+      calendar([planned]),
     );
 
     const dialog = openAll("Planned task");
@@ -722,9 +589,9 @@ describe("the list of TodayView", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(sendTask.mock.calls[0]![0]).toEqual({
-      type: "postpone",
+      type: "update",
       id: "Planned task",
-      input: { to: "2027-05-04", expectedVersion: 1, blocks: [{ id: "block", version: 1 }] },
+      input: { dueDate: "2027-05-04", expectedVersion: 1 },
     });
     expect(rows()).toEqual(["Stays"]);
 
@@ -754,7 +621,7 @@ describe("the list of TodayView", () => {
     expect(sendTask).not.toHaveBeenCalled();
     fireEvent.click(openAll("One").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
-    expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "postpone", id: "One" });
+    expect(sendTask.mock.calls[0]![0]).toMatchObject({ type: "update", id: "One", input: { dueDate: "2027-05-04" } });
   });
 
   it("starts a focus session from the dialog", async () => {
@@ -777,24 +644,24 @@ describe("the list of TodayView", () => {
   it("lists subtasks of a listed task, which can be completed and moved", async () => {
     const parent = task("Parent", {
       subtasks: [
-        child("Planned task"),
+        child("Timed", { dueDate: day, dueTime: "14:00" }),
         child("Due", { dueDate: day }),
         child("Late", { dueDate: "2027-05-02" }),
       ],
     });
-    await show(snapshot([parent]), calendar([], [block]));
+    await show(snapshot([parent]), calendar());
 
     expect(rows()).toEqual([
       "Late Teil von „Parent“, Überfällig: Gestern",
       "Parent",
       "Due Teil von „Parent“",
-      "Planned task Teil von „Parent“ 14:00",
+      "Timed Teil von „Parent“ 14:00",
     ]);
     fireEvent.click(agenda().getByRole("checkbox", { name: "Erledigt: Due" }));
     await act(async () => {});
     expect(rows()).toHaveLength(3);
 
-    fireEvent.click(openAll("Planned task").getByRole("button", { name: "Auf morgen" }));
+    fireEvent.click(openAll("Timed").getByRole("button", { name: "Auf morgen" }));
     await act(async () => {});
     expect(rows()).toHaveLength(2);
   });
@@ -871,23 +738,6 @@ describe("the list of TodayView", () => {
     expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
   });
 
-  it("keeps the dialog open if nothing is left to move at the press", async () => {
-    const planned = task("Planned task", { dueDate: null });
-    await show(snapshot([planned]), calendar([], [block]));
-    const dialog = openAll("Planned task");
-    const button = dialog.getByRole("button", { name: "Auf morgen" });
-
-    // The next day, on which the block is over and the task not of today.
-    vi.setSystemTime(now + 86_400_000);
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    fireEvent.click(button);
-    await act(async () => {});
-
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(dialog.queryByRole("button", { name: "Auf morgen" })).toBeNull();
-    expect(sendTask).not.toHaveBeenCalled();
-  });
-
   it("keeps what was typed before the page was ready", async () => {
     const page = (
       <NextIntlClientProvider locale="de" messages={messages} timeZone={zone}>
@@ -907,16 +757,6 @@ describe("the list of TodayView", () => {
     expect(screen.getByRole("button", { name: "Mehr Angaben" })).toBeTruthy();
     await act(async () => root.unmount());
     container.remove();
-  });
-
-  it("does not open an event that is still being saved", async () => {
-    const saving = { ...event("Dinner", "19:00", "20:00"), pending: true };
-    await show(snapshot([]), calendar([saving]));
-
-    const button = agenda().getByRole("button", { name: /Dinner/ });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(button);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("says that nothing is open when only done tasks are left", async () => {
@@ -1002,7 +842,7 @@ describe("the list of TodayView", () => {
   });
 });
 
-// Last, as its blocks and events are never answered, which holds up the queue.
+// Last, as its changes are never answered, which holds up the queue.
 describe("new entries in the schedule", () => {
   const scroller = () => plan().querySelector<HTMLElement>("[data-scrolls]")!;
   /** The axis at 100 px an hour, scrolled 100 px down. */
@@ -1026,13 +866,13 @@ describe("new entries in the schedule", () => {
   const dialog = () => screen.getByRole("dialog");
   const value = (name: string) =>
     dialog().querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
-  const times = () => ["startDate", "startTime", "endTime"].map(value);
+  const times = () => ["dueDate", "dueTime", "estimateMinutes"].map(value);
   const save = async (title: string) => {
     fireEvent.change(within(dialog()).getByLabelText("Titel"), { target: { value: title } });
     fireEvent.click(within(dialog()).getByRole("button", { name: "Speichern" }));
     await act(async () => {});
   };
-  const early = event("Early", "09:00", "10:00");
+  const early = entry("Early", "09:00", "10:00");
 
   it("start at the half hour of a click on a free place, also between entries", async () => {
     await show(snapshot([]), calendar([early]));
@@ -1041,30 +881,10 @@ describe("new entries in the schedule", () => {
     axis();
     click(planList());
 
-    expect(times()).toEqual([day, "10:30", "11:30"]);
+    expect(times()).toEqual([day, "10:30", "60"]);
   });
 
-  it("appear in the schedule when saved as an event, with the focus on it", async () => {
-    sendEvent.mockImplementation(async ({ input }) => {
-      const item = { ...event(input.id, "10:30", "11:30"), title: input.title };
-      const outcome = { status: "ok", item, changed: true, changeId: "c", versions: [] };
-      return { outcome, snapshot: { ...calendar([item]), readAt: now + 1 } };
-    });
-    await show(snapshot([]), calendar());
-
-    click(axis());
-    // Only an entry of several days is an event.
-    fireEvent.change(within(dialog()).getByLabelText("Letzter Tag"), {
-      target: { value: "2027-05-04" },
-    });
-    await save("Lunch");
-
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const made = within(planList()).getByRole("button", { name: "Lunch 10:30 – 11:30" });
-    expect(document.activeElement).toBe(made);
-  });
-
-  it("appear in the schedule when saved as a task", async () => {
+  it("appear in the schedule when saved", async () => {
     await show(snapshot([]), calendar());
 
     click(axis());
@@ -1081,8 +901,7 @@ describe("new entries in the schedule", () => {
     axis();
     click(within(planList()).getByRole("button", { name: /Early/ }));
 
-    expect(within(dialog()).getByRole("heading").textContent).toBe("Termin bearbeiten");
-    expect(value("startTime")).toBe("09:00");
+    expect(loadTask).toHaveBeenCalledWith("Early");
   });
 
   it("have the time that was dragged over in the schedule", async () => {
@@ -1095,7 +914,7 @@ describe("new entries in the schedule", () => {
     act(() => void fireEvent.pointerMove(window, { ...mouse, buttons: 1, clientY: at(14) }));
     act(() => void fireEvent.pointerUp(window, { ...mouse, clientY: at(14) }));
 
-    expect(times()).toEqual([day, "12:00", "14:00"]);
+    expect(times()).toEqual([day, "12:00", "120"]);
   });
 
   it("have no row above the schedule that entries are dropped on", async () => {
@@ -1119,7 +938,7 @@ describe("new entries in the schedule", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
 
-    expect(times()).toEqual([day, "13:00", "14:00"]);
+    expect(times()).toEqual([day, "13:00", "60"]);
   });
 
   it("show the half hour under the mouse, but not over an entry or for a finger", async () => {
@@ -1137,7 +956,8 @@ describe("new entries in the schedule", () => {
 
 describe("the schedule as in the calendar", () => {
   const mouse = { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 50 };
-  const entry = (name: string) => within(planList()).getByRole("button", { name: new RegExp(name) });
+  const entryAt = (name: string) =>
+    within(planList()).getByRole("button", { name: new RegExp(name) });
   /** The axis at 1 px a minute, as jsdom has no layout. */
   beforeEach(() => {
     window.innerHeight = 5000;
@@ -1149,35 +969,19 @@ describe("the schedule as in the calendar", () => {
   afterEach(() => vi.restoreAllMocks());
 
   async function drag(name: string, from: number, to: number) {
-    fireEvent.pointerDown(entry(name), { ...mouse, button: 0, clientY: from * 60 });
+    fireEvent.pointerDown(entryAt(name), { ...mouse, button: 0, clientY: from * 60 });
     act(() => void fireEvent.pointerMove(window, { ...mouse, buttons: 1, clientY: to * 60 }));
     await act(async () => void fireEvent.pointerUp(window, { ...mouse, clientY: to * 60 }));
   }
 
-  it("moves a block by dragging it", async () => {
-    await show(snapshot([task("Planned task", { dueDate: null })]), calendar([], [block]));
-    expect(entry("Planned task").textContent).toContain("14:00 – 15:00");
+  it("moves an entry by dragging it", async () => {
+    await show(snapshot([]), calendar([planned]));
+    expect(entryAt("Planned task").textContent).toContain("14:00 – 15:00");
 
     await drag("Planned task", 14.5, 16.5);
 
     // At once. The queue may still wait for an answer of an earlier test.
-    expect(entry("Planned task").textContent).toContain("16:00 – 17:00");
-  });
-
-  it("asks about a series after dragging one of it, outside of what phones hide", async () => {
-    const date = at("09:00");
-    const one: EventView = { ...event("Course", "09:00", "10:00"), occurrenceDate: date };
-    await show(snapshot([]), {
-      ...calendar([one]),
-      series: { Course: { ...one, occurrenceDate: null, recurrenceRule: "FREQ=WEEKLY" } as never },
-    });
-
-    await drag("Course", 9.5, 11.5);
-
-    const question = screen.getByRole("dialog");
-    expect(within(question).getByRole("button", { name: "Ganze Serie" })).toBeTruthy();
-    expect(plan().contains(question)).toBe(false);
-    expect(sendEvent).not.toHaveBeenCalled();
+    expect(entryAt("Planned task").textContent).toContain("16:00 – 17:00");
   });
 
   it("zooms by key, but not from a field or where the schedule is hidden", async () => {

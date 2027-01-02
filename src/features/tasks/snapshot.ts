@@ -5,11 +5,7 @@ import { authorOf, type Author } from "@/server/services/actor";
 import type { Session } from "@/server/services/auth";
 import { listProjectsWithCounts } from "@/server/services/projects";
 import { listTagsWithCounts } from "@/server/services/tags";
-import {
-  maxPlannedTasks,
-  plannedTimes,
-  type PlannedTime,
-} from "@/server/services/time-blocks";
+import { listDueToday } from "@/server/services/calendar";
 import {
   countInbox,
   listAllTasks,
@@ -37,6 +33,19 @@ function value<T>(result: { status: "ok"; value: T } | { status: string }): T {
   return (result as { value: T }).value;
 }
 
+/** Says which dates of the series are due by today, as one series is one task. */
+async function addDueDates(by: Author, tasks: TaskView[]) {
+  const dates = new Map<string, string[]>();
+  for (const entry of value(await listDueToday(by)).due) {
+    if (entry.occurrenceDate) {
+      dates.set(entry.id, [...(dates.get(entry.id) ?? []), entry.occurrenceDate]);
+    }
+  }
+  for (const task of tasks) {
+    if (task.recurrenceRule) task.dueDates = dates.get(task.id) ?? [];
+  }
+}
+
 async function readList(by: Author, key: ListKey): Promise<TaskLists> {
   const read =
     key === all
@@ -52,26 +61,9 @@ async function readList(by: Author, key: ListKey): Promise<TaskLists> {
         subtasks.filter((subtask) => subtask.parentId === task.id),
       ),
     );
-  return { open: views(open), completed: views(completed), completedTotal, ...rest };
-}
-
-/** Gives these tasks and their subtasks their planned times. */
-export async function addPlanned(session: Session, tasks: TaskView[]) {
-  const by = authorOf(session);
-  const all = tasks.flatMap((task) => [task, ...task.subtasks]);
-  // A task can be in two lists. The service takes only so many at once.
-  const ids = [...new Set(all.map((task) => task.id))];
-  const times: Record<string, PlannedTime> = {};
-  for (let from = 0; from < ids.length; from += maxPlannedTasks) {
-    const taskIds = ids.slice(from, from + maxPlannedTasks);
-    Object.assign(times, value(await plannedTimes(by, { taskIds })));
-  }
-  for (const task of all) {
-    const found = times[task.id];
-    if (!found) continue;
-    const { startsAt, endsAt, ...rest } = found;
-    task.planned = { ...rest, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
-  }
+  const list = { open: views(open), completed: views(completed), completedTotal, ...rest };
+  if (key === todayList) await addDueDates(by, list.open);
+  return list;
 }
 
 /** The lists that a change asks to have back with its answer. */
@@ -88,10 +80,6 @@ export async function readSnapshot(session: Session, keys: ListKey[]): Promise<S
   const readAt = Date.now();
   const lists: Snapshot["lists"] = {};
   for (const key of new Set(keys)) lists[key] = await readList(by, key);
-  await addPlanned(
-    session,
-    Object.values(lists).flatMap(({ open, completed }) => [...open, ...completed]),
-  );
   return {
     readAt,
     lists,

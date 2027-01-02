@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { RepeatInputs } from "@/components/repeat-inputs";
 import { formatPlainDate } from "@/lib/format";
@@ -22,7 +22,6 @@ type RepeatFieldProps = {
   /** The date that was filled in because a repetition needs one. */
   proposed: boolean;
   onChange: (repeat: Repeat) => void;
-  onRestart: (restart: boolean) => void;
 };
 
 /** A change is read out when nothing has been typed for this long. */
@@ -30,16 +29,15 @@ const SETTLED = 800;
 
 /** How often a task repeats, with the rule in words and the dates that follow. */
 export function RepeatField(props: RepeatFieldProps) {
-  const { draft, base, errors, readOnly, proposed, onChange, onRestart } = props;
+  const { draft, base, errors, readOnly, proposed, onChange } = props;
   const t = useTranslations("Tasks");
   const words = useTranslations("Recurrence");
   const locale = useLocale();
-  const id = useId();
   const { repeat, dueDate } = draft;
 
   const rule = ruleOf(repeat);
   const valid = rule !== null && "rule" in parseRule(rule);
-  const { start, offered } = seriesStart(base, draft);
+  const start = seriesStart(base, draft);
   const parts = valid ? describeRule(rule, start || null) : null;
   const query =
     valid && dueDate && start
@@ -54,11 +52,9 @@ export function RepeatField(props: RepeatFieldProps) {
       ? null
       : next === "loading" || next === "failed"
         ? t(`repeat.${next}`)
-        : "blocked" in next
-          ? t(next.blocked === "exists" ? "repeat.blockedExists" : "repeat.blockedDeleted")
-          : next.dates.length === 0
-            ? t("repeat.last")
-            : t("repeat.next", { dates: next.dates.map(date).join(" · ") });
+        : next.dates.length === 0
+          ? t("repeat.last")
+          : t("repeat.next", { dates: next.dates.map(date).join(" · ") });
 
   // A count is of the series, and a new series counts from the start.
   const countsAgain =
@@ -101,35 +97,11 @@ export function RepeatField(props: RepeatFieldProps) {
           {text && <p className="font-medium">{text}</p>}
           {coming && <p className="text-muted">{coming}</p>}
           {countsAgain && <p>{countsAgain}</p>}
-          {offered && (
-            <div>
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-base">
-                <input
-                  type="checkbox"
-                  name="restart"
-                  checked={draft.restart}
-                  aria-disabled={readOnly || undefined}
-                  aria-describedby={`${id}-restart-hint`}
-                  onChange={(event) => onRestart(event.target.checked)}
-                  className="size-5 shrink-0 accent-accent"
-                />
-                {t("repeat.restart")}
-              </label>
-              <p id={`${id}-restart-hint`} className="text-muted">
-                {t("repeat.restartHint")}
-              </p>
-            </div>
-          )}
           {parts?.frequency === "MONTHLY" && parts.day !== null && parts.day > 28 && (
             <p className="text-muted">{t("repeat.shortMonths", { day: parts.day })}</p>
           )}
           {parts?.frequency === "YEARLY" && start.endsWith("-02-29") && (
             <p className="text-muted">{t("repeat.leapYears")}</p>
-          )}
-          {base?.recurrenceRule && (
-            <p className="text-muted">
-              {t(base.status === "open" ? "repeat.scope" : "repeat.scopeDone")}
-            </p>
           )}
         </div>
       )}

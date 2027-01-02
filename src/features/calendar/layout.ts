@@ -3,14 +3,14 @@
 import type { PlainDate } from "@/lib/format";
 import { localTimeAt } from "@/lib/time-zone";
 
-import { eventDays, isBar } from "./rows";
-import { eventKey, type EventView, type TimedEventView } from "./types";
+import { entryDays, isBar } from "./rows";
+import { entryKey, type EntryView, type TimedEntry } from "./types";
 import { defaultZoom, minPieceMinutes } from "./zoom";
 
 export const dayMinutes = 24 * 60;
 
 export type Piece = {
-  event: TimedEventView;
+  event: TimedEntry;
   /**
    * The box to draw, in minutes of the wall clock. At least as long as the
    * minimum, so not always the times of the event.
@@ -31,8 +31,8 @@ function minutesOfDay(instant: string, timeZone: string) {
   return { date: local.slice(0, 10), minute };
 }
 
-function pieceOf(event: TimedEventView, day: PlainDate, timeZone: string, min: number) {
-  const { first, last } = eventDays(event, timeZone);
+function pieceOf(event: TimedEntry, day: PlainDate, timeZone: string, min: number) {
+  const { first, last } = entryDays(event, timeZone);
   if (day < first || day > last) return [];
   const continuesBefore = first < day;
   const continuesAfter = last > day;
@@ -54,14 +54,14 @@ function pieceOf(event: TimedEventView, day: PlainDate, timeZone: string, min: n
  * piece is drawn at least, which depends on the size of the hours.
  */
 export function layoutDay(
-  events: EventView[],
+  events: EntryView[],
   day: PlainDate,
   timeZone: string,
   min = minPieceMinutes(defaultZoom),
 ): Piece[] {
   const pieces: Piece[] = events
     .flatMap((event) => (event.allDay || isBar(event) ? [] : pieceOf(event, day, timeZone, min)))
-    .sort((a, b) => a.start - b.start || b.end - a.end || eventKey(a.event).localeCompare(eventKey(b.event)));
+    .sort((a, b) => a.start - b.start || b.end - a.end || entryKey(a.event).localeCompare(entryKey(b.event)));
 
   // A group is a chain of overlaps. `ends` has the end of each of its columns.
   let group: Piece[] = [];

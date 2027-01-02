@@ -93,6 +93,21 @@ describe("/api/focus", () => {
     expect((await get(`?date=${today()}&date=${today()}`)).status).toBe(400);
   });
 
+  it("gives the numbers of a period", async () => {
+    const id = randomUUID();
+    await post(start(id));
+    await post({ type: "finish", id, input: { expectedVersion: 1 } });
+    const { stats } = await (await get("?period=this_week")).json();
+    expect(stats).toMatchObject({ period: "this_week", sessions: 1, list: [{ id }] });
+    expect(stats.days).toHaveLength(7);
+    expect((await (await get()).json()).stats).toBeUndefined();
+    for (const query of ["period=", "period=year", "period=this_week&period=last_week"]) {
+      expect((await get(`?${query}`)).status).toBe(400);
+    }
+    app.loggedIn = false;
+    expect((await get("?period=this_week")).status).toBe(401);
+  });
+
   it("changes the lengths", async () => {
     const input = { focusMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 30 };
     const changed = await reply({ type: "lengths", input });
