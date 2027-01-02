@@ -117,6 +117,17 @@ export function FocusButton({ task, leave, labelled }: ButtonProps) {
   );
 }
 
+/** Minutes in words, with hours from 60 on. */
+export function useDuration() {
+  const t = useTranslations("Focus.task");
+  return (minutes: number) => {
+    const values = { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
+    if (!minutes) return t("underMinute");
+    if (!values.hours) return t("minutes", values);
+    return t(values.minutes ? "hoursMinutes" : "hours", values);
+  };
+}
+
 type TotalProps = {
   task: { id: string; estimateMinutes?: number | null; subtasks: { id: string }[] };
 };
@@ -159,12 +170,7 @@ export function FocusTotal({ task }: TotalProps) {
     });
   }, [known, key, taskId, again]);
 
-  const duration = (minutes: number) => {
-    const values = { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
-    if (!minutes) return t("underMinute");
-    if (!values.hours) return t("minutes", values);
-    return t(values.minutes ? "hoursMinutes" : "hours", values);
-  };
+  const duration = useDuration();
   const seconds = read?.key === key ? read.seconds : 0;
   const time = seconds ? duration(Math.floor(seconds / 60)) : undefined;
 

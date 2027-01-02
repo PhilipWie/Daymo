@@ -92,7 +92,7 @@ export function TaskPicker({ task, onChange }: Props) {
     <div className="flex flex-wrap items-center gap-2">
       <Button
         ref={opener}
-        variant="ghostOnAccent"
+        variant="secondary"
         className="max-w-full py-1 text-left"
         aria-haspopup="dialog"
         onClick={() => {
@@ -106,7 +106,7 @@ export function TaskPicker({ task, onChange }: Props) {
       </Button>
       {task && (
         <Button
-          variant="ghostOnAccent"
+          variant="quiet"
           onClick={() => {
             onChange(undefined);
             opener.current?.focus();

@@ -604,7 +604,7 @@
   },
   "Focus": {
     "title": "Fokus",
-    "newSession": "Neue Einheit",
+    "newSession": "Neue Sitzung",
     "kindLabel": "Art",
     "kind": {
       "focus": "Fokus",
@@ -625,9 +625,9 @@
     "finish": "Beenden",
     "cancel": "Abbrechen",
     "cancelTitle": "Wirklich abbrechen?",
-    "cancelText": "Die Zeit dieser Einheit zählt dann nicht.",
+    "cancelText": "Die Zeit dieser Sitzung zählt dann nicht.",
     "cancelKeep": "Weitermachen",
-    "cancelConfirm": "Einheit abbrechen",
+    "cancelConfirm": "Sitzung abbrechen",
     "minutes": "Länge in Minuten",
     "minutesError": "Gib eine ganze Zahl von 1 bis {max} ein.",
     "roundThenShort": "{round, select, 1 {Erste} 2 {Zweite} 3 {Dritte} other {Vierte}} von vier Runden, danach {count, plural, one {# Minute} other {# Minuten}} Pause",
@@ -648,9 +648,6 @@
       "found": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
       "more": "{count} von {total} Aufgaben. Grenze die Suche ein."
     },
-    "today": "Heute",
-    "total": "{count, plural, one {# Minute Fokus} other {# Minuten Fokus}}",
-    "noSessions": "Heute noch keine Einheit.",
     "span": "{from} bis {to}",
     "since": "Seit {from}",
     "status": {
@@ -660,9 +657,8 @@
     },
     "duration": "{count, plural, =0 {unter 1 Min.} other {# Min.}}",
     "remove": "Entfernen: {name}, {time}",
-    "removed": "Einheit entfernt.",
+    "removed": "Sitzung entfernt.",
     "lengths": {
-      "title": "Längen",
       "change": "Längen ändern",
       "settings": "Fokus und Pausen",
       "focus": "Fokus in Minuten",
@@ -683,7 +679,7 @@
       "open": "Vollbild",
       "leave": "Vollbild verlassen",
       "next": "Nächste Sitzung",
-      "over": "Einheit beendet"
+      "over": "Sitzung beendet"
     },
     "timeUp": {
       "focus": "Die Fokuszeit ist um.",
@@ -696,8 +692,8 @@
     },
     "notice": {
       "conflict": "Inzwischen wurde etwas geändert, vielleicht auf einem anderen Gerät. Du siehst den aktuellen Stand.",
-      "alreadyActive": "Es läuft schon eine Einheit. Du siehst den aktuellen Stand.",
-      "over": "Diese Einheit ist schon beendet.",
+      "alreadyActive": "Es läuft schon eine Sitzung. Du siehst den aktuellen Stand.",
+      "over": "Diese Sitzung ist schon beendet.",
       "task": "Diese Aufgabe gibt es nicht mehr oder sie ist erledigt.",
       "rejected": "Das wurde nicht angenommen.",
       "gone": "Diesen Eintrag gibt es nicht mehr.",
@@ -716,11 +712,11 @@
       "finish": "Fokus beenden",
       "gone": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet.",
       "goneForm": "Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts gestartet. „Starten“ beginnt jetzt ohne Aufgabe.",
-      "replacedGone": "Die vorherige Einheit wurde beendet. Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts Neues gestartet.",
+      "replacedGone": "Die vorherige Sitzung wurde beendet. Diese Aufgabe ist erledigt oder gelöscht, darum wurde nichts Neues gestartet.",
       "startWithout": "Ohne Aufgabe starten",
       "total": "Fokuszeit: {time}",
       "totalOfEstimate": "Fokuszeit: {time} von geschätzt {estimate}",
-      "totalRunning": "Gerade läuft eine Einheit. Ihre Zeit kommt dazu, wenn sie beendet ist.",
+      "totalRunning": "Gerade läuft eine Sitzung. Ihre Zeit kommt dazu, wenn sie beendet ist.",
       "underMinute": "unter 1 Min.",
       "minutes": "{minutes} Min.",
       "hours": "{hours} Std.",
@@ -733,13 +729,71 @@
         "ask": "Möchtest du das beenden und mit „{title}“ starten? Die Zeit bisher zählt.",
         "keep": "Behalten",
         "replace": "Beenden und starten",
-        "changed": "Inzwischen läuft eine andere Einheit.",
-        "ended": "Die Einheit ist inzwischen beendet.",
+        "changed": "Inzwischen läuft eine andere Sitzung.",
+        "ended": "Die Sitzung ist inzwischen beendet.",
         "startNow": "Starten",
         "dismiss": "Nicht starten",
         "already": "„{title}“ ist inzwischen schon im Fokus.",
         "done": "Schließen"
       }
+    },
+    "focusTime": "Fokuszeit",
+    "setup": "Art, Länge und Aufgabe",
+    "allSessions": "Alle Sitzungen",
+    "showMore": "Mehr anzeigen",
+    "period": {
+      "label": "Zeitraum",
+      "this_week": "Diese Woche",
+      "last_week": "Letzte Woche",
+      "this_month": "Dieser Monat",
+      "last_month": "Letzter Monat"
+    },
+    "compare": {
+      "this_week": {
+        "more": "{amount} mehr als letzte Woche bis {date}",
+        "less": "{amount} weniger als letzte Woche bis {date}",
+        "same": "So viel wie letzte Woche bis {date}",
+        "none": "Letzte Woche bis {date} war es noch nichts"
+      },
+      "this_month": {
+        "more": "{amount} mehr als letzten Monat bis zum {date}",
+        "less": "{amount} weniger als letzten Monat bis zum {date}",
+        "same": "So viel wie letzten Monat bis zum {date}",
+        "none": "Letzten Monat bis zum {date} war es noch nichts"
+      },
+      "last_week": {
+        "more": "{amount} mehr als in der Woche davor",
+        "less": "{amount} weniger als in der Woche davor",
+        "same": "So viel wie in der Woche davor",
+        "none": "In der Woche davor war es nichts"
+      },
+      "last_month": {
+        "more": "{amount} mehr als im Monat davor",
+        "less": "{amount} weniger als im Monat davor",
+        "same": "So viel wie im Monat davor",
+        "none": "Im Monat davor war es nichts"
+      }
+    },
+    "stats": {
+      "perDay": "Pro Tag",
+      "inHours": "in Stunden",
+      "byProject": "Nach Projekt",
+      "noProject": "Ohne Projekt",
+      "value": "{name}: {value}",
+      "times": "Uhrzeiten",
+      "busiest": "Am meisten zwischen {from} und {to} Uhr",
+      "cell": "{day}, {hour} Uhr: {value}",
+      "hour": "{hour} Uhr",
+      "nothing": "nichts",
+      "less": "Weniger",
+      "more": "Mehr",
+      "count": "<b>{count}</b> {count, plural, one {Sitzung} other {Sitzungen}}",
+      "average": "im Schnitt <b>{time}</b>",
+      "early": "<b>{count}</b> vorzeitig beendet",
+      "empty": "In diesem Zeitraum gibt es noch keine Fokuszeit.",
+      "loading": "Wird geladen …",
+      "failed": "Die Zahlen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen"
     }
   },
   "Settings": {

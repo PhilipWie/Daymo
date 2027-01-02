@@ -28,6 +28,8 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 - `M-FOCUS-03` The timer survives a page reload and shows the same state on every device. Only one session can be active at a time.
 - `M-FOCUS-04` Record actual focus time per session and show the total on the task.
 
+The focus page shows where the time went, for this or the last week or month (the focus part of `S-02`): the focus time and its difference to the period before (up to the same point if the period is not over), the time of each day, project and weekday and hour, the number of sessions, their average and how many ended early, and all sessions of the period. The sums are calculated when they are read; nothing new is stored. Only completed focus sessions count, without their pauses. Of the pauses only their sum is stored, so the time is spread evenly from the start to the end of a session, and split at midnight and at the hours of the user's time zone.
+
 **Today**
 
 - `M-TODAY-01` One view with today's events, time blocks, due and overdue tasks, and focus time so far. A time block of today that has ended keeps an open task or subtask in this view only if it has no due date after today and no later block. A click or tap on a free place of the day plan creates an entry at that half hour, and dragging over free time one of that length. The "New entry" button above it does so for the next full hour, as in the calendar. Events, like tasks, can be ticked off in the list and in the day plan, and a task at a due time stands in the day plan at that time. All widths have one list of tasks and events without those that are over: overdue tasks, then all-day events and tasks without a time, then the rest by the time of the block of today, else the due time. A subtask of a listed task has a line of its own there if it would keep a task in this view by itself, also among the done ones when it was completed today. Its quick add makes a task without a date due today. The day plan is a vertical schedule of the day beside or below the list, which phones do not have.
@@ -57,7 +59,7 @@ Reference for planning and building features. The working rules are in [CLAUDE.m
 ### Should have
 
 - `S-01` Push reminders for events, due tasks and finished focus sessions.
-- `S-02` Statistics: focus time by day, week, project and tag, and completed tasks.
+- `S-02` Statistics: focus time by day, week, project and tag, and completed tasks. Partly done: the focus page has day, week, month, project and time of day; tags and completed tasks are open.
 - `S-03` Guided weekly review: overdue tasks, unfinished work, the coming week.
 - `S-04` Habits with flexible schedules and streaks, shown in the Today view.
 - `S-05` Command palette and keyboard shortcuts.

@@ -2,7 +2,8 @@
 import { z } from "zod";
 
 import type { FocusReply, FocusResult } from "@/lib/focus";
-import { listFocusSchema } from "@/lib/focus-input";
+import { focusStatsSchema, listFocusSchema } from "@/lib/focus-input";
+import type { FocusStatsView } from "@/lib/focus-stats";
 import { itemIdSchema } from "@/lib/task-input";
 import { authorOf, type Author } from "@/server/services/actor";
 import { protectedRoute } from "@/server/auth/protected";
@@ -99,6 +100,13 @@ async function totalOf(by: Author, taskId: string) {
   return Object.values(totals.value)[0] ?? 0;
 }
 
+/** Where the time of a week or month went. */
+async function statsOf(by: Author, period: string) {
+  const stats = await focus.focusStats(by, { period });
+  if (stats.status !== "ok") throw new Error("Focus could not be read");
+  return wire<FocusStatsView>(stats.value);
+}
+
 export const GET = protectedRoute(async (session, request: Request) => {
   const query = new URL(request.url).searchParams;
   // A value that is given twice is as wrong as an empty one.
@@ -108,13 +116,17 @@ export const GET = protectedRoute(async (session, request: Request) => {
   };
   const date = asked.date.safeParse(one("date"));
   const taskId = itemIdSchema.optional().safeParse(one("total"));
-  if (!date.success || !taskId.success) return json({ error: "invalid" }, 400);
+  const period = focusStatsSchema.shape.period.optional().safeParse(one("period"));
+  if (!date.success || !taskId.success || !period.success) {
+    return json({ error: "invalid" }, 400);
+  }
   const by = authorOf(session);
-  const [views, total] = await Promise.all([
+  const [views, total, stats] = await Promise.all([
     read(by, date.data),
     taskId.data ? totalOf(by, taskId.data) : undefined,
+    period.data ? statsOf(by, period.data) : undefined,
   ]);
-  return json({ ...views, total });
+  return json({ ...views, total, stats });
 });
 
 export const POST = protectedRoute(async (session, request: Request) => {

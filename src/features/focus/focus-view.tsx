@@ -1,25 +1,27 @@
 "use client";
 
 // The focus page.
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { useChanges } from "@/components/changes/changes-provider";
-import { buttonClass } from "@/components/ui/button-class";
-import { Section, settingClass } from "@/components/ui/card";
-import { Pill } from "@/components/ui/pill";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
-import { focusKinds } from "@/lib/focus";
+import type { FocusStatsView } from "@/lib/focus-stats";
 
 import { StartForm, taskOfStart, Timer, type Draft } from "./focus-panel";
+import { FocusAnalysis } from "./focus-analysis";
 import { useFocus } from "./focus-provider";
-import { SessionList } from "./session-list";
 import { enterBrowserFullScreen, FullScreen } from "./full-screen";
-import { lengthOf, type FocusSnapshot } from "./state";
+import type { FocusSnapshot } from "./state";
 import { useRemaining } from "./use-remaining";
 
-export function FocusView({ initial }: { initial: FocusSnapshot }) {
+export function FocusView({
+  initial,
+  stats,
+}: {
+  initial: FocusSnapshot;
+  stats: FocusStatsView;
+}) {
   const t = useTranslations("Focus");
   const {
     snapshot = initial,
@@ -30,7 +32,7 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
     declined,
     decline,
   } = useFocus(initial);
-  const { state, day = [], timeZone } = snapshot;
+  const { state, timeZone } = snapshot;
   const { report } = useChanges();
   const { session } = state;
   const remaining = useRemaining(session, offset, state.now);
@@ -149,22 +151,13 @@ export function FocusView({ initial }: { initial: FocusSnapshot }) {
           ]}
         />
       )}
-      <div className="grid gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start md:gap-6">
-        <SessionList sessions={day} timeZone={timeZone} act={act} />
-        <Section title={t("lengths.title")}>
-          {focusKinds.map((kind) => (
-            <div key={kind} className={settingClass}>
-              <span>{t(`kind.${kind}`)}</span>
-              <Pill>{t("duration", { count: state.lengths[lengthOf[kind]] })}</Pill>
-            </div>
-          ))}
-          <div className="px-3.5 py-2.5">
-            <Link href="/settings" className={buttonClass("soft")}>
-              {t("lengths.change")}
-            </Link>
-          </div>
-        </Section>
-      </div>
+      <FocusAnalysis
+        initial={stats}
+        rendered={initial.state.session}
+        state={state}
+        timeZone={timeZone}
+        act={act}
+      />
     </div>
   );
 }

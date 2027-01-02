@@ -1,6 +1,7 @@
 // The requests of the browser to `/api/focus`. They never throw.
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import type { FocusReply, FocusStateView, ListedSessionView } from "@/lib/focus";
+import type { FocusPeriod, FocusStatsView } from "@/lib/focus-stats";
 import { endingAfter, request, type Failure } from "@/lib/request";
 
 export type FocusRead = { state: FocusStateView; day?: ListedSessionView[] };
@@ -16,6 +17,11 @@ async function ask<T>(url: string, init: RequestInit): Promise<T | Failure> {
 
 export const loadFocus = (date: string) =>
   ask<FocusRead>(`/api/focus?${new URLSearchParams({ date })}`, { cache: "no-store" });
+
+export const loadStats = (period: FocusPeriod) =>
+  ask<FocusRead & { stats: FocusStatsView }>(`/api/focus?${new URLSearchParams({ period })}`, {
+    cache: "no-store",
+  });
 
 /** The finished focus seconds of one task, with those of its subtasks. */
 export const loadTotal = (taskId: string) =>

@@ -648,9 +648,6 @@
       "found": "{count, plural, one {# task} other {# tasks}}",
       "more": "{count} of {total} tasks. Narrow down the search."
     },
-    "today": "Today",
-    "total": "{count, plural, one {# minute of focus} other {# minutes of focus}}",
-    "noSessions": "No session today yet.",
     "span": "{from} to {to}",
     "since": "Since {from}",
     "status": {
@@ -662,7 +659,6 @@
     "remove": "Remove: {name}, {time}",
     "removed": "Session removed.",
     "lengths": {
-      "title": "Lengths",
       "change": "Change lengths",
       "settings": "Focus and breaks",
       "focus": "Focus in minutes",
@@ -740,6 +736,64 @@
         "already": "“{title}” is already in focus by now.",
         "done": "Close"
       }
+    },
+    "focusTime": "Focus time",
+    "setup": "Kind, length and task",
+    "allSessions": "All sessions",
+    "showMore": "Show more",
+    "period": {
+      "label": "Period",
+      "this_week": "This week",
+      "last_week": "Last week",
+      "this_month": "This month",
+      "last_month": "Last month"
+    },
+    "compare": {
+      "this_week": {
+        "more": "{amount} more than last week up to {date}",
+        "less": "{amount} less than last week up to {date}",
+        "same": "As much as last week up to {date}",
+        "none": "Nothing last week up to {date}"
+      },
+      "this_month": {
+        "more": "{amount} more than last month up to {date}",
+        "less": "{amount} less than last month up to {date}",
+        "same": "As much as last month up to {date}",
+        "none": "Nothing last month up to {date}"
+      },
+      "last_week": {
+        "more": "{amount} more than the week before",
+        "less": "{amount} less than the week before",
+        "same": "As much as the week before",
+        "none": "Nothing the week before"
+      },
+      "last_month": {
+        "more": "{amount} more than the month before",
+        "less": "{amount} less than the month before",
+        "same": "As much as the month before",
+        "none": "Nothing the month before"
+      }
+    },
+    "stats": {
+      "perDay": "Per day",
+      "inHours": "in hours",
+      "byProject": "By project",
+      "noProject": "No project",
+      "value": "{name}: {value}",
+      "times": "Times of day",
+      "busiest": "Most between {from}:00 and {to}:00",
+      "cell": "{day}, {hour}:00: {value}",
+      "hour": "{hour}:00",
+      "nothing": "nothing",
+      "less": "Less",
+      "more": "More",
+      "count": "<b>{count}</b> {count, plural, one {session} other {sessions}}",
+      "average": "<b>{time}</b> on average",
+      "early": "<b>{count}</b> ended early",
+      "empty": "There is no focus time in this period yet.",
+      "loading": "Loading …",
+      "failed": "The numbers could not be loaded.",
+      "retry": "Try again"
     }
   },
   "Settings": {

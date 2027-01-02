@@ -287,6 +287,12 @@ const scenarios: Record<string, Scenario[]> = {
       return [[], () => focus.listFocus(ui, { date: "2027-03-01" }, db())];
     },
   ],
+  "focus.focusStats": [
+    async () => {
+      await over();
+      return [[], () => focus.focusStats(ui, { period: "this_week" }, db())];
+    },
+  ],
   "focus.focusTotals": [
     async () => {
       const one = await task();
