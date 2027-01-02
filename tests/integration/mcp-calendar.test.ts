@@ -90,7 +90,14 @@ const history = async () => value(await listHistory(ui, {}, db)).entries;
 const listed = async (from: string, to = from) =>
   (await ok("list_events", { from, to })).entries;
 
-const changing = ["create_event", "update_event", "schedule_task", "start_focus", "stop_focus"];
+const changing = [
+  "create_event",
+  "update_event",
+  "complete_event",
+  "schedule_task",
+  "start_focus",
+  "stop_focus",
+];
 
 /** Weekly, Mondays at 09:00, across the clock change on 2031-03-30. */
 const weekly = () =>
@@ -117,6 +124,7 @@ describe("who may change", () => {
     expect(hints).toEqual({
       create_event: [false, false, false],
       update_event: [false, true, true],
+      complete_event: [false, false, true],
       schedule_task: [false, true, false],
       start_focus: [false, true, false],
       stop_focus: [false, true, false],
@@ -912,5 +920,82 @@ describe("the timer", () => {
       expect(stopped).toMatchObject({ stopped: false, session: { status: "completed" } });
       expect(stopped.note).toContain("completed by itself");
     }
+  });
+});
+
+describe("complete_event", () => {
+  const dentist = () =>
+    ok("create_event", { title: "Dentist", start: "2031-03-17T09:00", end: "2031-03-17T09:30" });
+
+  it("completes and reopens an event, which every reading tool says", async () => {
+    const { event } = await dentist();
+    expect(event.completed).toBe(false);
+
+    const done = await ok("complete_event", { id: event.id, version: event.version });
+    expect(done).toMatchObject({ changed: true, event: { completed: true, version: 2 } });
+    // The old version: it is so already.
+    const again = await ok("complete_event", { id: event.id, version: event.version });
+    expect(again).toMatchObject({ changed: false, event: { completed: true, version: 2 } });
+
+    expect(await listed("2031-03-17")).toMatchObject([{ completed: true }]);
+    expect((await ok("get_event", { id: event.id })).event.completed).toBe(true);
+    const day = await ok("get_day_overview", { date: "2031-03-17" });
+    expect(day.entries).toMatchObject([{ completed: true }]);
+
+    const open = await ok("complete_event", { id: event.id, completed: false });
+    expect(open).toMatchObject({ changed: true, event: { completed: false } });
+    expect((await history())[0]).toMatchObject({ actor: "mcp", items: [{ action: "reopen" }] });
+  });
+
+  it("completes one occurrence and no other", async () => {
+    const { event } = await weekly();
+    const done = await ok("complete_event", { id: event.id, occurrenceDate: "2031-03-24" });
+
+    expect(done).toMatchObject({
+      event: { completed: false },
+      occurrence: { completed: true, occurrenceDate: "2031-03-24" },
+    });
+    const entries = await listed("2031-03-17", "2031-03-31");
+    expect(entries.map((entry) => entry.completed)).toEqual([false, true, false]);
+    const one = await ok("get_event", { id: event.id, occurrenceDate: "2031-03-24" });
+    expect(one.occurrence!.completed).toBe(true);
+  });
+
+  it("says what to do instead", async () => {
+    const single = (await dentist()).event;
+    const series = (await weekly()).event;
+    const call = (args: Record<string, unknown>) => refused("complete_event", args);
+
+    expect(await call({ id: series.id })).toContain("Give the occurrenceDate");
+    expect(await call({ id: single.id, occurrenceDate: "2031-03-17" })).toContain(
+      "does not repeat",
+    );
+    expect(await call({ id: series.id, occurrenceDate: "2031-03-18" })).toContain(
+      "no occurrence on this date",
+    );
+    expect(await call({ id: randomUUID() })).toContain("list_events");
+    expect(await call({ id: single.id, version: 7 })).toContain("call again with version 1");
+    await ok("update_event", {
+      id: series.id,
+      version: series.version,
+      scope: "occurrence",
+      occurrenceDate: "2031-03-24",
+      cancel: true,
+    });
+    expect(await call({ id: series.id, occurrenceDate: "2031-03-24" })).toContain("is cancelled");
+  });
+
+  it("is not there for a token that may only read", async () => {
+    const { event } = await dentist();
+    const reader = await mcp.connect(readToken);
+    const names = (await reader.listTools()).tools.map((tool) => tool.name);
+    expect(names).not.toContain("complete_event");
+
+    const result = await reader
+      .callTool({ name: "complete_event", arguments: { id: event.id } })
+      .catch((error: Error) => ({ isError: true, content: error.message }));
+    expect(result.isError).toBe(true);
+    const found = await reader.callTool({ name: "get_event", arguments: { id: event.id } });
+    expect(found.structuredContent).toMatchObject({ event: { completed: false } });
   });
 });

@@ -10,6 +10,7 @@ const base = (id: string) => ({
   version: 1,
   occurrenceDate: null,
   changed: false,
+  completed: false,
 });
 
 /** From and to are `YYYY-MM-DDTHH:MM` in `zone`, or instants with `Z`. */
@@ -41,6 +42,7 @@ export function allDay(id: string, startDate: string, endDate = startDate): AllD
   };
 }
 
+/** With the time as the server says it, `HH:MM:SS`. */
 export function dueTask(id: string, dueDate: string, dueTime: string | null = null): DueTaskView {
   return {
     id,
@@ -52,6 +54,9 @@ export function dueTask(id: string, dueDate: string, dueTime: string | null = nu
     projectColor: null,
     priority: "none",
     version: 1,
+    estimateMinutes: null,
+    completed: false,
+    repeats: false,
   };
 }
 

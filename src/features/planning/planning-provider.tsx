@@ -35,6 +35,11 @@ export type PlanningParticipant = {
   reload?: () => void;
   /** Shows the dialog of a task, which `snapshot` has the list of. */
   openTask?: (task: TaskView, snapshot: Snapshot) => void;
+  /**
+   * Hears that a change was made. `readAt` is when the server read what came with
+   * the answer, if anything did.
+   */
+  done?: (change: BlockChange, readAt?: number) => void;
 };
 
 type Pending = { key: number; change: BlockChange };
@@ -45,7 +50,13 @@ type Planning = {
   /** The form for a new block of this task. `timeZone` is that of the user. */
   planTask: (task: PlanTask, timeZone: string, at?: PlanAt) => void;
   /** The form for a block that there is. `offersTask` adds a way to its task. */
-  openBlock: (block: PlanBlock, timeZone: string, offersTask?: boolean) => void;
+  openBlock: (
+    block: PlanBlock,
+    timeZone: string,
+    offersTask?: boolean,
+    /** Completes its task, or opens it again. The form offers it with this. */
+    toggle?: () => void,
+  ) => void;
   /** Sends a change of a block in its turn, and shows it as pending. */
   send: (command: Command) => void;
   /** Saves what was dragged, without a form. */
@@ -97,6 +108,7 @@ export function usePlanningParticipant(participant: PlanningParticipant) {
         take: (parts) => latest.current.take?.(parts) ?? true,
         reload: () => latest.current.reload?.(),
         openTask: (task, snapshot) => latest.current.openTask?.(task, snapshot),
+        done: (change, readAt) => latest.current.done?.(change, readAt),
       }),
     [join],
   );
@@ -126,6 +138,12 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     return () => void participants.delete(participant);
   });
 
+  /** For what was read before the change, which the answer is not. */
+  const publish = (change: BlockChange, outcome: Outcome, parts?: BlockParts) => {
+    if (outcome.status !== "ok") return;
+    const readAt = parts?.calendar?.readAt ?? parts?.tasks?.readAt;
+    for (const each of participants) each.done?.(change, readAt);
+  };
   const reload = () => {
     for (const each of participants) each.reload?.();
   };
@@ -151,6 +169,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       done: ({ outcome, parts }) => {
         // In one step, so that no view shows the state in between.
         const complete = !!parts && take(parts);
+        publish(change, outcome, parts);
         setPending((all) => all.filter((other) => other.key !== key));
         succeeded(outcome);
         done(outcome);
@@ -161,6 +180,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       late: ({ outcome, parts }) => {
         succeeded(outcome);
         if (parts) take(parts);
+        publish(change, outcome, parts);
         reload();
         late(outcome);
       },
@@ -260,9 +280,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       quiet();
       editors.openNew(task, timeZone, at);
     },
-    openBlock: (block, timeZone, offersTask) => {
+    openBlock: (block, timeZone, offersTask, toggle) => {
       quiet();
-      editors.openBlock(block, timeZone, offersTask);
+      editors.openBlock(block, timeZone, offersTask, toggle);
     },
     send,
     drop,

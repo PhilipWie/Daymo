@@ -17,7 +17,7 @@ function shorten(text: string): Shown {
   return { value: `${cut}…`, truncated: true };
 }
 
-/** Cuts the texts of the exceptions of an event. */
+/** Cuts the texts of the exceptions of an event. Completions have none. */
 function shortenByKey(value: Keyed): Shown {
   let truncated = false;
   const cut = (text: unknown) => {
@@ -28,9 +28,11 @@ function shortenByKey(value: Keyed): Shown {
   };
   const entries = Object.entries(value).map(([key, entry]) => [
     key,
-    Object.fromEntries(
-      Object.entries(entry as Keyed).map(([name, text]) => [name, cut(text)]),
-    ),
+    typeof entry === "object"
+      ? Object.fromEntries(
+          Object.entries(entry as Keyed).map(([name, text]) => [name, cut(text)]),
+        )
+      : entry,
   ]);
   return { value: Object.fromEntries(entries), ...(truncated ? { truncated: true as const } : {}) };
 }

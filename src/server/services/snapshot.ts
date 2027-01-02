@@ -30,7 +30,7 @@ export const plain = (item: object): Snapshot => JSON.parse(JSON.stringify(item)
 const technical = new Set(["id", "version", "createdAt", "updatedAt"]);
 
 /** The fields that hold one value for each key, which change and conflict one by one. */
-export const keyedFields: ReadonlySet<string> = new Set(["exceptions"]);
+export const keyedFields: ReadonlySet<string> = new Set(["exceptions", "completions"]);
 export type Keyed = Record<string, unknown>;
 
 // The database stores the keys of an object in another order.

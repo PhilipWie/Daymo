@@ -15,7 +15,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client";
 import { events, projects, tags, tasks } from "../db/schema";
 
-import type { EventException, EventExceptions } from "./series";
+import type { EventCompletions, EventException, EventExceptions } from "./series";
 
 /** Read access to the database or to a transaction. */
 export type Reader = Pick<Database, "select">;
@@ -24,6 +24,8 @@ export type Reader = Pick<Database, "select">;
 export type CalendarEvent = Omit<typeof events.$inferSelect, "recurrenceLastDay"> & {
   /** The changed and cancelled occurrences of a series. */
   exceptions: EventExceptions;
+  /** Those of a series. `completedAt` of a series itself is null. */
+  completions: EventCompletions;
 };
 export type Project = typeof projects.$inferSelect;
 // The database derives these from other columns: two from `parentId`, and
@@ -53,6 +55,21 @@ const exceptionRows = sql<ExceptionRow[]>`(
   select coalesce(jsonb_agg(to_jsonb(x) order by x.occurrence_date), '[]')
   from event_exceptions x where x.event_id = events.id)`;
 
+/** The dates whose completions are read, and those of moved occurrences. */
+export type CompletionDates = { from: string; to: string };
+
+const completionRows = (dates?: CompletionDates) => sql<[string, string][]>`(
+  select coalesce(jsonb_agg(jsonb_build_array(c.occurrence_date, c.completed_at)
+    order by c.occurrence_date), '[]')
+  from event_completions c where c.event_id = events.id${
+    dates
+      ? sql` and (c.occurrence_date between ${dates.from} and ${dates.to} or exists (
+          select 1 from event_exceptions m
+          where m.event_id = c.event_id and m.occurrence_date = c.occurrence_date
+            and (m.starts_at is not null or m.start_date is not null)))`
+      : sql``
+  })`;
+
 const iso = (instant: string) => new Date(instant).toISOString();
 
 function exceptionOf(row: ExceptionRow): EventException {
@@ -78,20 +95,29 @@ const eventColumns = Object.fromEntries(
   Object.entries(getTableColumns(events)).filter(([name]) => !(name in derivedOfEvents)),
 ) as Omit<ReturnType<typeof getTableColumns<typeof events>>, keyof typeof derivedOfEvents>;
 
-/** The events that match, with their exceptions. */
+/** The events that match, with their exceptions and completions. */
 export async function selectEvents(
   read: Reader,
   where: SQL | undefined,
   /** At most this many, whichever they are. */
   limit?: number,
+  /** Without it, all completions. */
+  completionDates?: CompletionDates,
 ): Promise<CalendarEvent[]> {
   const query = read
-    .select({ ...eventColumns, exceptions: exceptionRows })
+    .select({
+      ...eventColumns,
+      exceptions: exceptionRows,
+      completions: completionRows(completionDates),
+    })
     .from(events)
     .where(where);
   const rows = await (limit === undefined ? query : query.limit(limit));
-  return rows.map(({ exceptions, ...event }) => ({
+  return rows.map(({ exceptions, completions, ...event }) => ({
     ...event,
+    // A series may have a value from before it was one.
+    completedAt: event.recurrenceRule ? null : event.completedAt,
+    completions: Object.fromEntries(completions.map(([date, at]) => [date, iso(at)])),
     exceptions: Object.fromEntries(
       exceptions.map((row) => [row.occurrence_date, exceptionOf(row)]),
     ),

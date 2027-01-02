@@ -13,6 +13,8 @@ export type Draft = {
   priority: TaskPriority;
   dueDate: string;
   dueTime: string;
+  /** In minutes, as typed. */
+  estimateMinutes: string;
   repeat: Repeat;
   /** Count the series from the new due date again, see `restartable`. */
   restart: boolean;
@@ -33,6 +35,7 @@ export const emptyDraft: Draft = {
   priority: "none",
   dueDate: "",
   dueTime: "",
+  estimateMinutes: "",
   repeat: noRepeat,
   restart: false,
   projectId: "",
@@ -49,6 +52,7 @@ export const toDraft = (task: TaskView): Draft => ({
   priority: task.priority,
   dueDate: task.dueDate ?? "",
   dueTime: task.dueTime ?? "",
+  estimateMinutes: task.estimateMinutes ? String(task.estimateMinutes) : "",
   repeat: repeatFrom(task.recurrenceRule),
   projectId: task.projectId ?? "",
   tags: [...task.tags].sort(),
@@ -61,6 +65,7 @@ const taskFields = [
   "priority",
   "dueDate",
   "dueTime",
+  "estimateMinutes",
   "repeat",
   "projectId",
   "tags",
@@ -172,6 +177,7 @@ export type DraftError =
   | "invalidText"
   | "invalidDate"
   | "invalidTime"
+  | "invalidEstimate"
   | "timeWithoutDate"
   | "repeatWithoutDate"
   | "endsBeforeStart"
@@ -184,6 +190,10 @@ export type DraftError =
 export type FieldName = keyof Draft | "every" | "weekdays" | "monthDay" | "until" | "count";
 export type DraftErrors = Partial<Record<FieldName, DraftError>>;
 
+/** Null without one. Not a number if the text is none. */
+const minutesOf = (text: string) =>
+  text.trim() ? (/^\d+$/.test(text.trim()) ? Number(text) : NaN) : null;
+
 /** The values for the service. */
 function values(draft: Draft) {
   const { title, notes, priority, dueDate, dueTime, projectId } = draft;
@@ -193,6 +203,7 @@ function values(draft: Draft) {
     priority,
     dueDate: dueDate || null,
     dueTime: dueTime || null,
+    estimateMinutes: minutesOf(draft.estimateMinutes),
     // Without a date there is nothing to repeat.
     recurrenceRule: dueDate ? ruleOf(draft.repeat) : null,
     projectId: projectId || null,
@@ -200,13 +211,62 @@ function values(draft: Draft) {
 }
 
 /** The input to create the task, with its tags and subtasks. */
-export const createInput = (draft: Draft, known: TagView[]) => ({
-  ...values(draft),
-  // A rule that the form cannot show was never accepted as input.
-  ...(draft.repeat.mode === "other" && { recurrenceRule: null }),
-  ...tagInput(draft.tags, known),
-  subtasks: draft.subtasks,
-});
+export function createInput(draft: Draft, known: TagView[]) {
+  const { estimateMinutes, ...rest } = values(draft);
+  return {
+    ...rest,
+    ...(estimateMinutes !== null && { estimateMinutes }),
+    // A rule that the form cannot show was never accepted as input.
+    ...(draft.repeat.mode === "other" && { recurrenceRule: null }),
+    ...tagInput(draft.tags, known),
+    subtasks: draft.subtasks,
+  };
+}
+
+/** A new task as it is shown until the server has it. */
+export function pendingTask(
+  input: ReturnType<typeof createInput> & { id: string },
+  draft: Draft,
+  known: TagView[],
+): TaskView {
+  const { id, notes, priority, dueDate, dueTime, projectId, estimateMinutes } = input;
+  const view: TaskView = {
+    id,
+    title: input.title.trim(),
+    notes,
+    priority,
+    dueDate,
+    dueTime,
+    estimateMinutes,
+    recurrenceRule: input.recurrenceRule,
+    recurrenceStart: input.recurrenceRule && dueDate,
+    projectId,
+    parentId: null,
+    tags: resolveTags(draft.tags, known),
+    status: "open",
+    position: Number.MAX_SAFE_INTEGER,
+    createdAt: new Date().toISOString(),
+    version: 1,
+    pending: true,
+    subtasks: [],
+  };
+  view.subtasks = draft.subtasks.map((subtask, index) => ({
+    ...view,
+    ...subtask,
+    notes: "",
+    priority: "none",
+    dueDate: null,
+    dueTime: null,
+    estimateMinutes: null,
+    recurrenceRule: null,
+    recurrenceStart: null,
+    tags: [],
+    parentId: id,
+    position: index + 1,
+    subtasks: [],
+  }));
+  return view;
+}
 
 /** Checks with the schema that the service uses. `from` is the saved task. */
 export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): DraftErrors {
@@ -226,6 +286,7 @@ export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): D
     if (field === "notes") errors.notes = tooBig ? "notesTooLong" : "invalidText";
     if (field === "dueDate") errors.dueDate = "invalidDate";
     if (field === "dueTime") errors.dueTime = "invalidTime";
+    if (field === "estimateMinutes") errors.estimateMinutes = "invalidEstimate";
     if (field === "tagNames") {
       errors.tags = issue.path.length === 1 ? "tooManyTags" : tooBig ? "tagTooLong" : "invalidText";
     }

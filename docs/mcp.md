@@ -62,6 +62,7 @@ approvals:
     mcp__daymo__complete_task: ask
     mcp__daymo__create_event: ask
     mcp__daymo__update_event: ask
+    mcp__daymo__complete_event: ask
     mcp__daymo__schedule_task: ask
     mcp__daymo__start_focus: ask
     mcp__daymo__stop_focus: ask
@@ -124,6 +125,7 @@ A token with **Read only** has the scope `read`, one with **Read and write** has
 | `complete_task` | Mark a task as done | `read_write` |
 | `create_event` | Create an event or a series | `read_write` |
 | `update_event` | Change an event, one occurrence or a series, or cancel an occurrence | `read_write` |
+| `complete_event` | Mark an event or one occurrence as done, or open it again | `read_write` |
 | `schedule_task` | Plan a task as a time block, or move a block | `read_write` |
 | `start_focus` | Start a focus session or break | `read_write` |
 | `stop_focus` | Finish or cancel the running or paused session | `read_write` |

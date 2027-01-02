@@ -1,88 +1,62 @@
 // The calendar as it is on screen: what the page was rendered with, or what was
-// read again since, whichever is newer, with the pending changes.
-import { useEffect, useRef, useState } from "react";
+// read again since, whichever is newer, with the pending changes. It reads the
+// shown days again when they are old, and every minute.
+import { useEffect, useRef } from "react";
 
 import { useParticipant } from "@/components/changes/changes-provider";
 import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
-import { useTasks, type Watcher } from "@/features/tasks/tasks-provider";
-import type { TaskView } from "@/features/tasks/types";
+import { useTasks } from "@/features/tasks/tasks-provider";
+import { useRefresh } from "@/lib/changes/use-refresh";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
 import type { PlainDate } from "@/lib/format";
+import { isUnknown, sessionResumed } from "@/lib/request";
 
-import { withBlocks, withDue, type TaskMark } from "./blocks";
+import { markOf, toDue, withBlocks, withDue, type TaskMark } from "./blocks";
 import { useCalendarContext } from "./calendar-provider";
-import { view } from "./state";
-import type { CalendarSnapshot, DueTaskView } from "./types";
-
-/** A window that gets the focus again after this long reads again. */
-const STALE_AFTER = 60_000;
-
-function markOf(change: Parameters<Watcher>[0]): TaskMark | undefined {
-  switch (change.type) {
-    case "complete":
-    case "reopen":
-    case "trash":
-      return { id: change.id, type: change.type };
-    case "postpone":
-      return { id: change.id, type: change.type, blocks: change.blocks };
-  }
-}
+import { rangeKey, view, type Shown } from "./state";
+import type { Range } from "./api";
+import type { CalendarSnapshot } from "./types";
 
 export function useCalendar(
   rendered: CalendarSnapshot,
   /** The day that it is now. */
   today: PlainDate,
-): CalendarSnapshot {
-  const { store, pending, receive, show, reload } = useCalendarContext();
+  /** The days on screen, if not those that the page was rendered with. */
+  range: Range = rendered,
+): Shown {
+  const { store, past, pending, receive, show, reload, refresh, readSince, fresh } =
+    useCalendarContext();
+  const { from, to } = range;
   const snapshot = view(
     store,
     rendered,
     pending.map(({ change }) => change),
+    { from, to },
+    past,
   );
 
   // Before the reload below, which reads the range that is shown. The zone is that
   // of what is on screen, which may have been read since the page was rendered.
-  const { timeZone } = snapshot;
+  const { timeZone, missing } = snapshot;
   useEffect(() => {
-    receive(rendered);
-    show({ ...rendered, timeZone });
-  }, [rendered, timeZone, receive, show]);
-  const readAt = useRef(snapshot.readAt);
-  useEffect(() => {
-    readAt.current = snapshot.readAt;
-  });
+    receive(rendered, true);
+    sessionResumed();
+  }, [rendered, receive]);
+  useEffect(() => show({ from, to, timeZone }), [from, to, timeZone, show]);
 
-  // On arriving, as going back shows a page as it was rendered before.
-  const { from, to } = rendered;
-  useEffect(() => void reload(), [reload, from, to]);
+  // Always on arriving, as going back shows a page as it was rendered before.
+  // After that, only for days that are missing or old.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!arrived.current || missing || !fresh({ from, to })) void reload();
+    arrived.current = true;
+  }, [reload, fresh, from, to, missing]);
 
   // After a change of a task, and after an undo, which brings no calendar.
   const { watch, pending: taskChanges, meta } = useTasks();
-  // Completed, reopened or trashed, until a newer calendar is read: else a block
-  // would go back for a moment.
-  const [settled, setSettled] = useState<(TaskMark & { readAt: number })[]>([]);
-  // Created with a due date, likewise.
-  const [made, setMade] = useState<{ task: TaskView; readAt: number }[]>([]);
   useEffect(
     () =>
-      watch((change, outcome) => {
-        const found = change && markOf(change);
-        if (outcome?.status === "ok" && found) {
-          const mark = { ...found, readAt: readAt.current };
-          setSettled((all) => [...all.filter((other) => other.id !== mark.id), mark]);
-        }
-        if (outcome?.status === "ok" && change?.type === "create" && change.task.dueDate) {
-          const created = { task: change.task, readAt: readAt.current };
-          // One per task, and none that a newer read has made useless.
-          setMade((all) => [
-            ...all.filter(
-              (other) => other.task.id !== change.task.id && other.readAt === created.readAt,
-            ),
-            created,
-          ]);
-        }
-        void reload();
-      }),
+      watch((change, outcome) => void reload(!!outcome && isUnknown(outcome))),
     [watch, reload],
   );
 
@@ -93,7 +67,8 @@ export function useCalendar(
       if (calendar) receive(calendar);
       return calendar?.from === from && calendar.to === to;
     },
-    reload: () => void reload(),
+    // After a change whose answer is unknown.
+    reload: () => void reload(true),
   });
   const planning = usePlanning();
 
@@ -105,21 +80,13 @@ export function useCalendar(
       void reload();
       return true;
     },
-    reload: () => reload(),
+    reload: () => reload(true),
   });
 
-  useEffect(() => {
-    const again = () => {
-      if (document.visibilityState !== "visible") return;
-      if (Date.now() - readAt.current > STALE_AFTER) void reload();
-    };
-    window.addEventListener("focus", again);
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      window.removeEventListener("focus", again);
-      document.removeEventListener("visibilitychange", again);
-    };
-  }, [reload]);
+  useRefresh(refresh, {
+    of: rangeKey({ from, to }),
+    readAt: () => readSince({ from, to }),
+  });
 
   // At midnight.
   const day = useRef(today);
@@ -129,20 +96,18 @@ export function useCalendar(
     void reload();
   }, [today, reload]);
 
+  // Done after these days were read: else a block would show how it was before.
+  const since = past.done.filter((entry) => entry.readAt > snapshot.readAt);
+  const settled = since.flatMap((entry) => (entry.kind === "task" ? entry.mark : []));
   const marks: TaskMark[] = [
-    ...settled.filter((mark) => mark.readAt === snapshot.readAt),
+    ...settled,
     ...taskChanges.flatMap(({ change }) => markOf(change) ?? []),
   ];
-  const created: DueTaskView[] = [
-    ...made.filter((entry) => entry.readAt === snapshot.readAt).map(({ task }) => task),
+  const projects = meta?.projects ?? [];
+  const created = [
+    ...since.flatMap((entry) => (entry.kind === "made" ? entry.task : [])),
     ...taskChanges.flatMap(({ change }) => (change.type === "create" ? change.task : [])),
-  ].flatMap(({ id, title, priority, version, projectId, dueDate, dueTime }) => {
-    if (!dueDate) return [];
-    const project = meta?.projects.find((other) => other.id === projectId);
-    const shown = { projectName: project?.name ?? null, projectColor: project?.color ?? null };
-    const task = { id, title, priority, version, projectId, dueDate, dueTime };
-    return { ...task, ...shown, pending: true };
-  });
+  ].flatMap((task) => toDue(task, projects).map((due) => ({ ...due, pending: true })));
   const blocks = planning.pending.map(({ change }) => change);
-  return withBlocks(withDue(snapshot, created), blocks, marks);
+  return withBlocks(withDue(snapshot, created), blocks, marks, projects);
 }

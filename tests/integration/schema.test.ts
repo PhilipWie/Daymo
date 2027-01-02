@@ -172,7 +172,7 @@ describe("sessions", () => {
 describe("event_exceptions", () => {
   let eventId: string;
   beforeEach(async () => {
-    await pool.query("truncate events, event_exceptions");
+    await pool.query("truncate events, event_exceptions, event_completions");
     const { rows } = await pool.query<{ id: string }>(
       `insert into events (calendar_id, title, notes, all_day, start_date, end_date, recurrence_rule)
        select id, 'Course', '', true, '2026-03-02', '2026-03-02', 'FREQ=WEEKLY'

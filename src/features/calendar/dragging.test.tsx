@@ -423,8 +423,8 @@ describe("an occurrence of a series", () => {
     await choose("Ganze Serie");
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByLabelText<HTMLInputElement>("Ganze Serie").checked).toBe(true);
-    expect(dialog.getByLabelText<HTMLInputElement>("Beginn").value).toBe("2026-12-24");
-    expect(dialog.getByLabelText<HTMLInputElement>("Beginn, Uhrzeit").value).toBe("12:00");
+    expect(dialog.getByLabelText<HTMLInputElement>("Tag").value).toBe("2026-12-24");
+    expect(dialog.getByLabelText<HTMLInputElement>("Beginn").value).toBe("12:00");
     expect(sendChange).not.toHaveBeenCalled();
   });
 
@@ -458,7 +458,7 @@ describe("the series of a changed occurrence", () => {
     );
   const field = (name: string) => within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>(name);
   const times = () =>
-    ["Beginn", "Beginn, Uhrzeit", "Ende", "Ende, Uhrzeit"].map((name) => field(name).value);
+    ["Tag", "Beginn", "Letzter Tag", "Ende"].map((name) => field(name).value);
   const form = (...expected: string[]) => {
     expect(field("Ganze Serie").checked).toBe(true);
     expect(times()).toEqual(expected);
@@ -517,7 +517,7 @@ describe("the series of a changed occurrence", () => {
     await drag(entry(key), spot("2026-12-30", 14.5), spot("2026-12-30", 16.5));
     await wholeSeries();
     expect(field("Ganze Serie").checked).toBe(true);
-    expect(field("Beginn").value).toBe("2026-12-23");
+    expect(field("Tag").value).toBe("2026-12-23");
     expect(sendChange).not.toHaveBeenCalled();
   });
 

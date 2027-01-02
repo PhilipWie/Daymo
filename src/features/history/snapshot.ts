@@ -70,6 +70,17 @@ async function words(session: Session) {
     return lines.join("\n") || t("value.none");
   }
 
+  /** Of a series: whether each date that a change touched is completed. */
+  function completionLines(dates: string[], completions: unknown) {
+    const done = (completions ?? {}) as Record<string, string>;
+    const lines = dates.slice(0, NAMED_DATES).map((one) =>
+      t("value.completion", { date: date(one), what: done[one] ? "completed" : "open" }),
+    );
+    const rest = dates.length - NAMED_DATES;
+    if (rest > 0) lines.push(t("value.moreDates", { count: rest }));
+    return lines.join("\n") || t("value.none");
+  }
+
   /** A value of a field, never a raw key or ID. */
   function value(field: string, raw: unknown): string {
     if (raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && !raw.length)) {
@@ -148,6 +159,7 @@ async function words(session: Session) {
     "endDate",
     "timezone",
     "exceptions",
+    "completions",
     "kind",
     "plannedSeconds",
     "startedAt",
@@ -162,6 +174,14 @@ async function words(session: Session) {
    * mean, and `null` is one that cannot be said.
    */
   function conflictLine(field: string, written: unknown, current: unknown) {
+    if (field === "completions") {
+      const dates = datesOf(written, current);
+      return {
+        label: label(field),
+        written: completionLines(dates, written),
+        current: completionLines(dates, current),
+      };
+    }
     const line = (name: string, say: (raw: unknown) => string) => ({
       label: name,
       written: say(written),
@@ -207,7 +227,20 @@ async function words(session: Session) {
     };
   }
 
-  return { t, locale, timeZone, time, day, actor, value, label, conflict, date, occurrenceLines };
+  return {
+    t,
+    locale,
+    timeZone,
+    time,
+    day,
+    actor,
+    value,
+    label,
+    conflict,
+    date,
+    occurrenceLines,
+    completionLines,
+  };
 }
 
 /** As many dates of occurrences as are named before the rest is counted. */
@@ -215,10 +248,14 @@ const NAMED_DATES = 5;
 
 type Exceptions = Record<string, { cancelled?: boolean }>;
 
+/** The dates that either of two objects by date names, in order. */
+const datesOf = (before: unknown, after: unknown) =>
+  [...new Set([before, after].flatMap((each) => Object.keys(each ?? {})))].sort();
+
 /** What a change did to the occurrence on each date that it touched. */
 function occurrencesOf(before: unknown, after: unknown) {
   const [old, now] = [(before ?? {}) as Exceptions, (after ?? {}) as Exceptions];
-  return [...new Set([...Object.keys(old), ...Object.keys(now)])].sort().map((date) => ({
+  return datesOf(old, now).map((date) => ({
     date,
     what: !now[date] ? "reset" : now[date].cancelled ? "cancelled" : "changed",
   }));
@@ -236,6 +273,8 @@ const eventOrder = [
   "notes",
   "recurrenceRule",
   "exceptions",
+  "completedAt",
+  "completions",
 ];
 
 const sessionOrder = [
@@ -301,11 +340,21 @@ function sentence({ t, date }: Words, item: HistoryItem, items: HistoryItem[]): 
       : t("untitled", { kind, action: what });
   }
   // Only one occurrence of a series changed: say which and how.
-  const [only, ...more] = item.fields;
-  if (kind === "event" && action === "update" && only?.field === "exceptions" && !more.length) {
-    const [one, ...others] = occurrencesOf(only.before, only.after);
-    if (one && !others.length) {
-      return t("didOccurrence", { title, date: date(one.date), what: one.what });
+  const only = (field: string) => item.fields.find((one) => one.field === field);
+  const [exceptions, completions] = [only("exceptions"), only("completions")];
+  const byDate = [exceptions, completions].filter(Boolean).length;
+  if (kind === "event" && byDate > 0 && byDate === item.fields.length) {
+    const ticked = completions ? datesOf(completions.before, completions.after) : [];
+    if (exceptions) {
+      const [one, ...others] = occurrencesOf(exceptions.before, exceptions.after);
+      // Cancelling an occurrence takes its completion along.
+      if (action === "update" && one && !others.length && ticked.every((on) => on === one.date)) {
+        return t("didOccurrence", { title, date: date(one.date), what: one.what });
+      }
+    } else if (ticked.length === 1) {
+      const done = !!(completions!.after as Record<string, string> | null)?.[ticked[0]!];
+      const what = done ? "completed" : "reopened";
+      return t("didOccurrence", { title, date: date(ticked[0]!), what });
     }
   }
   return t("did", { kind, action: what, title });
@@ -339,7 +388,8 @@ function mainItem({ items, origin }: HistoryEntry): HistoryItem {
   return actedOn(items);
 }
 
-function fieldViews({ value, label, timeZone, occurrenceLines }: Words, item: HistoryItem): FieldView[] {
+function fieldViews(say: Words, item: HistoryItem): FieldView[] {
+  const { t, value, label, timeZone, occurrenceLines, completionLines } = say;
   // The own zone goes without saying, where there is nothing to compare it with.
   const whole = item.action === "create" || item.action === "delete";
   const fields = item.fields.filter(
@@ -355,14 +405,21 @@ function fieldViews({ value, label, timeZone, occurrenceLines }: Words, item: Hi
   return inOrder(item.kind, fields).map(({ field, before, after }) => {
     // A session has other words for its status.
     const said = item.kind === "focus_session" && field === "status" ? "sessionStatus" : field;
+    // Whether the event is completed, not when.
+    const completion = item.kind === "event" && field === "completedAt";
+    const state = (raw: unknown) => t(raw ? "value.completed" : "value.open");
+    if (field === "completions") {
+      return { label: name(field), after: completionLines(datesOf(before, after), after) };
+    }
     // Said per date, as what happened, not as two states.
     if (field === "exceptions") {
       return { label: name(field), after: occurrenceLines(occurrencesOf(before, after)) };
     }
+    const shown = (raw: unknown) => (completion ? state(raw) : value(said, raw));
     return {
-    label: name(field),
-    ...(item.action !== "create" && { before: value(said, before) }),
-    ...(item.action !== "delete" && { after: value(said, after) }),
+      label: completion ? label("status") : name(field),
+      ...(item.action !== "create" && { before: shown(before) }),
+      ...(item.action !== "delete" && { after: shown(after) }),
     };
   });
 }

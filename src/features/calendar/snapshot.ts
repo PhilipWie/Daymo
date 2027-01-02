@@ -39,7 +39,8 @@ export async function readCalendarSnapshot(
   const isTooMany = (result: { status: string; reason?: string }) =>
     result.status === "invalid" && result.reason === "too_many_entries";
   const planned = await listBlocks(by, { from, to, timeZone });
-  const due = await listDueTasks(by, { from, to });
+  // With the completed ones, which the calendar shows crossed out.
+  const due = await listDueTasks(by, { from, to }, undefined, { completed: true });
   const tooMany = isTooMany(found) || isTooMany(planned) || isTooMany(due);
   const { events, series } = tooMany ? { events: [], series: [] } : value(found);
   const blocks = tooMany ? [] : value(planned);

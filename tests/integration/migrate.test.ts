@@ -61,6 +61,7 @@ describe("migrations", () => {
       "api_tokens",
       "audit_log",
       "calendars",
+      "event_completions",
       "event_exceptions",
       "events",
       "focus_sessions",
@@ -142,6 +143,51 @@ describe("migrations", () => {
     await withClient(database.url, async (client) => {
       const found = await client.query("select recurrence_last_day, version from events");
       expect(found.rows).toEqual([{ recurrence_last_day: null, version: 1 }]);
+    });
+  });
+
+  it("adds completions to a database with events and a series", async () => {
+    const before = mkdtempSync(join(tmpdir(), "daymo-migrations-"));
+    // As the version before this one writes: without the new column.
+    const write = (client: Client, title: string) =>
+      client.query(
+        `insert into events (calendar_id, title, all_day, start_date, end_date)
+         select id, $1, true, '2027-03-01', '2027-03-01' from calendars returning id`,
+        [title],
+      );
+    try {
+      cpSync("drizzle", before, { recursive: true });
+      const journal = join(before, "meta", "_journal.json");
+      const content = JSON.parse(readFileSync(journal, "utf8")) as { entries: { tag: string }[] };
+      content.entries = content.entries.slice(
+        0,
+        content.entries.findIndex((entry) => entry.tag === "0018_event_completions"),
+      );
+      writeFileSync(journal, JSON.stringify(content));
+      await withClient(database.url, async (client) => {
+        await migrate(drizzle(client), { migrationsFolder: before });
+        await write(client, "Holiday");
+        await client.query(
+          `update events set recurrence_rule = 'FREQ=WEEKLY' where title = 'Holiday'`,
+        );
+      });
+    } finally {
+      rmSync(before, { recursive: true });
+    }
+
+    await migrateDatabase(database.url);
+
+    await withClient(database.url, async (client) => {
+      await write(client, "Trip");
+      await client.query(`update events set notes = 'Bags'`);
+      const found = await client.query(
+        "select title, recurrence_rule, completed_at, version from events order by title",
+      );
+      expect(found.rows).toEqual([
+        { title: "Holiday", recurrence_rule: "FREQ=WEEKLY", completed_at: null, version: 3 },
+        { title: "Trip", recurrence_rule: null, completed_at: null, version: 2 },
+      ]);
+      expect((await client.query("select 1 from event_completions")).rowCount).toBe(0);
     });
   });
 

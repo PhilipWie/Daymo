@@ -17,6 +17,11 @@ const page = vi.hoisted(() => ({ path: "/calendar" }));
 vi.mock("next/navigation", () => ({ usePathname: () => page.path }));
 vi.mock("./api", () => ({ sendChange: vi.fn(), loadCalendar: vi.fn() }));
 
+// A new entry also asks for the projects, which these events have nothing to do with.
+vi.mock("@/features/tasks/tasks-provider", () => ({
+  useTasks: () => ({ pending: [], watch: () => () => {}, loadMeta: async () => {} }),
+}));
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -111,6 +116,8 @@ describe("the dialog of an event", () => {
     expect(screen.queryByRole("button", { name: "In den Papierkorb" })).toBeNull();
     type("Titel", " Planung ");
     type("Notizen", "Raum 1");
+    // Only several days make it an event.
+    type("Letzter Tag", "2027-01-01");
     await press("Speichern");
     expect(sent()).toMatchObject({
       type: "create",
@@ -122,9 +129,9 @@ describe("the dialog of an event", () => {
   it("changes an event, moving the end with the start", async () => {
     answer(ok());
     start(demo);
-    type("Beginn, Uhrzeit", "23:30");
-    expect(field("Ende").value).toBe("2027-01-01");
-    expect(field("Ende, Uhrzeit").value).toBe("00:30");
+    type("Beginn", "23:30");
+    expect(field("Letzter Tag").value).toBe("2027-01-01");
+    expect(field("Ende").value).toBe("00:30");
     await press("Speichern");
     expect(sent()).toMatchObject({
       type: "update",
@@ -145,7 +152,7 @@ describe("the dialog of an event", () => {
     answer(ok());
     start(demo);
     fireEvent.click(screen.getByRole("switch", { name: "Ganztägig" }));
-    expect(screen.queryByLabelText("Beginn, Uhrzeit")).toBeNull();
+    expect(screen.queryByLabelText("Beginn")).toBeNull();
     type("Letzter Tag", "2027-01-02");
     await press("Speichern");
     expect(sent()).toMatchObject({
@@ -155,9 +162,10 @@ describe("the dialog of an event", () => {
 
   it("explains errors at their field and focuses the first", async () => {
     start(demo);
-    type("Ende, Uhrzeit", "09:00");
+    // An earlier time would be on the next day, so only the day can be before.
+    type("Letzter Tag", "2026-12-30");
     await press("Speichern");
-    const end = field("Ende, Uhrzeit");
+    const end = field("Letzter Tag");
     expect(end.getAttribute("aria-invalid")).toBe("true");
     const described = document.getElementById(end.getAttribute("aria-describedby")!);
     expect(described?.textContent).toBe("Das Ende liegt vor dem Beginn.");
@@ -248,7 +256,7 @@ describe("the dialog of an event", () => {
     start(demo);
     type("Titel", "Meins");
     // A half filled field has no value.
-    type("Ende, Uhrzeit", "");
+    type("Ende", "");
     fireEvent.keyDown(dialog(), { key: "Escape" });
     expect(screen.getByText("Deine Eingaben verwerfen?")).not.toBeNull();
     settle();
@@ -258,7 +266,7 @@ describe("the dialog of an event", () => {
     // Nothing is left that a reload would lose.
     expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
     act(() => calendar.events.openEvent(demo));
-    expect([field("Titel").value, field("Ende, Uhrzeit").value]).toEqual(["Demo", "11:00"]);
+    expect([field("Titel").value, field("Ende").value]).toEqual(["Demo", "11:00"]);
   });
 
   it("closes with the X over a conflict", async () => {
@@ -319,6 +327,7 @@ describe("CalendarProvider", () => {
     const finish = hold();
     start();
     type("Titel", "Planung");
+    type("Letzter Tag", "2027-01-01");
     await press("Speichern");
     expect(titles).toEqual(["Planung"]);
 

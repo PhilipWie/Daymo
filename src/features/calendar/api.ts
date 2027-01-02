@@ -11,6 +11,13 @@ export type EventRequest =
   | { type: "create"; input: EventInput & { id: string } }
   | { type: "update"; id: string; input: EventInput & { expectedVersion: number } }
   | { type: "trash"; id: string; input: { expectedVersion: number } }
+  | { type: "complete" | "reopen"; id: string; input: { expectedVersion: number } }
+  | {
+      type: "completeOccurrence" | "reopenOccurrence";
+      id: string;
+      date: PlainDate;
+      input: { expectedVersion: number };
+    }
   | {
       type: "updateOccurrence";
       id: string;

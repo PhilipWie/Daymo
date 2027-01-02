@@ -6,8 +6,12 @@ import { maxLength } from "../../lib/task-input";
 import { knownZone, localTimeAt } from "../../lib/time-zone";
 import {
   cancelOccurrence,
+  completeEvent,
+  completeOccurrence,
   createEvent,
   getEvent,
+  reopenEvent,
+  reopenOccurrence,
   updateEvent,
   updateOccurrence,
 } from "../services/events";
@@ -102,6 +106,8 @@ const get = defineTool({
     "Of a repeating event, `event` is the series with the times of its first occurrence, and",
     "`changedOccurrences` lists what differs in single ones, cancelled ones included.",
     "With `occurrenceDate`, `occurrence` shows that one as it is now, with its whole notes.",
+    "`completed` says whether it is marked as done. Each occurrence of a series has its own:",
+    "give `occurrenceDate` or use list_events, as that of the series is always false.",
     "An event in the trash is not found. Times have the offset of the zone of the user.",
   ].join(" "),
   input: z.strictObject({ id: eventId, occurrenceDate: occurrenceDate.optional() }),
@@ -443,4 +449,68 @@ const update = defineTool({
   },
 });
 
-export const eventTools = [get, create, update];
+const complete = defineTool({
+  name: "complete_event",
+  scope: "read_write",
+  title: "Complete or reopen event",
+  description: [
+    "Marks an event in the calendar as done, or opens it again with `completed`: false.",
+    "It stays in the calendar either way. Of a repeating event only one occurrence is marked:",
+    "give its `occurrenceDate` from list_events. A whole series cannot be completed.",
+    "Marking what is marked so already changes nothing.",
+    "For a task or a time block of a task use complete_task instead.",
+    'Example: { "id": "…", "occurrenceDate": "2027-01-05" }.',
+  ].join(" "),
+  input: z.strictObject({
+    id: eventId,
+    occurrenceDate: occurrenceDate.optional(),
+    completed: z.boolean().default(true).describe("false opens it again."),
+    version: z
+      .int()
+      .min(1)
+      .optional()
+      .describe("If given, nothing is written when the event was changed since."),
+  }),
+  output: z.object({
+    event: eventSchema.describe("The event or the series, at its present version."),
+    occurrence: eventSchema.optional().describe("Of a series: the one that was marked."),
+    changed: z.boolean().describe("False: it was so already."),
+    timeZone: z.string().describe("The time zone of the user, of all times."),
+  }),
+  idempotent: true,
+  async run(author, { id, occurrenceDate: date, completed, version }) {
+    const zone = await userZone(author);
+    const event = unwrap(await getEvent(author, id), { notFound }).value;
+    if (event.recurrenceRule && date === undefined) {
+      throw new ToolError(
+        "This event repeats. Give the occurrenceDate of the occurrence, from list_events. " +
+          "A whole series cannot be completed.",
+      );
+    }
+    if (!event.recurrenceRule && date !== undefined) {
+      throw new ToolError("This event does not repeat. Leave occurrenceDate out.");
+    }
+    if (date !== undefined && !occurrenceOn(event, date, zone)) {
+      throw new ToolError(
+        "This occurrence is cancelled, so it cannot be completed or reopened. " +
+          "Only the user can bring it back.",
+      );
+    }
+    const expected = { expectedVersion: version };
+    const result =
+      date === undefined
+        ? await (completed ? completeEvent : reopenEvent)(author, id, expected)
+        : await (completed ? completeOccurrence : reopenOccurrence)(author, id, date, expected);
+    if (result.status === "conflict") throw conflictError(view(result.current, zone));
+    const { value, changeId } = unwrap(result, { notFound });
+    const one = date === undefined ? null : occurrenceOn(value, date, zone);
+    return {
+      event: view(value, zone),
+      ...(one && { occurrence: view(one, zone) }),
+      changed: !!changeId,
+      timeZone: zone,
+    };
+  },
+});
+
+export const eventTools = [get, create, update, complete];

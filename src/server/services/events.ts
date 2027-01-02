@@ -48,14 +48,17 @@ import {
   exceptionTimes,
   inKnownZones,
   isOccurrence,
+  maxCompletions,
   maxExceptions,
   maxExceptionText,
   maxSeriesSpanDays,
   occurrenceTimes,
   overriddenTimes,
   seriesStart,
+  settledCompletions,
   spanDays,
   timesOfEvent,
+  type EventCompletions,
   type EventException,
   type EventExceptions,
   type EventTimes,
@@ -63,8 +66,8 @@ import {
 import { same } from "./snapshot";
 import { readTimeZone } from "./user-settings";
 
-export { maxExceptions, maxSeriesSpanDays };
-export type { EventException, EventExceptions };
+export { maxCompletions, maxExceptions, maxSeriesSpanDays };
+export type { EventCompletions, EventException, EventExceptions };
 
 /** A range with more is refused, so that thousands of series cannot bind the server. */
 export const maxListedEntries = 10_000;
@@ -267,13 +270,30 @@ export async function updateEvent(
       exceptions = {};
     }
 
+    // Dates without an occurrence lose their completion, which undo brings back.
+    // A single event that stays one has nothing to settle. Rows by date on it are
+    // leftovers of an older version of the app, which say nothing about it.
+    const settled =
+      reshaped && (rule || event.recurrenceRule)
+        ? settledCompletions({
+            recurrenceRule: rule,
+            start: seriesStart(next),
+            exceptions,
+            completedAt: event.completedAt?.toISOString() ?? null,
+            completions: event.recurrenceRule ? stored.completions : {},
+          })
+        : null;
     await change.update("update", "event", [event.id], {
       title,
       notes,
       recurrenceRule: data.recurrenceRule,
       ...times,
+      ...(settled && {
+        completedAt: settled.completedAt ? new Date(settled.completedAt) : null,
+      }),
     });
     await change.setEventExceptions("update", event.id, exceptions);
+    if (settled) await change.setEventCompletions("update", event.id, settled.completions);
   });
 }
 
@@ -326,6 +346,11 @@ async function occurrenceAction(
       return invalid("too_much_changed_text");
     }
     await change.setEventExceptions("update", event.id, exceptions);
+    if (result.exception?.cancelled) {
+      const completions: EventCompletions = { ...stored.completions };
+      delete completions[day.data];
+      await change.setEventCompletions("update", event.id, completions);
+    }
   });
 }
 
@@ -404,6 +429,101 @@ export async function resetOccurrence(
   return occurrenceAction(by, id, date, data.expectedVersion, db, async () => ({}));
 }
 
+/** Completes or opens a single event. Nothing is written if it is so already. */
+async function markEvent(
+  by: Author,
+  id: string,
+  input: unknown,
+  db: Database,
+  completed: boolean,
+): Promise<WriteResult<CalendarEvent>> {
+  const item = parse(itemIdSchema, id);
+  const { data, failure } = parse(versionSchema, input);
+  if (item.failure) return item.failure;
+  if (failure) return failure;
+  const target = { entity: "event" as const, id: item.data, ...data };
+  const done = (event: CalendarEvent) =>
+    !event.recurrenceRule && !!event.completedAt === completed;
+
+  return changeItem(by, db, { ...target, done }, async (change, event) => {
+    if (event.recurrenceRule) return invalid("event_repeats");
+    await change.update(completed ? "complete" : "reopen", "event", [event.id], {
+      completedAt: completed ? change.now : null,
+    });
+  });
+}
+
+export function completeEvent(by: Author, id: string, input: unknown = {}, db: Database = getDb()) {
+  return markEvent(by, id, input, db, true);
+}
+
+export function reopenEvent(by: Author, id: string, input: unknown = {}, db: Database = getDb()) {
+  return markEvent(by, id, input, db, false);
+}
+
+/** The same for the occurrence on `date` of a series. A cancelled one is not found. */
+async function markOccurrence(
+  by: Author,
+  id: string,
+  date: string,
+  input: unknown,
+  db: Database,
+  completed: boolean,
+): Promise<WriteResult<CalendarEvent>> {
+  const item = parse(itemIdSchema, id);
+  const day = parse(occurrenceDateSchema, date);
+  const { data, failure } = parse(versionSchema, input);
+  if (item.failure) return item.failure;
+  if (day.failure) return invalid("invalid_input", { fields: ["date"] });
+  if (failure) return failure;
+  const { expectedVersion } = data;
+
+  return runChange<CalendarEvent>(by, db, async (change) => {
+    const stored = await loadItem(change.read, "event", item.data);
+    if (!stored || stored.deletedAt) return notFound;
+    const event = readable(stored, await readTimeZone(by, change.read));
+    if (!event.recurrenceRule) return invalid("not_recurring");
+    if (!isOccurrence(event.recurrenceRule, seriesStart(event), day.data)) {
+      return invalid("not_an_occurrence", { fields: ["date"] });
+    }
+    if (event.exceptions[day.data]?.cancelled) return notFound;
+    // Already so: there is nothing to overwrite, so also with an old version.
+    if (!!stored.completions[day.data] === completed) return ok(stored);
+    if (expectedVersion !== undefined && stored.version !== expectedVersion) {
+      return { status: "conflict", current: stored };
+    }
+    const completions: Parameters<Change["setEventCompletions"]>[2] = { ...stored.completions };
+    if (completed) completions[day.data] = change.now;
+    else delete completions[day.data];
+    if (completed && Object.keys(completions).length > maxCompletions) {
+      return invalid("too_many_completions");
+    }
+    const action = completed ? "complete" : "reopen";
+    await change.setEventCompletions(action, stored.id, completions);
+    return ok((await loadItem(change.read, "event", stored.id))!);
+  });
+}
+
+export function completeOccurrence(
+  by: Author,
+  id: string,
+  date: string,
+  input: unknown = {},
+  db: Database = getDb(),
+) {
+  return markOccurrence(by, id, date, input, db, true);
+}
+
+export function reopenOccurrence(
+  by: Author,
+  id: string,
+  date: string,
+  input: unknown = {},
+  db: Database = getDb(),
+) {
+  return markOccurrence(by, id, date, input, db, false);
+}
+
 // Trash and restore. Both also find trashed events.
 async function eventAction(
   by: Author,
@@ -457,8 +577,11 @@ export async function getEvent(
   });
 }
 
-/** A single event, or one occurrence of a series with its own title, notes and times. */
-export type ListedEvent = Omit<CalendarEvent, "exceptions"> & {
+/**
+ * A single event, or one occurrence of a series with its own title, notes, times
+ * and completion.
+ */
+export type ListedEvent = Omit<CalendarEvent, "exceptions" | "completions"> & {
   /** The date of the occurrence in its series. Null for a single event. */
   occurrenceDate: PlainDate | null;
   /** The occurrence differs from the series. */
@@ -480,7 +603,7 @@ const ZONE_DAYS = 2;
 
 /** The occurrences of a series that touch the range. */
 function occurrencesIn(series: CalendarEvent, range: Range): ListedEvent[] {
-  const { exceptions, ...event } = series;
+  const { exceptions, completions, ...event } = series;
   const times = occurrenceTimes(event);
   const dates = new Set(
     occurrencesBetween(
@@ -505,6 +628,7 @@ function occurrencesIn(series: CalendarEvent, range: Range): ListedEvent[] {
         ...found,
         title: exception?.title ?? event.title,
         notes: exception?.notes ?? event.notes,
+        completedAt: completions[date] ? new Date(completions[date]) : null,
         occurrenceDate: date,
         changed: !!exception,
       },
@@ -513,7 +637,7 @@ function occurrencesIn(series: CalendarEvent, range: Range): ListedEvent[] {
 }
 
 /** A series without what differs in its occurrences. */
-export type ListedSeries = Omit<CalendarEvent, "exceptions">;
+export type ListedSeries = Omit<CalendarEvent, "exceptions" | "completions">;
 
 /**
  * Every event and occurrence that touches the days from `from` to `to`, by start.
@@ -590,6 +714,8 @@ export async function listCalendar(
         ),
         // One more says that there are too many, without reading them all.
         maxExpandedSeries + 1,
+        // Only those that an occurrence in the range can have, see `occurrencesIn`.
+        { from: addDays(from, -maxSeriesSpanDays - ZONE_DAYS)!, to: latest },
       );
 
       return { singles, series };
@@ -597,12 +723,13 @@ export async function listCalendar(
     if (series.length > maxExpandedSeries) return invalid("too_many_entries");
 
     const listed = singles.map((found) => {
-      const event: ListedEvent & { exceptions?: EventExceptions } = {
+      const event: ListedEvent & Partial<Pick<CalendarEvent, "exceptions" | "completions">> = {
         ...readable(found, userZone),
         occurrenceDate: null,
         changed: false,
       };
       delete event.exceptions;
+      delete event.completions;
       return event;
     });
     const shown: ListedSeries[] = [];
@@ -613,8 +740,11 @@ export async function listCalendar(
       const occurrences = occurrencesIn(found, range);
       if (occurrences.length === 0) continue;
       listed.push(...occurrences);
-      const own: ListedSeries & { exceptions?: EventExceptions } = { ...found };
+      const own: ListedSeries & Partial<Pick<CalendarEvent, "exceptions" | "completions">> = {
+        ...found,
+      };
       delete own.exceptions;
+      delete own.completions;
       shown.push(own);
     }
     if (listed.length > maxListedEntries) return invalid("too_many_entries");

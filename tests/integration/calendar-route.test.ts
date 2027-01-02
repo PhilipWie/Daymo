@@ -76,6 +76,7 @@ describe("/api/calendar", () => {
         endDate: null,
         occurrenceDate: null,
         changed: false,
+        completed: false,
       },
       expect.objectContaining({ title: "Holiday", allDay: true, endDate: "2027-01-03" }),
     ]);
@@ -149,6 +150,18 @@ describe("POST /api/calendar", () => {
     const trashed = await send({ type: "trash", id: eventId, input: { expectedVersion: 2 } });
     expect(trashed.result.status).toBe("ok");
     expect(trashed.snapshot.events).toEqual([]);
+  });
+
+  it("completes and reopens an event at the expected version", async () => {
+    await create();
+    const done = await send({ type: "complete", id: eventId, input: { expectedVersion: 1 } });
+    expect(done.result).toMatchObject({ status: "ok", item: { completed: true, version: 2 } });
+    expect(done.snapshot.events).toMatchObject([{ completed: true }]);
+    const late = await send({ type: "reopen", id: eventId, input: { expectedVersion: 1 } });
+    expect(late.result).toMatchObject({ status: "conflict", current: { completed: true } });
+    const open = await send({ type: "reopen", id: eventId, input: { expectedVersion: 2 } });
+    expect(open.result).toMatchObject({ status: "ok", item: { completed: false, version: 3 } });
+    expect((await post({ type: "complete", id: eventId, input: {}, range })).status).toBe(400);
   });
 
   it("creates no second event when a create is sent again", async () => {
@@ -265,6 +278,18 @@ describe("/api/calendar with a series", () => {
     expect(cancelled.snapshot.events).toMatchObject([{ occurrenceDate: "2027-03-22" }]);
     const reset = await change("resetOccurrence", { expectedVersion: 3 });
     expect(reset.snapshot.events).toMatchObject([{}, { title: "Course", changed: false }]);
+  });
+
+  it("completes and reopens one occurrence, and says it in a conflict", async () => {
+    await begin();
+    const done = await change("completeOccurrence");
+    expect(done.result).toMatchObject({ status: "ok", item: { completed: false, version: 2 } });
+    expect(done.snapshot.events).toMatchObject([{ completed: false }, { completed: true }]);
+    const late = await change("reopenOccurrence", { expectedVersion: 2 });
+    expect(late.snapshot.events).toMatchObject([{ completed: false }, { completed: false }]);
+    await change("completeOccurrence", { expectedVersion: 3 });
+    const conflict = await change("reopenOccurrence");
+    expect(conflict.result).toMatchObject({ status: "conflict", occurrence: { completed: true } });
   });
 
   it("answers a conflict with the series and the occurrence", async () => {

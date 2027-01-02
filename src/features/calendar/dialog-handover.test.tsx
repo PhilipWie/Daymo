@@ -109,6 +109,13 @@ function show() {
 }
 
 const openEvent = () => fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
+/** Only an entry of several days is saved as an event. */
+const openSavedEvent = async () => {
+  openEvent();
+  fireEvent.change(within(dialog()).getByLabelText("Letzter Tag"), {
+    target: { value: "2027-01-02" },
+  });
+};
 const openTask = () => act(() => tasks.openNew());
 
 /** Saves what the dialog in front has and closes it, without an answer yet. */
@@ -132,7 +139,7 @@ function held(send: typeof sendEvent | typeof taskApi.sendChange) {
 }
 
 it.each([
-  ["an event after a task", sendEvent, openEvent, openTask, "Neuer Termin"],
+  ["an event after a task", sendEvent, openSavedEvent, openTask, "Neuer Eintrag"],
   ["a task after an event", taskApi.sendChange, openTask, openEvent, "Neue Aufgabe"],
 ] as const)("shows %s without taking a step back for a press of back", async (...args) => {
   const [, send, openFailing, openOther, expected] = args;

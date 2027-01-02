@@ -32,6 +32,8 @@ export type DragHandlers = {
   vertical?: boolean;
   /** A finger drags only after a rest, so that it can scroll before. */
   longPress?: boolean;
+  /** A pen waits as a finger does, so that it can scroll. */
+  penWaits?: boolean;
   /** The drag begins. After a long press, at the point where the finger is then. */
   onStart: (start: Point) => void;
   onMove: (point: Point) => void;
@@ -77,7 +79,8 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
   busy = true;
   const { pointerId, pointerType } = press;
   const { element } = handlers;
-  const waits = !!handlers.longPress && pointerType === "touch";
+  const held = pointerType === "touch" || (pointerType === "pen" && !!handlers.penWaits);
+  const waits = !!handlers.longPress && held;
   const start = { x: press.clientX, y: press.clientY };
   let point = start;
   let dragging = false;
@@ -146,7 +149,7 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
     window.removeEventListener("pagehide", leave);
     if (!dragging) return;
     document.body.classList.remove("select-none");
-    const wait = pointerType === "touch" ? LATE_CLICK : 0;
+    const wait = pointerType === "touch" || waits ? LATE_CLICK : 0;
     if (released) swallowClick(wait);
     else {
       // Given up while still pressed: the click comes with the release.
@@ -189,7 +192,7 @@ export function startPointerDrag(press: Press, handlers: DragHandlers): (() => v
   // A finger must not scroll the page once it drags. A pen would start to scroll
   // before the threshold, and the browser does not let it be stopped later.
   function hold(touch: TouchEvent) {
-    if ((dragging || pointerType === "pen") && touch.cancelable) touch.preventDefault();
+    if ((dragging || (pointerType === "pen" && !waits)) && touch.cancelable) touch.preventDefault();
   }
   // A long press of a finger or pen would open the menu. For a mouse it opens,
   // and may swallow the release.

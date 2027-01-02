@@ -7,8 +7,11 @@ import { retryUntilDone } from "./send-queue";
  * outcome. `attempt` returns true when there is nothing more to try. Only the
  * first one that is passed is used.
  */
-export function useReload(attempt: () => Promise<boolean>) {
-  const [reload] = useState(() => retryUntilDone(attempt));
+export function useReload(
+  attempt: () => Promise<boolean>,
+  options?: { waitsWhileHidden?: boolean },
+) {
+  const [reload] = useState(() => retryUntilDone(attempt, options));
   // Ends a pause between two attempts.
   useEffect(() => {
     const online = () => void reload();

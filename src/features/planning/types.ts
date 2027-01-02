@@ -61,8 +61,6 @@ export type BlockChange =
       title: string;
       startsAt: string;
       endsAt: string;
-      /** The task, if it is created with the block, so that the lists show it. */
-      created?: { task: TaskView; projectName: string | null; projectColor: string | null };
     }
   | { type: "remove"; id: string };
 

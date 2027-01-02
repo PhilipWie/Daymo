@@ -33,14 +33,17 @@ import {
   useParticipant,
 } from "@/components/changes/changes-provider";
 import { useTaskFocus } from "@/features/focus/task-focus";
-import { usePlanning, usePlanningParticipant } from "@/features/planning/planning-provider";
+import { loadBlockTask } from "@/features/planning/api";
+import { usePlanningParticipant } from "@/features/planning/planning-provider";
 import { QuickAddDialog } from "@/features/quick-add/quick-add-dialog";
 import { useQuickAdds } from "@/features/quick-add/use-quick-adds";
 import { formatPlainDate } from "@/lib/format";
 import { SEND_TIMEOUT } from "@/lib/changes/send-queue";
 import { useBackCloses } from "@/lib/changes/use-back-closes";
 import { useUnsaved } from "@/lib/changes/unsaved";
+import { useRefresh } from "@/lib/changes/use-refresh";
 import { useReloadAt } from "@/lib/changes/use-reload-at";
+import { sessionResumed } from "@/lib/request";
 
 import { loadSnapshot, sendChange, type Answer, type Outcome } from "./api";
 import { isUnknown, type Command, type Core } from "./core";
@@ -57,14 +60,19 @@ import {
 } from "./state";
 import { TaskDialog } from "./task-dialog";
 import { PanelTask } from "./task-panel";
-import { all, listKey, type ListKey, type Meta, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
+import { all, listKey, taskListeners, type ListKey, type Meta, type Snapshot, type State, type TaskView, type UndoAsked, type UndoPart } from "./types";
 import { useNameEditor } from "./use-name-editor";
 import { useShownLists } from "./use-shown-lists";
 import { useSubtaskAdds } from "./use-subtask-adds";
 import { useTaskEditors, type Editor, type Tomorrow } from "./use-task-editors";
 
 type Pending = { key: number; change: Change };
-export type Watcher = (change: Change, outcome: Outcome) => void;
+export type Watcher = (
+  change: Change,
+  outcome: Outcome,
+  /** When the server read the lists of its answer, which is after the change. */
+  readAt?: number,
+) => void;
 
 export type Postponement = {
   /** Tomorrow. */
@@ -97,6 +105,14 @@ type Tasks = {
    */
   watch: (listener: Watcher) => () => void;
   toggle: (task: TaskView) => void;
+  /** Gives a task another date, time or estimate, as by dragging it. `text` says it. */
+  reschedule: (
+    task: TaskView,
+    values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
+    text: string,
+  ) => void;
+  /** Loads the task with this ID and opens its dialog. */
+  openById: (id: string, title: string) => Promise<void>;
   /** Moves a task to tomorrow. */
   postpone: (task: TaskView, move: Postponement) => void;
   /** With `tomorrow`, the dialog offers to move the task there. */
@@ -126,8 +142,13 @@ type Tasks = {
   reorderProject: (id: string, after: string | null) => void;
   /** The lists to ask for: the one on screen, and these. */
   lists: (affected?: ListKey[]) => ListKey[];
-  /** Loads the shown lists, and these, until the server answers. */
-  reload: (affected?: ListKey[]) => Promise<void>;
+  /**
+   * Loads the shown lists, and these, until the server answers. `goOn` also while
+   * the window is hidden, for a change whose answer is unknown.
+   */
+  reload: (affected?: ListKey[], goOn?: boolean) => Promise<void>;
+  /** For a view of a list: it is read again every minute while there is one. */
+  viewed: (view: { onReturn?: boolean }) => () => void;
 };
 
 const Context = createContext<Tasks | null>(null);
@@ -140,11 +161,20 @@ export function useTasks(): Tasks {
 
 /**
  * The state to show: the newest of the server, from the page or from an answer,
- * with the pending changes. `list` is the one on screen.
+ * with the pending changes. `list` is the one on screen. It is read again every
+ * minute, and with `onReturn` also whenever the window comes back.
  */
-export function useTaskState(rendered: Snapshot, list?: ListKey): State {
-  const { store, coming, receive, show, reload } = useTasks();
-  useEffect(() => receive(rendered), [rendered, receive]);
+export function useTaskState(
+  rendered: Snapshot,
+  list?: ListKey,
+  { onReturn }: { onReturn?: boolean } = {},
+): State {
+  const { store, coming, receive, show, reload, viewed } = useTasks();
+  useEffect(() => {
+    receive(rendered);
+    sessionResumed();
+  }, [rendered, receive]);
+  useEffect(() => viewed({ onReturn }), [viewed, onReturn]);
   useEffect(() => {
     if (list) show(list);
   }, [list, show]);
@@ -215,22 +245,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     watchers.add(listener);
     return () => void watchers.delete(listener);
   });
-  const publish = (change: Change, outcome: Outcome) => {
-    for (const listener of watchers) listener(change, outcome);
+  const publish = (change: Change, outcome: Outcome, readAt?: number) => {
+    for (const listener of [...taskListeners, ...watchers]) listener(change, outcome, readAt);
   };
   // When each next occurrence appeared.
   const [appeared] = useState(() => new Map<string, number>());
   const locale = useLocale();
-  const planning = usePlanning();
   const taskFocus = useTaskFocus();
-  const coming: Change[] = [
-    ...planning.pending.flatMap(({ change }) =>
-      change.type === "create" && change.created
-        ? { type: "create" as const, task: change.created.task }
-        : [],
-    ),
-    ...pending.map(({ change }) => change),
-  ];
+  const coming = pending.map(({ change }) => change);
   const state = view(store, null, coming);
   const latest = useRef(state);
   useEffect(() => {
@@ -243,7 +265,27 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       return next === data.store ? data : { ...data, store: next };
     });
   });
-  const { show, listsFor, reload } = useShownLists(() => !!latest.current.lists[all], receive);
+  const { show, listsFor, reload, refresh } = useShownLists(
+    () => !!latest.current.lists[all],
+    receive,
+  );
+  // One refresh for all views of lists, such as the navigation and the page.
+  const [views] = useState(() => new Set<object>());
+  const [returns, setReturns] = useState(0);
+  const [viewed] = useState(() => ({ onReturn }: { onReturn?: boolean }) => {
+    const view = {};
+    views.add(view);
+    if (onReturn) setReturns((count) => count + 1);
+    return () => {
+      views.delete(view);
+      if (onReturn) setReturns((count) => count - 1);
+    };
+  });
+  useRefresh(() => (views.size ? refresh() : undefined), { onReturn: returns > 0 });
+  // At the login nobody is signed in any more.
+  useEffect(() => {
+    if (onLogin) sessionResumed();
+  }, [onLogin]);
 
   useParticipant({
     ask: (): UndoAsked => ({ lists: listsFor() }),
@@ -252,7 +294,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (tasks) receive(tasks);
       return !!tasks;
     },
-    reload: () => reload(),
+    // Called when the outcome of an undo is unknown, or its answer brought no lists.
+    reload: () => reload([], true),
   });
   const explain = (outcome: Outcome, title: string) =>
     t(`notice.${reasons[outcome.status]}`, { title });
@@ -298,10 +341,10 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         }));
         succeeded(outcome);
         // In the same step as above, so that no view shows the state in between.
-        publish(change, outcome);
+        publish(change, outcome, snapshot?.readAt);
         done(outcome, snapshot);
         if (isUnknown(outcome) || (outcome.status === "ok" && !snapshot)) {
-          void reload(lists);
+          void reload(lists, isUnknown(outcome));
         }
       },
       late: ({ outcome, snapshot }) => {
@@ -309,7 +352,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         // Its lists are of the time after the change, whenever that was.
         if (snapshot) receive(snapshot);
         void reload();
-        publish(change, outcome);
+        publish(change, outcome, snapshot?.readAt);
         late?.(outcome);
       },
     });
@@ -378,9 +421,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // Planning a task changes its planned time, and can open it from its block.
   usePlanningParticipant({
     // Also the list of the task in the dialog, which may not be the one on screen.
-    ask: (change) => {
-      const made = change.type === "create" ? change.created?.task : undefined;
-      const also = [tasks.editor?.base, panelEditor?.base, made].flatMap((task) =>
+    ask: () => {
+      const also = [tasks.editor?.base, panelEditor?.base].flatMap((task) =>
         task ? listKey(task.projectId) : [],
       );
       return { lists: listsFor(also) };
@@ -389,7 +431,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (tasks) receive(tasks);
       return !!tasks;
     },
-    reload: () => void reload(),
+    reload: () => void reload([], true),
     openTask: (task, snapshot) => {
       receive(snapshot);
       // Not a second time, beside the panel that has it.
@@ -471,6 +513,41 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       [listKey(task.projectId)],
       (outcome) => tell(task, outcome),
     );
+  }
+
+  function reschedule(
+    task: TaskView,
+    values: Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
+    text: string,
+  ) {
+    const { id, title } = task;
+    announce(text);
+    act(
+      { type: "update", id, values },
+      () => ({
+        type: "update",
+        id,
+        input: { ...values, expectedVersion: latestVersion(id, task.version) },
+      }),
+      title,
+      [listKey(task.projectId)],
+      ({ changed, changeId }) => {
+        if (changed) undoable(text, changeId, title);
+      },
+    );
+  }
+
+  // A second click must not open a second dialog.
+  const [loading] = useState(() => new Set<string>());
+  async function openById(id: string, title: string) {
+    if (loading.has(id)) return;
+    loading.add(id);
+    quiet();
+    const reply = await loadBlockTask(id);
+    loading.delete(id);
+    if ("status" in reply) return core.report(reply as Outcome, title);
+    receive(reply.snapshot);
+    tasks.openTask(reply.task, undefined, true);
   }
 
   function postpone(task: TaskView, { to, due, blocks, moved }: Postponement) {
@@ -604,6 +681,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     send,
     watch,
     toggle,
+    reschedule,
+    openById,
     postpone,
     openTask: (task, tomorrow) => {
       quiet();
@@ -648,6 +727,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     reorderProject,
     lists: listsFor,
     reload,
+    viewed,
   };
 
   return (

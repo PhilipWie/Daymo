@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A new task from the calendar, with the providers of the app and a mocked server.
+// A new entry of the calendar, which is a task unless only an event can hold it, with the providers of the app and a mocked server.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,6 @@ import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { PlanningProvider } from "@/features/planning/planning-provider";
-import type { BlockRequest } from "@/features/planning/types";
 import { TasksProvider, useTaskState } from "@/features/tasks/tasks-provider";
 import type { Snapshot } from "@/features/tasks/types";
 import { renderWithMessages } from "@/test/render";
@@ -65,6 +64,8 @@ const calendar: CalendarSnapshot = {
 };
 
 beforeAll(() => {
+  // jsdom has none, and the tag field scrolls its list.
+  Element.prototype.scrollIntoView = () => {};
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -95,7 +96,7 @@ function Inbox() {
   );
 }
 
-function show(view: View = "week") {
+function show(view: View = "week", timeZone = "Europe/Berlin") {
   return renderWithMessages(
     <ChangesProvider>
       <PlanningProvider>
@@ -103,7 +104,7 @@ function show(view: View = "week") {
           <CalendarProvider>
             <Inbox />
             <CalendarView
-              snapshot={calendar}
+              snapshot={{ ...calendar, timeZone }}
               address={{ view, date: "2026-12-31" }}
               followsToday={false}
               now={now}
@@ -119,13 +120,13 @@ const answered = () => act(() => new Promise<void>((done) => setTimeout(done, 20
 const dialog = () => screen.getByRole("dialog");
 const field = (name: string) => dialog().querySelector<HTMLInputElement>(`[name="${name}"]`);
 const type = (name: string, value: string) => fireEvent.change(field(name)!, { target: { value } });
-const projectList = () => within(dialog()).getByRole("combobox", { name: "Projekt" });
-const radio = (name: string) => within(dialog()).getByRole<HTMLInputElement>("radio", { name });
-async function choose(name: "Termin" | "Aufgabe") {
-  act(() => radio(name).focus());
-  fireEvent.click(radio(name));
-  await answered();
-}
+const typeIn = (label: string, value: string) =>
+  fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+const combobox = (name: string) => within(dialog()).getByRole("combobox", { name });
+const projectList = () => combobox("Projekt");
+const more = () => within(dialog()).getByRole("button", { name: "Mehr" });
+const allDay = () => within(dialog()).getByRole<HTMLInputElement>("switch", { name: "Ganztägig" });
+const repeat = (option: string) => chooseOption(within(dialog()).getByLabelText("Wiederholen"), option);
 async function press(name: string | RegExp) {
   fireEvent.click(within(dialog()).getByRole("button", { name }));
   await answered();
@@ -134,159 +135,106 @@ async function openNew() {
   fireEvent.click(screen.getByRole("button", { name: "Neuer Eintrag" }));
   await answered();
 }
+async function titled(title = "Steuer") {
+  show();
+  await openNew();
+  type("title", title);
+}
 const listed = () => within(screen.getByTestId("inbox")).queryAllByRole("listitem");
-const sentBlock = (call = 0) =>
-  sendBlock.mock.calls[call]![0] as Extract<BlockRequest, { type: "createWithTask" }>;
+const sentTask = (call = 0) =>
+  (sendTask.mock.calls[call]![0] as { type: "create"; input: Record<string, unknown> }).input;
 const ok = {
   outcome: {
     status: "ok" as const,
-    item: { id: "b", taskId: "t", version: 1, startsAt: "", endsAt: "" },
+    item: { id: "t", title: "Steuer", version: 1 },
     changed: true,
     changeId: "change-1",
     versions: [],
   },
 };
+const eventSaved = {
+  outcome: {
+    status: "ok" as const,
+    item: { id: "e", version: 1 },
+    changed: true,
+    changeId: "change-2",
+    versions: [],
+  },
+};
+const sentence = /wird es ein Termin: ohne Projekt/;
 
-describe("the choice of a new entry", () => {
-  it("keeps what was typed, both ways", async () => {
+describe("the short form of a new entry", () => {
+  it("shows title, project, day and times, and the rest under More", async () => {
     show();
     await openNew();
-    expect(radio("Termin").checked).toBe(true);
-    expect(within(dialog()).getByRole("group", { name: "Art des Eintrags" })).toBeTruthy();
-    type("title", "Steuer");
-    type("notes", "Belege");
-    type("startTime", "16:00");
-    type("endTime", "18:00");
-    chooseOption(within(dialog()).getByLabelText("Wiederholen"), "Täglich");
-
-    await choose("Aufgabe");
-    expect(document.activeElement).toBe(radio("Aufgabe"));
-    expect(within(dialog()).getByRole("heading").textContent).toBe("Neue Aufgabe");
-    expect([field("title")!.value, field("notes")!.value]).toEqual(["Steuer", "Belege"]);
-    expect([field("startTime")!.value, field("minutes")!.value]).toEqual(["16:00", "120"]);
+    expect(within(dialog()).getByRole("heading").textContent).toBe("Neuer Eintrag");
+    expect(document.activeElement).toBe(field("title"));
+    expect(within(dialog()).queryByRole("radio")).toBeNull();
+    expect([field("startDate")!.value, field("startTime")!.value, field("endTime")!.value]).toEqual(
+      ["2026-12-31", "15:00", "16:00"],
+    );
+    for (const name of ["notes", "endDate", "priority", "subtasks"]) {
+      expect(field(name)?.closest("[hidden]") ?? true).toBeTruthy();
+    }
+    expect(more().getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(projectList());
     expect(optionsOf(projectList()).map((option) => option.textContent)).toEqual(["Eingang", "Home"]);
-    chooseOption(projectList(), "Home");
-    await press("45 Min.");
-
-    await choose("Termin");
-    expect(within(dialog()).getByRole("heading").textContent).toBe("Neuer Termin");
-    expect([field("endTime")!.value, field("title")!.value]).toEqual(["16:45", "Steuer"]);
-    expect(within(dialog()).getByLabelText<HTMLButtonElement>("Wiederholen").value).toBe("daily");
-
-    await choose("Aufgabe");
-    expect(field("projectId")!.value).toBe("Home");
-    expect(field("minutes")!.value).toBe("45");
   });
 
-  it("asks before discarding a task", async () => {
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("minutes", "15");
-    await press("Abbrechen");
-    expect(within(dialog()).getByRole("button", { name: /verwerfen/i })).toBeTruthy();
-  });
-
-  it("closes a task with the X at once, without saving", async () => {
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("title", "Steuer");
-    type("minutes", "15");
-    await press("Abbrechen");
-    vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
-    await press("Schließen");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(sendBlock).not.toHaveBeenCalled();
-    expect(sendTask).not.toHaveBeenCalled();
-    await openNew();
-    expect(field("title")!.value).toBe("");
-  });
-
-  it("names what cannot be sent at its field", async () => {
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("minutes", "0");
-    await press("Speichern");
-    expect(field("title")!.getAttribute("aria-invalid")).toBe("true");
-    expect(field("minutes")!.getAttribute("aria-invalid")).toBe("true");
-    expect(sendBlock).not.toHaveBeenCalled();
-  });
-});
-
-describe("saving a task", () => {
-  async function filled() {
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("title", "Steuer");
-  }
-
-  it("shows it at once, sends it once, and offers to undo", async () => {
+  it("stores it as a task with its time and length, on one press, with Undo", async () => {
     let answer!: (value: typeof ok) => void;
-    sendBlock.mockReturnValue(new Promise((done) => (answer = done)));
-    await filled();
+    sendTask.mockReturnValue(new Promise((done) => (answer = done)));
+    await titled();
     const save = within(dialog()).getByRole("button", { name: "Speichern" });
     fireEvent.click(save);
     fireEvent.click(save);
     await answered();
 
-    expect(sendBlock).toHaveBeenCalledTimes(1);
-    expect(sentBlock().input).toMatchObject({
-      task: { title: "Steuer", notes: "", projectId: null },
-      block: { start: "2026-12-31T15:00", minutes: 60, timeZone: "Europe/Berlin" },
+    expect(sendTask).toHaveBeenCalledTimes(1);
+    expect(sentTask()).toMatchObject({
+      title: "Steuer",
+      projectId: null,
+      dueDate: "2026-12-31",
+      dueTime: "15:00",
+      estimateMinutes: 60,
     });
     expect(listed().map((item) => item.textContent)).toEqual(["Steuer"]);
-    expect(screen.getAllByRole("button", { name: /Steuer/ }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Steuer.*15:00/ })).toBeTruthy();
 
     await act(async () => answer(ok));
     await answered();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("„Steuer“ als Aufgabe eingeplant")).toBeTruthy();
+    expect(sendBlock).not.toHaveBeenCalled();
+    expect(sendChange).not.toHaveBeenCalled();
     vi.mocked(sendUndo).mockResolvedValue({ outcome: { status: "ok", changeId: "u", versions: [] } });
     fireEvent.click(screen.getByRole("button", { name: /Rückgängig/ }));
     await answered();
     expect(vi.mocked(sendUndo).mock.calls[0]![0]).toMatchObject({ changeId: "change-1" });
   });
 
-  it("takes it back on a failure and keeps the input", async () => {
-    sendBlock.mockResolvedValue({ outcome: { status: "offline" } });
-    await filled();
+  it("has the clock of the user, also if the browser is elsewhere", async () => {
+    show("week", "America/New_York");
+    await openNew();
+    type("title", "Anruf");
+    sendTask.mockResolvedValue(ok);
     await press("Speichern");
-    expect(listed()).toEqual([]);
-    expect(field("title")!.value).toBe("Steuer");
-    expect(within(dialog()).getByRole("alert")).toBeTruthy();
-  });
-
-  it("sends the same IDs again after a lost answer", async () => {
-    sendBlock.mockResolvedValueOnce({ outcome: { status: "timeout" } });
-    sendBlock.mockResolvedValue({
-      outcome: { ...ok.outcome, changed: false, changeId: null as unknown as string },
+    // 13:00 UTC is 08:00 there, and the next full hour is 09:00.
+    expect(sentTask()).toMatchObject({
+      dueDate: "2026-12-31",
+      dueTime: "09:00",
+      estimateMinutes: 60,
     });
-    await filled();
-    await press("Speichern");
-    await press("Speichern");
-    expect(sentBlock(1).input).toEqual(sentBlock(0).input);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("says that changes after a lost answer are not saved", async () => {
-    sendBlock.mockResolvedValueOnce({ outcome: { status: "timeout" } });
-    sendBlock.mockResolvedValue({ outcome: { ...ok.outcome, changed: false } });
-    await filled();
-    await press("Speichern");
-    type("title", "Steuer 2");
-    await press("Speichern");
-    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
-    await press("Speichern");
-    expect(sentBlock(2).input.task.id).not.toBe(sentBlock(0).input.task.id);
+  it("is saved by Enter in the title", async () => {
+    await titled();
+    sendTask.mockResolvedValue(ok);
+    fireEvent.submit(field("title")!.form!);
+    await answered();
+    expect(sentTask()).toMatchObject({ title: "Steuer" });
   });
 
   it.each(["row", "month"] as const)("without a time from the %s has only a due date", async (from) => {
-    let answer!: (value: { outcome: { status: "offline" } }) => void;
-    sendTask.mockReturnValue(new Promise((done) => (answer = done)));
     show(from === "month" ? "month" : "week");
     const place =
       from === "month"
@@ -297,39 +245,177 @@ describe("saving a task", () => {
     fireEvent(place, new MouseEvent("pointerdown", { bubbles: true }));
     fireEvent.click(place);
     await answered();
-    await choose("Aufgabe");
-    expect(within(dialog()).getByRole<HTMLInputElement>("switch").checked).toBe(true);
+    expect(allDay().checked).toBe(true);
     expect(field("startTime")).toBeNull();
-    expect(field("minutes")).toBeNull();
     type("title", "Miete");
+    sendTask.mockResolvedValue(ok);
     await press("Speichern");
-
-    const day = from === "month" ? "2027-01-02" : "2026-12-31";
-    expect(sendTask.mock.calls[0]![0]).toMatchObject({
-      type: "create",
-      input: { title: "Miete", dueDate: day },
-    });
-    expect(sendBlock).not.toHaveBeenCalled();
-    expect(sendChange).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("link", { name: /Miete/ }).length).toBeGreaterThan(0);
-    await act(async () => answer({ outcome: { status: "offline" } }));
-    await answered();
-    expect(screen.queryByRole("link", { name: /Miete/ })).toBeNull();
-    expect(field("title")!.value).toBe("Miete");
+    expect(sentTask()).toMatchObject({ dueDate: from === "month" ? "2027-01-02" : "2026-12-31" });
+    expect(sentTask()).toMatchObject({ dueTime: null });
+    expect(sentTask()).not.toHaveProperty("estimateMinutes");
   });
 
-  it("opened from the time axis keeps the clicked time", async () => {
+  it("goes past midnight as a task, which says so", async () => {
+    await titled();
+    type("startTime", "23:00");
+    type("endTime", "01:00");
+    expect(dialog().textContent).toContain("Endet am 01.01.2027");
+    expect(projectList()).toBeTruthy();
+    sendTask.mockResolvedValue(ok);
+    await press("Speichern");
+    expect(sentTask()).toMatchObject({ dueTime: "23:00", estimateMinutes: 120 });
+  });
+
+  it("stays one day when a time past midnight is taken away", async () => {
+    await titled();
+    type("startTime", "23:00");
+    type("endTime", "01:00");
+    fireEvent.click(allDay());
+    expect(projectList()).toBeTruthy();
+    expect(field("endDate")!.value).toBe("2026-12-31");
+  });
+
+  it("refuses a task without a length", async () => {
+    await titled();
+    type("endTime", "15:00");
+    await press("Speichern");
+    expect(field("endTime")!.getAttribute("aria-invalid")).toBe("true");
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+
+  it("keeps what can be entered for a task under More, and sends it", async () => {
+    await titled();
+    chooseOption(projectList(), "Home");
+    fireEvent.click(more());
+    type("notes", "Belege");
+    chooseOption(combobox("Priorität"), "Hoch");
+    fireEvent.change(combobox("Tags"), { target: { value: "amt" } });
+    typeIn("Unteraufgaben", "Ordner");
+    fireEvent.click(more());
+    fireEvent.click(more());
+    expect(field("notes")!.value).toBe("Belege");
+    sendTask.mockResolvedValue(ok);
+    await press("Speichern");
+    expect(sentTask()).toMatchObject({
+      projectId: "Home",
+      notes: "Belege",
+      priority: "high",
+      tagNames: ["amt"],
+      subtasks: [{ title: "Ordner" }],
+    });
+  });
+
+  it("opens More for an error in it", async () => {
+    await titled();
+    fireEvent.click(more());
+    type("endDate", "2026-12-01");
+    fireEvent.click(more());
+    await press("Speichern");
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(field("endDate")!.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it.each([
+    ["a repetition", () => repeat("Täglich"), () => repeat("Nie")],
+    ["a last day", () => type("endDate", "2027-01-02"), () => type("endDate", "2026-12-31")],
+  ])("is an event with %s, and a task with everything again without", async (_, set, unset) => {
+    await titled();
+    chooseOption(projectList(), "Home");
+    fireEvent.click(more());
+    type("notes", "Belege");
+    typeIn("Unteraufgaben", "Ordner");
+    expect(dialog().textContent).not.toMatch(sentence);
+    // It is there before it says anything, so that it is announced.
+    const announced = within(dialog()).getAllByRole("status");
+
+    set();
+    expect(announced.some((region) => sentence.test(region.textContent!))).toBe(true);
+    expect(within(dialog()).queryByRole("combobox", { name: "Projekt" })).toBeNull();
+    expect(within(dialog()).queryByRole("combobox", { name: "Priorität" })).toBeNull();
+
+    unset();
+    expect(field("projectId")!.value).toBe("Home");
+    expect(field("notes")!.value).toBe("Belege");
+    expect(within(dialog()).getByLabelText<HTMLInputElement>("Unteraufgaben").value).toBe("Ordner");
+
+    set();
+    vi.mocked(sendChange).mockResolvedValue(eventSaved as never);
+    await press("Speichern");
+    expect(vi.mocked(sendChange).mock.calls[0]![0]).toMatchObject({
+      type: "create",
+      input: { title: "Steuer", notes: "Belege", start: "2026-12-31T15:00" },
+    });
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+
+  it("asks before it discards what only a task has", async () => {
     show();
-    const axis = screen
-      .getByRole("region", { name: "Donnerstag, 31. Dezember, Heute" })
-      .querySelector<HTMLElement>("[data-axis]")!;
-    axis.getBoundingClientRect = () => ({ top: -500, height: 24 * 52 }) as DOMRect;
-    const init = { bubbles: true, clientY: -500 + 10.75 * 52 };
-    fireEvent(axis, new MouseEvent("pointerdown", init));
-    fireEvent(axis, new MouseEvent("click", init));
-    await answered();
-    await choose("Aufgabe");
-    expect([field("startTime")!.value, field("minutes")!.value]).toEqual(["10:30", "60"]);
+    await openNew();
+    chooseOption(projectList(), "Home");
+    await press("Abbrechen");
+    expect(within(dialog()).getByRole("button", { name: /verwerfen/i })).toBeTruthy();
+    vi.setSystemTime(Date.now() + DOUBLE_CLICK + 1);
+    await press("Schließen");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+});
+
+describe("saving that fails", () => {
+  it("takes the task back and keeps the input", async () => {
+    sendTask.mockResolvedValue({ outcome: { status: "offline" } });
+    await titled();
+    chooseOption(projectList(), "Home");
+    fireEvent.click(more());
+    type("notes", "Belege");
+    await press("Speichern");
+    expect(listed()).toEqual([]);
+    expect([field("title")!.value, field("notes")!.value]).toEqual(["Steuer", "Belege"]);
+    expect(field("projectId")!.value).toBe("Home");
+    expect(within(dialog()).getByRole("alert")).toBeTruthy();
+  });
+
+  it("sends the same IDs again after a lost answer", async () => {
+    sendTask.mockResolvedValueOnce({ outcome: { status: "timeout" } });
+    sendTask.mockResolvedValue({ outcome: { ...ok.outcome, changed: false, changeId: null } });
+    await titled();
+    fireEvent.click(more());
+    typeIn("Unteraufgaben", "Ordner");
+    await press("Speichern");
+    await press("Speichern");
+    expect(sentTask(1)).toEqual(sentTask(0));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says that changes after a lost answer are not saved", async () => {
+    sendTask.mockResolvedValueOnce({ outcome: { status: "timeout" } });
+    sendTask.mockResolvedValue({ outcome: { ...ok.outcome, changed: false } });
+    await titled();
+    await press("Speichern");
+    type("title", "Steuer 2");
+    await press("Speichern");
+    expect(within(dialog()).getByRole("alert").textContent).toContain("früheren Versuch");
+    await press("Speichern");
+    expect(sentTask(2).id).not.toBe(sentTask(0).id);
+  });
+
+  it("names a project that is gone at its field", async () => {
+    sendTask.mockResolvedValue({
+      outcome: { status: "invalid", reason: "project_not_found", fields: ["projectId"] },
+    });
+    await titled();
+    chooseOption(projectList(), "Home");
+    await press("Speichern");
+    expect(projectList().getAttribute("aria-invalid")).toBe("true");
+    expect(field("projectId")!.value).toBe("Home");
+  });
+
+  it("keeps the input when the session has ended", async () => {
+    sendTask.mockResolvedValue({ outcome: { status: "signed_out" } });
+    await titled();
+    await press("Speichern");
+    expect(within(within(dialog()).getByRole("alert")).getByRole("link")).toBeTruthy();
+    expect(field("title")!.value).toBe("Steuer");
   });
 });
 
@@ -348,15 +434,6 @@ const timeOut = async () => {
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   await answered();
 };
-const eventSaved = {
-  outcome: {
-    status: "ok" as const,
-    item: { id: "e", version: 1 },
-    changed: true,
-    changeId: "change-2",
-    versions: [],
-  },
-};
 const warning = () =>
   within(dialog())
     .queryAllByRole("status")
@@ -364,57 +441,49 @@ const warning = () =>
     .join("");
 
 describe("an attempt without an answer", () => {
-  async function opened() {
-    show();
-    await openNew();
-    type("title", "Steuer");
-  }
-
-  it("of an event is named on the task, which its late answer leaves open", async () => {
+  it("of a task is named once it would be an event, and takes a press that says so", async () => {
     const { request, late } = held();
-    vi.mocked(sendChange).mockReturnValue(request as ReturnType<typeof sendChange>);
-    await opened();
+    sendTask.mockReturnValue(request);
+    await titled();
     await press("Speichern");
     await timeOut();
     expect(warning()).toBe("");
 
-    await choose("Aufgabe");
-    expect(warning()).toContain("Der Termin wurde vielleicht schon gespeichert.");
-    chooseOption(projectList(), "Home");
-    await press("45 Min.");
-    await late(eventSaved);
-    expect(warning()).toContain("Der Termin wurde gespeichert.");
-    expect([field("projectId")!.value, field("minutes")!.value]).toEqual(["Home", "45"]);
-    expect(screen.getByRole("button", { name: /Rückgängig/, hidden: true })).toBeTruthy();
-  });
-
-  it("of a task is named on the event, which its late answer leaves open", async () => {
-    const { request, late } = held();
-    sendBlock.mockReturnValue(request);
-    await opened();
-    await choose("Aufgabe");
-    await press("Speichern");
-    await timeOut();
-
-    await choose("Termin");
+    repeat("Täglich");
     expect(warning()).toContain("Die Aufgabe wurde vielleicht schon gespeichert.");
+    expect(within(dialog()).queryByRole("button", { name: "Speichern" })).toBeNull();
+    expect(within(dialog()).getByRole("button", { name: "Trotzdem speichern" })).toBeTruthy();
     await late(ok);
     expect(warning()).toContain("Die Aufgabe wurde gespeichert.");
     expect(field("title")!.value).toBe("Steuer");
     expect(screen.getByRole("button", { name: /Rückgängig/, hidden: true })).toBeTruthy();
   });
 
+  it("of an event is named once it would be a task, which its late answer leaves open", async () => {
+    const { request, late } = held();
+    vi.mocked(sendChange).mockReturnValue(request as ReturnType<typeof sendChange>);
+    await titled();
+    type("endDate", "2027-01-02");
+    await press("Speichern");
+    await timeOut();
+
+    type("endDate", "2026-12-31");
+    expect(warning()).toContain("Der Termin wurde vielleicht schon gespeichert.");
+    chooseOption(projectList(), "Home");
+    await late(eventSaved);
+    expect(warning()).toContain("Der Termin wurde gespeichert.");
+    expect(field("projectId")!.value).toBe("Home");
+  });
+
   it("of a task closes the form when its late answer arrives", async () => {
     const { request, late } = held();
-    sendBlock.mockReturnValue(request);
-    await opened();
-    await choose("Aufgabe");
+    sendTask.mockReturnValue(request);
+    await titled();
     await press("Speichern");
     await timeOut();
     expect(field("title")!.value).toBe("Steuer");
     await late(ok);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("„Steuer“ als Aufgabe eingeplant")).toBeTruthy();
   });
 });
 
@@ -422,11 +491,8 @@ describe("a late answer to a second attempt", () => {
   it("keeps the changed input when the server has the first one", async () => {
     const answers: ((value: unknown) => void)[] = [];
     vi.useFakeTimers({ now, shouldAdvanceTime: true });
-    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("title", "Steuer");
+    sendTask.mockImplementation(() => new Promise((done) => answers.push(done)));
+    await titled();
     await press("Speichern");
     await timeOut();
     type("title", "Steuer 2");
@@ -447,11 +513,8 @@ describe("a late answer to an attempt with former IDs", () => {
   ])("leaves the newer attempt as it is (%s)", async (_, changed) => {
     const answers: ((value: unknown) => void)[] = [];
     vi.useFakeTimers({ now, shouldAdvanceTime: true });
-    sendBlock.mockImplementation(() => new Promise((done) => answers.push(done)));
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("title", "Steuer");
+    sendTask.mockImplementation(() => new Promise((done) => answers.push(done)));
+    await titled();
     await press("Speichern");
     await timeOut();
     // The server has the first one, so the form takes new IDs.
@@ -466,74 +529,9 @@ describe("a late answer to an attempt with former IDs", () => {
     await act(async () => answers[0]!({ outcome: { ...ok.outcome, changed } }));
     await answered();
     await press("Speichern");
-    expect(sentBlock(3).input.task.id).toBe(sentBlock(2).input.task.id);
+    expect(sentTask(3).id).toBe(sentTask(2).id);
     // Nothing stays open, which would hold back what comes after.
     await act(async () => answers.forEach((done) => done({ outcome: { status: "offline" } })));
     await answered();
-  });
-});
-
-describe("a refused task", () => {
-  async function refused(outcome: object) {
-    sendBlock.mockResolvedValue({ outcome });
-    show();
-    await openNew();
-    await choose("Aufgabe");
-    type("title", "Steuer");
-    chooseOption(projectList(), "Home");
-    await press("Speichern");
-    expect(field("title")!.value).toBe("Steuer");
-  }
-
-  it("keeps the input when the session has ended", async () => {
-    await refused({ status: "signed_out" });
-    const alert = within(dialog()).getByRole("alert");
-    expect(within(alert).getByRole("link")).toBeTruthy();
-  });
-
-  it("names a project that is gone at its field", async () => {
-    await refused({ status: "invalid", reason: "project_not_found", fields: ["projectId"] });
-    expect(projectList().getAttribute("aria-invalid")).toBe("true");
-    expect(field("projectId")!.value).toBe("Home");
-  });
-});
-
-describe("the length of a task", () => {
-  async function times(start: string, end: string) {
-    show();
-    await openNew();
-    type("title", "Steuer");
-    type("startTime", start);
-    type("endTime", end);
-    await choose("Aufgabe");
-  }
-  async function switchTwice() {
-    await choose("Termin");
-    await choose("Aufgabe");
-  }
-
-  it("goes past midnight", async () => {
-    sendBlock.mockResolvedValue(ok);
-    await times("23:00", "01:00");
-    expect(field("minutes")!.value).toBe("120");
-    await press("Speichern");
-    expect(sentBlock().input.block).toMatchObject({ start: "2026-12-31T23:00", minutes: 120 });
-  });
-
-  it("stays when the start was cleared", async () => {
-    await times("16:00", "18:00");
-    type("minutes", "90");
-    type("startTime", "");
-    await switchTwice();
-    expect(field("minutes")!.value).toBe("90");
-  });
-
-  it("stays when the kept times say no length", async () => {
-    await times("23:00", "01:00");
-    type("minutes", "90");
-    fireEvent.click(within(dialog()).getByRole("switch"));
-    await switchTwice();
-    fireEvent.click(within(dialog()).getByRole("switch"));
-    expect(field("minutes")!.value).toBe("90");
   });
 });

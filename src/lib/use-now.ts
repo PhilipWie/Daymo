@@ -18,7 +18,11 @@ function subscribe(changed: () => void) {
 
 // The same value for a minute, so that the list renders only then.
 const toMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE;
-const minute = () => toMinute(Date.now());
+// It stands still while the window is hidden, so that what follows a new minute
+// or day, such as reading it, waits until the window is seen again.
+let seen: number | undefined;
+const minute = () =>
+  seen !== undefined && document.visibilityState === "hidden" ? seen : (seen = toMinute(Date.now()));
 
 /** The current time, also in a tab that stays open. The server's until it is in the browser. */
 export function useNow(serverNow: number): Date {

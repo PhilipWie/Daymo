@@ -36,33 +36,63 @@ export const sharedQueue = sendQueue();
 
 const MAX_PAUSE = 30_000;
 
+const hidden = () => globalThis.document?.visibilityState === "hidden";
+
 /**
  * Calls `attempt` until it returns true, with growing pauses. Calling the result
  * again asks for another round, also tries at once during a pause.
+ *
+ * With `waitsWhileHidden` nothing is tried while the window is hidden, and at once
+ * when it is visible again. Except with `goOn`: what became of a change whose
+ * answer is unknown is found out also then, as the user may have to act on it.
  */
-export function retryUntilDone(attempt: () => Promise<boolean>) {
+export function retryUntilDone(
+  attempt: () => Promise<boolean>,
+  { waitsWhileHidden = false } = {},
+) {
   let running = false;
   let again = false;
+  let urgent = false;
   let wake: (() => void) | undefined;
 
-  return async function start() {
+  /** Ends with a call of `start`, and with the time or the return of the window. */
+  function sleep(pause?: number) {
+    return new Promise<void>((resolve) => {
+      const over = () => {
+        clearTimeout(timer);
+        globalThis.document?.removeEventListener("visibilitychange", returned);
+        resolve();
+      };
+      const returned = () => {
+        if (!hidden()) over();
+      };
+      const timer = pause === undefined ? undefined : setTimeout(over, pause);
+      if (waitsWhileHidden) globalThis.document?.addEventListener("visibilitychange", returned);
+      wake = over;
+    });
+  }
+
+  return async function start(goOn = false) {
+    urgent ||= goOn;
     again = true;
     wake?.();
     if (running) return;
     running = true;
     let pause = 1_000;
     while (again) {
+      if (waitsWhileHidden && !urgent && hidden()) {
+        await sleep();
+        pause = 1_000;
+        continue;
+      }
       again = false;
-      if (await attempt()) continue;
+      if (await attempt()) {
+        if (!again) urgent = false;
+        continue;
+      }
       // Also if `start` was called during the attempt: that one has failed too.
       again = true;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, pause);
-        wake = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-      });
+      await sleep(pause);
       wake = undefined;
       pause = Math.min(pause * 2, MAX_PAUSE);
     }

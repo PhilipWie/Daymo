@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEven
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { More } from "@/components/ui/more";
 import { ColorDot } from "@/components/ui/color-dot";
 import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
 import { PlannedTime } from "@/features/planning/planned-time";
@@ -22,6 +23,7 @@ import { checkDraft, tagLabel, toDraft, type Draft, type FieldName } from "./dra
 import { NewSubtasks } from "./new-subtasks";
 import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
 import { RepeatField } from "./repeat-field";
+import { useTasks } from "./tasks-provider";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
@@ -45,6 +47,9 @@ export type TaskFormProps = {
 
 const noChanges = () => () => {};
 
+/** What the short form shows without "More". */
+const shortFields = ["title", "projectId", "dueDate", "dueTime", "estimateMinutes"];
+
 const inputClass =
   "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
@@ -52,6 +57,7 @@ export function TaskForm(props: TaskFormProps) {
   const { editor, task, meta, titleField, panel, onChange, onSubmit, onTrash, onDiscard } = props;
   const { onClose, onSaveAsNew } = props;
   const t = useTranslations("Tasks");
+  const { toggle } = useTasks();
   const notesId = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
@@ -272,9 +278,8 @@ export function TaskForm(props: TaskFormProps) {
       onChange={(projectId) => set({ projectId })}
     />
   );
-  const otherFields = (
-    <>
-      <Select<TaskPriority>
+  const priorityField = (
+    <Select<TaskPriority>
         name="priority"
         label={t("field.priority")}
         value={draft.priority}
@@ -284,8 +289,11 @@ export function TaskForm(props: TaskFormProps) {
           label: t(`priority.${priority}`),
         }))}
         onChange={(priority) => set({ priority })}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    />
+  );
+  const dueFields = (
+    <>
+      <div className={`grid gap-4 ${editor.short ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2"}`}>
         <TextField
           ref={dateField}
           type="date"
@@ -323,6 +331,16 @@ export function TaskForm(props: TaskFormProps) {
           onChange={(event) => set({ dueTime: event.target.value })}
         />
       </div>
+      <TextField
+        name="estimateMinutes"
+        inputMode="numeric"
+        autoComplete="off"
+        label={t("field.estimate")}
+        value={draft.estimateMinutes}
+        error={message("estimateMinutes")}
+        readOnly={saving}
+        onChange={(event) => set({ estimateMinutes: event.target.value })}
+      />
       {draft.dueDate && (
         <Button
           variant="quiet"
@@ -337,7 +355,10 @@ export function TaskForm(props: TaskFormProps) {
           {t("removeDate")}
         </Button>
       )}
-
+    </>
+  );
+  const repeatFields = (
+    <>
       {parentId ? (
         <p className="text-sm text-muted">{t("repeat.notForSubtasks")}</p>
       ) : (
@@ -351,20 +372,44 @@ export function TaskForm(props: TaskFormProps) {
           onRestart={(restart) => set({ restart })}
         />
       )}
-
-      <TagField
+    </>
+  );
+  const tagField = (
+    <TagField
         tags={draft.tags}
         text={draft.tagText}
         known={meta.tags}
         error={message("tags")}
         readOnly={saving}
         onChange={(tags, tagText) => set({ tags, tagText })}
-      />
+    />
+  );
+  const otherFields = (
+    <>
+      {priorityField}
+      {dueFields}
+      {repeatFields}
+      {tagField}
     </>
   );
   const planningRow = task && !gone && (
     // The form of the block takes this one's place, which drops half filled fields.
     <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
+  );
+  const doneRow = editor.base && task && !gone && !task.pending && (
+    <Button
+      variant="secondary"
+      className="self-start"
+      aria-disabled={saving}
+      onClick={() => {
+        if (saving) return;
+        toggle(task);
+        // The panel stays on its task, and so does a dialog with input.
+        if (!panel && !isUnsaved(editor)) onClose();
+      }}
+    >
+      {t(task.status === "completed" ? "reopenEntry" : "completeEntry")}
+    </Button>
   );
   const focusRow = editor.base && task && !gone && (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -464,11 +509,37 @@ export function TaskForm(props: TaskFormProps) {
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       {top}
-      {panel ? (
+      {editor.short && !panel ? (
+        <>
+          {projectField}
+          {dueFields}
+          {doneRow}
+          <More
+            initially={
+              !!task &&
+              (!!(task.notes || task.recurrenceRule || task.planned) ||
+                task.priority !== "none" ||
+                task.tags.length + task.subtasks.length > 0)
+            }
+            force={Object.keys(errors).some((field) => !shortFields.includes(field))}
+          >
+            {notesField}
+            {priorityField}
+            {repeatFields}
+            {tagField}
+            {planningRow}
+            {focusRow}
+            {subtaskList}
+          </More>
+          {problems}
+          {footer}
+        </>
+      ) : panel ? (
         <>
           {planningRow}
           {projectField}
           {subtaskList}
+          {doneRow}
           {focusRow}
           {!conflict && !confirming && trashButton && <div>{trashButton}</div>}
           {notesField}
@@ -485,6 +556,7 @@ export function TaskForm(props: TaskFormProps) {
           {projectField}
           {otherFields}
           {planningRow}
+          {doneRow}
           {focusRow}
           {subtaskList}
           {problems}

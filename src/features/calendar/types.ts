@@ -21,10 +21,14 @@ type EventBase = {
   occurrenceDate: PlainDate | null;
   /** The occurrence differs from its series. */
   changed: boolean;
+  /** Of a series itself, always false: each occurrence has its own. */
+  completed: boolean;
   /** Only of a series itself, never of its occurrences. */
   recurrenceRule?: string;
   /** A time block of a task, which the calendar shows like a timed event. */
   block?: BlockView;
+  /** A task on its due date, which the calendar shows like an event, see `dueEvent`. */
+  due?: DueTaskView;
 };
 
 export type TimedEventView = EventBase & {
@@ -76,10 +80,12 @@ export type CalendarSnapshot = {
   changesAt?: string;
 };
 
-export function toEventView(event: Omit<CalendarEvent, "exceptions">): EventView {
+export function toEventView(
+  event: Omit<CalendarEvent, "exceptions" | "completions">,
+): EventView {
   const { id, title, notes, version, recurrenceRule } = event;
   const own = { occurrenceDate: null, changed: false, ...(recurrenceRule && { recurrenceRule }) };
-  const base = { id, title, notes, version, ...own };
+  const base = { id, title, notes, version, completed: !!event.completedAt, ...own };
   // The database makes sure that the fields of the form are there.
   return event.allDay
     ? {

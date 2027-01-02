@@ -90,6 +90,8 @@ describe("the stored ranges", () => {
     for (let index = 1; index <= KEPT_RANGES + 2; index++) {
       store = keep(store, snapshot([], { readAt: index, from: `2026-0${index}-01` }));
     }
-    expect(Object.values(store).map(({ readAt }) => readAt)).toEqual([6, 5, 4, 3]);
+    expect(Object.values(store).map(({ readAt }) => readAt)).toEqual(
+      Array.from({ length: KEPT_RANGES }, (_, index) => KEPT_RANGES + 2 - index),
+    );
   });
 });

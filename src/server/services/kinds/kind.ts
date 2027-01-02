@@ -48,6 +48,9 @@ export type UndoRefusal =
   /** The rule or the start of the series changed since, so a changed date would not fit. */
   | "event_exception_without_occurrence"
   | "event_too_many_exceptions"
+  /** A completion would come back for a date without an occurrence. */
+  | "event_completion_without_occurrence"
+  | "event_too_many_completions"
   | "event_series_too_long"
   /** A task that would go into the trash is planned by now. */
   | "task_planned"

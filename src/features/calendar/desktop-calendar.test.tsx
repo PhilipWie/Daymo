@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithMessages } from "@/test/render";
 
+import { loadRange } from "./address";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
 import { dueTask } from "./test-events";
@@ -74,7 +75,7 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
 const page = (view: View | null, date = "2026-12-31", data = snapshot()) => (
   <CalendarProvider>
     <ZoomProvider initial={0}>
-      <CalendarView snapshot={data} address={{ view, date }} followsToday={false} now={now} />
+      <CalendarView snapshot={{ ...data, ...loadRange({ view, date }) }} address={{ view, date }} followsToday={false} now={now} />
     </ZoomProvider>
   </CalendarProvider>
 );
