@@ -152,7 +152,6 @@ const offered = {
   calendar: ["types"],
   focus: ["task-focus"],
   tasks: ["tasks-provider", "types", "paths", "draft", "tag-field", "new-subtasks", "more-summary"],
-  planning: ["planning-provider", "planned-time", "types", "api"],
   "quick-add": ["shortcut", "header-quick-add"],
   search: ["api"],
 };
@@ -163,11 +162,11 @@ const offered = {
  */
 const composed = {
   today: [
-    "calendar/(agenda|calendar-provider|drop-question|entry-actions|entry-check|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
+    "calendar/(agenda|calendar-provider|entry-actions|entry-check|opening|time-grid|use-calendar|use-drag|use-follow-today|zoom-controls)",
     "focus/(focus-provider|state|use-remaining)",
     "quick-add/inline-quick-add",
     "search/types",
-    "tasks/(compact-row|state|use-task-rows)",
+    "tasks/(compact-row|dates|state|use-task-rows)",
   ],
 };
 
@@ -224,7 +223,13 @@ export default defineConfig([
   },
   {
     // Tests can hold such writes as examples.
-    files: ["src/server/services/change.ts", "src/**/*.test.{ts,tsx}"],
+    // The conversion of old data runs once, in the migration program, and writes
+    // no history.
+    files: [
+      "src/server/services/change.ts",
+      "src/server/db/convert.ts",
+      "src/**/*.test.{ts,tsx}",
+    ],
     rules: { "no-restricted-syntax": ["error", textRule, styleRule, selectRule] },
   },
   {

@@ -71,6 +71,31 @@ describe("/api/tasks", () => {
     expect(reply.snapshot.lists.all).toMatchObject({ open: [{ title: "A" }], more: false });
   });
 
+  it("answers a conflict with the date that the lists show of a series", async () => {
+    const series = await send("create", {
+      input: { title: "A", dueDate: "2020-01-06", recurrenceRule: "FREQ=WEEKLY" },
+    });
+    // The last missed Monday, not the first one.
+    expect(series.dueDate! > "2020-01-06").toBe(true);
+
+    const { POST } = await import("@/app/api/tasks/route");
+    const origin = "http://daymo.test";
+    const response = await POST(
+      new Request(`${origin}/api/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin, Host: "daymo.test" },
+        body: JSON.stringify({
+          type: "update",
+          id: series.id,
+          input: { title: "B", expectedVersion: series.version + 1 },
+        }),
+      }),
+    );
+
+    const { result } = await response.json();
+    expect(result).toMatchObject({ status: "conflict", current: { dueDate: series.dueDate } });
+  });
+
   it("sends each operation on a task to its service", async () => {
     const home = await send("project-create", { input: { name: "Home" } });
     const task = await send("create", { input: { title: "A", dueDate: "2027-03-01" } });
@@ -89,8 +114,7 @@ describe("/api/tasks", () => {
     expect(await taskRow(id)).toMatchObject({ status: "open" });
 
     const [{ version }] = await rows(`select version from tasks where id = '${id}'`);
-    const postponed = { to: "2027-03-05", expectedVersion: version, blocks: [] };
-    await send("postpone", { id, input: postponed });
+    await send("update", { id, input: { dueDate: "2027-03-05", expectedVersion: version } });
     expect(await taskRow(id)).toMatchObject({ due_date: "2027-03-05", status: "open" });
 
     await send("trash", { id });

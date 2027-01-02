@@ -40,14 +40,17 @@ export async function clearData() {
 
 /** Today in the zone of the user. */
 const today = "(now() at time zone 'Europe/Berlin')::date";
-const at = (time: string) => `(${today} + time '${time}') at time zone 'Europe/Berlin'`;
-const calendar = "(select id from calendars limit 1)";
 
 /** `page` is logged in. Its requests make the entry of the history. */
 export async function seedData(page: Page, baseURL: string) {
   await clearData();
   await query(
     `insert into projects (id, name, color, position) values ('${projectId}', 'Haushalt', '#64748b', 1)`,
+  );
+  // The first one made, so that the month shows it before it counts the rest.
+  await query(
+    `insert into tasks (title, position, due_date, last_date)
+     values ('Betriebsausflug', 6, ${today}, ${today})`,
   );
   await query(
     `insert into tasks (title, due_date, position) values ('${longTitle}', ${today}, 1)`,
@@ -57,21 +60,17 @@ export async function seedData(page: Page, baseURL: string) {
      values ('Fenster putzen', 2, (select id from projects))`,
   );
   await query(
-    `insert into time_blocks (task_id, starts_at, ends_at)
-     select id, ${at("13:00")}, ${at("14:00")} from tasks where title = 'Fenster putzen'`,
+    `update tasks set due_date = ${today}, due_time = '13:00', estimate_minutes = 60
+     where title = 'Fenster putzen'`,
   );
-  for (const [title, from, to] of [
-    ["Zahnreinigung", "09:00", "10:30"],
-    ["Anruf", "11:00", "11:30"],
-  ]) {
-    await query(
-      `insert into events (calendar_id, title, all_day, starts_at, ends_at, timezone)
-       values (${calendar}, '${title}', false, ${at(from!)}, ${at(to!)}, 'Europe/Berlin')`,
-    );
-  }
   await query(
-    `insert into events (calendar_id, title, all_day, start_date, end_date)
-     values (${calendar}, 'Betriebsausflug', true, ${today}, ${today})`,
+    `insert into tasks (title, position, due_date, due_time, estimate_minutes)
+     values ('Zahnreinigung', 4, ${today}, '09:00', 90), ('Anruf', 5, ${today}, '11:00', 30)`,
+  );
+  // A done one, which the calendar and Today show crossed out.
+  await query(
+    `insert into tasks (title, position, due_date, due_time, status, completed_at)
+     values ('Post holen', 7, ${today}, '10:00', 'completed', now())`,
   );
   await query(
     "insert into tasks (title, position, deleted_at) values ('Alter Entwurf', 3, now())",
@@ -87,12 +86,19 @@ export async function seedData(page: Page, baseURL: string) {
      (values ('demo-hash-1', 'Assistent', null::timestamptz), ('demo-hash-2', 'Altes Gerät', now()))
      as token (hash, name, revoked_at)`,
   );
-  // Through the app, so that the history has what it would have.
-  const response = await page.request.post("/api/tasks", {
-    data: { type: "create", input: { title: "Blumen gießen" } },
-    headers: { Origin: baseURL },
-  });
-  expect((await response.json()).result.status).toBe("ok");
+  // Through the app, so that the history has what it would have. The series
+  // began yesterday, so that it has a missed date, which is shown muted.
+  const [{ yesterday }] = await query(`select to_char(${today} - 1, 'YYYY-MM-DD') as yesterday`);
+  for (const input of [
+    { title: "Blumen gießen" },
+    { title: "Training", dueDate: yesterday, dueTime: "15:00", recurrenceRule: "FREQ=DAILY" },
+  ]) {
+    const response = await page.request.post("/api/tasks", {
+      data: { type: "create", input },
+      headers: { Origin: baseURL },
+    });
+    expect((await response.json()).result.status).toBe("ok");
+  }
 }
 
 /** Opens a page and waits until its data is there. */

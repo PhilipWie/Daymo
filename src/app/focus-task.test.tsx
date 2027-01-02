@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Focus from the tasks and the time blocks: the features together.
+// Focus from the tasks: the features together.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { useEffect } from "react";
@@ -12,7 +12,6 @@ import { FocusView } from "@/features/focus/focus-view";
 import { statsOf } from "@/features/focus/test-stats";
 import { FocusTotal, TaskFocusContext, type TaskFocus } from "@/features/focus/task-focus";
 import type { FocusSnapshot } from "@/features/focus/state";
-import { PlanningProvider, usePlanning } from "@/features/planning/planning-provider";
 import { loadSnapshot, sendChange } from "@/features/tasks/api";
 import { TaskRow } from "@/features/tasks/task-row";
 import { TasksProvider, useTasks, useTaskState } from "@/features/tasks/tasks-provider";
@@ -178,7 +177,6 @@ async function wait(ms = 200) {
 }
 
 let tasks: ReturnType<typeof useTasks>;
-let planning: ReturnType<typeof usePlanning>;
 let changes: ReturnType<typeof useChanges>;
 const rendered: Snapshot = {
   readAt: 1,
@@ -190,11 +188,9 @@ let focus: ReturnType<typeof useFocus>;
 function List({ initial }: { initial: FocusSnapshot }) {
   const timer = useFocus(initial);
   const value = useTasks();
-  const plan = usePlanning();
   const shared = useChanges();
   useEffect(() => {
     tasks = value;
-    planning = plan;
     changes = shared;
     focus = timer;
   });
@@ -227,7 +223,6 @@ async function open(page: "list" | "focus" = "list") {
     <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
       <ChangesProvider>
         <FocusProvider>
-          <PlanningProvider>
             <TasksProvider>
               <main>
                 {page === "list" ? (
@@ -237,7 +232,6 @@ async function open(page: "list" | "focus" = "list") {
                 )}
               </main>
             </TasksProvider>
-          </PlanningProvider>
         </FocusProvider>
       </ChangesProvider>
     </NextIntlClientProvider>,
@@ -573,29 +567,6 @@ describe("the total alone", () => {
     await wait();
     expect(totals).toBe(3);
     expect(text()).toBe("Fokuszeit: 3 Min.");
-  });
-});
-
-describe("from the dialog of a time block", () => {
-  const block = {
-    id: "block",
-    taskId: "filing",
-    title: "Ablage",
-    startsAt: iso(START),
-    endsAt: iso(START + 1_800_000),
-    version: 1,
-  };
-
-  it("starts focus for its task, and offers nothing for a completed one", async () => {
-    await open();
-    await act(async () => planning.openBlock(block, "UTC"));
-    await click(within(dialog()).getByRole("button", { name: name(t.start, "Ablage") }));
-    expect(sent).toMatchObject([{ type: "start", input: { taskId: "filing" } }]);
-    expect(within(dialog()).getByRole("link", { name: name(t.active, "Ablage") })).not.toBeNull();
-
-    await click(within(dialog()).getByRole("button", { name: de.Common.close }));
-    await act(async () => planning.openBlock({ ...block, completed: true }, "UTC"));
-    expect(within(dialog()).queryByRole("button", { name: /Fokus/ })).toBeNull();
   });
 });
 

@@ -5,7 +5,6 @@ import {
   CircleAlert,
   Flag,
   ListPlus,
-  CalendarPlus,
   Repeat,
   Tag,
 } from "lucide-react";
@@ -14,8 +13,6 @@ import { useId, type ReactNode } from "react";
 
 import { Pill } from "@/components/ui/pill";
 import { FocusButton, useInFocus } from "@/features/focus/task-focus";
-import { PlannedTime } from "@/features/planning/planned-time";
-import { usePlanning } from "@/features/planning/planning-provider";
 import { isOverdue } from "@/lib/due-date";
 import { formatNumber, formatPlainDate, formatPlainTime } from "@/lib/format";
 import { colorName } from "@/lib/project-colors";
@@ -79,24 +76,23 @@ export function TaskRow({
   const focusText = useTranslations("Focus.task");
   const locale = useLocale();
   const detailsId = useId();
-  const planning = useTranslations("Planning");
-  const { planTask } = usePlanning();
   const done = task.status === "completed";
   const overdue = !done && isOverdue(task, now, timeZone);
-  const date = task.dueDate && formatPlainDate(task.dueDate, { locale });
+  const day = (of: string) => formatPlainDate(of, { locale });
+  const date =
+    task.dueDate &&
+    (task.lastDate ? `${day(task.dueDate)} – ${day(task.lastDate)}` : day(task.dueDate));
   const names = task.tags.flatMap((key) => tagLabel(key, tags) ?? []).sort((a, b) =>
     a.localeCompare(b, locale),
   );
   const progress = progressOf(task);
   const rule = task.recurrenceRule;
   const parts = rule ? describeRule(rule, task.recurrenceStart) : null;
-  const { planned } = task;
   const inFocus = useInFocus(task.id);
   const hasDetails =
     inFocus ||
     task.priority !== "none" ||
     date ||
-    planned ||
     rule ||
     names.length > 0 ||
     !!context;
@@ -123,11 +119,6 @@ export function TaskRow({
                       label: t("addSubtask"),
                       icon: <ListPlus aria-hidden="true" className="size-5" />,
                       run: () => onExpand(task, true, true),
-                    },
-                    {
-                      label: planning("plan"),
-                      icon: <CalendarPlus aria-hidden="true" className="size-5" />,
-                      run: () => planTask(task, timeZone),
                     },
                   ]
             }
@@ -187,7 +178,6 @@ export function TaskRow({
                     </time>
                   </span>
                 )}
-                {planned && <PlannedTime planned={planned} timeZone={timeZone} now={now} />}
                 {rule && (
                   <span className="inline-flex min-w-0 items-center gap-1">
                     <Repeat aria-hidden="true" className="size-4 shrink-0" />

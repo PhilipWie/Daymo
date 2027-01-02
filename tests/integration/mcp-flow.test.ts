@@ -34,7 +34,6 @@ type Answer = {
   timeZone: string;
   slots: { start: string; end: string }[];
   task: Item;
-  block: Item;
   session: Item;
   entries: Item[];
   completedTasks: Item[];
@@ -64,12 +63,13 @@ describe("an agent with a token that may write", () => {
     expect(slot, "a free slot today").toBeDefined();
 
     const { task } = await call("create_task", { title: "Write report", dueDate: today });
-    const { block } = await call("schedule_task", {
-      taskId: task.id,
-      start: slot!.start,
-      minutes: 60,
+    const planned = await call("update_task", {
+      id: task.id,
+      version: task.version,
+      dueTime: slot!.start.slice(11, 16),
+      estimateMinutes: 60,
     });
-    expect(block).toMatchObject({ taskId: task.id, start: slot!.start });
+    expect(planned.task).toMatchObject({ id: task.id, estimateMinutes: 60 });
 
     const { session } = await call("start_focus", { taskId: task.id });
     expect(session).toMatchObject({ taskId: task.id, status: "running" });
@@ -82,10 +82,10 @@ describe("an agent with a token that may write", () => {
 
     const day = await call("get_day_overview");
     expect(day.entries).toMatchObject([
-      { kind: "time_block", id: block.id, taskId: task.id, taskCompleted: true },
+      { id: task.id, start: slot!.start, completed: true },
     ]);
     expect(day.openTasks).toEqual([]);
-    expect(day.completedTasks).toMatchObject([{ id: task.id, status: "completed" }]);
+    expect(day.completedTasks).toMatchObject([{ id: task.id, completed: true }]);
     expect(day.focus.seconds).toBeGreaterThanOrEqual(1);
     expect(day.focus.session).toBeNull();
 
@@ -101,7 +101,7 @@ describe("an agent with a token that may write", () => {
       ["mcp", "Hermes", "task complete"],
       ["mcp", "Hermes", "focus_session complete"],
       ["mcp", "Hermes", "focus_session create"],
-      ["mcp", "Hermes", "time_block create"],
+      ["mcp", "Hermes", "task update"],
       ["mcp", "Hermes", "task create"],
     ]);
   });

@@ -48,6 +48,19 @@ const after = id.nullable().optional();
 
 export const itemIdSchema = id;
 export const versionSchema = z.strictObject({ expectedVersion });
+/** One date of a series. Without it, an action is on the task or series itself. */
+const occurrenceDate = dueDateSchema.optional();
+export const occurrenceSchema = z.strictObject({ expectedVersion, occurrenceDate });
+/** As `occurrenceSchema`. `wholeSeries` completes or reopens the series itself. */
+export const completionSchema = z.strictObject({
+  expectedVersion,
+  occurrenceDate,
+  wholeSeries: z.boolean().optional(),
+});
+export const skipOccurrenceSchema = z.strictObject({
+  expectedVersion,
+  occurrenceDate: dueDateSchema,
+});
 
 export const createTaskSchema = z.strictObject({
   /**
@@ -60,6 +73,8 @@ export const createTaskSchema = z.strictObject({
   priority: priority.default("none"),
   dueDate: dueDateSchema.nullable().default(null),
   dueTime: dueTime.nullable().default(null),
+  /** The last day of a task that takes whole days, only without a time. */
+  lastDate: dueDateSchema.nullable().default(null),
   recurrenceRule: recurrenceRuleSchema.nullable().default(null),
   estimateMinutes: estimateMinutes.nullable().default(null),
   projectId: id.nullable().optional(),
@@ -84,6 +99,7 @@ export const updateTaskSchema = z.strictObject({
   priority: priority.optional(),
   dueDate: dueDateSchema.nullable().optional(),
   dueTime: dueTime.nullable().optional(),
+  lastDate: dueDateSchema.nullable().optional(),
   recurrenceRule: recurrenceRuleSchema.nullable().optional(),
   /** The series counts from the due date again, also with the same rule. */
   restartSeries: z.boolean().optional(),
@@ -91,6 +107,8 @@ export const updateTaskSchema = z.strictObject({
   projectId: id.nullable().optional(),
   tagIds: tagIds.optional(),
   tagNames: tagNames.optional(),
+  /** Changes only this date of a series, which becomes a task of its own. */
+  occurrenceDate,
   expectedVersion,
 });
 

@@ -1,127 +1,88 @@
-// What the Today view does with its rows. Pure functions. Which tasks it lists is
-// in `@/lib/today`, which the MCP tools use too.
-import type { EventView } from "@/features/calendar/types";
-import type { BlockView } from "@/features/planning/types";
+// The rows of the list of today, and their order. Pure functions. Which tasks
+// can belong to today says the server, see `listToday`.
+import { asDate } from "@/features/tasks/dates";
 import type { TaskView } from "@/features/tasks/types";
 import { instantOf, isOverdue, today } from "@/lib/due-date";
 import type { PlainDate } from "@/lib/format";
-import { blocksToMove } from "@/lib/postpone";
-import { addDays } from "@/lib/recurrence/dates";
 import { taskPriorities } from "@/lib/task-values";
-import { subtaskRows, type TodayRow as Row } from "@/lib/today";
 
-export { todayRows } from "@/lib/today";
+export type TodayRow = {
+  /** Of a series, one of its dates. */
+  task: TaskView;
+  /** Of a subtask that is listed by itself. */
+  parent?: TaskView;
+};
 
-export type TodayRow = Row<TaskView, BlockView>;
+type Settings = { now: Date; timeZone: string };
 
-/** An entry of the list of today. `at` and `until` are points in time. */
-export type ListEntry =
-  | {
-      kind: "task";
-      row: TodayRow;
-      overdue: boolean;
-      /** The date that an overdue task was due, if that was before today. */
-      since?: PlainDate;
-      at?: number;
-      /** The end of a block that began on an earlier day. */
-      until?: number;
-    }
-  | { kind: "event"; event: EventView; at?: number; until?: number };
+/** One series is one task, with a row for each of its dates that is due. */
+const datesOf = (task: TaskView): TaskView[] =>
+  task.recurrenceRule && task.status === "open" && task.dueDate
+    ? (task.dueDates ?? [task.dueDate]).map((date) => asDate(task, date))
+    : [task];
 
-/** The blocks, which the calendar has among its events. */
-const blocksOf = (events: EventView[]) => events.flatMap((event) => event.block ?? []);
+/** Without a time it was completed just now, and the server has not said so yet. */
+const doneToday = ({ completedAt }: TaskView, { now, timeZone }: Settings) =>
+  !completedAt || today(new Date(completedAt), timeZone) === today(now, timeZone);
 
-/** The done tasks of the list, with the subtasks of the listed ones. */
-export function listDone(
-  rows: { open: TodayRow[]; done: TodayRow[] },
-  events: EventView[],
-  settings: { now: Date; timeZone: string },
-): TodayRow[] {
-  const listed = [...rows.open, ...rows.done];
-  return [...rows.done, ...subtaskRows(listed, blocksOf(events), settings).done];
+/** Overdue ones first, then those without a time, then the rest by time. */
+function place({ task }: TodayRow, { now, timeZone }: Settings): [number, number] {
+  const due = () => instantOf(task.dueDate!, task.dueTime ?? "00:00", timeZone).getTime();
+  if (isOverdue(task, now, timeZone)) return [0, due()];
+  if (task.dueTime && task.dueDate === today(now, timeZone)) return [2, due()];
+  return [1, 0];
 }
 
-/**
- * Tasks and events in one list: overdue tasks, then all-day events and tasks
- * without a time, then the rest by time. `rows` are the open ones of `todayRows`.
- * Events that are over are left out, and time blocks and due tasks, which belong
- * to the row of their task.
- */
-export function listEntries(
-  rows: TodayRow[],
-  events: EventView[],
-  { now, timeZone }: { now: Date; timeZone: string },
-): ListEntry[] {
-  const day = today(now, timeZone);
-  const midnight = (date: PlainDate) => instantOf(date, "00:00", timeZone).getTime();
-  const first = midnight(day);
-  const tomorrow = midnight(addDays(day, 1)!);
-  const overdue: ListEntry[] = [];
-  const untimed: ListEntry[] = [];
-  const untimedTasks: ListEntry[] = [];
-  const timed: (ListEntry & { at: number })[] = [];
+/** The list has no rows that can be expanded, so a due subtask has its own. */
+export function todayRows(
+  list: { open: TaskView[]; completed: TaskView[] },
+  settings: Settings,
+): { open: TodayRow[]; done: TodayRow[] } {
+  const day = today(settings.now, settings.timeZone);
+  const due = ({ dueDate }: TaskView) => dueDate !== null && dueDate <= day;
+  const open: TodayRow[] = [];
+  const done: TodayRow[] = [];
+  for (const task of [...list.open, ...list.completed]) {
+    if (task.status === "completed") {
+      if (doneToday(task, settings)) done.push({ task });
+    } else {
+      // A series says its dates, and one with none is listed for a subtask only.
+      open.push(...datesOf(task).filter(due).map((row) => ({ task: row })));
+    }
+    for (const subtask of task.subtasks) {
+      const row = { task: subtask, parent: task };
+      if (subtask.status === "open") {
+        if (due(subtask)) open.push(row);
+      } else if (doneToday(subtask, settings)) done.push(row);
+    }
+  }
 
-  // As `todayRows` orders them: by when they were due, then priority and age.
-  const due = ({ task }: TodayRow) =>
-    isOverdue(task, now, timeZone)
-      ? instantOf(task.dueDate!, task.dueTime ?? "00:00", timeZone).getTime()
-      : 0;
   const rank = ({ task }: TodayRow) => taskPriorities.indexOf(task.priority);
-  const subtasks = subtaskRows(rows, blocksOf(events), { now, timeZone }).open;
-  const all = [...rows, ...subtasks].sort(
-    (a, b) =>
-      due(a) - due(b) || rank(b) - rank(a) || a.task.createdAt.localeCompare(b.task.createdAt),
-  );
+  open.sort((a, b) => {
+    const [group, time] = place(a, settings);
+    const [other, later] = place(b, settings);
+    return (
+      group - other ||
+      time - later ||
+      rank(b) - rank(a) ||
+      a.task.createdAt.localeCompare(b.task.createdAt)
+    );
+  });
+  return { open, done };
+}
 
-  for (const row of all) {
-    const { task } = row;
-    const block = row.blocks.find(({ endsAt }) => Date.parse(endsAt) > now.getTime());
-    const dueAt =
+/** What a row says of its day and time, and whether it is overdue. */
+export function dueOf(task: TaskView, { now, timeZone }: Settings) {
+  const day: PlainDate = today(now, timeZone);
+  const overdue = isOverdue(task, now, timeZone);
+  return {
+    overdue,
+    /** The date that an overdue task was due, if that was before today. */
+    since: overdue && task.dueDate! < day ? task.dueDate! : undefined,
+    /** A point in time, today. */
+    at:
       task.dueTime && task.dueDate === day
         ? instantOf(day, task.dueTime, timeZone).getTime()
-        : undefined;
-    const entry = { kind: "task" as const, row, overdue: false };
-    if (isOverdue(task, now, timeZone)) {
-      // Says when it was due, not when it is planned.
-      const since = task.dueDate! < day ? task.dueDate! : undefined;
-      overdue.push({ ...entry, overdue: true, since, at: dueAt });
-    } else if (block && Date.parse(block.startsAt) < first) {
-      const end = Date.parse(block.endsAt);
-      untimedTasks.push({ ...entry, until: end < tomorrow ? end : undefined });
-    } else {
-      const at = block ? Date.parse(block.startsAt) : dueAt;
-      if (at === undefined) untimedTasks.push(entry);
-      else timed.push({ ...entry, at });
-    }
-  }
-
-  for (const event of events) {
-    // Their tasks have rows of their own.
-    if (event.block || event.due) continue;
-    const entry = { kind: "event" as const, event };
-    if (event.allDay) {
-      if (event.startDate <= day && event.endDate >= day) untimed.push(entry);
-      continue;
-    }
-    const start = Date.parse(event.startsAt);
-    const end = Date.parse(event.endsAt);
-    if (end <= now.getTime() || start >= tomorrow) continue;
-    // One from an earlier day has no time today, only perhaps an end.
-    if (start < first) untimed.push({ ...entry, until: end < tomorrow ? end : undefined });
-    else timed.push({ ...entry, at: start });
-  }
-
-  timed.sort((a, b) => a.at - b.at);
-  return [...overdue, ...untimed, ...untimedTasks, ...timed];
-}
-
-/** What "tomorrow" does with the task of a row, as `postpone` of the tasks takes it. */
-export function postponementOf({ task, blocks }: TodayRow, now: Date, day: PlainDate) {
-  const due = task.dueDate !== null && task.dueDate <= day;
-  return {
-    to: addDays(day, 1)!,
-    due,
-    blocks: blocks.map(({ id, version }) => ({ id, version })),
-    moved: blocksToMove(blocks, { now, due }).map(({ id }) => id),
+        : undefined,
   };
 }

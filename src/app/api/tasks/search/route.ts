@@ -12,7 +12,7 @@ import type { Session } from "@/server/services/auth";
 import { protectedRoute } from "@/server/auth/protected";
 import { json, readChange } from "@/server/change-route";
 import { recheckTasks, searchTasks } from "@/server/services/task-search";
-import { getTask, listTasks } from "@/server/services/tasks";
+import { getListedTask, listTasks } from "@/server/services/tasks";
 
 const query = z.string().max(20_000);
 const bodySchema = z.discriminatedUnion("type", [
@@ -45,7 +45,8 @@ const MAX_BODY = 500_000;
 
 async function openTask(session: Session, id: string): Promise<OpenReply> {
   const by = authorOf(session);
-  const result = await getTask(by, id);
+  // A series with the date that it shows, as the lists have it.
+  const result = await getListedTask(by, id);
   if (result.status !== "ok") return { task: null, snapshot: await readSnapshot(session, []) };
   const task = result.value;
   const subtasks = task.parentId ? [] : value(await listTasks(by, { parentId: task.id }));

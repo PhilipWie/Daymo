@@ -3,17 +3,12 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readCalendarSnapshot } from "@/features/calendar/snapshot";
-import { readSnapshot } from "@/features/tasks/snapshot";
-import { todayList } from "@/features/tasks/types";
 import { today } from "@/lib/due-date";
 import { addDays } from "@/lib/recurrence/dates";
-import { todayRows } from "@/lib/today";
-import * as events from "@/server/services/events";
+import { maxCalendarEntries } from "@/server/services/calendar";
 import * as focus from "@/server/services/focus";
 import * as projects from "@/server/services/projects";
 import * as tasks from "@/server/services/tasks";
-import * as blocks from "@/server/services/time-blocks";
 
 import { openMcp } from "./support/mcp";
 import { value } from "./support/services";
@@ -60,15 +55,11 @@ async function refusal(name: string, args: Record<string, unknown>) {
 
 const task = async (input: Record<string, unknown>) =>
   value(await tasks.createTask(mcp.ui, input, mcp.db));
-const event = async (input: Record<string, unknown>) =>
-  value(await events.createEvent(mcp.ui, input, mcp.db));
-const plan = async (taskId: string, start: string, minutes = 60) =>
-  value(await blocks.createBlock(mcp.ui, { taskId, start, minutes }, mcp.db));
 const complete = async (id: string) => value(await tasks.completeTask(mcp.ui, id, {}, mcp.db));
 
 type Overview = {
   isToday: boolean;
-  entries: { kind: string; title: string }[];
+  entries: { title: string }[];
   openTasks: { id: string; title: string; overdue: boolean; parent?: { title: string } }[];
   completedTasks?: { id: string; title: string }[];
   totals: Record<string, number>;
@@ -98,60 +89,51 @@ async function atNoon() {
 }
 
 describe("get_day_overview", () => {
-  it("has for today what the Today view lists, in its order", async () => {
+  it("has for today the tasks of the day, what is due and what is done", async () => {
     const { zone, date } = await atNoon();
     const garden = value(await projects.createProject(mcp.ui, { name: "Garden" }, mcp.db));
     await task({ title: "Overdue", dueDate: "2020-05-01", projectId: garden.id });
     await task({ title: "Due today", dueDate: date, priority: "high" });
-    const planned = await task({ title: "Planned" });
-    // Over the whole day, so that it has not ended whenever this runs.
-    await plan(planned.id, `${date}T00:00`, 1439);
+    await task({ title: "Meeting", dueDate: date, dueTime: "10:00", estimateMinutes: 60 });
+    await task({ title: "Holiday", dueDate: addDays(date, -1)!, lastDate: addDays(date, 1)! });
     const parent = await task({ title: "Parent" });
     await task({ title: "Due part", parentId: parent.id, dueDate: date });
     await task({ title: "Later", dueDate: addDays(date, 3)! });
     await complete((await task({ title: "Done" })).id);
-    await event({ title: "Holiday", startDate: date, endDate: date });
-    await event({ title: "Meeting", start: `${date}T10:00`, end: `${date}T11:00` });
     await focused(new Date());
 
     const found = await call<Overview>("get_day_overview");
-
-    const now = new Date();
-    const snapshot = await readSnapshot(mcp.session, [todayList]);
-    const calendar = await readCalendarSnapshot(mcp.session, { from: date, to: date });
-    const rows = todayRows(snapshot.lists[todayList]!, calendar.blocks!, {
-      now,
-      timeZone: zone,
-    });
-    expect(found.openTasks.map(({ id }) => id)).toEqual(rows.open.map((row) => row.task.id));
-    expect(found.completedTasks!.map(({ id }) => id)).toEqual(rows.done.map((row) => row.task.id));
 
     expect(found).toMatchObject({
       date,
       isToday: true,
       timeZone: zone,
-      totals: { entries: 3, openTasks: 4, completedTasks: 1 },
+      totals: { openTasks: 5, completedTasks: 1 },
       focus: { seconds: 600, session: null },
     });
     expect(found).not.toHaveProperty("note");
-    expect(titles(found.entries)).toEqual(["Holiday", "Planned", "Meeting"]);
+    // By day, those without a time first.
+    expect(found.entries[0]).toMatchObject({ title: "Holiday" });
+    expect(found.entries.at(-1)).toMatchObject({ title: "Meeting" });
+    expect(titles(found.entries).sort()).toEqual(["Due part", "Due today", "Holiday", "Meeting"]);
     expect(found.openTasks[0]).toMatchObject({
       title: "Overdue",
       overdue: true,
       project: { id: garden.id, name: "Garden" },
     });
-    expect(titles(found.openTasks).sort()).toEqual(["Due part", "Due today", "Overdue", "Planned"]);
+    // Whole days that have started are to be done too, and not late.
+    expect(titles(found.openTasks).sort()).toEqual(
+      ["Due part", "Due today", "Holiday", "Meeting", "Overdue"],
+    );
     expect(found.openTasks.find(({ title }) => title === "Due part")!.parent).toMatchObject({
       title: "Parent",
     });
     expect(titles(found.completedTasks)).toEqual(["Done"]);
   });
 
-  it("has for another date what is due and planned on it", async () => {
+  it("has for another date only what has this day", async () => {
     await task({ title: "Overdue then", dueDate: "2031-05-01" });
     await task({ title: "Due then", dueDate: "2031-05-05", dueTime: "09:00" });
-    const planned = await task({ title: "Planned then" });
-    await plan(planned.id, "2031-05-05T14:00");
     await focused(new Date("2031-05-05T06:00:00Z"));
     await focused(new Date("2031-05-06T06:00:00Z"));
 
@@ -159,11 +141,11 @@ describe("get_day_overview", () => {
 
     expect(found).toMatchObject({
       isToday: false,
-      openTasks: [{ title: "Due then", dueTime: "09:00", overdue: false, project: null }],
-      entries: [{ kind: "time_block", title: "Planned then" }],
-      totals: { entries: 1, openTasks: 1 },
+      entries: [{ title: "Due then", dueTime: "09:00", overdue: false, project: null }],
+      totals: { entries: 1 },
       focus: { seconds: 600 },
     });
+    expect(found).not.toHaveProperty("openTasks");
     expect(found).not.toHaveProperty("completedTasks");
     expect(found.focus).not.toHaveProperty("session");
     expect(await refusal("get_day_overview", { date: "tomorrow" })).toBe(
@@ -184,180 +166,85 @@ describe("get_day_overview", () => {
     });
   });
 
-  it("names the parent of a subtask that is due on another date", async () => {
-    const parent = await task({ title: "Parent" });
-    await task({ title: "Part", parentId: parent.id, dueDate: "2031-05-05" });
-
-    const found = await call<Overview>("get_day_overview", { date: "2031-05-05" });
-
-    expect(found.openTasks).toEqual([
-      expect.objectContaining({ title: "Part", parent: { id: parent.id, title: "Parent" } }),
-    ]);
-  });
-
   const manyTasks = async (count: number, input: Record<string, unknown>) => {
-    const made = [];
-    for (let n = 0; n < count; n++) made.push(await task({ title: `Task ${n}`, ...input }));
-    return made;
+    for (let n = 0; n < count; n++) await task({ title: `Task ${n}`, ...input });
   };
 
-  it("says how to get the rest of another date", async () => {
+  it("says how to get the rest", async () => {
     const date = "2031-05-05";
-    await manyTasks(51, { dueDate: date });
-    for (let n = 0; n < 101; n++) {
-      await event({ title: `Event ${n}`, startDate: date, endDate: date });
-    }
+    await manyTasks(101, { dueDate: date });
 
     const found = await call<Overview>("get_day_overview", { date });
 
     expect(found.entries).toHaveLength(100);
-    expect(found.openTasks).toHaveLength(50);
-    expect(found.totals).toEqual({ entries: 101, openTasks: 51 });
-    expect(found.note).toBe(
-      "Not everything is here. " +
-        "For all entries call list_events with `from` and `to` = 2031-05-05. " +
-        "For all tasks due on this day call search_tasks with `dueFrom` and `dueTo` = 2031-05-05.",
-    );
-  });
-
-  it("says how to get the rest of today", async () => {
-    const { date } = await atNoon();
-    await manyTasks(51, { dueDate: date });
-    for (const done of await manyTasks(31, {})) await complete(done.id);
-
-    const found = await call<Overview>("get_day_overview");
-
-    expect(found.completedTasks).toHaveLength(30);
-    expect(found.totals).toEqual({ entries: 0, openTasks: 51, completedTasks: 31 });
-    expect(found.note).toBe(
-      "Not everything is here. " +
-        `For open tasks that are overdue or due today call search_tasks with \`dueTo\` = ${date}. ` +
-        "Those that are only planned today have time blocks: see `taskId` in " +
-        `list_events with \`from\` and \`to\` = ${date}. ` +
-        "The tasks completed today cannot be listed exactly: search_tasks with `status` " +
-        "completed has all completed tasks, also those of other days.",
-    );
-  });
-
-  it("says how many subtasks it leaves out", async () => {
-    const { date } = await atNoon();
-    const parent = await task({ title: "Parent", dueDate: date });
-    await manyTasks(21, { parentId: parent.id });
-
-    const found = await call<Overview>("get_day_overview");
-
-    expect(found.openTasks).toEqual([
-      expect.objectContaining({ title: "Parent", moreSubtasks: 1 }),
-    ]);
-    expect(found.openTasks[0]).toHaveProperty("subtasks.length", 20);
-    expect(found.note).toBe(
-      "Not everything is here. For all subtasks of a task call get_task with its ID.",
-    );
+    expect(found.totals).toEqual({ entries: 101 });
+    expect(found.note).toContain("list_calendar");
   });
 });
 
-describe("list_events", () => {
-  it("lists events and blocks in order, with occurrences as in the calendar", async () => {
-    const series = await event({
+describe("list_calendar", () => {
+  it("lists tasks and the dates of a series, by day and time", async () => {
+    const series = await task({
       title: "Standup",
-      start: "2031-03-24T09:00",
-      end: "2031-03-24T09:15",
+      dueDate: "2031-03-24",
+      dueTime: "09:00",
+      estimateMinutes: 15,
       recurrenceRule: "FREQ=WEEKLY",
     });
     value(
-      await events.updateOccurrence(
-        mcp.ui,
-        series.id,
-        "2031-03-31",
-        { title: "Standup, later", start: "2031-04-01T11:00", end: "2031-04-01T11:15" },
-        mcp.db,
-      ),
+      await tasks.skipOccurrence(mcp.ui, series.id, { occurrenceDate: "2031-04-07" }, mcp.db),
     );
-    value(await events.cancelOccurrence(mcp.ui, series.id, "2031-04-07", {}, mcp.db));
-    const trip = await event({
+    const trip = await task({
       title: "Trip",
       notes: "🌱".repeat(250),
-      startDate: "2031-03-23",
-      endDate: "2031-03-25",
+      dueDate: "2031-03-23",
+      lastDate: "2031-03-25",
     });
-    const work = await task({ title: "Write report" });
-    const block = await plan(work.id, "2031-04-01T08:00", 30);
-    await complete(work.id);
-    const gone = await event({ title: "Gone", startDate: "2031-03-24", endDate: "2031-03-24" });
-    value(await events.trashEvent(mcp.ui, gone.id, {}, mcp.db));
+    const gone = await task({ title: "Gone", dueDate: "2031-03-24" });
+    value(await tasks.trashTask(mcp.ui, gone.id, {}, mcp.db));
 
     const range = { from: "2031-03-24", to: "2031-04-14" };
-    const found = await call<{ entries: Record<string, unknown>[] }>("list_events", range);
+    const found = await call<{ entries: Record<string, unknown>[] }>("list_calendar", range);
 
-    const occurrence = { kind: "event", id: series.id, allDay: false, repeats: true };
-    expect(found).toMatchObject({ total: 5, nextOffset: null, timeZone: "Europe/Berlin" });
+    expect(found).toMatchObject({ total: 4, nextOffset: null, timeZone: "Europe/Berlin" });
     expect(found.entries).toEqual([
-      {
-        kind: "event",
+      expect.objectContaining({
         id: trip.id,
-        title: "Trip",
-        allDay: true,
-        start: "2031-03-23",
-        end: "2031-03-25",
-        version: trip.version,
-        completed: false,
-        repeats: false,
+        date: "2031-03-23",
+        lastDate: "2031-03-25",
+        dueTime: null,
         notes: `${"🌱".repeat(200)}…`,
         notesTruncated: true,
-      },
-      {
-        ...occurrence,
-        title: "Standup",
-        // Before the change of the clock, and after it below.
+      }),
+      // Before the change of the clock, and after it below.
+      expect.objectContaining({
+        id: series.id,
         start: "2031-03-24T09:00:00+01:00",
         end: "2031-03-24T09:15:00+01:00",
-        version: expect.any(Number),
         occurrenceDate: "2031-03-24",
-        changed: false,
-        completed: false,
-      },
-      {
-        kind: "time_block",
-        id: block.id,
-        title: "Write report",
-        allDay: false,
-        start: "2031-04-01T08:00:00+02:00",
-        end: "2031-04-01T08:30:00+02:00",
-        version: block.version,
-        taskId: work.id,
-        taskCompleted: true,
-      },
-      expect.objectContaining({
-        ...occurrence,
-        title: "Standup, later",
-        start: "2031-04-01T11:00:00+02:00",
-        occurrenceDate: "2031-03-31",
-        changed: true,
+        repeats: true,
       }),
-      expect.objectContaining({
-        start: "2031-04-14T09:00:00+02:00",
-        occurrenceDate: "2031-04-14",
-      }),
+      expect.objectContaining({ start: "2031-03-31T09:00:00+02:00" }),
+      expect.objectContaining({ occurrenceDate: "2031-04-14" }),
     ]);
 
-    const page = await call("list_events", { ...range, limit: 2, offset: 2 });
-    expect(page).toMatchObject({ total: 5, nextOffset: 4, note: expect.stringContaining("4") });
-    expect(page.entries).toEqual(found.entries.slice(2, 4));
+    const page = await call("list_calendar", { ...range, limit: 2, offset: 1 });
+    expect(page).toMatchObject({ total: 4, nextOffset: 3, note: expect.any(String) });
+    expect(page.entries).toEqual(found.entries.slice(1, 3));
   });
 
   it("says to ask for fewer days if there are too many entries", async () => {
-    await mcp.pool.query(`insert into events (calendar_id, title, all_day, start_date, end_date)
-      select (select id from calendars limit 1), 'Demo', true, '2031-05-05', '2031-05-05'
-      from generate_series(1, ${events.maxListedEntries + 1})`);
+    await mcp.pool.query(`insert into tasks (title, due_date, position)
+      select 'Demo', '2031-05-05', n from generate_series(1, ${maxCalendarEntries + 1}) n`);
 
-    expect(await refusal("list_events", { from: "2031-05-05", to: "2031-05-05" })).toBe(
+    expect(await refusal("list_calendar", { from: "2031-05-05", to: "2031-05-05" })).toBe(
       "Too many entries. Ask for fewer days.",
     );
   });
 
   it("takes at most 100 days", async () => {
-    await call("list_events", { from: "2031-01-01", to: "2031-04-10" });
-    expect(await refusal("list_events", { from: "2031-01-01", to: "2031-04-11" })).toBe(
+    await call("list_calendar", { from: "2031-01-01", to: "2031-04-10" });
+    expect(await refusal("list_calendar", { from: "2031-01-01", to: "2031-04-11" })).toBe(
       "Invalid input. Check: to.",
     );
   });
@@ -368,25 +255,31 @@ describe("find_free_slots", () => {
     slots: { start: string; end: string; minutes: number }[];
     total: number;
     note?: string;
-    allDayEvents: { date: string; events: { title: string }[] }[];
+    wholeDayTasks: { date: string; tasks: { id: string; title: string }[] }[];
   };
   const times = ({ slots }: Free) =>
     slots.map(({ start, end }) => `${start.slice(5, 16)} ${end.slice(11, 16)}`);
 
-  it("leaves out events and blocks, and names all-day events", async () => {
+  const at = (title: string, start: string, estimateMinutes?: number) => {
+    const [dueDate, dueTime] = start.split("T");
+    return task({ title, dueDate, dueTime, estimateMinutes });
+  };
+
+  it("leaves out tasks with a time, and names those without", async () => {
     // A Friday to a Monday.
     const range = { from: "2031-05-02", to: "2031-05-05" };
-    await event({ title: "Night shift", start: "2031-05-01T22:00", end: "2031-05-02T09:00" });
-    await event({
+    await at("Night shift", "2031-05-01T22:00", 660);
+    await task({
       title: "Daily",
-      start: "2031-05-02T12:00",
-      end: "2031-05-02T13:00",
+      dueDate: "2031-05-02",
+      dueTime: "12:00",
+      estimateMinutes: 60,
       recurrenceRule: "FREQ=DAILY;COUNT=2",
     });
-    const holiday = await event({ title: "Holiday", startDate: "2031-05-03", endDate: "2031-05-04" });
-    const work = await task({ title: "Planned" });
-    await plan(work.id, "2031-05-02T12:30", 90);
-    await complete(work.id);
+    const holiday = await task({ title: "Holiday", dueDate: "2031-05-03", lastDate: "2031-05-04" });
+    await complete((await at("Done", "2031-05-02T12:30", 90)).id);
+    // Without a length it takes half an hour.
+    await at("Call", "2031-05-05T09:00");
 
     const found = await call<Free>("find_free_slots", range);
 
@@ -396,35 +289,35 @@ describe("find_free_slots", () => {
       "05-03T08:00 12:00",
       "05-03T13:00 18:00",
       "05-04T08:00 18:00",
-      "05-05T08:00 18:00",
+      "05-05T08:00 09:00",
+      "05-05T09:30 18:00",
     ]);
     expect(found.slots[0]).toEqual({
       start: "2031-05-02T09:00:00+02:00",
       end: "2031-05-02T12:00:00+02:00",
       minutes: 180,
     });
-    const named = { events: [{ id: holiday.id, title: "Holiday" }] };
-    expect(found.allDayEvents).toEqual([
+    const named = { tasks: [{ id: holiday.id, title: "Holiday" }] };
+    expect(found.wholeDayTasks).toEqual([
       { date: "2031-05-03", ...named },
       { date: "2031-05-04", ...named },
     ]);
 
     const narrowed = await call<Free>("find_free_slots", {
       ...range,
-      weekdays: ["fri", "mon"],
+      weekdays: ["fri"],
       workStart: "09:00",
       workEnd: "14:00",
       minMinutes: 120,
       limit: 1,
     });
     expect(times(narrowed)).toEqual(["05-02T09:00 12:00"]);
-    expect(narrowed).toMatchObject({ total: 2, allDayEvents: [] });
-    expect(narrowed.note).toContain("limit");
+    expect(narrowed).toMatchObject({ total: 1, wholeDayTasks: [] });
   });
 
   it("uses the zone of the user, and has nothing in the past", async () => {
     await mcp.pool.query("update users set timezone = 'Asia/Kathmandu'");
-    await event({ title: "Call", start: "2031-05-02T09:00", end: "2031-05-02T17:00" });
+    await at("Call", "2031-05-02T09:00", 480);
 
     const found = await call<Free>("find_free_slots", { from: "2031-05-02", to: "2031-05-02" });
     expect(found).toMatchObject({ timeZone: "Asia/Kathmandu" });
@@ -434,7 +327,7 @@ describe("find_free_slots", () => {
     ]);
 
     const past = await call<Free>("find_free_slots", { from: "2020-05-02", to: "2020-05-04" });
-    expect(past).toMatchObject({ slots: [], total: 0, allDayEvents: [] });
+    expect(past).toMatchObject({ slots: [], total: 0, wholeDayTasks: [] });
   });
 
   it("says what to do about a range or hours that it refuses", async () => {

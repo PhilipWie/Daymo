@@ -5,8 +5,8 @@ import { RRuleTemporal } from "rrule-temporal";
 
 import type { PlainDate } from "../format";
 
-import { addDays } from "./dates";
-import { formatRule, parseRule, type Frequency } from "./rule";
+import { addDays } from "./dates.ts";
+import { formatRule, parseRule, type Frequency } from "./rule.ts";
 
 const compact = (date: PlainDate) => date.replaceAll("-", "");
 const instant = (date: PlainDate) => new Date(`${date}T00:00:00Z`);

@@ -20,18 +20,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn().mockResolvedValue({ status: "offline" }) }));
 const openNew = vi.hoisted(() => vi.fn());
-vi.mock("./calendar-provider", async (original) => {
-  const real = await original<typeof import("./calendar-provider")>();
-  return {
-    ...real,
-    useCalendarContext: () => {
-      const context = real.useCalendarContext();
-      return { ...context, events: { ...context.events, openNew } };
-    },
-  };
-});
 vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ pending: [], watch: () => () => {} }),
+  useTasks: () => ({ pending: [], watch: () => () => {}, openNew }),
 }));
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
@@ -103,9 +93,7 @@ const snapshot: CalendarSnapshot = {
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [timed("Kurz", "2026-12-31T09:00", "2026-12-31T09:30")],
-  tasks: [],
+  tasks: [timed("Kurz", "2026-12-31T09:00", "2026-12-31T09:30").task],
 };
 
 const show = (zoom?: number, view: View = "day") =>
@@ -627,6 +615,10 @@ describe("a free place", () => {
     const at = { bubbles: true, clientX: 10, clientY: y, button: 0 };
     fireEvent(axis(), new MouseEvent("pointerdown", at));
     fireEvent(axis(), new MouseEvent("click", at));
-    expect(openNew).toHaveBeenCalledWith({ day: "2026-12-31", minute: 630 });
+    expect(openNew).toHaveBeenCalledWith(
+      null,
+      { dueDate: "2026-12-31", dueTime: "10:30", estimateMinutes: "60" },
+      { prefilled: true },
+    );
   });
 });

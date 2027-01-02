@@ -1,4 +1,5 @@
 // What the dialog holds while the user types.
+import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { parseRule, type RuleProblem } from "@/lib/recurrence/rule";
 import { createTaskSchema, maxTagsPerTask } from "@/lib/task-input";
 import type { TaskPriority } from "@/lib/task-values";
@@ -13,11 +14,12 @@ export type Draft = {
   priority: TaskPriority;
   dueDate: string;
   dueTime: string;
+  /** Whole days instead of a time, with a last day if there is more than one. */
+  wholeDay: boolean;
+  lastDate: string;
   /** In minutes, as typed. */
   estimateMinutes: string;
   repeat: Repeat;
-  /** Count the series from the new due date again, see `restartable`. */
-  restart: boolean;
   projectId: string;
   /** IDs, and `new:` with a name for a tag that does not exist yet. Sorted. */
   tags: string[];
@@ -35,9 +37,10 @@ export const emptyDraft: Draft = {
   priority: "none",
   dueDate: "",
   dueTime: "",
+  wholeDay: false,
+  lastDate: "",
   estimateMinutes: "",
   repeat: noRepeat,
-  restart: false,
   projectId: "",
   tags: [],
   tagText: "",
@@ -52,6 +55,9 @@ export const toDraft = (task: TaskView): Draft => ({
   priority: task.priority,
   dueDate: task.dueDate ?? "",
   dueTime: task.dueTime ?? "",
+  // A task with a day and no time takes the whole day.
+  wholeDay: !!task.dueDate && !task.dueTime,
+  lastDate: task.lastDate ?? "",
   estimateMinutes: task.estimateMinutes ? String(task.estimateMinutes) : "",
   repeat: repeatFrom(task.recurrenceRule),
   projectId: task.projectId ?? "",
@@ -65,13 +71,15 @@ const taskFields = [
   "priority",
   "dueDate",
   "dueTime",
+  "lastDate",
   "estimateMinutes",
   "repeat",
   "projectId",
   "tags",
 ] as const;
 type TaskField = (typeof taskFields)[number];
-const fields = Object.keys(emptyDraft) as (keyof Draft)[];
+// The switch for whole days alone changes nothing: its days and time do.
+const fields = (Object.keys(emptyDraft) as (keyof Draft)[]).filter((field) => field !== "wholeDay");
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -80,31 +88,26 @@ const valueOf = (draft: Draft, field: keyof Draft) =>
   field === "repeat" ? ruleOf(draft.repeat) : draft[field];
 
 /**
- * Whether the draft corrects the due date of a repeating task and keeps its
- * rule, so that the user can choose whether the series moves with it.
+ * Whether saving these values for all dates makes the series count from the day
+ * that the form shows: with another rule, day or last day.
  */
-export function restartable(from: Draft, draft: Draft): boolean {
-  const rule = ruleOf(from.repeat);
-  return (
-    !!rule &&
-    draft.repeat.mode !== "other" &&
-    ruleOf(draft.repeat) === rule &&
-    !!from.dueDate &&
-    !!draft.dueDate &&
-    draft.dueDate !== from.dueDate
-  );
-}
+export const countsAnew = (
+  input: { recurrenceRule?: unknown; dueDate?: unknown; lastDate?: unknown },
+  draft: Draft,
+) =>
+  input.recurrenceRule !== undefined ||
+  input.dueDate !== undefined ||
+  // A time takes the place of the last day, which is no other last day.
+  (input.lastDate !== undefined && !draft.dueTime);
 
-/**
- * The date that the series counts from, for the words of its rule. It keeps its
- * start as long as the rule stays, unless it starts again.
- */
-export function seriesStart(base: TaskView | null, draft: Draft) {
-  const kept = (ruleOf(draft.repeat) === base?.recurrenceRule && base?.recurrenceStart) || "";
-  // Offered where keeping the start and starting again differ.
-  const offered = !!base && restartable(toDraft(base), draft) && kept !== draft.dueDate;
-  const start = (!(offered && draft.restart) && kept) || draft.dueDate;
-  return { start, offered };
+/** The date that the series counts from, for the words of its rule. */
+export function seriesStart(base: TaskView | null, draft: Draft): string {
+  // As `countsAnew` of what would be saved.
+  const kept =
+    ruleOf(draft.repeat) === base?.recurrenceRule &&
+    draft.dueDate === base?.dueDate &&
+    (!!draft.dueTime || values(draft).lastDate === (base?.lastDate ?? null));
+  return (kept && base?.recurrenceStart) || draft.dueDate;
 }
 
 export const isChanged = (from: Draft, draft: Draft) =>
@@ -169,16 +172,25 @@ export function settle(draft: Draft, known: TagView[], id: () => string): Draft 
  * After a change elsewhere: what the user changed stays, everything else shows
  * what the task has now. This is what saving on top will result in.
  */
-export function rebase(from: Draft, draft: Draft, current: Draft): Draft {
-  const { tagText, subtasks, subtaskText, restart } = draft;
-  const result = { ...current, tagText, subtasks, subtaskText, restart };
+export function rebase(from: Draft, draft: Draft, current: Draft, lost: Draft[] = []): Draft {
+  const { tagText, subtasks, subtaskText } = draft;
+  const result = { ...current, tagText, subtasks, subtaskText };
   for (const field of taskFields) {
-    if (!same(valueOf(draft, field), valueOf(from, field))) {
+    // Also what was sent and then changed back.
+    if ([draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field)))) {
       Object.assign(result, { [field]: draft[field] });
     }
   }
+  // Of a series, another date can be shown now: a last day that the user chose
+  // moves with the first, so that the number of days stays.
+  const { dueDate, lastDate } = draft;
+  const moved = result.dueDate && dueDate && result.dueDate !== dueDate;
+  if (moved && lastDate && result.lastDate === lastDate && ruleOf(from.repeat)) {
+    result.lastDate = addDays(result.dueDate, daysBetween(dueDate, lastDate)) ?? lastDate;
+  }
   // A time and a repetition need a date.
-  if (!result.dueDate) Object.assign(result, { dueTime: "", repeat: noRepeat });
+  if (!result.dueDate) Object.assign(result, { dueTime: "", lastDate: "", repeat: noRepeat });
+  result.wholeDay = !!result.lastDate || (draft.wholeDay && !result.dueTime);
   return result;
 }
 
@@ -191,6 +203,7 @@ export type DraftError =
   | "invalidTime"
   | "invalidEstimate"
   | "timeWithoutDate"
+  | "lastBeforeFirst"
   | "repeatWithoutDate"
   | "endsBeforeStart"
   | `rule.${RuleProblem}`
@@ -215,6 +228,9 @@ function values(draft: Draft) {
     priority,
     dueDate: dueDate || null,
     dueTime: dueTime || null,
+    // One day alone has no last day.
+    lastDate:
+      dueDate && draft.wholeDay && draft.lastDate !== dueDate ? draft.lastDate || null : null,
     estimateMinutes: minutesOf(draft.estimateMinutes),
     // Without a date there is nothing to repeat.
     recurrenceRule: dueDate ? ruleOf(draft.repeat) : null,
@@ -249,6 +265,7 @@ export function pendingTask(
     priority,
     dueDate,
     dueTime,
+    lastDate: input.lastDate,
     estimateMinutes,
     recurrenceRule: input.recurrenceRule,
     recurrenceStart: input.recurrenceRule && dueDate,
@@ -269,6 +286,7 @@ export function pendingTask(
     priority: "none",
     dueDate: null,
     dueTime: null,
+    lastDate: null,
     estimateMinutes: null,
     recurrenceRule: null,
     recurrenceStart: null,
@@ -298,6 +316,7 @@ export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): D
     if (field === "notes") errors.notes = tooBig ? "notesTooLong" : "invalidText";
     if (field === "dueDate") errors.dueDate = "invalidDate";
     if (field === "dueTime") errors.dueTime = "invalidTime";
+    if (field === "lastDate") errors.lastDate = "invalidDate";
     if (field === "estimateMinutes") errors.estimateMinutes = "invalidEstimate";
     if (field === "tagNames") {
       errors.tags = issue.path.length === 1 ? "tooManyTags" : tooBig ? "tagTooLong" : "invalidText";
@@ -309,14 +328,16 @@ export function checkDraft(draft: Draft, known: TagView[] = [], from?: Draft): D
   }
   if (input.tagIds.length + input.tagNames.length > maxTagsPerTask) errors.tags = "tooManyTags";
   if (draft.dueTime && !draft.dueDate) errors.dueTime = "timeWithoutDate";
+  if (input.lastDate && draft.dueDate && input.lastDate < draft.dueDate) {
+    errors.lastDate = "lastBeforeFirst";
+  }
   const rule = draft.repeat.mode === "other" ? null : ruleOf(draft.repeat);
   if (rule) {
     const parsed = parseRule(rule);
     if ("problem" in parsed) errors[fieldOfProblem(parsed.problem)] = `rule.${parsed.problem}`;
     if (!draft.dueDate) errors.dueDate = "repeatWithoutDate";
     // As the service: only a new or changed rule, or one that starts again.
-    const begins =
-      !from || ruleOf(from.repeat) !== rule || (draft.restart && restartable(from, draft));
+    const begins = !from || ruleOf(from.repeat) !== rule || draft.dueDate !== from.dueDate;
     const until = "rule" in parsed ? parsed.rule.until : null;
     if (begins && until && draft.dueDate && until < draft.dueDate) errors.until = "endsBeforeStart";
   }
@@ -328,6 +349,7 @@ export const sentDraft = (draft: Draft): Draft => ({
   ...draft,
   title: draft.title.trim(),
   dueTime: draft.dueDate ? draft.dueTime : "",
+  lastDate: values(draft).lastDate ?? "",
   repeat: draft.dueDate ? draft.repeat : noRepeat,
 });
 
@@ -354,6 +376,23 @@ export function isOwnChange(
   );
 }
 
+/** Whether the task has all that the user changed, here or in a lost attempt. */
+export function hasAll(
+  from: Draft,
+  sent: Draft[],
+  draft: Draft,
+  current: Draft,
+  known: TagView[] = [],
+): boolean {
+  const value = (other: Draft, field: TaskField) =>
+    field === "tags" ? resolveTags(other.tags, known) : valueOf(other, field);
+  return taskFields.every(
+    (field) =>
+      [draft, ...sent].every((other) => same(value(other, field), value(from, field))) ||
+      same(value(current, field), value(sentDraft(draft), field)),
+  );
+}
+
 /**
  * Only what differs, as the input of an update and as the new values in the
  * list. A field that was sent with another value and got no answer counts too:
@@ -364,16 +403,12 @@ export function changedValues(
   draft: Draft,
   lost: Draft[] = [],
   known: TagView[] = [],
-  /** The user chose to start again, and the task has the new date meanwhile. */
-  restarting = false,
 ) {
   const changed = taskFields.filter((field) =>
     [draft, ...lost].some((other) => !same(valueOf(other, field), valueOf(from, field))),
   );
   const all = values(draft);
-  const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> & {
-    restartSeries?: boolean;
-  } = {};
+  const input: Partial<ReturnType<typeof values> & ReturnType<typeof tagInput>> = {};
   const view: Partial<TaskView> = {};
   for (const field of changed) {
     if (field === "tags") {
@@ -390,10 +425,6 @@ export function changedValues(
       Object.assign(input, { [field]: all[field] });
       Object.assign(view, { [field]: all[field] });
     }
-  }
-  if (draft.restart && draft.dueDate && (restarting || restartable(from, draft))) {
-    input.restartSeries = true;
-    view.recurrenceStart = draft.dueDate;
   }
   return { input, view };
 }

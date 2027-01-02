@@ -9,7 +9,7 @@ import { renderWithMessages } from "@/test/render";
 import { loadRange } from "./address";
 import { CalendarProvider } from "./calendar-provider";
 import { CalendarView } from "./calendar-view";
-import { dueTask } from "./test-events";
+import { task as taskOn } from "./test-events";
 import type { CalendarSnapshot, CalendarView as View } from "./types";
 import { resetZoom, ZoomProvider } from "./use-zoom";
 
@@ -17,8 +17,9 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
 vi.mock("./api", () => ({ loadCalendar: vi.fn().mockResolvedValue({ status: "signed_out" }) }));
 const openQuickAdd = vi.hoisted(() => vi.fn());
+const openById = vi.hoisted(() => vi.fn());
 vi.mock("@/features/tasks/tasks-provider", () => ({
-  useTasks: () => ({ pending: [], watch: () => () => {}, openQuickAdd }),
+  useTasks: () => ({ openById, pending: [], watch: () => () => {}, openQuickAdd }),
 }));
 vi.mock("@/components/changes/changes-provider", () => ({
   useParticipant: () => {},
@@ -26,11 +27,6 @@ vi.mock("@/components/changes/changes-provider", () => ({
   useDialogTurn: () => true,
   useChanges: () => ({ stamp: () => 1, quiet: () => {} }),
 }));
-const planTask = vi.hoisted(() => vi.fn());
-vi.mock("@/features/planning/planning-provider", async (original) => {
-  const actual = await original<typeof import("@/features/planning/planning-provider")>();
-  return { ...actual, usePlanning: () => ({ ...actual.usePlanning(), planTask }) };
-});
 
 // Thursday, 31 December 2026, 14:00 in Berlin.
 const now = Date.parse("2026-12-31T13:00:00Z");
@@ -50,13 +46,10 @@ afterEach(() => {
 const task = {
   id: "t1",
   title: "Bericht",
-  priority: "none" as const,
   version: 1,
   dueDate: null,
-  dueTime: null,
   estimateMinutes: null,
   projectId: null,
-  projectName: null,
   projectColor: null,
 };
 
@@ -65,8 +58,6 @@ const snapshot = (more: Partial<CalendarSnapshot> = {}): CalendarSnapshot => ({
   from: "2026-12-28",
   to: "2027-01-03",
   timeZone: "Europe/Berlin",
-  series: {},
-  events: [],
   tasks: [],
   unplanned: { tasks: [task], total: 1 },
   ...more,
@@ -236,7 +227,7 @@ describe("the list beside the grid", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     view.rerender(page("day", "2027-01-05"));
     fireEvent.click(within(column()).getByRole("button", { name: "Bericht einplanen" }));
-    expect(planTask).toHaveBeenCalledWith(task, "Europe/Berlin", { day: "2027-01-05" });
+    expect(openById).toHaveBeenCalledWith("t1", "Bericht", undefined, { day: "2027-01-05" });
   });
 
   it("says that all is planned, and still opens", () => {
@@ -256,7 +247,7 @@ describe("the list beside the grid", () => {
 
 describe("the month of a computer", () => {
   const data = snapshot({
-    tasks: ["A", "B", "C", "D"].map((id) => dueTask(id, "2026-12-31")),
+    tasks: ["A", "B", "C", "D"].map((id) => taskOn(id, "2026-12-31")),
   });
   const cell = () => screen.getByRole("region", { name: /31. Dezember, 4 Einträge/ });
   const shown = () => within(cell()).queryAllByRole("listitem").map((item) => item.textContent);
@@ -283,7 +274,7 @@ describe("the month of a computer", () => {
     };
     // Two lines of 24 px with 2 px between them.
     measure(50);
-    expect(shown()).toEqual(["Aufgabe: A", "+33 weitere Einträge am Donnerstag, 31. Dezember"]);
+    expect(shown()).toEqual(["A", "+33 weitere Einträge am Donnerstag, 31. Dezember"]);
     measure(24);
     expect(shown()).toEqual(["+44 weitere Einträge am Donnerstag, 31. Dezember"]);
     measure(500);

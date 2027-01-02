@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChangesProvider } from "@/components/changes/changes-provider";
-import { PlanningProvider } from "@/features/planning/planning-provider";
 import { TasksProvider } from "@/features/tasks/tasks-provider";
 import { LONG_PRESS } from "@/lib/pointer-drag";
 import { renderWithMessages } from "@/test/render";
@@ -19,9 +18,8 @@ import { resetZoom, ZoomProvider } from "./use-zoom";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/calendar" }));
-vi.mock("./api", () => ({ loadCalendar: vi.fn(), sendChange: vi.fn() }));
+vi.mock("./api", () => ({ loadCalendar: vi.fn() }));
 const { sendTask, loadSnapshot } = vi.hoisted(() => ({ sendTask: vi.fn(), loadSnapshot: vi.fn() }));
-vi.mock("@/features/planning/api", () => ({ sendBlock: vi.fn(), loadBlockTask: vi.fn() }));
 vi.mock("@/features/tasks/api", () => ({ loadSnapshot, sendChange: sendTask }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
 
@@ -62,7 +60,6 @@ function show(
 ) {
   renderWithMessages(
     <ChangesProvider>
-      <PlanningProvider>
         <TasksProvider>
           <CalendarProvider>
             <ZoomProvider initial={0}>
@@ -72,9 +69,7 @@ function show(
                   from: view === "week" ? "2026-12-28" : day,
                   to: view === "day" ? day : "2027-01-03",
                   timeZone: "Europe/Berlin",
-                  series: {},
-                  events: [timed("Termin", `${day}T09:00`, `${day}T10:00`)],
-                  tasks: [],
+                  tasks: [timed("Termin", `${day}T09:00`, `${day}T10:00`).task],
                 }}
                 address={{ view, date: day }}
                 followsToday={false}
@@ -83,7 +78,6 @@ function show(
             </ZoomProvider>
           </CalendarProvider>
         </TasksProvider>
-      </PlanningProvider>
     </ChangesProvider>,
   );
   return document.querySelector<HTMLElement>(`[data-axis][data-day="${of}"]`)!;
@@ -108,7 +102,7 @@ const release = (hours: number) =>
   });
 const marked = () => document.querySelector("[data-preview]")?.textContent ?? null;
 const times = () =>
-  ["startDate", "startTime", "endTime"].map(
+  ["dueDate", "dueTime", "estimateMinutes"].map(
     (name) => screen.getByRole("dialog").querySelector<HTMLInputElement>(`[name="${name}"]`)!.value,
   );
 const dragging = () => document.documentElement.hasAttribute("data-dragging-entry");
@@ -143,11 +137,11 @@ describe("dragging over free time", () => {
     expect(marked()).toBe("12:00 – 16:00");
     expect(dragging()).toBe(true);
     release(to);
-    expect(times()).toEqual(["2026-12-31", "12:00", "16:00"]);
+    expect(times()).toEqual(["2026-12-31", "12:00", "240"]);
     expect(dragging()).toBe(false);
     // It stays behind the form, and goes with it.
     expect(marked()).toBe("12:00 – 16:00");
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Abbrechen" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Schließen" }));
     expect(marked()).toBeNull();
   });
 
@@ -173,13 +167,12 @@ describe("dragging over free time", () => {
     });
   });
 
-  it("reaches to midnight, which is a task with its length", () => {
+  it("reaches to midnight with its length", () => {
     const axis = show();
     press(axis, 22);
     move(30);
     release(30);
-    expect(times()).toEqual(["2026-12-31", "22:00", "00:00"]);
-    expect(screen.getByRole("dialog").textContent).toContain("Endet am 01.01.2027");
+    expect(times()).toEqual(["2026-12-31", "22:00", "120"]);
     expect(screen.getByRole("dialog").querySelector('[name="projectId"]')).not.toBeNull();
   });
 
@@ -226,7 +219,7 @@ describe("dragging over free time", () => {
     press(axis, 12.6);
     release(12.6);
     fireEvent.click(axis, at(12.6));
-    expect(times()).toEqual(["2026-12-31", "12:30", "13:30"]);
+    expect(times()).toEqual(["2026-12-31", "12:30", "60"]);
     expect(marked()).toBeNull();
   });
 
@@ -247,7 +240,7 @@ describe("dragging over free time", () => {
     expect(fireEvent.touchMove(window)).toBe(false);
     move(14, { pointerType: "touch" });
     release(14);
-    expect(times()).toEqual(["2026-12-31", "12:00", "14:00"]);
+    expect(times()).toEqual(["2026-12-31", "12:00", "120"]);
   });
 
   // The marked times of the clock are kept, and the length is the time that passes.
@@ -260,7 +253,7 @@ describe("dragging over free time", () => {
     press(axis, 1);
     move(4);
     release(4);
-    expect(times()).toEqual([day, "01:00", "04:00"]);
+    expect(times()).toEqual([day, "01:00", String(minutes)]);
     const dialog = screen.getByRole("dialog");
     fireEvent.change(dialog.querySelector('[name="title"]')!, { target: { value: "Nacht" } });
     await act(async () => {
@@ -280,7 +273,7 @@ describe("dragging over free time", () => {
     press(axis, 12);
     move(14);
     release(14);
-    expect(times()).toEqual([day, "12:00", "14:00"]);
+    expect(times()).toEqual([day, "12:00", "120"]);
   });
 
   it("is given up when a second finger comes or the finger swipes, before the rest is over", () => {
@@ -313,6 +306,6 @@ describe("dragging over free time", () => {
     expect(fireEvent.touchMove(window)).toBe(false);
     move(14, { pointerType: "pen" });
     release(14);
-    expect(times()).toEqual(["2026-12-31", "12:00", "14:00"]);
+    expect(times()).toEqual(["2026-12-31", "12:00", "120"]);
   });
 });

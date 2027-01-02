@@ -164,7 +164,7 @@ export function useResults(query: string) {
     follow.current = (change, outcome) => {
       const rows = latest.current?.rows ?? [];
       if (change.type === "create" && !change.task.parentId) created.current.add(change.task.id);
-      const next = outcome.status === "ok" ? outcome.nextOccurrence?.id : undefined;
+      const next = outcome.status === "ok" ? outcome.occurrence?.id : undefined;
       const ids = [...affectedBy(rows, change), ...occurrenceRows(rows, next)];
       const unknownReopen = change.type === "reopen" && isUnknown(outcome);
       const asked = toAsk(rows, ids, unknownReopen, searchLimits.recheck);

@@ -1,7 +1,7 @@
 // A time with an offset, as answers give it, as the local time that the services
 // take. Without database access.
 import { instantOf } from "./due-date";
-import { eventYears } from "./event-input";
+import { entryYears } from "./day-range";
 import { localTimeAt } from "./time-zone";
 
 const withOffset = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::(\d\d)(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
@@ -23,7 +23,7 @@ export function localTimeOf(text: string, timeZone: string): LocalTime {
   if (!wall) return { value: text };
   // The schema refuses it by name, and the calculation below is not made for it.
   const year = Number(wall.slice(0, 4));
-  if (year < eventYears.first || year > eventYears.last) return { value: text };
+  if (year < entryYears.first || year > entryYears.last) return { value: text };
   const instant = new Date(`${wall}:00${offset}`);
   // `Date` rolls a day such as 30 February over into the next month.
   const written = new Date(`${wall}:00Z`);

@@ -5,20 +5,20 @@ import type { PlainDate } from "@/lib/format";
 import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { localTimeAt } from "@/lib/time-zone";
 
-import { eventKey, type DueTaskView, type EventView } from "./types";
+import { entryKey, type EntryView } from "./types";
 
 const DAY = 86_400_000;
 
 /** All-day events and those of 24 hours or longer are bars, not on the time axis. */
-export const isBar = (event: EventView) =>
+export const isBar = (event: EntryView) =>
   event.allDay || Date.parse(event.endsAt) - Date.parse(event.startsAt) >= DAY;
 
 /**
  * The first and the last day of an event, as seen in the zone `timeZone`. An end
  * at midnight does not reach the next day.
  */
-export function eventDays(
-  event: EventView,
+export function entryDays(
+  event: EntryView,
   timeZone: string,
 ): { first: PlainDate; last: PlainDate } {
   if (event.allDay) return { first: event.startDate, last: event.endDate };
@@ -32,25 +32,25 @@ export function eventDays(
   return { first, last: last < first ? first : last };
 }
 
-type Placed = { event: EventView; first: PlainDate; last: PlainDate; start: number; end: number };
+type Placed = { event: EntryView; first: PlainDate; last: PlainDate; start: number; end: number };
 
 /** Earlier start first, then longer first, then by ID. */
-function inOrder(events: EventView[], timeZone: string): Placed[] {
+function inOrder(events: EntryView[], timeZone: string): Placed[] {
   const midnight = (date: PlainDate) => instantOf(date, "00:00", timeZone).getTime();
   return events
     .map((event) => ({
       event,
-      ...eventDays(event, timeZone),
+      ...entryDays(event, timeZone),
       start: event.allDay ? midnight(event.startDate) : Date.parse(event.startsAt),
       end: event.allDay ? midnight(addDays(event.endDate, 1)!) : Date.parse(event.endsAt),
     }))
     .sort(
-      (a, b) => a.start - b.start || b.end - a.end || eventKey(a.event).localeCompare(eventKey(b.event)),
+      (a, b) => a.start - b.start || b.end - a.end || entryKey(a.event).localeCompare(entryKey(b.event)),
     );
 }
 
 export type Bar = {
-  event: EventView;
+  event: EntryView;
   /** From 0, the top one. */
   row: number;
   /** The index of the first of the days that it covers, and how many. */
@@ -62,7 +62,7 @@ export type Bar = {
 };
 
 /** The bars over `days`, which follow each other, in as few rows as possible. */
-export function layoutBars(events: EventView[], days: PlainDate[], timeZone: string): Bar[] {
+export function layoutBars(events: EntryView[], days: PlainDate[], timeZone: string): Bar[] {
   const from = days[0]!;
   const to = days.at(-1)!;
   /** The first free column of each row. */
@@ -86,23 +86,17 @@ export function layoutBars(events: EventView[], days: PlainDate[], timeZone: str
     });
 }
 
-export type DayItem =
-  | {
-      kind: "bar" | "timed";
-      event: EventView;
-      /** Goes on before or after this day. */
-      continuesBefore: boolean;
-      continuesAfter: boolean;
-    }
-  | { kind: "task"; task: DueTaskView };
+export type DayItem = {
+  kind: "bar" | "timed";
+  event: EntryView;
+  /** Goes on before or after this day. */
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+};
 
-/**
- * For each of the days its items: the bars, then the timed events by their start,
- * then the due tasks in the order in which they are given.
- */
+/** For each of the days its items: the bars, then the timed entries by their start. */
 export function dayItems(
-  events: EventView[],
-  tasks: DueTaskView[],
+  events: EntryView[],
   days: PlainDate[],
   timeZone: string,
 ): { date: PlainDate; items: DayItem[] }[] {
@@ -113,20 +107,15 @@ export function dayItems(
   ];
   return days.map((date) => ({
     date,
-    items: [
-      ...placed
-        .filter(({ first, last }) => first <= date && last >= date)
-        .map(
-          ({ event, first, last }): DayItem => ({
-            kind: isBar(event) ? "bar" : "timed",
-            event,
-            continuesBefore: first < date,
-            continuesAfter: last > date,
-          }),
-        ),
-      ...tasks
-        .filter((task) => task.dueDate === date)
-        .map((task): DayItem => ({ kind: "task", task })),
-    ],
+    items: placed
+      .filter(({ first, last }) => first <= date && last >= date)
+      .map(
+        ({ event, first, last }): DayItem => ({
+          kind: isBar(event) ? "bar" : "timed",
+          event,
+          continuesBefore: first < date,
+          continuesAfter: last > date,
+        }),
+      ),
   }));
 }

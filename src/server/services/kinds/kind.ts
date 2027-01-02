@@ -1,6 +1,5 @@
 // What a kind of item has to say about itself, so that the history, undo and the
 // trash can handle it. Without database access.
-import type { EventWhen } from "../../../lib/event-time";
 import { getTableColumns, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
@@ -43,27 +42,14 @@ export type UndoRefusal =
   | "due_time_without_date"
   | "recurrence_without_date"
   | "recurrence_on_subtask"
-  /** Another task is the next occurrence by now. */
-  | "occurrence_exists"
-  /** The start or the end of the event changed since, so the two would not fit. */
-  | "event_end_before_start"
-  /** The rule or the start of the series changed since, so a changed date would not fit. */
-  | "event_exception_without_occurrence"
-  | "event_too_many_exceptions"
-  /** A completion would come back for a date without an occurrence. */
-  | "event_completion_without_occurrence"
-  | "event_too_many_completions"
-  | "event_series_too_long"
-  /** A task that would go into the trash is planned by now. */
-  | "task_planned"
-  /** The changed dates of the event would have too much text. */
-  | "event_too_much_text"
+  /** The change is from before events and time blocks became tasks. */
+  | "converted"
+  /** The repetition changed since, so what comes back would not fit it. */
+  | "series_changed"
+  /** The dates changed since, so the last day would not fit. */
+  | "last_date_does_not_fit"
   /** Of a focus session, only removing it can be undone, and that undo. */
-  | "session_not_undoable"
-  /** The task of a time block is in the trash. */
-  | "task_in_trash"
-  /** The start or the end of the block changed since, so the two would not fit. */
-  | "block_times_do_not_fit";
+  | "session_not_undoable";
 
 /** Ends the check of an undo, which then writes nothing. */
 export class Refusal {
@@ -138,10 +124,6 @@ export type TrashedItem = {
   projectId?: string | null;
   parentId?: string | null;
   color?: string;
-  /** A repeating event. */
-  repeats?: boolean;
-  /** Of an event, when it is. */
-  when?: EventWhen;
 };
 
 export type KindDescription = {

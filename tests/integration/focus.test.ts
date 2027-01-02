@@ -573,7 +573,10 @@ describe("a task that goes", () => {
     ],
   ])("does not push the deleted task out of the history behind its %s", async (_name, insert) => {
     const one = await task();
+    // Blocks of before the conversion, which nothing can write any more.
+    await database.pool.query("alter table time_blocks disable trigger time_blocks_converted");
     await database.pool.query(insert, [one.id]);
+    await database.pool.query("alter table time_blocks enable trigger time_blocks_converted");
     value(await tasks.trashTask(ui, one.id, {}, db()));
     const { changeId } = await emptyTrash();
     const found = await entry(changeId);

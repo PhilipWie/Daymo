@@ -178,8 +178,6 @@ function Entry({ entry, onRestore, onDelete }: EntryProps) {
         </h2>
         <p className="text-sm break-words text-muted">
           {t(`kind.${kind}`)}
-          {entry.whenLabel && <> · {entry.whenLabel}</>}
-          {entry.repeats && <> · {t("repeats")}</>}
           {entry.tasks > 0 && <> · {t("along", { count: entry.tasks })}</>}
           {from && (
             <>

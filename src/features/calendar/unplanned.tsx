@@ -1,6 +1,6 @@
 "use client";
 
-// The open tasks without a block in the future, each a button that plans it.
+// The open tasks without a time, each a button that opens it to set one.
 import { useId, useState } from "react";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -8,13 +8,12 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/ui/color-dot";
 
-import type { CalendarSnapshot } from "./types";
+import type { UnplannedTask as Task } from "./types";
 import { useDrag } from "./use-drag";
 
 /** As many as are shown before the user asks for all. */
 const COLLAPSED = 8;
 
-type Task = NonNullable<CalendarSnapshot["unplanned"]>["tasks"][number];
 type Props = {
   tasks: Task[];
   total: number;
@@ -28,7 +27,7 @@ type Props = {
 };
 
 export function Unplanned({ tasks, total, onPlan, onClose, sheet, fixed = sheet }: Props) {
-  const t = useTranslations("Planning");
+  const t = useTranslations("Calendar");
   const id = useId();
   const [all, setAll] = useState(false);
   const drag = useDrag();

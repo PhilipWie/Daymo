@@ -1,6 +1,6 @@
 "use client";
 
-// The tasks that are not planned yet, on a phone, opened from the menu.
+// The tasks without a time, on a phone, opened from the menu.
 import { useTranslations } from "next-intl";
 
 import { useHoldErrors } from "@/components/changes/changes-provider";
@@ -20,7 +20,7 @@ type Props = {
 };
 
 export function UnplannedSheet({ open, onClose, unplanned, onPlan }: Props) {
-  const t = useTranslations("Planning");
+  const t = useTranslations("Calendar");
   useBackCloses(open, onClose);
   useHoldErrors(open);
 

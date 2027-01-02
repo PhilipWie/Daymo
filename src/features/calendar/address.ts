@@ -1,7 +1,7 @@
 // The view and the date of the calendar in the address, and the days they mean.
 import { z } from "zod";
 
-import { eventYears } from "@/lib/event-input";
+import { entryYears } from "@/lib/day-range";
 import type { PlainDate } from "@/lib/format";
 import { addDays, daysBetween, isoWeekday } from "@/lib/recurrence/dates";
 
@@ -10,8 +10,8 @@ import type { CalendarView } from "./types";
 export const calendarPath = "/calendar";
 
 /** The first and the last day that the services read. */
-const firstDay: PlainDate = `${eventYears.first}-01-01`;
-const lastDay: PlainDate = `${eventYears.last}-12-31`;
+const firstDay: PlainDate = `${entryYears.first}-01-01`;
+const lastDay: PlainDate = `${entryYears.last}-12-31`;
 
 const within = (date: PlainDate) =>
   date < firstDay ? firstDay : date > lastDay ? lastDay : date;

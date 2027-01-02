@@ -9,9 +9,10 @@ import type { PgInsertValue, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import type { AuditAction, AuditedEntity } from "../../lib/task-values";
 import { getDb, type Database } from "../db/client";
+import { conversionName } from "../db/convert";
 import {
   auditLog,
-  eventCompletions,
+  convertedDates,
   eventExceptions,
   events,
   tags,
@@ -24,8 +25,34 @@ import { kindNames, kindOf, kinds } from "./kinds";
 import { withoutQueryDetails } from "./query-error";
 import { isAnyOf, loadItem, loadItems, tagNamed, type Items, type Reader } from "./records";
 import { notFound, ok, type Outcome, type WriteResult } from "./results";
-import type { EventException, EventExceptions, ExceptionTimes } from "./series";
-import { same, touchedOnly } from "./snapshot";
+
+/**
+ * A changed date of an event became a task of its own. Deleting it for good also
+ * deletes the copy that the conversion kept, and takes it out of the history of
+ * that event. Runs before the tasks go. The old tables take no other writes.
+ */
+async function dropConvertedDates(tx: Transaction, ids: string[]) {
+  const dates = await tx
+    .delete(convertedDates)
+    .where(isAnyOf(convertedDates.taskId, ids))
+    .returning();
+  for (const { eventId, occurrenceDate: date } of dates) {
+    // A completed date has no copy, and a cancelled one no task.
+    await tx
+      .delete(eventExceptions)
+      .where(
+        and(
+          eq(eventExceptions.eventId, eventId),
+          eq(eventExceptions.occurrenceDate, date),
+          eq(eventExceptions.cancelled, false),
+        ),
+      );
+    await tx.execute(sql`
+      update audit_log set before = before #- array['exceptions', ${date}],
+        after = after #- array['exceptions', ${date}]
+      where entity_type = 'event' and entity_id = ${eventId}`);
+  }
+}
 
 // Arbitrary, but it must stay the same across releases.
 const LOCK_ID = 3_270_003;
@@ -45,8 +72,12 @@ export type Change = {
   read: Reader;
   /** The time of this action, taken once it was its turn. */
   now: SQL;
-  /** Returns the ID of the new item. */
-  insert<E extends AuditedEntity>(entity: E, values: PgInsertValue<Table<E>>): Promise<string>;
+  /** Returns the ID of the new item. `action` is what the history says of it. */
+  insert<E extends AuditedEntity>(
+    entity: E,
+    values: PgInsertValue<Table<E>>,
+    action?: AuditAction,
+  ): Promise<string>;
   /** Writes only the items for which a value differs. */
   update<E extends AuditedEntity>(
     action: AuditAction,
@@ -55,21 +86,6 @@ export type Change = {
     values: PgUpdateSetSource<Table<E>>,
   ): Promise<void>;
   setTaskTags(action: AuditAction, taskId: string, tagIds: string[]): Promise<void>;
-  /** Makes these the exceptions of the event. Writes only the dates that differ. */
-  setEventExceptions(
-    action: AuditAction,
-    eventId: string,
-    exceptions: EventExceptions,
-  ): Promise<void>;
-  /**
-   * Makes these the completed occurrences of the series. Writes only the dates
-   * that differ. `now` completes at the time of this action.
-   */
-  setEventCompletions(
-    action: AuditAction,
-    eventId: string,
-    completions: Record<string, string | SQL>,
-  ): Promise<void>;
   /**
    * The IDs for a set of tags, given by ID and by name. Missing names become new
    * tags. Null if an ID does not exist.
@@ -90,27 +106,11 @@ export type Change = {
 };
 
 // Two instants are the same value, also as two objects.
-const differs = (a: unknown, b: unknown) =>
-  a instanceof Date && b instanceof Date ? a.getTime() !== b.getTime() : a !== b;
-
-function exceptionRow(eventId: string, occurrenceDate: string, exception: EventException) {
-  if (exception.cancelled) return { eventId, occurrenceDate, cancelled: true };
-  const times = exception as Partial<ExceptionTimes>;
-  return {
-    eventId,
-    occurrenceDate,
-    cancelled: false,
-    title: exception.title,
-    notes: exception.notes,
-    allDay: times.allDay,
-    ...(times.allDay === false && {
-      startsAt: new Date(times.startsAt!),
-      endsAt: new Date(times.endsAt!),
-      timezone: times.timezone,
-    }),
-    ...(times.allDay === true && { startDate: times.startDate, endDate: times.endDate }),
-  };
-}
+const differs = (a: unknown, b: unknown) => {
+  if (a instanceof Date && b instanceof Date) return a.getTime() !== b.getTime();
+  if (Array.isArray(a) && Array.isArray(b)) return a.join() !== b.join();
+  return a !== b;
+};
 
 type Tracked = {
   entity: AuditedEntity;
@@ -155,7 +155,7 @@ function recorder(tx: Transaction, now: SQL) {
       undoOf = changeId;
     },
 
-    async insert(entity, values) {
+    async insert(entity, values, action = "create") {
       // Typed as one of them: they share the columns that are used here.
       const table = kindOf(entity).table as typeof tags;
       const derived = kindOf(entity).derive?.(values as Record<string, unknown>);
@@ -169,7 +169,7 @@ function recorder(tx: Transaction, now: SQL) {
         })
         .returning({ id: table.id });
       const { id } = row!;
-      tracked.set(id, { entity, id, action: "create", before: null });
+      tracked.set(id, { entity, id, action, before: null });
       return id;
     },
 
@@ -200,62 +200,6 @@ function recorder(tx: Transaction, now: SQL) {
       for (const item of changed) {
         const given = Object.fromEntries(wanted.filter(([, value]) => value !== undefined));
         await write([item.id], derive({ ...item, ...given }));
-      }
-    },
-
-    async setEventExceptions(action, eventId, exceptions) {
-      const event = (await loadItem(tx, "event", eventId))!;
-      const dates = [
-        ...new Set([...Object.keys(event.exceptions), ...Object.keys(exceptions)]),
-      ].filter((date) => !same(event.exceptions[date], exceptions[date]));
-      if (dates.length === 0) return;
-      await track(action, "event", [eventId]);
-      await tx
-        .delete(eventExceptions)
-        .where(
-          and(
-            eq(eventExceptions.eventId, eventId),
-            sql`${eventExceptions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
-          ),
-        );
-      const rows = dates.flatMap((date) =>
-        exceptions[date] ? [exceptionRow(eventId, date, exceptions[date])] : [],
-      );
-      if (rows.length > 0) await tx.insert(eventExceptions).values(rows);
-      // An event that this action created keeps its first version.
-      if (tracked.get(eventId)!.before) {
-        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
-      }
-    },
-
-    async setEventCompletions(action, eventId, completions) {
-      const event = (await loadItem(tx, "event", eventId))!;
-      const dates = [
-        ...new Set([...Object.keys(event.completions), ...Object.keys(completions)]),
-      ].filter((date) => !same(event.completions[date], completions[date]));
-      if (dates.length === 0) return;
-      await track(action, "event", [eventId]);
-      await tx
-        .delete(eventCompletions)
-        .where(
-          and(
-            eq(eventCompletions.eventId, eventId),
-            sql`${eventCompletions.occurrenceDate} = any(${sql.param(dates)}::date[])`,
-          ),
-        );
-      const rows = dates.flatMap((occurrenceDate) => {
-        const at = completions[occurrenceDate];
-        if (!at) return [];
-        const completedAt = at instanceof SQL ? at : new Date(at);
-        return [{ eventId, occurrenceDate, completedAt }];
-      });
-      // Not all in one statement, which takes a limited number of parameters.
-      for (let start = 0; start < rows.length; start += AUDIT_BATCH) {
-        await tx.insert(eventCompletions).values(rows.slice(start, start + AUDIT_BATCH));
-      }
-      // An event that this action created keeps its first version.
-      if (tracked.get(eventId)!.before) {
-        await tx.update(events).set({ updatedAt: sql`now()` }).where(eq(events.id, eventId));
       }
     },
 
@@ -332,6 +276,26 @@ function recorder(tx: Transaction, now: SQL) {
             ),
           );
         former.set(entity, known.map((row) => row.id));
+      }
+      if (all.task?.length) await dropConvertedDates(tx, all.task);
+      // A task that was an event has its ID. The copy that the conversion kept,
+      // and its history, must not keep the content.
+      if (all.task?.length) {
+        const old = await tx
+          .delete(events)
+          .where(
+            and(
+              isAnyOf(events.id, all.task),
+              sql`${events.createdAt} <= (select converted_at from data_conversions
+                where name = ${conversionName})`,
+            ),
+          )
+          .returning({ id: events.id });
+        const ids = old.map((event) => event.id);
+        await tx
+          .update(auditLog)
+          .set({ before: null, after: null })
+          .where(and(eq(auditLog.entityType, "event"), isAnyOf(auditLog.entityId, ids)));
       }
       // Items that stay lose their reference, as a change of this action. It also
       // must not stay in their history.
@@ -420,7 +384,8 @@ function recorder(tx: Transaction, now: SQL) {
       action,
       entityType: entity,
       entityId: id,
-      ...touchedOnly(before, after.get(id) ?? null),
+      before,
+      after: after.get(id) ?? null,
       createdAt: now,
       undoOf,
     }));

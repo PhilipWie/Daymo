@@ -9,21 +9,23 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { useOpenEntry } from "@/features/calendar/entry-actions";
-import type { CalendarSnapshot } from "@/features/calendar/types";
+import { entryOf, type CalendarSnapshot } from "@/features/calendar/types";
 import { useCalendar } from "@/features/calendar/use-calendar";
 import { useFollowToday } from "@/features/calendar/use-follow-today";
 import type { FocusSnapshot } from "@/features/focus/state";
 import { searchPath } from "@/features/search/types";
 import { listOf } from "@/features/tasks/state";
+import { rowId } from "@/features/tasks/dates";
 import { useTaskState, useTasks } from "@/features/tasks/tasks-provider";
 import { todayList, type Snapshot } from "@/features/tasks/types";
 import { isKnownTimeZone, today as todayIn } from "@/lib/due-date";
 import { formatNumber, formatPlainDate } from "@/lib/format";
+import { addDays } from "@/lib/recurrence/dates";
 import { knownZone } from "@/lib/time-zone";
 import { useNow } from "@/lib/use-now";
 
 import { DayPlan } from "./day-plan";
-import { listDone, listEntries, postponementOf, todayRows } from "./model";
+import { todayRows } from "./model";
 import { TodayList } from "./today-list";
 
 type Props = {
@@ -44,7 +46,8 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
   const now = useNow(serverNow);
   const state = useTaskState(tasks, todayList, { onReturn: true });
   const calendar = useCalendar(rendered, todayIn(now, rendered.timeZone));
-  const { events, timeZone } = calendar;
+  const { timeZone } = calendar;
+  const events = calendar.tasks.map((task) => entryOf(task, timeZone));
   const day = todayIn(now, timeZone);
   // If the browser does not know the zone that the server does, their days can
   // differ for hours, and asking again would not help.
@@ -53,29 +56,31 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
 
   // The calendar reads again by itself. The tasks do on arriving and on a new
   // day, and see above.
-  const { reload, postpone } = useTasks();
+  const { reload, reschedule } = useTasks();
   const again = useEffectEvent(() => void reload());
   useFollowToday(sameZone, rendered.from, day, () => void reload());
   useEffect(() => again(), [day]);
 
-  const open = useOpenEntry(timeZone, calendar.series);
+  const open = useOpenEntry();
 
-  const blocks = events.flatMap((event) => event.block ?? []);
   const list = listOf(state, todayList);
-  const rows = todayRows(list, blocks, { now, timeZone });
-  const entries = listEntries(rows.open, events, { now, timeZone });
+  const rows = todayRows(list, { now, timeZone });
   // The dialog of a task outlives this render, so "tomorrow" in it looks again.
-  // The list has subtasks that have no row of their own elsewhere.
-  const all = [...rows.open, ...entries.flatMap((entry) => (entry.kind === "task" ? entry.row : []))];
-  const latest = useRef({ rows: all, now, day, postpone });
+  const latest = useRef({ rows: rows.open, day, reschedule });
   useEffect(() => {
-    latest.current = { rows: all, now, day, postpone };
+    latest.current = { rows: rows.open, day, reschedule };
   });
   // Nothing, if there is no row to move anymore.
   const tomorrow = (id: string) => {
-    const { rows, now, day, postpone } = latest.current;
-    const entry = rows.find(({ task }) => task.id === id);
-    return entry && (() => postpone(entry.task, postponementOf(entry, now, day)));
+    const { rows, day, reschedule } = latest.current;
+    const entry = rows.find(({ task }) => rowId(task) === id);
+    return (
+      entry &&
+      (() => {
+        const values = { dueDate: addDays(day, 1)! };
+        reschedule(entry.task, values, text("notice.postponed", { title: entry.task.title }));
+      })
+    );
   };
   const date = formatPlainDate(day, {
     locale,
@@ -114,21 +119,20 @@ export function TodayView({ tasks, calendar: rendered, focus, now: serverNow }: 
           <p className="mb-4">{text("unknownZone", { zone: tasks.meta.timeZone })}</p>
         )}
         <TodayList
-          entries={entries}
-          done={listDone(rows, events, { now, timeZone })}
+          rows={rows}
           state={state}
           focus={focus}
           now={now}
           timeZone={timeZone}
           loading={behind}
           limit={limit}
-          onOpenEvent={open}
           tomorrow={tomorrow}
         />
       </div>
       {/* Beside the list it stays in view, if the window is high enough. */}
       <DayPlan
         calendar={calendar}
+        events={events}
         day={day}
         now={now}
         loading={behind || !!calendar.missing}

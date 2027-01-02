@@ -1,8 +1,9 @@
 "use client";
 
-// Planning, moving and resizing by dragging. Where things land is calculated in
-// `drag-math.ts`, the pointer is followed by `@/lib/pointer-drag`, and saving
-// goes the same way as from the forms, which stay the way without dragging.
+// Giving a task a time, moving and resizing it by dragging. Where things land is
+// calculated in `drag-math.ts`, the pointer is followed by `@/lib/pointer-drag`,
+// and saving goes the same way as from the form, which stays the way without
+// dragging. A date of a series moves alone.
 import { useLocale, useTranslations } from "next-intl";
 import {
   createContext,
@@ -13,11 +14,8 @@ import {
   type PointerEvent,
 } from "react";
 
-import { useChanges } from "@/components/changes/changes-provider";
-import { usePlanning } from "@/features/planning/planning-provider";
 import { useTasks } from "@/features/tasks/tasks-provider";
-import { maxBlockMinutes, suggestedBlockMinutes } from "@/lib/block-length";
-import { instantOf } from "@/lib/due-date";
+import type { TaskView } from "@/features/tasks/types";
 import { eventTimeText } from "@/lib/event-time";
 import { formatPlainTime, formatTime, type PlainDate } from "@/lib/format";
 import type { Locale } from "@/lib/locale";
@@ -26,46 +24,40 @@ import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { maxEstimateMinutes } from "@/lib/task-input";
 import { localTimeAt } from "@/lib/time-zone";
 
-import { dueEvent, taskOfDue } from "./blocks";
-import { useCalendarContext } from "./calendar-provider";
-import { checkDraft, draftOf, isChanged, viewOf, type EventDraft } from "./draft";
 import {
   axisMinute,
-  carried,
-  draftTimes,
   instantAt,
   markedRange,
   movedStart,
   plannedStart,
-  resized,
-  sentStart,
-  shiftDays,
   shifted,
+  stepMinutes,
   wallOf,
-  withLength,
-  type Times,
 } from "./drag-math";
+import { taskOf, taskOfUnplanned } from "./entry-actions";
 import { dayMinutes } from "./layout";
-import { eventDays } from "./rows";
+import { newTaskAt } from "./opening";
+import { entryDays } from "./rows";
 import {
-  eventKey,
+  defaultMinutes,
+  entryKey,
+  entryOf,
   type CalendarSnapshot,
-  type DueTaskView,
-  type EventView,
-  type TimedEventView,
+  type EntryView,
+  type TaskEntry,
+  type TimedEntry,
+  type UnplannedTask,
 } from "./types";
 import { isFree } from "./free-place";
 import { useZoom } from "./use-zoom";
 import { minPieceMinutes } from "./zoom";
 
-type Task = NonNullable<CalendarSnapshot["unplanned"]>["tasks"][number];
-
 export type DragSource =
-  /** A timed event or block on the time axis: all of it, or its lower edge. */
-  | { type: "move" | "resize"; event: TimedEventView }
+  /** A timed entry on the time axis: all of it, or its lower edge. */
+  | { type: "move" | "resize"; event: TimedEntry }
   /** By whole days: in the month and in the row above the axis. */
-  | { type: "days"; event: EventView }
-  | { type: "plan"; task: Task };
+  | { type: "days"; event: EntryView }
+  | { type: "plan"; task: UnplannedTask };
 
 export type DragPreview =
   | { type: "axis"; text: string; parts: { day: PlainDate; top: number; height: number }[] }
@@ -80,15 +72,6 @@ type Drag = {
 
 export const DragContext = createContext<Drag>({ preview: null });
 export const useDrag = () => useContext(DragContext);
-
-export type DropQuestion = {
-  /** The place among all dialogs, see `useDialogTurn`. */
-  rank: number;
-  title: string;
-  when: string;
-  one: () => void;
-  series: () => void;
-};
 
 type Spot = { day: PlainDate; minute: number; days: PlainDate[] };
 
@@ -186,22 +169,20 @@ function focusAgain(selector: string) {
 }
 
 /** What a release does, and how it looks before. */
-type Proposal = { preview: DragPreview; commit: (refocus: () => void) => void } | null;
+type Proposal = { preview: DragPreview; commit: () => void } | null;
+
+type Times = { startsAt: Date; endsAt: Date };
+type Values = Partial<Pick<TaskView, "dueDate" | "dueTime" | "estimateMinutes">>;
 
 export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const t = useTranslations("Calendar");
-  const planned = useTranslations("Planning");
   const locale = useLocale() as Locale;
-  const planning = usePlanning();
   const tasks = useTasks();
-  const { stamp, quiet } = useChanges();
-  const { events: editing } = useCalendarContext();
   const zoom = useZoom();
   const [preview, setPreview] = useState<DragPreview | null>(null);
   // What was marked stays behind the form that it opened.
   const [marked, setMarked] = useState<DragPreview | null>(null);
-  if (marked && !editing.editor) setMarked(null);
-  const [question, setQuestion] = useState<DropQuestion | null>(null);
+  if (marked && !tasks.adding) setMarked(null);
   const running = useRef<(() => void) | null>(null);
   const { timeZone } = snapshot;
 
@@ -216,178 +197,75 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
   const settings = { locale, timeZone };
   const range = ({ startsAt, endsAt }: Times) =>
     `${formatTime(startsAt, settings)} – ${formatTime(endsAt, settings)}`;
-  const when = (event: EventView) =>
+  const when = (entry: EntryView) =>
     eventTimeText(
-      event.allDay
-        ? event
-        : { allDay: false, startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) },
+      entry.allDay
+        ? entry
+        : { allDay: false, startsAt: new Date(entry.startsAt), endsAt: new Date(entry.endsAt) },
       settings,
     );
+  const local = (instant: Date) => {
+    const text = localTimeAt(instant, timeZone);
+    return { dueDate: text.slice(0, 10), dueTime: text.slice(11) };
+  };
+  const timesOf = (startsAt: Date, minutes: number): Times => ({
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + minutes * 60_000),
+  });
 
-  /** Saves a due task as it was dropped, through the queue of the tasks. */
-  function reschedule(
-    due: DueTaskView,
-    values: Partial<Pick<DueTaskView, "dueDate" | "dueTime" | "estimateMinutes">>,
-    type: "move" | "resize",
-  ) {
-    const next = { ...due, ...values };
-    const same =
-      next.dueDate === due.dueDate &&
-      next.dueTime === due.dueTime &&
-      next.estimateMinutes === due.estimateMinutes;
-    if (same) return;
-    const key = type === "resize" ? "resized" : "moved";
-    const text = t(`notice.${key}`, { title: due.title, when: when(dueEvent(next, timeZone)) });
-    tasks.reschedule(taskOfDue(due), values, text);
+  /** The entry as it will be after the change. */
+  function changed({ task }: EntryView, { dueDate, dueTime, estimateMinutes }: Values) {
+    const next: TaskEntry = {
+      ...task,
+      ...(dueDate && { date: dueDate }),
+      ...(dueTime !== undefined && { dueTime: dueTime && `${dueTime}:00` }),
+      ...(estimateMinutes !== undefined && { estimateMinutes }),
+    };
+    if (dueTime) next.lastDate = null;
+    else if (dueDate && task.lastDate) {
+      next.lastDate = addDays(task.lastDate, daysBetween(task.date, dueDate));
+    }
+    return entryOf(next, timeZone);
   }
 
-  /** Saves an event, block or due task as it was dropped. `draft` has its new times. */
-  function dropped(
-    event: EventView,
-    draft: EventDraft,
-    type: "move" | "resize" | "days",
-    refocus: () => void,
-  ) {
-    const before = draftOf(event, timeZone);
-    if (!isChanged(before, draft)) return;
-    const { due } = event;
-    if (due) {
-      if (type === "resize") {
-        const at = (date: string, time: string) => instantOf(date, time, timeZone).getTime();
-        const length = at(draft.endDate, draft.endTime) - at(draft.startDate, draft.startTime);
-        const minutes = Math.min(Math.max(Math.round(length / 60_000), 1), maxEstimateMinutes);
-        return reschedule(due, { estimateMinutes: minutes }, type);
-      }
-      // By days it keeps its time, also one that the clock skips on that day.
-      const dueTime = draft.allDay ? null : type === "days" ? due.dueTime : draft.startTime;
-      return reschedule(due, { dueDate: draft.startDate, dueTime }, "move");
-    }
-    // As the server will have it, to say and show it.
-    let next = viewOf(
-      draft.allDay
-        ? { startDate: draft.startDate, endDate: draft.endDate }
-        : {
-            start: `${draft.startDate}T${draft.startTime}`,
-            end: `${draft.endDate}T${draft.endTime}`,
-            timeZone: draft.timeZone,
-          },
-      event,
-      event.id,
-      timeZone,
-    );
+  /** Saves a task as it was dropped, through the queue of the tasks. */
+  function save(entry: EntryView, values: Values, type: "move" | "resize") {
+    const view = taskOf(entry);
+    const names = Object.keys(values) as (keyof Values)[];
+    if (names.every((name) => values[name] === view[name])) return;
     const key = type === "resize" ? "resized" : "moved";
-    const { title, block } = event;
-    if (block && !event.allDay && !next.allDay) {
-      let { startsAt, endsAt } = next;
-      // A moved block keeps its elapsed length on the server, whatever the
-      // clock says in between.
-      if (type !== "resize") {
-        const from = instantOf(draft.startDate, draft.startTime, draft.timeZone);
-        const elapsed = Date.parse(event.endsAt) - Date.parse(event.startsAt);
-        startsAt = from.toISOString();
-        endsAt = new Date(from.getTime() + elapsed).toISOString();
-        next = { ...next, startsAt, endsAt };
-      }
-      const length = Date.parse(endsAt) - Date.parse(startsAt);
-      const start = localTimeAt(new Date(startsAt), timeZone);
-      return planning.drop({
-        block,
-        task: { id: block.taskId, title },
-        startsAt,
-        endsAt,
-        input: type === "resize" ? { minutes: Math.round(length / 60_000) } : { start, timeZone },
-        text: planned(`notice.${key}`, { title, when: when(next) }),
-        after: refocus,
-      });
-    }
-    const text = t(`notice.${key}`, { title, when: when(next) });
-    const date = event.occurrenceDate;
-    if (!date) return editing.move(event, draft, null, text, refocus);
-
-    const series = snapshot.series[event.id]!;
-    // An older message must not cover the question.
-    quiet();
-    setQuestion({
-      rank: -stamp(),
-      title,
-      when: when(next),
-      one: () => {
-        editing.move(event, draft, date, text, refocus);
-        refocus();
-      },
-      series: () => {
-        const from = draftOf(series, timeZone);
-        const changed = carried(before, draft, from, type === "resize");
-        if (!changed) return editing.openChanged(series, from, event);
-        // A clock change on the day of the occurrence shifts what it shows.
-        const beside =
-          !changed.allDay &&
-          (type === "resize"
-            ? changed.endTime !== draft.endTime
-            : changed.startTime !== draft.startTime);
-        const invalid = Object.keys(checkDraft(changed, series, timeZone)).length > 0;
-        // The user checks it first: an occurrence with its own values may not
-        // stand for the series, and another day can change what the rule means.
-        // Also if nothing is left to save, which must not pass unsaid, and if it
-        // is not valid, which the form explains.
-        if (
-          event.changed ||
-          invalid ||
-          beside ||
-          changed.startDate !== from.startDate ||
-          !isChanged(from, changed)
-        ) {
-          return editing.openChanged(series, changed, event);
-        }
-        const said = t(type === "resize" ? "notice.seriesResized" : "notice.seriesMoved", { title });
-        editing.move(series, changed, null, said, refocus);
-        refocus();
-      },
-    });
+    const { title } = entry;
+    const text = t(`notice.${key}`, { title, when: when(changed(entry, values)) });
+    tasks.reschedule(view, values, text);
   }
 
-  function timed(source: { type: "move" | "resize"; event: TimedEventView }, grab: Spot, to: Spot): Proposal {
+  function timed(source: { type: "move" | "resize"; event: TimedEntry }, grab: Spot, to: Spot): Proposal {
     const { type, event } = source;
     const first = to.days[0]!;
     const wall = (spot: Spot) => daysBetween(first, spot.day) * dayMinutes + spot.minute;
     const by = wall(to) - wall(grab);
     const present = { startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) };
-    const draft = draftOf(event, timeZone);
-    // Blocks and due tasks are in the zone of the user and keep their length.
-    const own = !!event.block || !!event.due;
-    const zone = own ? timeZone : draft.timeZone;
+    const length = present.endsAt.getTime() - present.startsAt.getTime();
     const edge = wallOf(type === "move" ? present.startsAt : present.endsAt, first, timeZone);
     const next = type === "move" ? movedStart(edge, by, to.days.length) : shifted(edge, by);
     let times: Times = present;
+    let values: Values = {};
     if (next !== edge && type === "move") {
-      const length = present.endsAt.getTime() - present.startsAt.getTime();
-      const startsAt = sentStart(instantAt(next, first, timeZone), present.startsAt, zone);
-      times = own
-        ? { startsAt, endsAt: new Date(startsAt.getTime() + length) }
-        : withLength(startsAt, length, zone);
+      const startsAt = instantAt(next, first, timeZone);
+      times = { startsAt, endsAt: new Date(startsAt.getTime() + length) };
+      values = local(startsAt);
     } else if (next !== edge) {
-      const max = event.block ? maxBlockMinutes : event.due ? maxEstimateMinutes : undefined;
-      times = resized(present, next, first, timeZone, zone, max);
+      const wanted = (instantAt(next, first, timeZone).getTime() - present.startsAt.getTime()) / 60_000;
+      const minutes = Math.min(Math.max(Math.round(wanted), stepMinutes), maxEstimateMinutes);
+      times = timesOf(present.startsAt, minutes);
+      values = { estimateMinutes: minutes };
     }
-    // A due task that was cut at midnight gets its whole length elsewhere.
-    const { due } = event;
-    const shown =
-      due && type === "move" && times !== present ? dueTimes(due, times.startsAt) : times;
     return {
-      preview: axisPreview(shown, to.days),
-      commit: (refocus) => {
-        if (times === present) return;
-        dropped(event, { ...draft, ...draftTimes(times, draft.timeZone) }, type, refocus);
+      preview: axisPreview(times, to.days),
+      commit: () => {
+        if (next !== edge) save(event, values, type);
       },
     };
-  }
-
-  /** How a due task is drawn that starts then. */
-  function dueTimes(due: DueTaskView, startsAt: Date): Times {
-    const local = localTimeAt(startsAt, timeZone);
-    const at = { ...due, dueDate: local.slice(0, 10), dueTime: local.slice(11) };
-    const shown = dueEvent(at, timeZone) as TimedEventView;
-    return { startsAt: new Date(shown.startsAt), endsAt: new Date(shown.endsAt) };
   }
 
   function axisPreview(times: Times, days: PlainDate[]): DragPreview {
@@ -411,69 +289,54 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     return { type: "axis", text: range(times), parts };
   }
 
-  function plan(task: Task, to: Spot): Proposal {
+  /** The point in time under the pointer, for a task that gets a time. */
+  function startAt(to: Spot) {
     const first = to.days[0]!;
     const wall = daysBetween(first, to.day) * dayMinutes + to.minute;
-    const startsAt = instantAt(plannedStart(wall, to.days.length), first, timeZone);
-    const minutes = suggestedBlockMinutes(task.estimateMinutes);
-    const times = { startsAt, endsAt: new Date(startsAt.getTime() + minutes * 60_000) };
+    return instantAt(plannedStart(wall, to.days.length), first, timeZone);
+  }
+
+  function plan(task: UnplannedTask, to: Spot): Proposal {
+    const startsAt = startAt(to);
+    const minutes = task.estimateMinutes ?? defaultMinutes;
     return {
-      preview: axisPreview(times, to.days),
+      preview: axisPreview(timesOf(startsAt, minutes), to.days),
       commit: () => {
-        const { id, title } = task;
-        const focused = !!document.activeElement?.matches(`[data-unplanned="${id}"]`);
-        const after = () => {
-          if (focused) focusAgain("[data-unplanned-heading]");
-        };
-        planning.drop({
-          task: { id, title },
-          startsAt: times.startsAt.toISOString(),
-          endsAt: times.endsAt.toISOString(),
-          input: { start: localTimeAt(startsAt, timeZone), minutes, timeZone },
-          text: planned("notice.planned", { title }),
-          after,
-        });
-        after();
+        const focused = !!document.activeElement?.matches(`[data-unplanned="${task.id}"]`);
+        const values = { ...local(startsAt), estimateMinutes: minutes };
+        tasks.reschedule(taskOfUnplanned(task), values, t("notice.planned", { title: task.title }));
+        if (focused) focusAgain("[data-unplanned-heading]");
       },
     };
   }
 
-  /** A due task without a time gets one on the axis. */
-  function timeDue(due: DueTaskView, to: Spot): Proposal {
-    const first = to.days[0]!;
-    const wall = daysBetween(first, to.day) * dayMinutes + to.minute;
-    const startsAt = instantAt(plannedStart(wall, to.days.length), first, timeZone);
-    const local = localTimeAt(startsAt, timeZone);
+  /** A task without a time gets one on the axis. */
+  function time(entry: EntryView, to: Spot): Proposal {
+    const startsAt = startAt(to);
     return {
-      preview: axisPreview(dueTimes(due, startsAt), to.days),
-      commit: () =>
-        reschedule(due, { dueDate: local.slice(0, 10), dueTime: local.slice(11) }, "move"),
+      preview: axisPreview(timesOf(startsAt, entry.task.estimateMinutes ?? defaultMinutes), to.days),
+      commit: () => save(entry, local(startsAt), "move"),
     };
   }
 
-  /** A due task that is dragged off the axis loses its time. */
-  function untimeDue(due: DueTaskView, day: PlainDate): Proposal {
+  /** A task that is dragged off the axis loses its time. */
+  function untime(entry: EntryView, day: PlainDate): Proposal {
     return {
       preview: {
         type: "days",
         days: [day],
         text: eventTimeText({ allDay: true, startDate: day, endDate: day }, settings),
       },
-      commit: () => reschedule(due, { dueDate: day, dueTime: null }, "move"),
+      commit: () => save(entry, { dueDate: day, dueTime: null }, "move"),
     };
   }
 
-  function byDays(event: EventView, grabbed: PlainDate, to: PlainDate): Proposal {
+  function byDays(entry: EntryView, grabbed: PlainDate, to: PlainDate): Proposal {
     const days = daysBetween(grabbed, to);
-    const { first, last } = eventDays(event, timeZone);
+    const { first, last } = entryDays(entry, timeZone);
     const from = addDays(first, days)!;
     const length = daysBetween(first, last);
     const landing = Array.from({ length: length + 1 }, (_, index) => addDays(from, index)!);
-    const draft = draftOf(event, timeZone);
-    const present = event.allDay
-      ? undefined
-      : { startsAt: new Date(event.startsAt), endsAt: new Date(event.endsAt) };
-    const next = shiftDays(draft, days, present, !!event.block || !!event.due);
     return {
       preview: {
         type: "days",
@@ -483,17 +346,15 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
           settings,
         ),
       },
-      commit: (refocus) => {
-        if (days !== 0) dropped(event, next, "days", refocus);
+      // By days it keeps its time, also one that the clock skips on that day.
+      commit: () => {
+        if (days !== 0) save(entry, { dueDate: addDays(entry.task.date, days)! }, "move");
       },
     };
   }
 
   function press(source: DragSource, event: PointerEvent<HTMLElement>) {
     const element = event.currentTarget;
-    const series = "event" in source && source.event.occurrenceDate;
-    // Without its series, a change would hit all occurrences.
-    if (series && !snapshot.series[source.event.id]) return;
     const box = element.closest<HTMLElement>("[data-drag-box]") ?? element;
     const grabbed = element.closest<HTMLElement>("[data-drop-day]")?.dataset;
     const grabbedDay = grabbed?.dropDay;
@@ -510,8 +371,8 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
     const cancel = startPointerDrag(event, {
       element,
       longPress: true,
-      // A due task can go from the row above to the axis.
-      scroll: edgeScroller(source.type !== "days" || !!source.event.due),
+      // An entry can go from the row above to the axis.
+      scroll: edgeScroller(true),
       onStart: (start) => {
         focused = box.contains(document.activeElement);
         box.setAttribute("data-lifted", "");
@@ -520,17 +381,15 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
       },
       onMove: (point) => {
         if (source.type === "days") {
-          const { due } = source.event;
-          const spot = due && onAxis(point);
-          if (spot) return show(timeDue(due, spot));
+          const spot = onAxis(point);
+          if (spot) return show(time(source.event, spot));
           const to = onDay(point);
           return show(to && grabbedDay ? byDays(source.event, grabbedDay, to) : null);
         }
         const to = onAxis(point);
         if (!to) {
-          const due = source.type === "move" ? source.event.due : undefined;
-          const day = due && onDay(point);
-          return show(day ? untimeDue(due, day) : null);
+          const day = source.type === "move" ? onDay(point) : null;
+          return show(day && source.type === "move" ? untime(source.event, day) : null);
         }
         if (source.type === "plan") return show(plan(source.task, to));
         show(grab && timed(source, grab, to));
@@ -541,17 +400,21 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
         document.documentElement.removeAttribute("data-dragging-entry");
         setPreview(null);
         if (!drop || !proposal) return;
-        const key = "event" in source ? eventKey(source.event) : "";
+        const key = "event" in source ? entryKey(source.event) : "";
         const refocus = () => {
           if (focused && key) focusAgain(`[data-event="${key}"]`);
         };
-        proposal.commit(refocus);
+        proposal.commit();
         // At once, as it may stand in another day now.
         refocus();
       },
     });
     if (cancel) running.current = cancel;
   }
+
+  /** The time that passes between two times of the clock of a day. */
+  const minutesBetween = (day: PlainDate, start: number, end: number) =>
+    (instantAt(end, day, timeZone).getTime() - instantAt(start, day, timeZone).getTime()) / 60_000;
 
   function mark(day: PlainDate, event: PointerEvent<HTMLElement>) {
     const element = event.currentTarget;
@@ -594,17 +457,20 @@ export function useCalendarDrag(snapshot: CalendarSnapshot) {
         setPreview(null);
         if (!drop) return;
         setMarked(shown);
-        editing.openNew({ day, minute: range.start, minutes: range.end - range.start });
+        tasks.openNew(
+          null,
+          newTaskAt(
+            { day, minute: range.start, minutes: minutesBetween(day, range.start, range.end) },
+            timeZone,
+          ),
+          { prefilled: true },
+        );
       },
     });
     if (cancel) running.current = cancel;
   }
 
-  const kept = editing.editor && !editing.editor.base ? marked : null;
-
   return {
-    drag: { press, mark, preview: preview ?? kept },
-    question,
-    closeQuestion: () => setQuestion(null),
+    drag: { press, mark, preview: preview ?? (tasks.adding ? marked : null) },
   };
 }

@@ -170,6 +170,15 @@ describe("sessions", () => {
 });
 
 describe("event_exceptions", () => {
+  // The conversion closes the old tables; here their constraints are tested.
+  const closed = async (action: "disable" | "enable") => {
+    for (const table of ["events", "event_exceptions"]) {
+      await pool.query(`alter table ${table} ${action} trigger ${table}_converted`);
+    }
+  };
+  beforeAll(() => closed("disable"));
+  afterAll(() => closed("enable"));
+
   let eventId: string;
   beforeEach(async () => {
     await pool.query("truncate events, event_exceptions, event_completions");

@@ -24,17 +24,18 @@ RUN DAYMO_STANDALONE=1 pnpm build && mkdir -p public
 # Only the packages that the migration script imports, and their dependencies.
 FROM deps AS migrate-modules
 COPY docker/collect-modules.mjs docker/
-RUN node docker/collect-modules.mjs /migrate/node_modules drizzle-orm pg zod
+RUN node docker/collect-modules.mjs /migrate/node_modules drizzle-orm pg zod rrule-temporal
 
 FROM base AS migrate
 ENV NODE_ENV=production
 COPY --from=migrate-modules /migrate/node_modules ./node_modules
 COPY package.json ./
 COPY scripts/migrate.ts scripts/
-COPY src/lib/credentials.ts src/lib/
+COPY src/lib/credentials.ts src/lib/due-date.ts src/lib/series.ts src/lib/time-zone.ts src/lib/
+COPY src/lib/recurrence/dates.ts src/lib/recurrence/expand.ts src/lib/recurrence/rule.ts src/lib/recurrence/
 COPY src/server/env.ts src/server/
 COPY src/server/auth/password.ts src/server/auth/
-COPY src/server/db/migrate.ts src/server/db/
+COPY src/server/db/migrate.ts src/server/db/convert.ts src/server/db/
 COPY src/server/services/initial-user.ts src/server/services/
 COPY drizzle ./drizzle
 USER node

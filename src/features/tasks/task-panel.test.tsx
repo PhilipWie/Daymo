@@ -211,29 +211,9 @@ describe("the order of the form", () => {
   });
 
   it.each([
-    ["2020-05-13", "Zuletzt geplant: "],
-    ["2090-05-13", "Geplant: "],
-  ])("says in the line whether the block of %s is past", (date, words) => {
-    const planned = {
-      blockId: "block-1",
-      startsAt: `${date}T12:00:00.000Z`,
-      endsAt: `${date}T12:30:00.000Z`,
-      version: 1,
-      more: 2,
-    };
-    show();
-    act(() => tasks.receive(snapshot([task("Erste", { planned }), second], 2)));
-    choose("Erste");
-    const more = within(panel()).getByRole("button", { name: "Mehr" });
-    const line = document.getElementById(more.getAttribute("aria-describedby")!)!.textContent!;
-    expect(line.startsWith(words)).toBe(true);
-    expect(line.endsWith("+2")).toBe(true);
-  });
-
-  it.each([
     ["FREQ=WEEKLY", "2030-05-14", "Wöchentlich am Montag", "Wöchentlich am Dienstag"],
     ["FREQ=MONTHLY", "2030-05-20", "Monatlich am 13.", "Monatlich am 20."],
-  ])("names %s from the start of the series, until it starts again", (rule, date, kept, moved) => {
+  ])("names %s from the start of the series, and from a new date", (rule, date, kept, moved) => {
     const repeating = task("Erste", {
       dueDate: "2030-05-13",
       recurrenceRule: rule,
@@ -246,13 +226,10 @@ describe("the order of the form", () => {
     const line = () => document.getElementById(more().getAttribute("aria-describedby")!)!;
     const inside = () => panel().querySelector("[data-repeat-summary]")!;
     press("Mehr");
-    fireEvent.change(panel().querySelector('[name="dueDate"]')!, { target: { value: date } });
     expect(inside().textContent).toContain(kept);
-    press("Mehr");
-    expect(line().textContent).toContain(kept);
-    press("Mehr");
-    fireEvent.click(panel().querySelector('[name="restart"]')!);
+    fireEvent.change(panel().querySelector('[name="dueDate"]')!, { target: { value: date } });
     expect(inside().textContent).toContain(moved);
+    expect(panel().textContent).toContain("Die Serie zählt ab diesem Tag. Frühere offene Termine entfallen.");
     press("Mehr");
     expect(line().textContent).toContain(moved);
   });

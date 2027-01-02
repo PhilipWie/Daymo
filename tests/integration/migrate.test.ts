@@ -61,6 +61,8 @@ describe("migrations", () => {
       "api_tokens",
       "audit_log",
       "calendars",
+      "converted_dates",
+      "data_conversions",
       "event_completions",
       "event_exceptions",
       "events",
@@ -178,6 +180,8 @@ describe("migrations", () => {
     await migrateDatabase(database.url);
 
     await withClient(database.url, async (client) => {
+      // The conversion closes the table, which is not what is tested here.
+      await client.query("alter table events disable trigger events_converted");
       await write(client, "Trip");
       await client.query(`update events set notes = 'Bags'`);
       const found = await client.query(
@@ -217,6 +221,7 @@ describe("migrations", () => {
     await migrateDatabase(database.url);
 
     await withClient(database.url, async (client) => {
+      await client.query("alter table time_blocks disable trigger time_blocks_converted");
       const found = await client.query(
         `insert into time_blocks (task_id, starts_at, ends_at)
          select id, '2027-03-01T09:00Z', '2027-03-01T10:00Z' from tasks returning version`,

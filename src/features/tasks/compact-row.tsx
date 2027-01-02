@@ -6,6 +6,7 @@ import { formatPlainDate, type PlainDate } from "@/lib/format";
 import { addDays } from "@/lib/recurrence/dates";
 
 import { CheckButton } from "./check-button";
+import { rowId } from "./dates";
 import type { ProjectView, TaskView } from "./types";
 
 export const rowClass = "flex min-h-14 items-center gap-1";
@@ -46,7 +47,7 @@ export function CompactRow(props: CompactRowProps) {
   const done = task.status === "completed";
 
   return (
-    <li data-task={task.id} className={`${rowClass} ${chosen ? chosenClass : ""}`}>
+    <li data-task={rowId(task)} className={`${rowClass} ${chosen ? chosenClass : ""}`}>
       <CheckButton task={task} color={project?.color} project={project?.name} onToggle={onToggle} />
       <button
         type="button"

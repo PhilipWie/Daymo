@@ -40,7 +40,6 @@ type Props = {
 export function CalendarHeader(props: Props) {
   const { address, loading, today, onNew, unplanned, onUnplanned, list } = props;
   const t = useTranslations("Calendar");
-  const planning = useTranslations("Planning");
   const locale = useLocale();
   const { view, date } = address;
   const buttonId = useId();
@@ -129,8 +128,8 @@ export function CalendarHeader(props: Props) {
                 onClick={list.onToggle}
                 className="min-h-11 shrink-0 cursor-pointer rounded-control px-3 text-[0.9375rem] font-semibold text-muted hover:bg-surface-hover aria-expanded:bg-control-soft aria-expanded:text-text-strong max-md:hidden"
               >
-                {planning("unplanned.toggle", { count: unplanned })}
-                <span className="sr-only">, {planning("unplanned.toggleHint")}</span>
+                {t("unplanned.toggle", { count: unplanned })}
+                <span className="sr-only">, {t("unplanned.toggleHint")}</span>
               </button>
             )}
             <Button data-new-event onClick={onNew} className="size-12 shrink-0 rounded-card! px-0!">

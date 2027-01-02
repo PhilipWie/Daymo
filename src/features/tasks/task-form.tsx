@@ -7,8 +7,6 @@ import { Button } from "@/components/ui/button";
 import { More } from "@/components/ui/more";
 import { ColorDot } from "@/components/ui/color-dot";
 import { FocusButton, FocusTotal } from "@/features/focus/task-focus";
-import { PlannedTime, usePlannedLabel } from "@/features/planning/planned-time";
-import { usePlanning } from "@/features/planning/planning-provider";
 import { DiscardQuestion } from "@/components/ui/discard-question";
 import { FailureMessage } from "@/components/ui/failure-message";
 import { Select } from "@/components/ui/select";
@@ -29,18 +27,21 @@ import {
 } from "./draft";
 import { useMoreSummary } from "./more-summary";
 import { NewSubtasks } from "./new-subtasks";
-import { noRepeat, type Repeat } from "@/lib/recurrence/repeat";
+import { noRepeat, repeatFrom, ruleOf, type Repeat } from "@/lib/recurrence/repeat";
+import { addDays, daysBetween } from "@/lib/recurrence/dates";
 import { RepeatField } from "./repeat-field";
 import { useTasks } from "./tasks-provider";
 import { progressOf, Subtasks } from "./subtasks";
 import { TagField } from "./tag-field";
 import type { Meta, TaskView } from "./types";
-import { isUnsaved, type Editor } from "./use-task-editors";
+import { isUnsaved, newStart, type Editor } from "./use-task-editors";
 
 export type TaskFormProps = {
   editor: Editor;
   /** The task of the editor as the lists have it now. */
   task: TaskView | undefined;
+  /** Of a series, the date that the lists show. */
+  shownDate?: string | null;
   meta: Meta;
   titleField: React.RefObject<HTMLInputElement | null>;
   /** In the panel beside a list: it stays open, and keeps the actions in view. */
@@ -62,13 +63,14 @@ const inputClass =
   "w-full rounded-control border border-input bg-surface px-3 aria-invalid:border-danger-ink";
 
 export function TaskForm(props: TaskFormProps) {
-  const { editor, task, meta, titleField, panel, onChange, onSubmit, onTrash, onDiscard } = props;
+  const { editor, task, shownDate, meta, titleField, panel, onChange, onSubmit, onTrash, onDiscard } = props;
   const { onClose, onSaveAsNew } = props;
   const t = useTranslations("Tasks");
-  const { toggle } = useTasks();
-  const plannedLabel = usePlannedLabel();
+  const locale = useLocale();
+  const { toggle, subtasks } = useTasks();
   const summaryText = useMoreSummary();
   const notesId = useId();
+  const scopeName = useId();
   const dateField = useRef<HTMLInputElement>(null);
   const timeField = useRef<HTMLInputElement>(null);
   const conflictBox = useRef<HTMLDivElement>(null);
@@ -94,9 +96,15 @@ export function TaskForm(props: TaskFormProps) {
     setKnown(editor.base);
     setProposed("");
   }
+  // The first day while its field is empty for a moment.
+  const emptiedDay = useRef("");
   useEffect(() => {
     removed.current = null;
+    emptiedDay.current = "";
   }, [editor.base]);
+  // The length had an error: its field stays while that is put right.
+  const [faulty, setFaulty] = useState(false);
+  if (errors.estimateMinutes && !faulty) setFaulty(true);
   const asked = useRef(false);
   // Whether the date had a value when its field got the focus, or since.
   const hadDate = useRef(false);
@@ -125,7 +133,13 @@ export function TaskForm(props: TaskFormProps) {
   }, [errors]);
 
   function set(values: Partial<Draft>) {
-    if (!saving) onChange({ ...editor, draft: { ...draft, ...values }, errors: {} });
+    if (saving) return;
+    const next = { ...draft, ...values };
+    // A day without a time is a whole day, also while it is typed.
+    if (("dueDate" in values || "dueTime" in values) && !("wholeDay" in values)) {
+      next.wholeDay = !!next.dueDate && !next.dueTime;
+    }
+    onChange({ ...editor, draft: next, errors: {} });
   }
 
   /** A repetition needs a date, so it proposes today. */
@@ -140,20 +154,46 @@ export function TaskForm(props: TaskFormProps) {
   /** Also takes what needs the date. */
   function removeDate(values: Partial<Draft>) {
     if (draft.repeat.mode !== "never") removed.current = draft.repeat;
-    set({ ...values, dueTime: "", repeat: noRepeat, restart: false });
+    set({ ...values, dueTime: "", wholeDay: false, lastDate: "", repeat: noRepeat });
   }
 
   function setDate(dueDate: string) {
     const repeat = dueDate && draft.repeat.mode === "never" ? removed.current : null;
     if (repeat) removed.current = null;
-    set({ dueDate, ...(repeat && { repeat }) });
+    // A task over several days keeps their number.
+    const { lastDate } = draft;
+    const before = draft.dueDate || emptiedDay.current;
+    if (!dueDate) emptiedDay.current = before;
+    const moved = dueDate && before && lastDate && addDays(lastDate, daysBetween(before, dueDate));
+    set({ dueDate, ...(moved && { lastDate: moved }), ...(repeat && { repeat }) });
+  }
+
+  /** Whole days need a day, so they propose today. */
+  function setWholeDay(wholeDay: boolean) {
+    if (!wholeDay) return set({ wholeDay, lastDate: "" });
+    const dueDate = draft.dueDate || today(new Date(), meta.timeZone);
+    // A length that cannot be saved goes back to what the task has.
+    const saved = editor.base ? toDraft(editor.base).estimateMinutes : "";
+    const invalid = !!checkDraft(draft).estimateMinutes;
+    set({ wholeDay, dueDate, dueTime: "", ...(invalid && { estimateMinutes: saved }) });
+  }
+
+  /** Back to one date, which has no repetition of its own. */
+  function setScope(scope: "one" | "all") {
+    const repeat = repeatFrom(editor.base!.recurrenceRule);
+    const next = scope === "one" ? { ...draft, repeat } : draft;
+    if (saving || scope === editor.scope) return;
+    onChange({ ...editor, scope, draft: next, errors: {} });
   }
 
   /** Checks the input, for every way of saving it. Shows what is wrong. */
   function isValid() {
     const saved = editor.base ? toDraft(editor.base) : undefined;
     const found: Editor["errors"] = Object.fromEntries(
-      Object.entries(checkDraft(draft, meta.tags, saved)).map(([field, error]) => [
+      // One date has no rule of its own to check.
+      Object.entries(
+        checkDraft(onlyThis ? { ...draft, repeat: noRepeat } : draft, meta.tags, saved),
+      ).map(([field, error]) => [
         field,
         t(`error.${error}`, {
           max:
@@ -167,6 +207,7 @@ export function TaskForm(props: TaskFormProps) {
         }),
       ]),
     );
+    if (onlyThis && !draft.dueDate) found.dueDate = t("error.dateOfSeries");
     return show({ ...found, ...halfFilled() });
   }
 
@@ -177,6 +218,8 @@ export function TaskForm(props: TaskFormProps) {
     if (until?.validity.badInput) found.until = t("error.invalidDate");
     if (dateField.current?.validity.badInput) found.dueDate = t("error.invalidDate");
     if (timeField.current?.validity.badInput) found.dueTime = t("error.invalidTime");
+    const last = form.current?.querySelector<HTMLInputElement>('[name="lastDate"]');
+    if (last?.validity.badInput) found.lastDate = t("error.invalidDate");
     return found;
   }
 
@@ -215,14 +258,21 @@ export function TaskForm(props: TaskFormProps) {
     (project) => !project.archived || project.id === draft.projectId,
   );
 
-  const planned = task?.planned;
+  const onlyThis = editor.scope === "one";
+  // Of a whole series, which counts from this day once it is saved.
+  const start = newStart(editor, meta.tags);
+  // The list belongs to the series. Of one date, only the one that the lists show
+  // can be ticked, and nothing else be done with it.
+  const fixed = onlyThis ? { tick: editor.base!.occurrenceDate === shownDate } : undefined;
+  const typed = task && subtasks.adds[task.id]?.text.trim();
   const summary = [
     summaryText({
       date: draft.dueDate,
       time: draft.dueTime,
-      minutes: draft.estimateMinutes,
-      repeat: draft.repeat,
-      start: seriesStart(editor.base, draft).start,
+      minutes: draft.lastDate ? "" : draft.estimateMinutes,
+      endDate: draft.wholeDay && draft.lastDate ? draft.lastDate : undefined,
+      repeat: onlyThis ? noRepeat : draft.repeat,
+      start: seriesStart(editor.base, draft),
       notes: draft.notes,
       priority: draft.priority,
       tags: [
@@ -230,7 +280,6 @@ export function TaskForm(props: TaskFormProps) {
         ...(draft.tagText.trim() ? [draft.tagText.trim()] : []),
       ],
     }),
-    planned && plannedLabel(planned, meta.timeZone, new Date()),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -248,6 +297,8 @@ export function TaskForm(props: TaskFormProps) {
               ...editor,
               base: conflict.current,
               draft: toDraft(conflict.current),
+              // What was sent is given up with the rest of the input.
+              lost: editor.lost.filter((attempt) => attempt.scope !== editor.scope),
               errors: {},
               conflict: undefined,
             })
@@ -259,6 +310,25 @@ export function TaskForm(props: TaskFormProps) {
         />
       )}
       {parentId && <p className="text-sm text-muted">{t("subtaskOf")}</p>}
+      {editor.scope && !gone && (
+        <fieldset className="flex flex-col">
+          <legend className="font-medium">{t("scope.legend")}</legend>
+          {(["one", "all"] as const).map((scope) => (
+            <label key={scope} className="flex min-h-11 cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name={scopeName}
+                value={scope}
+                checked={editor.scope === scope}
+                aria-disabled={saving || undefined}
+                onChange={() => setScope(scope)}
+                className="size-5 shrink-0 accent-accent"
+              />
+              {t(`scope.${scope}`)}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <TextField
         ref={titleField}
         name="title"
@@ -349,6 +419,8 @@ export function TaskForm(props: TaskFormProps) {
             if (event.target.value) hadDate.current = true;
           }}
           onBlur={(event) => {
+            // One date cannot lose its day: saving says so.
+            if (onlyThis) return;
             const { value, validity } = event.target;
             // Only if the user emptied it: a time may be entered first.
             const emptied = hadDate.current && !value && !validity.badInput;
@@ -356,28 +428,70 @@ export function TaskForm(props: TaskFormProps) {
             if (emptied) removeDate({});
           }}
         />
-        <TextField
-          ref={timeField}
-          type="time"
-          name="dueTime"
-          label={t("field.dueTime")}
-          value={draft.dueTime}
-          error={message("dueTime")}
-          readOnly={saving}
-          onChange={(event) => set({ dueTime: event.target.value })}
-        />
+        {/* Also with the whole day ticked, as typing a time is the way out of it. */}
+        {(!draft.lastDate || errors.dueTime) && (
+          <TextField
+            ref={timeField}
+            type="time"
+            name="dueTime"
+            label={t("field.dueTime")}
+            value={draft.dueTime}
+            error={message("dueTime")}
+            readOnly={saving}
+            onChange={(event) => {
+              const dueTime = event.target.value;
+              set({ dueTime, ...(dueTime && { wholeDay: false, lastDate: "" }) });
+            }}
+          />
+        )}
+        {draft.wholeDay && (
+          <TextField
+            type="date"
+            name="lastDate"
+            label={t("field.lastDate")}
+            value={draft.lastDate}
+            error={message("lastDate")}
+            readOnly={saving}
+            min={draft.dueDate || undefined}
+            max="9999-12-31"
+            onChange={(event) => set({ lastDate: event.target.value })}
+          />
+        )}
       </div>
-      <TextField
-        name="estimateMinutes"
-        inputMode="numeric"
-        autoComplete="off"
-        label={t("field.estimate")}
-        value={draft.estimateMinutes}
-        error={message("estimateMinutes")}
-        readOnly={saving}
-        onChange={(event) => set({ estimateMinutes: event.target.value })}
-      />
-      {draft.dueDate && (
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 self-start">
+        <input
+          type="checkbox"
+          name="wholeDay"
+          checked={draft.wholeDay}
+          aria-disabled={saving || undefined}
+          onChange={(event) => setWholeDay(event.target.checked)}
+          className="size-5 shrink-0 accent-accent"
+        />
+        {t("field.wholeDay")}
+      </label>
+      {/* Several days have no length, but an error needs its field. */}
+      {(!draft.lastDate || faulty) && (
+        <TextField
+          name="estimateMinutes"
+          inputMode="numeric"
+          autoComplete="off"
+          label={t("field.estimate")}
+          value={draft.estimateMinutes}
+          error={message("estimateMinutes")}
+          readOnly={saving}
+          onChange={(event) => set({ estimateMinutes: event.target.value })}
+        />
+      )}
+      {start && (
+        <p className="text-sm text-muted">
+          {start === draft.dueDate
+            ? t(ruleOf(draft.repeat) ? "repeat.countsFrom" : "repeat.oneStays")
+            : t(ruleOf(draft.repeat) ? "repeat.countsFromDate" : "repeat.oneStaysDate", {
+                date: formatPlainDate(start, { locale }),
+              })}
+        </p>
+      )}
+      {draft.dueDate && !onlyThis && (
         <Button
           variant="quiet"
           className="self-start px-2!"
@@ -395,7 +509,7 @@ export function TaskForm(props: TaskFormProps) {
   );
   const repeatFields = (
     <>
-      {parentId ? (
+      {onlyThis ? null : parentId ? (
         <p className="text-sm text-muted">{t("repeat.notForSubtasks")}</p>
       ) : (
         <RepeatField
@@ -405,7 +519,6 @@ export function TaskForm(props: TaskFormProps) {
           readOnly={saving}
           proposed={!!proposed && proposed === draft.dueDate}
           onChange={setRepeat}
-          onRestart={(restart) => set({ restart })}
         />
       )}
     </>
@@ -420,17 +533,14 @@ export function TaskForm(props: TaskFormProps) {
         onChange={(tags, tagText) => set({ tags, tagText })}
     />
   );
-  const planningRow = task && !gone && (
-    // The form of the block takes this one's place, which drops half filled fields.
-    <Planning task={task} timeZone={meta.timeZone} mayLeave={() => show(halfFilled())} />
-  );
   const doneRow = editor.base && task && !gone && !task.pending && (
     <Button
       variant="secondary"
       className="self-start"
       aria-disabled={saving}
-      onClick={() => {
-        if (saving) return;
+      onClick={(event) => {
+        // A double click would also complete the date that follows.
+        if (saving || event.detail > 1) return;
         toggle(task);
         // The panel stays on its task, and so does a dialog with input.
         if (!panel && !isUnsaved(editor)) onClose();
@@ -479,9 +589,15 @@ export function TaskForm(props: TaskFormProps) {
               </span>
             )}
           </h3>
-          <p className="text-sm text-muted">{t("subtasksAtOnce")}</p>
+          <p className="text-sm text-muted">
+            {t(fixed ? "subtasksAllDates" : "subtasksAtOnce")}
+          </p>
+          {fixed && typed && (
+            <p className="text-sm break-words">{t("subtaskNotAdded", { title: typed })}</p>
+          )}
           <Subtasks
             task={task}
+            fixed={fixed}
             color={meta.projects.find((other) => other.id === task.projectId)?.color}
           />
         </section>
@@ -504,13 +620,38 @@ export function TaskForm(props: TaskFormProps) {
     <Button
       variant="quiet"
       className="text-danger-ink! px-2!"
+      data-trash
       aria-disabled={saving}
-      onClick={() => onTrash(editor)}
+      onClick={() => {
+        if (editor.base!.occurrenceDate) onChange({ ...editor, asking: true, confirming: false });
+        else onTrash(editor);
+      }}
     >
       {t("trash")}
     </Button>
   );
-  const footer = confirming ? (
+  const remove = (removes: "one" | "all") => () => onTrash({ ...editor, removes });
+  /** From the delete question back to the button that asked it. */
+  function back() {
+    flushSync(() => onChange({ ...editor, asking: false }));
+    form.current?.querySelector<HTMLElement>("[data-trash]")?.focus();
+  }
+  const footer = editor.asking && !confirming && !conflict ? (
+    <div role="group" aria-label={t("scope.remove")} className="flex flex-col gap-2">
+      <p className="font-medium">{t("scope.remove")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button autoFocus aria-disabled={saving} onClick={remove("one")}>
+          {t("scope.one")}
+        </Button>
+        <Button variant="secondary" aria-disabled={saving} onClick={remove("all")}>
+          {t("scope.all")}
+        </Button>
+        <Button variant="quiet" onClick={back}>
+          {t("scope.back")}
+        </Button>
+      </div>
+    </div>
+  ) : confirming ? (
     <DiscardQuestion
       // Asked again for another task, it takes the focus again.
       key={editor.then?.id}
@@ -555,14 +696,13 @@ export function TaskForm(props: TaskFormProps) {
       )}
       <More
         summary={summary}
-        force={Object.keys(errors).some((field) => !shownFields.includes(field))}
+        force={!!editor.plan || Object.keys(errors).some((field) => !shownFields.includes(field))}
       >
         {dueFields}
         {notesField}
         {repeatFields}
         {priorityField}
         {tagField}
-        {planningRow}
         {!panel && doneRow}
         {!panel && focusRow}
       </More>
@@ -575,54 +715,6 @@ export function TaskForm(props: TaskFormProps) {
         bottom
       )}
     </form>
-  );
-}
-
-/** When the task is planned, and the way to plan it. Its input stays meanwhile. */
-function Planning({
-  task,
-  timeZone,
-  mayLeave,
-}: {
-  task: TaskView;
-  timeZone: string;
-  mayLeave: () => boolean;
-}) {
-  const t = useTranslations("Planning");
-  const { planTask, openBlock } = usePlanning();
-  const { planned } = task;
-  const open = task.status === "open" && !task.pending;
-  if (!planned && !open) return null;
-  const time = planned && <PlannedTime planned={planned} timeZone={timeZone} now={new Date()} />;
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {planned && (
-        <button
-          type="button"
-          onClick={() => {
-            if (!mayLeave()) return;
-            const { blockId, ...block } = planned;
-            const completed = task.status === "completed";
-            openBlock(
-              { ...block, id: blockId, taskId: task.id, title: task.title, completed },
-              timeZone,
-            );
-          }}
-          className="inline-flex min-h-11 min-w-0 cursor-pointer items-center rounded-control text-left text-sm underline"
-        >
-          {time}
-        </button>
-      )}
-      {open && (
-        <Button variant="secondary" className="ml-auto" onClick={() => {
-            if (mayLeave()) planTask(task, timeZone);
-          }}
-        >
-          {t("plan")}
-        </Button>
-      )}
-    </div>
   );
 }
 

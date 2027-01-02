@@ -161,9 +161,8 @@ describe("tools over MCP", () => {
         "list_projects",
         "search_tasks",
         "get_task",
-        "list_events",
+        "list_calendar",
         "find_free_slots",
-        "get_event",
         "get_day_overview",
         "get_focus_status",
       ]);

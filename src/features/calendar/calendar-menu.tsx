@@ -34,7 +34,6 @@ type Props = {
 export function CalendarMenu(props: Props) {
   const { id, buttonId, open, onClose, view, date, unplanned, onUnplanned } = props;
   const t = useTranslations("Calendar");
-  const planning = useTranslations("Planning");
   const quickAdd = useTranslations("QuickAdd");
   const { openQuickAdd } = useTasks();
 
@@ -126,7 +125,7 @@ export function CalendarMenu(props: Props) {
                   }}
                   className={itemClass}
                 >
-                  <span className="flex-1">{planning("unplanned.title")}</span>{" "}
+                  <span className="flex-1">{t("unplanned.title")}</span>{" "}
                   <span className="text-muted">{unplanned}</span>
                 </button>
               </li>

@@ -9,7 +9,7 @@ import { formatPlainDate, formatPlainTime, type PlainDate } from "@/lib/format";
 
 import { calendarAddress } from "./address";
 import type { AgendaItem } from "./agenda";
-import type { NewAt } from "./draft";
+import type { NewAt } from "./opening";
 import { Entry, entryColors, EntryTitle, itemKey, type OpenEvent } from "./entry";
 import { EntryCheck } from "./entry-check";
 import { TimeAxis, useFreePlace } from "./free-place";
@@ -17,7 +17,7 @@ import { capColumns, layoutDay, type Piece } from "./layout";
 import { CalendarLink } from "./navigation";
 import { Positioned } from "./positioned";
 import { layoutBars, type Bar } from "./rows";
-import { eventKey, type EventView } from "./types";
+import { entryKey, type EntryView } from "./types";
 import { useDrag } from "./use-drag";
 import { useSwipe } from "./use-swipe";
 import { useZoom } from "./use-zoom";
@@ -34,14 +34,14 @@ const gapFor = (height: number) => (height > 24 ? "md:py-px" : "");
 
 /**
  * The row of each item above the axis: a bar keeps its row on all its days, and
- * the tasks take the free ones.
+ * the others take the free ones.
  */
 export function aboveRows(items: AgendaItem[], bars: Bar[]) {
-  const rowOf = new Map(bars.map((bar) => [eventKey(bar.event), bar.row]));
-  const taken = new Set(items.flatMap((item) => (item.kind === "bar" ? rowOf.get(eventKey(item.event))! : [])));
+  const rowOf = new Map(bars.map((bar) => [entryKey(bar.event), bar.row]));
+  const taken = new Set(items.flatMap((item) => (item.kind === "bar" ? rowOf.get(entryKey(item.event))! : [])));
   let free = 0;
   const placed = items.map((item) => {
-    if (item.kind === "bar") return { item, row: rowOf.get(eventKey(item.event))! };
+    if (item.kind === "bar") return { item, row: rowOf.get(entryKey(item.event))! };
     while (taken.has(free)) free += 1;
     return { item, row: free++ };
   });
@@ -87,7 +87,7 @@ function PieceButton({
   // Room for the time below the title.
   const timed = height >= 46;
   const time = !timed ? "sr-only" : narrow ? "max-md:sr-only" : undefined;
-  const project = (event.block ?? event.due)?.projectName;
+  const project = event.task.projectName;
   const box = { top: start, height: length, left: column / columns, width: 1 / columns };
   const { press } = useDrag();
   const dragged = (type: "move" | "resize") =>
@@ -95,10 +95,8 @@ function PieceButton({
       ? (pointer: PointerEvent<HTMLElement>) => press({ type, event }, pointer)
       : undefined;
   const lasts = Date.parse(event.endsAt) - Date.parse(event.startsAt);
-  // A due task of a whole day is drawn short of it, so its real end is nowhere.
-  const cut = !!event.due?.estimateMinutes && lasts < event.due.estimateMinutes * 60_000;
   // The lower edge, only on the piece with the real end. The keyboard uses the form.
-  const handle = !piece.continuesAfter && !cut && !event.pending && (
+  const handle = !piece.continuesAfter && !event.pending && (
     <span
       aria-hidden="true"
       data-resize
@@ -131,7 +129,7 @@ function PieceButton({
         <div className="relative flex min-w-0 flex-1">
           <button
             type="button"
-            data-event={eventKey(event)}
+            data-event={entryKey(event)}
             data-event-id={event.id}
             // Not until the server has it, as with tasks.
             aria-disabled={event.pending || undefined}
@@ -158,7 +156,7 @@ function PieceButton({
 
 type Props = {
   days: { date: PlainDate; items: AgendaItem[] }[];
-  events: EventView[];
+  events: EntryView[];
   timeZone: string;
   today: PlainDate;
   /** The day of the address. */
@@ -352,7 +350,7 @@ export function TimeGrid({
             : aboveRows(above, bars);
           const all = layoutDay(events, date, timeZone, min);
           const { shown: fitting, rest } = single ? { shown: all, rest: [] } : capColumns(all);
-          const pieces = new Map(fitting.map((piece) => [eventKey(piece.event), piece]));
+          const pieces = new Map(fitting.map((piece) => [entryKey(piece.event), piece]));
           const long = formatPlainDate(date, {
             locale,
             options: { weekday: "long", day: "numeric", month: "long" },
@@ -475,11 +473,11 @@ export function TimeGrid({
                 {timed.length > 0 && (
                   <ul aria-label={t("timedList")} className="absolute inset-0">
                     {timed.map((item) => {
-                      const piece = item.kind === "timed" ? pieces.get(eventKey(item.event)) : undefined;
+                      const piece = item.kind === "timed" ? pieces.get(entryKey(item.event)) : undefined;
                       return (
                         piece && (
                           <PieceButton
-                            key={eventKey(piece.event)}
+                            key={entryKey(piece.event)}
                             piece={piece}
                             item={item}
                             single={single}

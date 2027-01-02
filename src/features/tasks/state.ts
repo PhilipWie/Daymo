@@ -2,6 +2,7 @@
 // change looks before the server has answered. Pure functions.
 import { defaultTimeZone } from "@/lib/time-zone";
 
+import { onDate } from "./dates";
 import {
   all,
   inbox,
@@ -44,10 +45,9 @@ export function merge(store: Store, snapshot: Snapshot): Store {
 export type Change =
   /** A task, or a subtask if it has a parent. */
   | { type: "create"; task: TaskView }
-  | { type: "update"; id: string; values: Partial<TaskView> }
-  | { type: "complete" | "reopen" | "trash"; id: string }
-  /** To tomorrow: a new due date, if it moves, and the blocks that move. */
-  | { type: "postpone"; id: string; dueDate?: string; blocks: string[] }
+  /** With `occurrenceDate` only that date of a series. */
+  | { type: "update"; id: string; values: Partial<TaskView>; occurrenceDate?: string }
+  | { type: "complete" | "reopen" | "trash"; id: string; occurrenceDate?: string }
   /** `after` is the sibling before it now, `null` for the first place. */
   | { type: "reorder"; id: string; after: string | null }
   | { type: "project-create"; project: ProjectView }
@@ -164,6 +164,39 @@ function replaceTask(state: State, before?: TaskView, after?: TaskView): State {
 
 const reopened = (task: TaskView): TaskView => ({ ...task, status: "open" });
 
+const done = (task: TaskView): TaskView => ({
+  ...task,
+  status: "completed",
+  subtasks: task.subtasks.map((subtask) => ({ ...subtask, status: "completed" })),
+});
+
+/**
+ * A series that loses the date: it shows the next one, with its subtasks open
+ * again. `completing` also says that it may end with it.
+ */
+function without(task: TaskView, date: string, completing: boolean): TaskView {
+  const dueDates = task.dueDates?.filter((other) => other !== date);
+  const rest = { ...task, ...(dueDates && { dueDates }) };
+  if (task.dueDate !== date) return rest;
+  if (task.nextDate === null) return completing ? done(rest) : rest;
+  if (!task.nextDate) return rest;
+  return {
+    ...onDate(rest, task.nextDate),
+    nextDate: undefined,
+    subtasks: rest.subtasks.map(reopened),
+  };
+}
+
+/** The values of an update, as the server will apply them to the days. */
+function updated(task: TaskView, values: Partial<TaskView>): TaskView {
+  const moved = values.dueDate && task.dueDate ? onDate(task, values.dueDate) : task;
+  const next = { ...moved, ...values };
+  // Whole days replace a time, and a time or no date the whole days.
+  if (values.dueTime || next.dueDate === null) next.lastDate = null;
+  if (values.lastDate && values.dueTime === undefined) next.dueTime = null;
+  return next;
+}
+
 function applyTaskChange(
   state: State,
   change: Extract<Change, { type: "create" | "update" | "complete" | "reopen" | "trash" }>,
@@ -183,41 +216,44 @@ function applyTaskChange(
   const found = findTask(state.lists, change.id);
   if (!found) return state;
   const { task, parent } = found;
+  // A date of a series that becomes a task of its own, which only the server has.
+  const date = change.occurrenceDate;
 
   const next = (): TaskView | undefined => {
     switch (change.type) {
       case "update": {
-        const updated = { ...task, ...change.values };
-        const { projectId } = updated;
+        const { values } = change;
+        if (date) {
+          const moved = values.dueDate !== undefined && values.dueDate !== date;
+          return moved ? without(task, date, false) : task;
+        }
+        const result = updated(task, values);
+        const { projectId } = result;
         return {
-          ...updated,
+          ...result,
           // Subtasks are in the project of their parent.
-          subtasks: updated.subtasks.map((subtask) => ({ ...subtask, projectId })),
+          subtasks: result.subtasks.map((subtask) => ({ ...subtask, projectId })),
         };
       }
       case "complete":
+        if (date) return without(task, date, true);
         // Completes its open subtasks too.
-        return {
-          ...task,
-          status: "completed",
-          subtasks: task.subtasks.map((subtask) => ({ ...subtask, status: "completed" })),
-        };
+        return task.status === "completed" ? task : done(task);
       case "reopen":
-        return reopened(task);
+        return date || task.status === "open" ? task : reopened(task);
       case "trash":
-        return undefined;
+        return date ? without(task, date, false) : undefined;
     }
   };
   const after = next();
-  if (change.type === "complete" && task.status === "completed") return state;
-  if (change.type === "reopen" && task.status === "open") return state;
+  if (after === task) return state;
   if (!parent) return replaceTask(state, task, after);
 
   const subtasks = parent.subtasks.flatMap((other) =>
     other.id === task.id ? (after ? [after] : []) : [other],
   );
-  const updated = { ...parent, subtasks };
-  return replaceTask(state, parent, change.type === "reopen" ? reopened(updated) : updated);
+  const result = { ...parent, subtasks };
+  return replaceTask(state, parent, change.type === "reopen" ? reopened(result) : result);
 }
 
 function withProjects(state: State, change: (projects: ProjectView[]) => ProjectView[]): State {
@@ -271,11 +307,6 @@ export function applyChange(state: State, change: Change): State {
     case "tag-delete":
       // Rows and the dialog leave out tags that do not exist.
       return withTags(state, (tags) => tags.filter((tag) => tag.id !== change.id));
-    case "postpone": {
-      const { id, dueDate, blocks } = change;
-      const values = { ...(dueDate && { dueDate }), ...(blocks.length && { postponed: true }) };
-      return applyTaskChange(state, { type: "update", id, values });
-    }
     default:
       return applyTaskChange(state, change);
   }

@@ -3,10 +3,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { forgetOldChanges } from "@/server/services/change";
-import * as events from "@/server/services/events";
 import * as focus from "@/server/services/focus";
 import * as tasks from "@/server/services/tasks";
-import * as blocks from "@/server/services/time-blocks";
 import * as trash from "@/server/services/trash";
 
 import { helpers, type ServiceDatabase } from "./support/history";
@@ -59,10 +57,6 @@ const tables = [
   "tasks",
   "tags",
   "task_tags",
-  "events",
-  "event_exceptions",
-  "event_completions",
-  "time_blocks",
   "focus_sessions",
 ];
 const everything = () =>
@@ -70,16 +64,6 @@ const everything = () =>
     tables.map((table) => query(`select to_jsonb(t) as row from ${table} t order by 1`)),
   );
 
-const weekly = (input: object = {}) =>
-  task({ title: "Water", dueDate: "2027-03-01", recurrenceRule: "FREQ=WEEKLY", ...input });
-async function complete(id: string) {
-  const result = await tasks.completeTask(ui, id, {}, db());
-  expect(result.status).toBe("ok");
-  return result as typeof result & { nextOccurrence?: { id: string; outcome: string } };
-}
-const reopen = async (id: string) => value(await tasks.reopenTask(ui, id, {}, db()));
-const occurrences = async () =>
-  (await query("select 1 from tasks where parent_id is null")).length;
 const deleteForGood = async (id: string) => {
   const { entries } = value(await trash.listTrash(ui, {}, db()));
   const { mark } = entries.find((entry) => entry.id === id)!;
@@ -144,25 +128,12 @@ describe("forgetOldChanges", () => {
     const planned = await task({ projectId: home.id, tagNames: ["garden"] });
     const trashed = await task({ title: "Trashed" });
     const doomed = await task({ title: "Doomed" });
-    const time = { start: "2027-05-03T09:00", minutes: 60 };
-    value(await blocks.createBlock(ui, { taskId: planned.id, ...time }, db()));
     const session = value(await focus.startFocus(ui, { kind: "focus", taskId: planned.id }, db()));
     const seen = { expectedVersion: session.version };
     value(await focus.finishFocus(ui, session.id, seen, db()));
-    const event = value(
-      await events.createEvent(
-        ui,
-        {
-          title: "Series",
-          startDate: "2027-05-03",
-          endDate: "2027-05-03",
-          recurrenceRule: "FREQ=DAILY",
-        },
-        db(),
-      ),
-    );
-    value(await events.cancelOccurrence(ui, event.id, "2027-05-04", {}, db()));
-    value(await events.completeOccurrence(ui, event.id, "2027-05-03", {}, db()));
+    const series = await task({ dueDate: "2027-05-03", recurrenceRule: "FREQ=DAILY" });
+    value(await tasks.skipOccurrence(ui, series.id, { occurrenceDate: "2027-05-04" }, db()));
+    value(await tasks.completeTask(ui, series.id, { occurrenceDate: "2027-05-03" }, db()));
     value(await tasks.trashTask(ui, trashed.id, {}, db()));
     value(await tasks.trashTask(ui, doomed.id, {}, db()));
     await age();
@@ -191,142 +162,6 @@ describe("forgetOldChanges", () => {
       status: "not_found",
     });
     expect(await query("select 1 from tasks")).toHaveLength(0);
-  });
-});
-
-describe("repeating tasks with emptied history", () => {
-  it("keeps the one next occurrence when it is reopened and completed again", async () => {
-    const first = await weekly({ subtasks: [{ title: "Fill" }] });
-    const next = (await complete(first.id)).nextOccurrence!.id;
-    await age();
-    await forget();
-
-    await reopen(first.id);
-    expect(await getTask(next)).toMatchObject({ deletedAt: null, previousId: first.id });
-    expect((await complete(first.id)).nextOccurrence).toMatchObject({ id: next, outcome: "kept" });
-    expect(await occurrences()).toBe(2);
-  });
-
-  it("brings back the one that reopening had taken back", async () => {
-    const first = await weekly();
-    const next = (await complete(first.id)).nextOccurrence!.id;
-    await reopen(first.id);
-    await age();
-    await forget();
-
-    expect((await complete(first.id)).nextOccurrence).toMatchObject({
-      id: next,
-      outcome: "restored",
-    });
-    expect(await occurrences()).toBe(2);
-  });
-
-  it("knows a taken back one whose restore was undone", async () => {
-    const first = await weekly();
-    const next = (await complete(first.id)).nextOccurrence!.id;
-    await reopen(first.id);
-    const restored = await done(tasks.restoreTask(ui, next, {}, db()));
-    await h.undone(restored.changeId);
-    await age();
-    await forget();
-
-    expect((await complete(first.id)).nextOccurrence).toMatchObject({
-      id: next,
-      outcome: "restored",
-    });
-  });
-
-  it.each([
-    ["in the trash", false],
-    ["gone for good", true],
-  ])("leaves a deleted next occurrence %s", async (_, forGood) => {
-    const first = await weekly();
-    const next = (await complete(first.id)).nextOccurrence!.id;
-    value(await tasks.trashTask(ui, next, {}, db()));
-    if (forGood) await deleteForGood(next);
-    await age();
-    await forget();
-
-    // The same completion again writes nothing.
-    expect((await complete(first.id)).nextOccurrence).toBeUndefined();
-    await reopen(first.id);
-    expect((await complete(first.id)).nextOccurrence).toBeUndefined();
-    expect(await occurrences()).toBe(forGood ? 1 : 2);
-  });
-
-  it.each([
-    ["in the trash", "another rule", false],
-    ["in the trash", "a restart", false],
-    ["gone for good", "another rule", true],
-  ])("goes on with a new series after a next occurrence %s, by %s", async (_, by, forGood) => {
-    const first = await weekly();
-    const next = (await complete(first.id)).nextOccurrence!.id;
-    value(await tasks.trashTask(ui, next, {}, db()));
-    if (forGood) await deleteForGood(next);
-    await reopen(first.id);
-    const input =
-      by === "a restart"
-        ? { dueDate: "2027-03-03", recurrenceRule: "FREQ=WEEKLY", restartSeries: true }
-        : { recurrenceRule: "FREQ=DAILY" };
-    value(await tasks.updateTask(ui, first.id, input, db()));
-    await age();
-    await forget();
-
-    const made = (await complete(first.id)).nextOccurrence!;
-    expect(made).toMatchObject({ outcome: "created" });
-    expect(made.id).not.toBe(next);
-  });
-
-  it("counts any old edit after the deletion as a new series, on purpose", async () => {
-    const first = await weekly();
-    value(await tasks.trashTask(ui, (await complete(first.id)).nextOccurrence!.id, {}, db()));
-    await reopen(first.id);
-    value(await tasks.updateTask(ui, first.id, { title: "Renamed" }, db()));
-    await age();
-    await forget();
-
-    // A blank row does not say what was edited. See `lastNewSeries`.
-    expect((await complete(first.id)).nextOccurrence).toMatchObject({ outcome: "created" });
-  });
-
-  it("does not count an old new series that was undone", async () => {
-    const first = await weekly();
-    value(await tasks.trashTask(ui, (await complete(first.id)).nextOccurrence!.id, {}, db()));
-    await reopen(first.id);
-    const changed = await done(
-      tasks.updateTask(ui, first.id, { recurrenceRule: "FREQ=DAILY" }, db()),
-    );
-    await h.undone(changed.changeId);
-    await age();
-    await forget();
-
-    expect((await complete(first.id)).nextOccurrence).toBeUndefined();
-  });
-
-  it("does not take the next occurrence of a parent for that of its subtask", async () => {
-    const parent = await weekly({ subtasks: [{ title: "Part" }] });
-    const [part] = await query<{ id: string }>(
-      `select id from tasks where parent_id = '${parent.id}'`,
-    );
-    const next = (await complete(parent.id)).nextOccurrence!.id;
-    await age();
-    await forget();
-
-    // The part becomes a repeating task of its own.
-    await reopen(part!.id);
-    value(await tasks.moveTask(ui, part!.id, { parentId: null }, db()));
-    value(
-      await tasks.updateTask(
-        ui,
-        part!.id,
-        { dueDate: "2027-03-01", recurrenceRule: "FREQ=WEEKLY" },
-        db(),
-      ),
-    );
-
-    const own = (await complete(part!.id)).nextOccurrence!;
-    expect(own).toMatchObject({ outcome: "created" });
-    expect(own.id).not.toBe(next);
   });
 });
 

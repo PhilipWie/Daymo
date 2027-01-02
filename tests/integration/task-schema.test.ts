@@ -87,6 +87,11 @@ describe("upgrading with existing tasks", () => {
           recurrence_rule: null,
           recurrence_start: null,
           previous_id: null,
+          last_date: null,
+          skipped_dates: [],
+          done_before: null,
+          series_id: null,
+          occurrence_date: null,
           // Added by the search, computed from what the task has.
           search_text: expect.any(String),
         })),
@@ -191,10 +196,26 @@ describe("upgrading with repeating tasks", () => {
       expect(await rows("select * from audit_log order by seq")).toEqual(
         log.map((entry) => ({ ...entry, undo_of: entry.undo_of ?? null })),
       );
-      // Nothing else changes, also not `version` and `updated_at`.
+      // The conversion of the chain only writes what a series is, which counts as
+      // a change of each row.
       const after = await rows("select * from tasks order by id");
+      const added = {
+        version: 2,
+        updated_at: expect.any(Date),
+        search_text: expect.any(String),
+        last_date: null,
+        skipped_dates: [],
+        done_before: null,
+      };
       expect(after).toEqual(
-        before.map((task) => ({ ...task, search_text: expect.any(String) })),
+        before.map((task) => ({
+          ...task,
+          ...added,
+          occurrence_date: task.status === "completed" ? expect.anything() : null,
+          series_id: task.status === "completed" ? expect.any(String) : null,
+          recurrence_rule: task.status === "completed" ? null : "FREQ=WEEKLY",
+          recurrence_start: task.status === "completed" ? null : expect.anything(),
+        })),
       );
       expect(after.map((task) => task.search_text).sort()).toEqual([
         "strasse fegen ",
