@@ -11,7 +11,7 @@ This folder is the visual specification for Daymo. The HTML pages show the targe
 | `today.html` | Today: day ribbon, tasks due, focus timer. Replaced, see the rules for Today |
 | `tasks.html` | Tasks: quick add, groups, day panel |
 | `calendar.html` | Calendar: day, week and month views |
-| `focus.html` | Focus: large timer, sessions, lengths |
+| `focus.html` | Focus: large timer, sessions, lengths. Replaced, see the rules for Focus |
 | `trash.html`, `history.html`, `settings.html` | Supporting pages |
 | `mobile.html` | Phone shell with all four main views |
 | `screenshots/` | How each page should look |
@@ -103,9 +103,15 @@ Values that miss WCAG 2.2 AA are corrected in the app, such as the focus ring an
 - From 768 px up, month cells show up to three entries, fewer in a lower window. If there are more than fit, the last line is a "weitere" link to the day.
 
 **Focus** (`M-FOCUS-*`)
+- The page is an analysis of the focus time with the timer as one line at its top, without cards or an accent panel. This replaces `focus.html`.
+- The line has the kind above the length in large digits, a button that opens a dialog with kind, length, task, the rounds and a link to the lengths in the settings, the chosen or proposed task in small text, and “Start”. A running or paused session stands in the same place: time left, task, pause or resume, finish, cancel and full window.
 - The remaining time comes from the server timestamps, never from the counter in `demo.js`.
-- With no active session, show the length and a task picker with a start button in the same accent panel.
-- The running timer has a full screen view: the colour of the panel over the whole window, with the task, a very large time, the rounds and the same actions.
+- The running timer has a full screen view: the accent colour over the whole window, with the task, a very large time, the rounds and the same actions.
+- Below is a title with a menu for this week, last week, this month and last month, kept in the address, then the focus time and how it differs from the period before, up to the same point if the period is not over.
+- “Pro Tag” is a bar for each day with its time. A month labels only some days and the value of the highest one. “Nach Projekt” is a bar in the colour of each project, with the number of sessions, their average and how many ended early. From 768 px up the two stand side by side.
+- “Uhrzeiten” is a grid of weekdays and hours, at least from 8 to 20, in an empty shade and three of the accent, with a legend and the two hours with the most.
+- “Alle Sitzungen” is folded. It lists the sessions and breaks of the period by day, the newest first, 30 at a time, and removes one. What was cancelled or is a break is marked and counts nowhere.
+- Charts are plain SVG and tables, and say every value to a screen reader. Without focus time, one sentence takes the place of the charts.
 
 **History, trash, settings** (`M-SAFE-*`, `M-MCP-02`, `M-PLAT-06`)
 - Each history row names who made the change: the user, the MCP token by name, or Daymo itself for changes by the system.

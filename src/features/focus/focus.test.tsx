@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChangesProvider } from "@/components/changes/changes-provider";
 import { DOUBLE_CLICK } from "@/components/ui/double-click";
 import type { FocusReply, ListedSessionView } from "@/lib/focus";
+import type { FocusPeriod } from "@/lib/focus-stats";
 import de from "@/messages/de.json";
 
 import { FocusNavLabel } from "./focus-nav-label";
@@ -13,9 +14,26 @@ import { FocusProvider } from "./focus-provider";
 import { FocusView } from "./focus-view";
 import { LengthSettings } from "./length-settings";
 import type { FocusSnapshot } from "./state";
+import { statsOf } from "./test-stats";
 
 let pathname = "/focus";
-vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+// As Next.js does, which follows the history of the browser.
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    const push = window.history.pushState;
+    window.history.pushState = (...args) => {
+      push.apply(window.history, args);
+      listener();
+    };
+    return () => void (window.history.pushState = push);
+  };
+  return {
+    usePathname: () => pathname,
+    useSearchParams: () =>
+      new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)),
+  };
+});
 
 const t = de.Focus;
 const START = Date.parse("2027-05-03T12:00:00Z");
@@ -32,6 +50,8 @@ let day: ListedSessionView[];
 let sent: Sent[];
 let reads: number;
 let offline: boolean;
+/** The periods whose numbers were asked for, which `reads` leaves out. */
+let periods: string[];
 /** What the next request gets instead of the usual answer. */
 let next: ((body?: Sent) => Promise<unknown> | undefined) | undefined;
 
@@ -109,7 +129,19 @@ const dayOf = (url: string) => {
   return day.filter((each) => each.startedAt.startsWith(date!));
 };
 
+const ok = (value: unknown) => ({ ok: true, status: 200, json: async () => value });
+const answer = (period: FocusPeriod) => ({
+  state: state(),
+  stats: statsOf(day, serverNow(), period),
+});
+
 const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+  const period = new URL(url, "http://daymo.test").searchParams.get("period") as FocusPeriod | null;
+  if (period) {
+    periods.push(period);
+    if (offline) throw new TypeError("offline");
+    return ok(answer(period));
+  }
   const body = init.body ? (JSON.parse(init.body as string) as Sent) : undefined;
   if (body) sent.push(body);
   else reads++;
@@ -117,7 +149,7 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   const other = next?.(body);
   if (other) next = undefined;
   const value = await (other ?? Promise.resolve(body ? serve(body) : { state: state(), day: dayOf(url) }));
-  return { ok: true, status: 200, json: async () => value };
+  return ok(value);
 });
 
 beforeEach(() => {
@@ -134,6 +166,8 @@ beforeEach(() => {
   sent = [];
   reads = 0;
   offline = false;
+  periods = [];
+  window.history.replaceState(null, "", "/focus");
   pathname = "/focus";
   next = undefined;
   document.title = "Fokus · Daymo";
@@ -166,7 +200,7 @@ async function open(page: "focus" | "settings" = "focus") {
               <FocusNavLabel initial={initial} />
             </nav>
             {page === "focus" ? (
-              <FocusView initial={initial} />
+              <FocusView initial={initial} stats={statsOf(day, serverNow())} />
             ) : (
               <LengthSettings initial={initial} />
             )}
@@ -353,9 +387,11 @@ describe("the actions", () => {
       day = [];
       return Promise.resolve(done(null));
     };
+    await click(t.allSessions);
     await click("Entfernen: Ablage, 12:01");
     expect(sent[0]).toMatchObject({ type: "remove", id: "one" });
-    expect(screen.getByText(t.noSessions)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Entfernen: Ablage, 12:01" })).toBeNull();
+    expect(screen.getByText(t.stats.empty)).not.toBeNull();
     expect(button(de.History.undo)).not.toBeNull();
   });
 });
@@ -367,6 +403,7 @@ describe("the task of a session", () => {
       body && !body.input
         ? Promise.resolve({ items: [{ id: "task", title: "Ablage" }], total: 1 })
         : undefined;
+    await click(t.setup);
     await click(t.picker.choose);
     const search = screen.getByRole("searchbox", { name: t.picker.search });
     expect(document.activeElement).toBe(search);
@@ -374,6 +411,9 @@ describe("the task of a session", () => {
     await wait(300);
     await click("Ablage");
     expect(screen.queryByRole("searchbox")).toBeNull();
+    await click(de.Common.close);
+    // The line says what a start would be for.
+    expect(screen.getByText("Ablage")).not.toBeNull();
     await click(t.start);
     expect(sent.at(-1)).toMatchObject({ type: "start", input: { taskId: "task" } });
   });
@@ -585,11 +625,15 @@ describe("a repeated start", () => {
 
   it("says that another session is active and keeps the choice", async () => {
     await lostStart();
+    // Without waiting, or the session of the server would be read before.
+    fireEvent.click(button(t.setup));
     fireEvent.click(screen.getByRole("radio", { name: t.kind.short_break }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: de.Common.close }));
     await click(t.start);
     expect(noticed(t.notice.alreadyActive)).not.toBeNull();
     expect(said()).not.toContain(t.said.startBreak);
     await click(t.finish);
+    await click(t.setup);
     const kept = screen.getByRole<HTMLInputElement>("radio", { name: t.kind.short_break });
     expect(kept.checked).toBe(true);
   });
@@ -1047,5 +1091,219 @@ describe("the settings", () => {
     fireEvent.change(field, { target: { value: "10" } });
     await click(t.lengths.save);
     expect(sent[0]).toMatchObject({ type: "lengths", input: { shortBreakMinutes: 10 } });
+  });
+});
+
+describe("the setup of a start", () => {
+  it("starts from its dialog, and moves the focus to the main button", async () => {
+    await open();
+    await click(t.setup);
+    expect(screen.getByRole("link", { name: t.lengths.change }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    const field = screen.getByRole("spinbutton", { name: t.minutes });
+    fireEvent.change(field, { target: { value: "40" } });
+    fireEvent.submit(field.closest("form")!);
+    await wait(200);
+    expect(sent).toMatchObject([{ type: "start", input: { kind: "focus", minutes: 40 } }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button(t.pause));
+  });
+
+  it("opens with the error for a length that cannot be", async () => {
+    await open();
+    await click(t.setup);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "181" } });
+    await click(de.Common.close);
+    await click(t.start);
+    const field = screen.getByRole("spinbutton", { name: t.minutes });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("the analysis", () => {
+  /** A focus session that ran its 25 minutes, so long before now. */
+  const ran = (id: string, ago: number, more: Partial<ListedSessionView> = {}) => {
+    const startedAt = serverNow() - ago;
+    return made({
+      id,
+      status: "completed",
+      startedAt: iso(startedAt),
+      endedAt: iso(startedAt + 25 * MINUTE),
+      ...more,
+    });
+  };
+  const HOUR = 60 * MINUTE;
+
+  it("shows one sentence instead of empty charts", async () => {
+    await open();
+    expect(screen.getByText(t.stats.empty)).not.toBeNull();
+    expect(button(t.period.this_week)).not.toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: t.allSessions })).toBeNull();
+  });
+
+  it("says the sums and every value of the charts", async () => {
+    // Today from 10:00 and 11:00, and last Monday.
+    day = [ran("a", 2 * HOUR), ran("b", HOUR), ran("c", 7 * 24 * HOUR + HOUR)];
+    await open();
+    expect(screen.getByText("50 Min.", { selector: "p.font-display" })).not.toBeNull();
+    expect(screen.getByText("25 Min. mehr als letzte Woche bis Montag")).not.toBeNull();
+    const perDay = screen.getByRole("list", { name: t.stats.perDay });
+    expect(within(perDay).getByText("Montag, 3. Mai: 50 Min.")).not.toBeNull();
+    expect(within(perDay).getByText("Dienstag, 4. Mai: nichts")).not.toBeNull();
+    const projects = screen.getByRole("list", { name: t.stats.byProject });
+    expect(projects.textContent).toBe(`${t.stats.noProject}50 Min.`);
+    const grid = screen.getByRole("table", { name: t.stats.times });
+    const monday = within(grid).getByRole("row", { name: /Montag/ });
+    const cells = within(monday).getAllByRole("cell");
+    // From 8 to 20, the columns of 10 and 11 o'clock are filled.
+    expect(cells).toHaveLength(13);
+    expect(cells.map((cell) => cell.textContent).filter((text) => text !== t.stats.nothing)).toEqual(
+      ["25 Min.", "25 Min."],
+    );
+    expect(screen.getByText("Am meisten zwischen 10 und 12 Uhr")).not.toBeNull();
+    expect(cells[2]!.getAttribute("title")).toBe("Montag, 10 Uhr: 25 Min.");
+    expect(within(grid).getByRole("columnheader", { name: "9 Uhr" })).not.toBeNull();
+    expect(document.body.textContent).toContain("2 Sitzungen");
+    expect(document.body.textContent).toContain("im Schnitt 25 Min.");
+    expect(document.body.textContent).toContain("0 vorzeitig beendet");
+  });
+
+  it("reads another period and keeps it in the address", async () => {
+    day = [ran("c", 7 * 24 * HOUR)];
+    await open();
+    expect(screen.getByText(t.stats.empty)).not.toBeNull();
+    await click(t.period.this_week);
+    fireEvent.click(screen.getByRole("link", { name: t.period.last_week }));
+    await wait(200);
+    expect(window.location.search).toBe("?period=last_week");
+    expect(periods.at(-1)).toBe("last_week");
+    expect(button(t.period.last_week).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("In der Woche davor war es nichts")).not.toBeNull();
+    expect(screen.getByRole("table", { name: t.stats.times })).not.toBeNull();
+  });
+
+  const choose = async (period: string) => {
+    await click(screen.getByRole("button", { expanded: false, name: /Woche|Monat/ }).textContent!);
+    fireEvent.click(screen.getByRole("link", { name: period }));
+    await wait(200);
+  };
+
+  it("does not read the rendered period again", async () => {
+    await open();
+    expect(periods).toEqual([]);
+  });
+
+  it("shows no numbers of another period after a failure, and says that it tries", async () => {
+    day = [ran("a", HOUR)];
+    await open();
+    offline = true;
+    await choose(t.period.last_month);
+    expect(screen.getByText(t.stats.failed)).not.toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("25 Min.", { selector: "p.font-display" })).toBeNull();
+    expect(screen.queryByRole("button", { name: t.allSessions })).toBeNull();
+
+    // Another period while it still fails is loading, then fails in turn.
+    let release = () => {};
+    offline = false;
+    next = () => undefined;
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(ok(answer("last_week"))))),
+    );
+    await choose(t.period.last_week);
+    expect(screen.getByText(t.stats.loading)).not.toBeNull();
+    expect(screen.queryByText(/als letzte Woche|Woche davor/)).toBeNull();
+    await act(async () => release());
+    expect(screen.queryByText(t.stats.loading)).toBeNull();
+  });
+
+  it("keeps the focus through a retry", async () => {
+    day = [ran("a", HOUR)];
+    await open();
+    offline = true;
+    await choose(t.period.last_month);
+    offline = false;
+    let release = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(ok(answer("last_month"))))),
+    );
+    const retry = button(t.stats.retry);
+    retry.focus();
+    fireEvent.click(retry);
+    await wait();
+    expect(screen.getByText(t.stats.loading)).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    await act(async () => release());
+    expect(screen.queryByText(t.stats.failed)).toBeNull();
+    expect(document.activeElement).toBe(button(t.period.last_month));
+  });
+
+  it("keeps the numbers when reading the same period again fails", async () => {
+    day = [ran("a", HOUR)];
+    await open();
+    offline = true;
+    await wait(61_000);
+    expect(screen.getByText(t.stats.failed)).not.toBeNull();
+    expect(screen.getByRole("table")).not.toBeNull();
+    expect(screen.getByText("25 Min.", { selector: "p.font-display" })).not.toBeNull();
+  });
+
+  it.each([false, true])(
+    "lists a session again whose removal was undone before the read (a read failed: %s)",
+    async (failed) => {
+      const removed = ran("a", HOUR);
+      day = [removed];
+      await open();
+      await click(t.allSessions);
+      // No read of the numbers answers before the undo is done.
+      const held: (() => void)[] = [];
+      let holding = true;
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url: string, init: RequestInit) => {
+        if (!holding || !url.includes("period=")) return usual(url, init);
+        return new Promise((_, reject) => held.push(() => reject(new TypeError("offline"))));
+      });
+      next = (body) => {
+        if (!body) return undefined;
+        day = [];
+        return Promise.resolve(done(null));
+      };
+      await click("Entfernen: Ablage, 11:01");
+      // Undone, as the server has it again.
+      day = [removed];
+      if (failed) await act(async () => held.forEach((fail) => fail()));
+      holding = false;
+      fireEvent(window, new Event("online"));
+      await wait(61_000);
+      expect(button("Entfernen: Ablage, 11:01")).not.toBeNull();
+      fetchMock.mockImplementation(usual);
+    },
+  );
+
+  it("counts a session once it is finished", async () => {
+    await open();
+    await click(t.start);
+    sleep(10 * MINUTE);
+    await click(t.finish);
+    expect(screen.getByText("10 Min.", { selector: "p.font-display" })).not.toBeNull();
+    expect(document.body.textContent).toContain("1 vorzeitig beendet");
+  });
+
+  it("lists all sessions by day, a part at a time, and marks what does not count", async () => {
+    day = Array.from({ length: 31 }, (_, index) =>
+      ran(`s${index}`, (32 - index) * MINUTE * 30, { status: "cancelled" }),
+    );
+    await open();
+    await click(t.allSessions);
+    const removals = () => screen.getAllByRole("button", { name: /^Entfernen/ });
+    expect(removals()).toHaveLength(30);
+    expect(screen.getByRole("heading", { name: "Montag, 3. Mai" })).not.toBeNull();
+    expect(screen.getAllByText(t.status.cancelled)).toHaveLength(30);
+    await click(t.showMore);
+    expect(removals()).toHaveLength(31);
   });
 });

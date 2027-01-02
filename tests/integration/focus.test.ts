@@ -672,3 +672,68 @@ describe("the database", () => {
     );
   });
 });
+
+describe("focusStats", () => {
+  const stats = async (period = "last_month") =>
+    value(await focus.focusStats(ui, { period }, db()));
+  /** A day of the last month in Berlin, which is always over. */
+  const lastMonth = (day: number) => {
+    const first = `${dateIn(new Date(), "Europe/Berlin").slice(0, 7)}-01`;
+    const date = `${addDays(first, -1)!.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+    return instantOf(date, "10:00", "Europe/Berlin").toISOString();
+  };
+
+  it("sums by project, and hides the project of a task in the trash", async () => {
+    const project = await database.pool.query<{ id: string }>(
+      "insert into projects (name, color, position) values ('Demo', '#3566b0', 1) returning id",
+    );
+    const inProject = await task({ title: "Filing", projectId: project.rows[0]!.id });
+    const trashed = await task({ title: "Old", projectId: project.rows[0]!.id });
+    for (const [day, id] of [
+      [3, inProject.id],
+      [4, trashed.id],
+      [5, null],
+    ] as const) {
+      const session = await recorded(lastMonth(day));
+      await database.pool.query("update focus_sessions set task_id = $2 where id = $1", [
+        session,
+        id,
+      ]);
+    }
+    await recorded(lastMonth(6), "short_break", 300);
+    value(await tasks.trashTask(ui, trashed.id, {}, db()));
+
+    const found = await stats();
+    expect(found).toMatchObject({ total: 4500, sessions: 3, average: 1500, running: false });
+    expect(found.projects).toEqual([
+      { id: null, name: null, color: null, seconds: 3000 },
+      { id: project.rows[0]!.id, name: "Demo", color: "#3566b0", seconds: 1500 },
+    ]);
+    expect(found.list.map(({ title, taskInTrash, kind }) => [title, taskInTrash, kind])).toEqual([
+      ["Filing", false, "focus"],
+      [null, true, "focus"],
+      [null, false, "focus"],
+      [null, false, "short_break"],
+    ]);
+    expect(found.previous).toBe(0);
+    const next = await stats("this_month");
+    expect(next).toMatchObject({ total: 0, list: [] });
+  });
+
+  it("counts a session whose time is up, and lists the one that runs", async () => {
+    const first = (await start()).value;
+    await pass(first.id, 1600);
+    const second = (await start()).value;
+    const found = await stats("this_week");
+    expect(found.list.map(({ id }) => id)).toContain(second.id);
+    // Around midnight on a Monday, the first one is in the week before.
+    const both = found.total + (await stats("last_week")).total;
+    expect(both).toBe(1500);
+  });
+
+  it("refuses another period or more input", async () => {
+    for (const input of [{}, { period: "year" }, { period: "this_week", surplus: 1 }]) {
+      expect(await focus.focusStats(ui, input, db())).toMatchObject({ status: "invalid" });
+    }
+  });
+});

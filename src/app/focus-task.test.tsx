@@ -9,6 +9,7 @@ import { sendUndo } from "@/components/changes/api";
 import { ChangesProvider, useChanges } from "@/components/changes/changes-provider";
 import { FocusProvider, useFocus } from "@/features/focus/focus-provider";
 import { FocusView } from "@/features/focus/focus-view";
+import { statsOf } from "@/features/focus/test-stats";
 import { FocusTotal, TaskFocusContext, type TaskFocus } from "@/features/focus/task-focus";
 import type { FocusSnapshot } from "@/features/focus/state";
 import { PlanningProvider, usePlanning } from "@/features/planning/planning-provider";
@@ -19,7 +20,10 @@ import type { Snapshot, TaskView } from "@/features/tasks/types";
 import type { FocusReply, ListedSessionView } from "@/lib/focus";
 import de from "@/messages/de.json";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/tasks" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/tasks",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/features/tasks/api", () => ({ sendChange: vi.fn(), loadSnapshot: vi.fn() }));
 vi.mock("@/components/changes/api", () => ({ sendUndo: vi.fn() }));
 
@@ -134,7 +138,9 @@ const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
   if (asked) totals++;
   if (asked) await gate;
   if (asked && total < 0) throw new TypeError("offline");
-  const value = body ? serve(body) : { state: state(), ...(asked && { total }) };
+  const period = new URL(url, "http://daymo.test").searchParams.get("period");
+  const stats = period ? statsOf([], Date.now()) : undefined;
+  const value = body ? serve(body) : { state: state(), stats, ...(asked && { total }) };
   return { ok: true, status: 200, json: async () => value };
 });
 
@@ -224,7 +230,11 @@ async function open(page: "list" | "focus" = "list") {
           <PlanningProvider>
             <TasksProvider>
               <main>
-                {page === "list" ? <List initial={initial} /> : <FocusView initial={initial} />}
+                {page === "list" ? (
+                  <List initial={initial} />
+                ) : (
+                  <FocusView initial={initial} stats={statsOf([], START)} />
+                )}
               </main>
             </TasksProvider>
           </PlanningProvider>
@@ -628,8 +638,14 @@ describe("completing the task in focus", () => {
 
 describe("the task between rounds", () => {
   const start = async () => click(button(de.Focus.start));
+  /** The task that the line at the top names. */
   const chosen = () =>
-    screen.queryByRole("button", { name: name(de.Focus.picker.chosen, "Ablage") });
+    within(screen.getByRole("region", { name: de.Focus.newSession })).queryByText("Ablage");
+  const remove = async () => {
+    await click(button(de.Focus.setup));
+    await click(button(de.Focus.picker.clear));
+    await click(button(de.Common.close));
+  };
 
   it("is proposed on the focus page, and can be removed", async () => {
     lastTask = { id: "filing", title: "Ablage" };
@@ -642,7 +658,7 @@ describe("the task between rounds", () => {
   it("stays removed", async () => {
     lastTask = { id: "filing", title: "Ablage" };
     await open("focus");
-    await click(button(de.Focus.picker.clear));
+    await remove();
     expect(chosen()).toBeNull();
     await start();
     expect(sent[0]!.input.taskId).toBeUndefined();
@@ -651,7 +667,7 @@ describe("the task between rounds", () => {
   it("stays removed for the next round, from the message and on the page", async () => {
     lastTask = { id: "filing", title: "Ablage" };
     await open("focus");
-    await click(button(de.Focus.picker.clear));
+    await remove();
     await start();
     session = { ...session!, plannedSeconds: 60 };
     setTimeout(() => (session = null), 59_000);

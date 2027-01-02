@@ -1,14 +1,16 @@
 "use client";
 
-// The accent panel of the focus page: the timer of the active session, or what is
-// needed to start one.
-import { Maximize } from "lucide-react";
+// The timer as the line at the top of the focus page, and the parts that it
+// shares with the full screen view.
+import { Maximize, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { useChanges } from "@/components/changes/changes-provider";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
 import { Dialog } from "@/components/ui/dialog";
 import {
   focusKinds,
@@ -23,10 +25,7 @@ import type { StartChoice, useFocus } from "./focus-provider";
 import { clockText, lengthOf } from "./state";
 import { TaskPicker, type ChosenTask } from "./task-picker";
 
-export const panelClass =
-  "flex flex-col gap-6 rounded-hero bg-accent p-6 text-on-accent [--focus-ring:var(--accent-ring)] md:gap-7 md:p-10";
-const timeClass =
-  "font-display text-[clamp(4rem,18vw,13rem)] leading-[0.9] font-bold tracking-[-0.03em] tabular-nums";
+const timeClass = "font-display text-5xl leading-none font-bold tracking-[-0.02em] tabular-nums";
 
 /** One segment for each round, the current one filled as far as it has come. */
 export function Rounds({ done, progress }: { done: number; progress: number }) {
@@ -56,16 +55,18 @@ export function RoundsText({
   state,
   done,
   focus,
+  className = "text-on-accent-muted",
 }: {
   state: FocusStateView;
   done: number;
   focus: boolean;
+  className?: string;
 }) {
   const t = useTranslations("Focus");
   const long = done === roundsPerLongBreak - 1;
   const minutes = state.lengths[long ? "longBreakMinutes" : "shortBreakMinutes"];
   return (
-    <p className="text-on-accent-muted">
+    <p className={className}>
       {focus
         ? t(long ? "roundThenLong" : "roundThenShort", { round: done + 1, count: minutes })
         : t("roundsDone", { count: done })}
@@ -115,22 +116,33 @@ export function SessionButtons({
   session,
   send,
   onCancel,
+  onAccent,
 }: {
   session: ListedSessionView;
   send: (type: SessionAction) => void;
   onCancel: () => void;
+  /** In the colours of the full screen view. */
+  onAccent?: boolean;
 }) {
   const t = useTranslations("Focus");
   const paused = session.status === "paused";
   return (
     <>
-      <Button data-primary variant="onAccent" onClick={() => send(paused ? "resume" : "pause")}>
+      <Button
+        data-primary
+        variant={onAccent ? "onAccent" : "primary"}
+        onClick={() => send(paused ? "resume" : "pause")}
+      >
         {t(paused ? "resume" : "pause")}
       </Button>
-      <Button variant="ghostOnAccent" onClick={() => send("finish")}>
+      <Button variant={onAccent ? "ghostOnAccent" : "secondary"} onClick={() => send("finish")}>
         {t("finish")}
       </Button>
-      <Button variant="ghostOnAccent" aria-haspopup="dialog" onClick={onCancel}>
+      <Button
+        variant={onAccent ? "ghostOnAccent" : "quiet"}
+        aria-haspopup="dialog"
+        onClick={onCancel}
+      >
         {t("cancel")}
       </Button>
     </>
@@ -179,33 +191,38 @@ export function Timer({ session, state, remaining, act, onAct, onFullScreen }: T
 
   return (
     <>
-      <section aria-label={t(`heading.${session.kind}`)} className={panelClass}>
-        <div className="flex items-start justify-between gap-3">
-          <SessionName session={session} />
-          <Button
-            data-full-screen
-            variant="ghostOnAccent"
-            aria-label={t("fullScreen.open")}
-            title={t("fullScreen.open")}
-            className="w-11 shrink-0 px-0!"
-            onClick={onFullScreen}
-          >
-            <Maximize aria-hidden="true" className="size-5" />
-          </Button>
-        </div>
-        {/* Not a live region: a screen reader must not say every second. */}
-        <p role="timer" aria-live="off" className={timeClass}>
-          {clockText(remaining)}
-        </p>
-        <Rounds done={done} progress={focus ? 1 - remaining / session.plannedSeconds : 0} />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <RoundsText state={state} done={done} focus={focus} />
-          <div className="flex flex-wrap gap-2">
+      <section aria-label={t(`heading.${session.kind}`)} className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+          <div>
+            <p className="text-sm text-muted">
+              {t(`heading.${session.kind}`)}
+              {session.status === "paused" && ` · ${t("paused")}`}
+            </p>
+            {/* Not a live region: a screen reader must not say every second. */}
+            <p role="timer" aria-live="off" className={timeClass}>
+              {clockText(remaining)}
+            </p>
+          </div>
+          {focus && (
+            <p className="max-w-full min-w-0 self-center font-medium break-words">
+              {session.taskInTrash ? t("taskInTrash") : (session.title ?? t("noTask"))}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
             <SessionButtons session={session} send={send} onCancel={() => setAsking(session.id)} />
+            <Button
+              data-full-screen
+              variant="icon"
+              aria-label={t("fullScreen.open")}
+              title={t("fullScreen.open")}
+              onClick={onFullScreen}
+            >
+              <Maximize aria-hidden="true" className="size-5" />
+            </Button>
           </div>
         </div>
+        <RoundsText state={state} done={done} focus={focus} className="text-sm text-muted" />
       </section>
-      {/* Outside the panel, which has its own colour for the focus ring. */}
       {asking === session.id && (
         <CancelQuestion
           onKeep={() => setAsking(undefined)}
@@ -246,14 +263,15 @@ type StartProps = {
   onDraft: (draft: Draft) => void;
   start: Actions["start"];
   onAct: (outcome: Promise<unknown>) => void;
-  children?: ReactNode;
 };
 
+/** The length, what it is for and the start. A dialog changes both. */
 export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
   const t = useTranslations("Focus");
   const { report } = useChanges();
   const proposed = draft.task === undefined;
   const chosen = (proposed ? state.lastTask : draft.task) ?? undefined;
+  const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const kind = draft.kind ?? state.suggested;
@@ -262,15 +280,20 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
   const minutes = Number(typed);
   const usable = Number.isInteger(minutes) && minutes >= 1 && minutes <= max;
   const done = doneRounds(state.rounds, kind !== "focus");
+  const name = kind === "focus" ? t("focusTime") : t(`kind.${kind}`);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     if (!usable) {
       // At once, so that the field has its error when it gets the focus.
-      flushSync(() => setInvalid(true));
+      flushSync(() => {
+        setOpen(true);
+        setInvalid(true);
+      });
       input.current?.focus();
       return;
     }
+    setOpen(false);
     const sent = start({
       kind,
       // Without input, the server takes the length of the settings.
@@ -284,69 +307,98 @@ export function StartForm({ state, draft, onDraft, start, onAct }: StartProps) {
   }
 
   return (
-    <form noValidate onSubmit={submit} aria-label={t("newSession")} className={panelClass}>
-      <fieldset className="flex flex-wrap gap-2">
-        <legend className="sr-only">{t("kindLabel")}</legend>
-        {focusKinds.map((each) => (
-          <label
-            key={each}
-            className="flex min-h-11 cursor-pointer items-center rounded-control border border-on-accent-muted px-4 font-medium has-checked:bg-on-accent has-checked:font-semibold has-checked:text-accent-deep has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-ring"
+    <section aria-label={t("newSession")} className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div>
+        <p className="text-sm text-muted">{name}</p>
+        <div className="flex items-center gap-2">
+          <p className={timeClass}>{clockText(usable ? minutes * 60 : 0)}</p>
+          <Button
+            variant="quiet"
+            className="w-11 px-0! text-text-strong!"
+            aria-haspopup="dialog"
+            aria-label={t("setup")}
+            title={t("setup")}
+            onClick={() => setOpen(true)}
           >
-            <input
-              type="radio"
-              name="kind"
-              className="sr-only"
-              checked={kind === each}
-              onChange={() => {
-                setInvalid(false);
-                onDraft({ ...draft, kind: each, minutes: undefined });
-              }}
-            />
-            {t(`kind.${each}`)}
-          </label>
-        ))}
-      </fieldset>
-      <p aria-hidden="true" className={timeClass}>
-        {clockText(usable ? minutes * 60 : 0)}
-      </p>
-      <Rounds done={done} progress={0} />
-      <p className="text-on-accent-muted">{t("roundsDone", { count: done })}</p>
-      <div className="flex flex-col gap-1">
-        <label htmlFor="focus-minutes" className="font-medium">
-          {t("minutes")}
-        </label>
-        <input
-          ref={input}
-          id="focus-minutes"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={max}
-          value={typed}
-          aria-invalid={invalid && !usable ? true : undefined}
-          aria-describedby={invalid && !usable ? "focus-minutes-error" : undefined}
-          onChange={(event) => onDraft({ ...draft, kind, minutes: event.target.value })}
-          className="min-h-11 w-28 rounded-control border border-input bg-surface px-3 text-text"
-        />
-        {invalid && !usable && (
-          <p
-            id="focus-minutes-error"
-            role="alert"
-            className="self-start rounded-chip bg-danger-soft px-2.5 py-1 text-sm font-semibold text-danger-ink"
-          >
-            {t("minutesError", { max })}
-          </p>
-        )}
+            <SlidersHorizontal aria-hidden="true" className="size-5" />
+          </Button>
+        </div>
       </div>
       {kind === "focus" && (
-        <TaskPicker
-          task={chosen}
-          onChange={(task) => onDraft({ ...draft, task: task ?? null })}
-        />
+        <p className="max-w-full min-w-0 self-center text-sm break-words text-muted">
+          {chosen?.title ?? t("noTask")}
+        </p>
       )}
-      <Button data-primary type="submit" variant="onAccent" className="self-start">
+      <Button data-primary className="px-8!" onClick={() => void submit()}>
         {t("start")}
       </Button>
-    </form>
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} title={t("setup")}>
+          <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+            <fieldset className="flex flex-wrap gap-2">
+              <legend className="sr-only">{t("kindLabel")}</legend>
+              {focusKinds.map((each) => (
+                <label
+                  key={each}
+                  className="flex min-h-11 cursor-pointer items-center rounded-control border border-input px-4 font-medium has-checked:border-accent has-checked:bg-accent-soft has-checked:font-semibold has-checked:text-accent-soft-ink has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus-ring"
+                >
+                  <input
+                    type="radio"
+                    name="kind"
+                    className="sr-only"
+                    checked={kind === each}
+                    onChange={() => {
+                      setInvalid(false);
+                      onDraft({ ...draft, kind: each, minutes: undefined });
+                    }}
+                  />
+                  {t(`kind.${each}`)}
+                </label>
+              ))}
+            </fieldset>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="focus-minutes" className="font-medium">
+                {t("minutes")}
+              </label>
+              <input
+                ref={input}
+                id="focus-minutes"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={max}
+                value={typed}
+                aria-invalid={invalid && !usable ? true : undefined}
+                aria-describedby={invalid && !usable ? "focus-minutes-error" : undefined}
+                onChange={(event) => onDraft({ ...draft, kind, minutes: event.target.value })}
+                className="min-h-11 w-28 rounded-control border border-input bg-surface px-3 text-text"
+              />
+              {invalid && !usable && (
+                <p
+                  id="focus-minutes-error"
+                  role="alert"
+                  className="self-start rounded-chip bg-danger-soft px-2.5 py-1 text-sm font-semibold text-danger-ink"
+                >
+                  {t("minutesError", { max })}
+                </p>
+              )}
+            </div>
+            {kind === "focus" && (
+              <TaskPicker
+                task={chosen}
+                onChange={(task) => onDraft({ ...draft, task: task ?? null })}
+              />
+            )}
+            <p className="text-sm text-muted">{t("roundsDone", { count: done })}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Link href="/settings" className={buttonClass("quiet")}>
+                {t("lengths.change")}
+              </Link>
+              <Button type="submit">{t("start")}</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </section>
   );
 }

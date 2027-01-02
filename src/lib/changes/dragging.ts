@@ -2,7 +2,8 @@
 const attributes = ["data-dragging-entry", "data-dragging"];
 const dragged = attributes.map((name) => `[${name}]`).join(",");
 
-export const isDragging = () => document.querySelector(dragged) !== null;
+// An answer can come when the page is gone already, as at the end of a test.
+export const isDragging = () => !!globalThis.document?.querySelector(dragged);
 
 /** At once if nothing is dragged, else when the drag has ended. */
 export function afterDrag(): Promise<void> {
