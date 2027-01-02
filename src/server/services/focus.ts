@@ -31,12 +31,13 @@ import { focusSessions, projects, tasks } from "../db/schema";
 import type { Author } from "./actor";
 import { runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
-import { idOfAnotherKind, inHistory, loadItem, type Items, type Reader } from "./records";
+import { loadItem, repeated, type Items, type Reader } from "./records";
 import {
   invalid,
   notFound,
   ok,
   parse,
+  parseTarget,
   type InvalidReason,
   type Outcome,
   type ReadResult,
@@ -183,13 +184,8 @@ export async function startFocus(
   return focusChange<AlreadyActive>(by, db, async (change, now) => {
     // The same request again, as for tasks. See `createTask`.
     if (givenId) {
-      const existing = await loadItem(change.read, "focus_session", givenId);
-      if (existing) return ok(existing);
-      // It was removed: a late repetition must not bring it back.
-      if (await inHistory(change.read, "focus_session", givenId)) return notFound;
-      if (await idOfAnotherKind(change.read, "focus_session", [givenId])) {
-        return invalid("invalid_input", { fields: ["id"] });
-      }
+      const again = await repeated(change.read, "focus_session", givenId);
+      if (again) return again;
     }
     const [current] = await change.read.select().from(focusSessions).where(active).limit(1);
     if (current) return { status: "already_active", current };
@@ -227,13 +223,11 @@ async function sessionAction(
   /** Without `values`, the session is removed. */
   step: Step & { values?: (now: SQL) => Values },
 ): Promise<WriteResult<FocusSession>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(focusChangeSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(focusChangeSchema, id, input);
   if (failure) return failure;
 
   return focusChange<never>(by, db, async (change, now) => {
-    const session = await loadItem(change.read, "focus_session", item.data);
+    const session = await loadItem(change.read, "focus_session", itemId);
     if (!session) return notFound;
     if (step.done?.(session)) return ok(session);
     if (data.expectedVersion !== undefined && session.version !== data.expectedVersion) {

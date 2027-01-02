@@ -3,6 +3,7 @@
 import type { z } from "zod";
 
 import type { RuleProblem } from "../../lib/recurrence/rule";
+import { itemIdSchema } from "../../lib/task-input";
 
 export type InvalidReason =
   /** The input does not match its schema. `fields` names the parts. */
@@ -139,4 +140,18 @@ export function parse<S extends z.ZodType>(
   const fields = [...new Set(names)].slice(0, MAX_FIELDS);
   const problem = ruleProblem(result.error.issues);
   return { failure: invalid("invalid_input", { fields, ...(problem && { problem }) }) };
+}
+
+/** Validates the ID of an item and the input for it. A wrong ID is reported first. */
+export function parseTarget<S extends z.ZodType>(
+  schema: S,
+  id: string,
+  input: unknown,
+):
+  | { itemId: string; data: z.output<S>; failure?: never }
+  | { itemId?: never; data?: never; failure: Invalid } {
+  const item = parse(itemIdSchema, id);
+  if (item.failure) return { failure: item.failure };
+  const { data, failure } = parse(schema, input);
+  return failure ? { failure } : { itemId: item.data, data };
 }

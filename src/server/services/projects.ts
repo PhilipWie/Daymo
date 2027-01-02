@@ -2,7 +2,6 @@ import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 
 import {
   createProjectSchema,
-  itemIdSchema,
   listProjectsSchema,
   moveProjectSchema,
   updateProjectSchema,
@@ -15,8 +14,8 @@ import type { Author } from "./actor";
 import { changeItem, runChange, type Change } from "./change";
 import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
-import { idOfAnotherKind, loadItem, notTrashed, type Project } from "./records";
-import { invalid, notFound, ok, parse, type ReadResult, type WriteResult } from "./results";
+import { loadItem, notTrashed, repeated, type Project } from "./records";
+import { invalid, ok, parse, parseTarget, type ReadResult, type WriteResult } from "./results";
 
 export async function createProject(
   by: Author,
@@ -31,11 +30,8 @@ export async function createProject(
   return runChange(by, db, async (change) => {
     // The same request again, as for tasks. See `createTask`.
     if (givenId) {
-      const existing = await loadItem(change.read, "project", givenId);
-      if (existing) return existing.deletedAt ? notFound : ok(existing);
-      if (await idOfAnotherKind(change.read, "project", [givenId])) {
-        return invalid("invalid_input", { fields: ["id"] });
-      }
+      const again = await repeated(change.read, "project", givenId);
+      if (again) return again;
     }
     const position = (await positionIn(change.read, projects, undefined, {}))!;
     const given = givenId ? { id: givenId } : {};
@@ -50,12 +46,10 @@ export async function updateProject(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Project>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(updateProjectSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(updateProjectSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, ...values } = data;
-  const target = { entity: "project" as const, id: item.data, expectedVersion };
+  const target = { entity: "project" as const, id: itemId, expectedVersion };
 
   return changeItem(by, db, target, async (change, project) => {
     await change.update("update", "project", [project.id], values);
@@ -72,11 +66,9 @@ async function projectAction(
   /** For the trash: also finds trashed projects. */
   trash?: { done: (project: Project) => boolean },
 ): Promise<WriteResult<Project>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
-  const target = { entity: "project" as const, id: item.data, ...data };
+  const target = { entity: "project" as const, id: itemId, ...data };
   return changeItem(by, db, { ...target, withTrashed: !!trash, done: trash?.done }, run);
 }
 
@@ -109,12 +101,10 @@ export async function moveProject(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Project>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(moveProjectSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(moveProjectSchema, id, input);
   if (failure) return failure;
   const { after, expectedVersion } = data;
-  const target = { entity: "project" as const, id: item.data, expectedVersion };
+  const target = { entity: "project" as const, id: itemId, expectedVersion };
 
   return changeItem(by, db, target, async (change, project) => {
     if (after === project.id) return invalid("sibling_not_found");

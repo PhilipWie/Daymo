@@ -1,5 +1,5 @@
 // The requests of the browser to `/api/blocks`. They never throw.
-import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
+import { ABORT_AFTER, endingAfter, post, request, type Failure } from "@/lib/request";
 
 import type { BlockParts, BlockReply, BlockRequest, BlockResult, BlockTaskReply } from "./types";
 
@@ -12,12 +12,7 @@ export async function sendBlock(
   asked: object,
   cancel: AbortSignal,
 ): Promise<Answer> {
-  const reply = await request<BlockReply>("/api/blocks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...change, ...asked }),
-    signal: endingAfter(ABORT_AFTER, cancel),
-  });
+  const reply = await post<BlockReply>("/api/blocks", { ...change, ...asked }, cancel);
   if ("status" in reply) return { outcome: reply };
   const { result, ...parts } = reply;
   return { outcome: result, parts };

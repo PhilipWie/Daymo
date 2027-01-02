@@ -19,6 +19,16 @@ for (const theme of ["light", "dark"]) {
         await expect(page.getByRole("region", { name: longTitle })).toBeVisible();
       }
 
+      // The calendar opens at the present time, so an entry can be half under the
+      // heading, where the check takes its box for too small. From 8:00, all show.
+      const grid = page.locator("[data-scrolls]").filter({ visible: true });
+      if (await grid.count()) {
+        await page.waitForLoadState("networkidle");
+        await grid.first().evaluate((element) => {
+          element.scrollTop = 8 * element.querySelector<HTMLElement>("[data-hour]")!.offsetHeight;
+        });
+      }
+
       const { violations } = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();

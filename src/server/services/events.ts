@@ -24,10 +24,9 @@ import type { Author } from "./actor";
 import { changeItem, runChange, type Change } from "./change";
 import { withoutQueryDetails } from "./query-error";
 import {
-  idOfAnotherKind,
-  inHistory,
   loadItem,
   notTrashed,
+  repeated,
   selectEvents,
   type CalendarEvent,
   type Reader,
@@ -37,6 +36,7 @@ import {
   notFound,
   ok,
   parse,
+  parseTarget,
   type Invalid,
   type NotFound,
   type ReadResult,
@@ -164,13 +164,8 @@ export async function createEvent(
   return runChange<CalendarEvent>(by, db, async (change) => {
     // The same request again, as for tasks. See `createTask`.
     if (givenId) {
-      const existing = await loadItem(change.read, "event", givenId);
-      if (existing) return existing.deletedAt ? notFound : ok(existing);
-      // Deleted for good.
-      if (await inHistory(change.read, "event", givenId)) return notFound;
-      if (await idOfAnotherKind(change.read, "event", [givenId])) {
-        return invalid("invalid_input", { fields: ["id"] });
-      }
+      const again = await repeated(change.read, "event", givenId);
+      if (again) return again;
     }
     const found = await timesOf(by, change.read, data, null);
     if (found.failure) return found.failure;
@@ -209,12 +204,10 @@ export async function updateEvent(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<CalendarEvent>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(updateEventSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(updateEventSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, dropExceptions } = data;
-  const target = { entity: "event" as const, id: item.data, expectedVersion };
+  const target = { entity: "event" as const, id: itemId, expectedVersion };
 
   return changeItem(by, db, target, async (change, stored) => {
     const event = readable(stored, await readTimeZone(by, change.read));
@@ -437,11 +430,9 @@ async function markEvent(
   db: Database,
   completed: boolean,
 ): Promise<WriteResult<CalendarEvent>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
-  const target = { entity: "event" as const, id: item.data, ...data };
+  const target = { entity: "event" as const, id: itemId, ...data };
   const done = (event: CalendarEvent) =>
     !event.recurrenceRule && !!event.completedAt === completed;
 
@@ -533,11 +524,9 @@ async function eventAction(
   done: (event: CalendarEvent) => boolean,
   run: (change: Change, event: CalendarEvent) => Promise<void>,
 ): Promise<WriteResult<CalendarEvent>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
-  const target = { entity: "event" as const, id: item.data, ...data };
+  const target = { entity: "event" as const, id: itemId, ...data };
   return changeItem(by, db, { ...target, withTrashed: true, done }, run);
 }
 

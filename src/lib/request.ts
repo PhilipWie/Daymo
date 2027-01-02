@@ -67,6 +67,15 @@ export async function request<T>(url: string, init: RequestInit): Promise<T | Fa
   }
 }
 
+/** Sends a change as JSON. The request ends after `ABORT_AFTER`, or with `cancel`. */
+export const post = <T>(url: string, body: unknown, cancel?: AbortSignal) =>
+  request<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: endingAfter(ABORT_AFTER, cancel),
+  });
+
 /** The change may have been made, although there is no answer that says so. */
 export const isUnknown = ({ status }: { status: string }) =>
   status === "offline" || status === "timeout" || status === "server_error";
