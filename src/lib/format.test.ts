@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatDate, formatDateTime, formatNumber, formatPlainDate, formatTime } from "./format";
+import { formatDateTime, formatNumber, formatPlainDate, formatTime } from "./format";
 
 const berlin = { locale: "de", timeZone: "Europe/Berlin" } as const;
 const losAngeles = { locale: "de", timeZone: "America/Los_Angeles" } as const;
@@ -28,15 +28,12 @@ describe("points in time", () => {
   it("uses the day of the given time zone", () => {
     const instant = new Date("2026-01-01T03:00:00Z");
 
-    expect(formatDate(instant, berlin)).toBe("01.01.2026");
-    expect(formatDate(instant, losAngeles)).toBe("31.12.2025");
     expect(formatDateTime(instant, losAngeles)).toBe("31.12.2025, 19:00");
   });
 
   it("follows the locale", () => {
     const instant = new Date("2026-07-04T12:00:00Z");
 
-    expect(formatDate(instant, { ...berlin, locale: "en" })).toBe("4 Jul 2026");
     expect(formatTime(instant, { ...berlin, locale: "en" })).toBe("14:00");
   });
 

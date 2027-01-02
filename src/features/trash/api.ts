@@ -1,6 +1,6 @@
 // The requests of the browser to `/api/trash`. They never throw.
 import type { ListKey } from "@/features/tasks/types";
-import { ABORT_AFTER, endingAfter, request, type Failure } from "@/lib/request";
+import { endingAfter, post, request, type Failure } from "@/lib/request";
 
 import type { DeleteResult, RestoreResult, TrashReply, TrashRequest, TrashSnapshot } from "./types";
 
@@ -16,12 +16,7 @@ export async function sendTrashChange(
   lists: ListKey[],
   cancel: AbortSignal,
 ): Promise<Answer> {
-  const reply = await request<TrashReply>("/api/trash", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...change, pages, lists }),
-    signal: endingAfter(ABORT_AFTER, cancel),
-  });
+  const reply = await post<TrashReply>("/api/trash", { ...change, pages, lists }, cancel);
   if ("status" in reply) return { outcome: reply };
   const { result, snapshot, tasks } = reply;
   return { outcome: result, snapshot, tasks };

@@ -91,9 +91,9 @@ Hermes Agent ───┘                                      ├─ /      UI 
 ### Rules
 
 1. **One service layer.** All business logic lives in `src/server/services`. Server actions, route handlers and MCP tools are thin adapters that validate input, call a service and format the result. They never query the database directly.
-2. **Every write goes through a service**, which writes the change and its audit entry in the same transaction.
+2. **Every write goes through a service**, which writes the change and its audit entry in the same transaction. Settings, tokens and sessions are not items and are written without an audit entry.
 3. **The server is the source of truth**, including for a running focus timer.
-4. **Services receive an actor** (`ui`, `mcp` or `system`) so the audit log shows who made each change, **and the user** for whom they act. It comes from the session or the token, never from input.
+4. **Services receive an actor** (`ui`, `mcp` or `system`) so the audit log shows who made each change, **and the user** for whom they act. It comes from the session or the token, never from input. Items have no owner yet: Daymo has one user by schema (`W-01` in [docs/spec.md](docs/spec.md)).
 
 ### Layout
 

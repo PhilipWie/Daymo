@@ -23,11 +23,9 @@ export const searchLimits = {
 export const inbox = "inbox";
 
 export const searchStatuses = [...taskStatuses, "all"] as const;
-export type SearchStatus = (typeof searchStatuses)[number];
 
 /** `none` is a task without a due date. */
 export const dueFilters = ["overdue", "today", "none"] as const;
-export type DueFilter = (typeof dueFilters)[number];
 
 export const searchSorts = ["due", "priority", "title", "created"] as const;
 export type SearchSort = (typeof searchSorts)[number];

@@ -3,7 +3,6 @@ import { getTableColumns, sql } from "drizzle-orm";
 import {
   assignTagsSchema,
   createTagSchema,
-  itemIdSchema,
   renameTagSchema,
   versionSchema,
 } from "../../lib/task-input";
@@ -21,7 +20,7 @@ import {
   type Tag,
   type Task,
 } from "./records";
-import { invalid, ok, parse, type ReadResult, type WriteResult } from "./results";
+import { invalid, ok, parse, parseTarget, type ReadResult, type WriteResult } from "./results";
 
 export async function createTag(
   by: Author,
@@ -45,13 +44,11 @@ export async function renameTag(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Tag>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(renameTagSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(renameTagSchema, id, input);
   if (failure) return failure;
   const { name, expectedVersion } = data;
 
-  const target = { entity: "tag" as const, id: item.data, expectedVersion };
+  const target = { entity: "tag" as const, id: itemId, expectedVersion };
 
   return changeItem(by, db, target, async (change, tag) => {
     const existingId = await tagNamed(change.read, name, tag.id);
@@ -67,12 +64,10 @@ export async function deleteTag(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<WriteResult<Tag>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
-  return changeItem(by, db, { entity: "tag", id: item.data, ...data }, async (change, tag) => {
+  return changeItem(by, db, { entity: "tag", id: itemId, ...data }, async (change, tag) => {
     await change.deleteTag(tag.id);
   });
 }
@@ -84,13 +79,11 @@ export async function assignTags(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Task>> {
-  const item = parse(itemIdSchema, taskId);
-  const { data, failure } = parse(assignTagsSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(assignTagsSchema, taskId, input);
   if (failure) return failure;
   const { tagIds, expectedVersion } = data;
 
-  const target = { entity: "task" as const, id: item.data, expectedVersion };
+  const target = { entity: "task" as const, id: itemId, expectedVersion };
 
   return changeItem(by, db, target, async (change, task) => {
     const found = tagIds.length

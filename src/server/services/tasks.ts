@@ -54,11 +54,11 @@ import { isPlacedAfter, positionIn } from "./position";
 import { withoutQueryDetails } from "./query-error";
 import {
   idOfAnotherKind,
-  inHistory,
   isAnyOf,
   loadItem,
   loadItems,
   notTrashed,
+  repeated,
   selectTasks,
   taskList as list,
   type Reader,
@@ -69,6 +69,7 @@ import {
   notFound,
   ok,
   parse,
+  parseTarget,
   type Invalid,
   type ReadResult,
   type WriteResult,
@@ -157,12 +158,11 @@ export async function insertTask(
   if ("status" in repeats) return repeats;
 
   if (givenId) {
-    const existing = await loadItem(change.read, "task", givenId);
-    if (existing) return existing.deletedAt ? notFound : ok(existing);
-    if (await inHistory(change.read, "task", givenId)) return notFound;
+    const again = await repeated(change.read, "task", givenId);
+    if (again) return again;
   }
-  const newIds = [givenId, ...subtasks.map((subtask) => subtask.id)].flatMap((id) => id ?? []);
-  if (await idOfAnotherKind(change.read, "task", newIds)) {
+  const givenSubIds = subtasks.flatMap((subtask) => subtask.id ?? []);
+  if (await idOfAnotherKind(change.read, "task", givenSubIds)) {
     return invalid("invalid_input", { fields: ["id"] });
   }
   let projectId = values.projectId ?? null;
@@ -247,13 +247,11 @@ export async function updateTask(
   input: unknown,
   db: Database = getDb(),
 ): Promise<WriteResult<Task>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(updateTaskSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(updateTaskSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, ...rest } = data;
 
-  const target = { entity: "task" as const, id: item.data, expectedVersion };
+  const target = { entity: "task" as const, id: itemId, expectedVersion };
   return changeItem(by, db, target, (change, task) => writeUpdate(change, task, rest));
 }
 
@@ -297,16 +295,14 @@ export async function completeTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
   let none: NoNext | null = null;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     done: (task: Task) => task.status === "completed",
   };
@@ -341,15 +337,13 @@ export async function reopenTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
 
   let next: NextOccurrence | null = null;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     done: (task: Task) => task.status === "open",
   };
@@ -436,13 +430,11 @@ export async function moveTask(
   input: unknown,
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(moveTaskSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(moveTaskSchema, id, input);
   if (failure) return failure;
   const { expectedVersion, ...placement } = data;
 
-  const target = { entity: "task" as const, id: item.data, expectedVersion };
+  const target = { entity: "task" as const, id: itemId, expectedVersion };
 
   let next: NextOccurrence | null = null;
   const result = await changeItem(by, db, target, (change, task) =>
@@ -458,13 +450,11 @@ export async function trashTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<WriteResult<Task>> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     withTrashed: true,
     done: (task: Task) => !!task.deletedAt,
@@ -490,13 +480,11 @@ export async function restoreTask(
   input: unknown = {},
   db: Database = getDb(),
 ): Promise<CompletionResult> {
-  const item = parse(itemIdSchema, id);
-  const { data, failure } = parse(versionSchema, input);
-  if (item.failure) return item.failure;
+  const { itemId, data, failure } = parseTarget(versionSchema, id, input);
   if (failure) return failure;
   const target = {
     entity: "task" as const,
-    id: item.data,
+    id: itemId,
     ...data,
     withTrashed: true,
     done: (task: Task) => !task.deletedAt,
